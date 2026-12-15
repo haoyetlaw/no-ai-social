@@ -1,0 +1,56 @@
+/* Badges beside names (HumanBadge.jsx). Vouched and Human use the "made by a person" green. */
+:root {
+  --badge-creator: #2563c9;
+  --badge-brand: #b07d12;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --badge-creator: #6ea4ff;
+    --badge-brand: #e3b341;
+  }
+}
+
+.badge-row { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; vertical-align: -2px; }
+.badge-row .human-badge { margin-left: 0; vertical-align: 0; }
+.username .badge-row { margin-left: 6px; vertical-align: -1px; }
+.human-badge.badge-creator, .badge-pill.badge-creator { color: var(--badge-creator); }
+.human-badge.badge-brand, .badge-pill.badge-brand { color: var(--badge-brand); }
+.human-badge.badge-vouched, .human-badge.badge-human, .badge-pill.badge-vouched, .badge-pill.badge-human { color: var(--human); }
+.human-badge.badge-beta, .badge-pill.badge-beta { color: var(--text-2); }
+.beta-tag {
+  display: inline-block; padding: 1px 4px; border: 1px solid currentColor; border-radius: 4px;
+  font-weight: 700; letter-spacing: .04em; text-transform: uppercase; line-height: 1.1;
+}
+
+/* Profile: the badges spelled out under the name. */
+.badge-pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.badge-pill {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px 2px 7px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.badge-pill.badge-beta { padding-left: 9px; }
+
+/* Settings > Badges, and the "Verify I'm human" card. */
+.badge-cards { display: grid; gap: 14px; }
+.badge-card { display: flex; gap: 14px; align-items: flex-start; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--r-lg, 14px); }
+.badge-card .grow > * + * { margin-top: 6px; }
+.badge-card .badge-icon { flex: none; display: inline-flex; padding-top: 2px; }
+.badge-form { display: grid; gap: 10px; margin-top: 10px; }
+.badge-form label { display: grid; gap: 4px; font-size: 13px; }
+.badge-kind { display: flex; gap: 8px; flex-wrap: wrap; }
+.verify-human { display: flex; gap: 14px; align-items: center; margin: 0 0 14px; padding: 14px 18px; border: 1.5px solid var(--human); border-radius: var(--r-lg, 14px); color: var(--human); }
+.verify-human .strong { color: var(--ink); }
+
+/* Admin > Badges */
+.badge-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 12px 0 18px; }
+.badge-request { border: 1px solid var(--line); border-radius: var(--r-lg, 14px); padding: 14px 16px; display: grid; gap: 8px; }
+.badge-request + .badge-request { margin-top: 10px; }
+.badge-request .links a { word-break: break-all; }
+.beta-switch { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-lg, 14px); margin-bottom: 18px; }
+.badge-tile-label { display: flex; align-items: center; gap: 6px; }
+.badge-tile-label .human-badge { margin: 0; }
+.holder-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.holder-tools > input { flex: 1 1 220px; max-width: 320px; }
+.holder-tools form { display: flex; gap: 8px; align-items: center; }
+.holder-tools form input { width: 180px; }

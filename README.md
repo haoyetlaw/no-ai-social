@@ -81,6 +81,7 @@ same tab removes all of it.
 - **Profile:** photo (with a crop and zoom editor), name, username, bio, highlights, and tabs for posts, reels, reposts, tagged, credited, commented and (your own) saved and drafts.
 - **Notifications:** likes, comments, replies, follows and follow requests, mentions, tags and reposts, with a live badge, Follow back and Confirm buttons.
 - **Vouched humans:** three vouched members who know you vouch for you and you get a badge; admins seed the first ones. No ID upload needed.
+- **Badges:** Verified creator (creators, celebrities and public figures) and Verified brand (companies), both applied for in Settings > Badges and reviewed by hand in Admin > Badges; a Human badge from one "Verify I'm human" click; and a Beta badge every new account gets while the beta switch is on. Admins can give or take away any badge.
 - **Shot on Human:** photos taken with the in-app camera get a stamp. The server issues a one-time ticket right before the shutter, so an imported or edited file can't claim it.
 - **Process posts:** add the sketches, drafts and work in progress behind a piece, and viewers step through how it was made.
 - **Credits:** name the people who made a post with you, each with a role like "photography". They accept before their name shows, and accepted credits collect in a Credited tab on their profile.
