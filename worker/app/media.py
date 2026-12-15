@@ -43,6 +43,44 @@ class BadMedia(ValueError):
     pass
 
 
+# A trimmed clip must keep at least this much.
+MIN_EDIT_MS = 500
+# A crop keeps at least this share of each side.
+MIN_CROP = 0.05
+
+
+@dataclass
+class Edit:
+    """Changes the person made in the video editor, applied while converting.
+
+    start_ms/end_ms trim the clip (end_ms None means the end). crop is (x, y, w, h), each a share
+    (0 to 1) of the picture as it is shown, so phone rotation is already applied.
+    """
+
+    start_ms: int = 0
+    end_ms: int | None = None
+    crop: tuple[float, float, float, float] | None = None
+
+    def check(self) -> None:
+        if self.start_ms < 0 or (self.end_ms is not None and self.end_ms - self.start_ms < MIN_EDIT_MS):
+            raise BadMedia("Keep at least half a second of the video")
+        if self.crop is not None:
+            x, y, w, h = self.crop
+            if not (x >= 0 and y >= 0 and MIN_CROP <= w <= 1 and MIN_CROP <= h <= 1):
+                raise BadMedia("That crop doesn't fit the video")
+            if x + w > 1.001 or y + h > 1.001:
+                raise BadMedia("That crop doesn't fit the video")
+
+    def crop_filter(self) -> str:
+        if self.crop is None:
+            return ""
+        x, y, w, h = self.crop
+        # Even sizes, as H.264 needs, and never past the edge.
+        cw = f"trunc(iw*{min(w, 1):.6f}/2)*2"
+        ch = f"trunc(ih*{min(h, 1):.6f}/2)*2"
+        return f"crop={cw}:{ch}:'min(trunc(iw*{x:.6f}),iw-ow)':'min(trunc(ih*{y:.6f}),ih-oh)',"
+
+
 @dataclass
 class Output:
     """A converted file ready to store."""
@@ -158,7 +196,18 @@ def _fit(p: int) -> str:
     return f"scale='if(gt(iw,ih),-2,min({p},iw))':'if(gt(iw,ih),min({p},ih),-2)':flags=lanczos"
 
 
-def process_video(path: str, progress: Progress | None = None) -> Output:
+def _rotated(stream: dict) -> bool:
+    """Whether a phone recorded this sideways (shown turned a quarter)."""
+    angle = stream.get("tags", {}).get("rotate")
+    for side in stream.get("side_data_list", []) or []:
+        angle = side.get("rotation", angle)
+    try:
+        return abs(int(float(angle or 0))) % 180 == 90
+    except (TypeError, ValueError):
+        return False
+
+
+def process_video(path: str, progress: Progress | None = None, edit: Edit | None = None) -> Output:
     if os.path.getsize(path) > MAX_VIDEO_BYTES:
         raise BadMedia("Videos can be at most 1 GB")
     info = probe(path)
@@ -166,6 +215,18 @@ def process_video(path: str, progress: Progress | None = None) -> Output:
     if not any(s.get("codec_type") == "video" for s in streams):
         raise BadMedia("That file has no video")
     duration = _duration_ms(info)
+    seek: list[str] = []
+    crop = ""
+    if edit is not None:
+        edit.check()
+        start = min(edit.start_ms, max(0, duration - MIN_EDIT_MS))
+        end = duration if edit.end_ms is None else min(edit.end_ms, duration)
+        if end - start < MIN_EDIT_MS:
+            raise BadMedia("Keep at least half a second of the video")
+        if start > 0:
+            seek = ["-ss", f"{start / 1000:.3f}"]
+        duration = end - start
+        crop = edit.crop_filter()
     if duration > MAX_VIDEO_SECONDS * 1000:
         raise BadMedia("Videos can be at most 1 hour long")
     has_audio = any(s.get("codec_type") == "audio" for s in streams)
@@ -173,22 +234,27 @@ def process_video(path: str, progress: Progress | None = None) -> Output:
     out_path = os.path.join(work, "out.mp4")
     thumb_path = os.path.join(work, "thumb.jpg")
     vs_in = next(s for s in streams if s.get("codec_type") == "video")
-    short_side = min(int(vs_in.get("width") or 0), int(vs_in.get("height") or 0)) or VIDEO_MAX_P
+    shown_w, shown_h = int(vs_in.get("width") or 0), int(vs_in.get("height") or 0)
+    if _rotated(vs_in):
+        shown_w, shown_h = shown_h, shown_w
+    if edit is not None and edit.crop is not None:
+        shown_w, shown_h = int(shown_w * edit.crop[2]), int(shown_h * edit.crop[3])
+    short_side = min(shown_w, shown_h) or VIDEO_MAX_P
     main_p = min(VIDEO_MAX_P, short_side)
     sizes = [p for p in VARIANT_PS if p < main_p] if duration > VARIANTS_AFTER_MS else []
     # One decode feeds every size.
-    graph = f"[0:v:0]{_fit(VIDEO_MAX_P)},format=yuv420p"
+    graph = f"[0:v:0]{crop}{_fit(VIDEO_MAX_P)},format=yuv420p"
     if sizes:
         graph += f",split={len(sizes) + 1}[main]" + "".join(f"[s{p}]" for p in sizes)
         graph += "".join(f";[s{p}]{_fit(p)}[v{p}]" for p in sizes)
     else:
         graph += "[main]"
-    cmd = ["ffmpeg", "-y", "-v", "error", "-protocol_whitelist", "file", "-i", path, "-filter_complex", graph]
+    cmd = ["ffmpeg", "-y", "-v", "error", "-protocol_whitelist", "file", *seek, "-i", path, "-filter_complex", graph]
     variant_paths = [(p, os.path.join(work, f"out_{p}.mp4")) for p in sizes]
     for label, target, crf in [("main", out_path, "23")] + [(f"v{p}", vp, "24") for p, vp in variant_paths]:
         cmd += ["-map", f"[{label}]", "-c:v", "libx264", "-preset", "veryfast", "-crf", crf, "-r", "30"]
         cmd += ["-map", "0:a:0", "-c:a", "aac", "-b:a", "128k", "-ac", "2"] if has_audio else ["-an"]
-        cmd += ["-movflags", "+faststart", "-t", str(MAX_VIDEO_SECONDS), target]
+        cmd += ["-movflags", "+faststart", "-t", f"{min(duration / 1000, MAX_VIDEO_SECONDS):.3f}", target]
     timeout = FFMPEG_TIMEOUT + FFMPEG_SECONDS_PER_SECOND * duration / 1000
     if _run_with_progress(cmd, min(duration, MAX_VIDEO_SECONDS * 1000), timeout, progress) != 0:
         raise BadMedia("We couldn't convert that video")
@@ -279,17 +345,24 @@ def process_audio(path: str) -> Output:
 
 
 @contextmanager
-def converted(src_path: str, content_type: str, filename: str, progress: Progress | None = None) -> Iterator[Output]:
+def converted(
+    src_path: str, content_type: str, filename: str, progress: Progress | None = None, edit: Edit | None = None
+) -> Iterator[Output]:
     """Converts the file at src_path in a private temp folder, removed when the block ends.
 
     A converted video stays on disk (Output.path) so an hour-long file never has to fit in memory.
+    edit (videos only) trims and crops it on the way.
     """
     kind = kind_of(content_type, filename)
     work = tempfile.mkdtemp(prefix="media-")
     try:
         path = os.path.join(work, "input")
         shutil.copyfile(src_path, path)
-        if kind == "image":
+        if edit is not None:
+            if kind != "video":
+                raise BadMedia("Only videos can be trimmed")
+            yield process_video(path, progress, edit)
+        elif kind == "image":
             with open(path, "rb") as f:
                 yield process_image(f.read())
         elif kind == "video":

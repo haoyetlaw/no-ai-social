@@ -8,6 +8,7 @@ import {
   Mail, TriangleAlert, KeyRound, ShieldAlert, ArrowUpRight, ArrowDownRight, RefreshCw, CircleCheck,
   LifeBuoy, CircleHelp, Ticket, Inbox, StickyNote, ChevronDown, BookOpen, ThumbsUp, ThumbsDown, Clock,
 } from "lucide-react";
+import { Crop, RotateCcwSquare, FlipHorizontal2, SlidersHorizontal, Scissors, ImagePlus, Contrast } from "lucide-react";
 
 const MAP = {
   home: [House], homeFill: [House, true], search: [Search], explore: [Compass], reels: [Film],
@@ -23,6 +24,12 @@ const MAP = {
   mail: [Mail], alert: [TriangleAlert], key: [KeyRound], shieldAlert: [ShieldAlert], up: [ArrowUpRight], downRight: [ArrowDownRight], refresh: [RefreshCw], ok: [CircleCheck],
   support: [LifeBuoy], help: [CircleHelp], ticket: [Ticket], inbox: [Inbox], note: [StickyNote], chevronDown: [ChevronDown], book: [BookOpen], thumbUp: [ThumbsUp], thumbDown: [ThumbsDown], clock: [Clock],
 };
+
+// The photo and video editors.
+Object.assign(MAP, {
+  crop: [Crop], rotate: [RotateCcwSquare], flip: [FlipHorizontal2], adjust: [SlidersHorizontal], trim: [Scissors],
+  coverImage: [ImagePlus], filters: [Contrast],
+});
 
 export default function Icon({ name, size = 24, stroke = 1.75, className = "", label }) {
   const [C, fill] = MAP[name] || [Info];
