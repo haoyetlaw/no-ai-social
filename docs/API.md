@@ -155,9 +155,15 @@ declined, `seconds`). Each finished call adds a `kind: "call"` message to the ch
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET | `/notifications` | Newest first: `like`, `comment`, `reply`, `comment_like`, `follow`, `follow_request`, `follow_accept`, `mention`, `tag`, `repost` |
-| GET | `/notifications/unread` | `{count}` |
-| POST | `/notifications/read` | Marks everything read |
+| GET | `/notifications?filter=` | Newest first. `filter`: `all` (default), `unread`, `mentions` (comments, replies, mentions, quotes, tags), `likes` (likes, comment likes, reposts) or `people` (follows, requests, vouches, met, credits) |
+| GET | `/notifications/unread` | `{count, unread, by_filter}`: `count` is new since the list was last opened (the badge); `unread` and `by_filter` count unread items |
+| POST | `/notifications/seen` | The list was opened: clears the badge, leaves items unread |
+| POST | `/notifications/read` | `{ids?, read?}`: marks those (or all, when `ids` is left out) read, or unread with `read: false` |
+| DELETE | `/notifications/{id}` | Removes one from your list |
+
+Live: each new notification is pushed on the WebSocket as `{type: "notification", id, kind, actor, post_id, push}`; `push` says whether the person wants a device notification for it right now (their per-kind choice and the pause switch).
+
+Notification preferences are fields of `PATCH /me`: `notify_off` (kinds turned off everywhere), `notify_push_off` (no device pop-up), `notify_email_off` (left out of the email summary), `email_digest` (`off`, `daily`, `weekly`) and `pause_minutes` (pause pop-ups and emails for up to 30 days; `0` resumes). Privacy adds `mention_policy` (`everyone`, `following`, `none`: whose @mentions notify you) and `show_in_suggestions`.
 
 A live `{"type": "notification"}` event arrives on the WebSocket when a new one is created.
 

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { VerifyBanner } from "../pages/EmailPages";
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { live } from "../lib/live";
+import { showDeviceNotification } from "../lib/notifications";
 import Avatar from "./Avatar";
 import CreatePost from "./CreatePost";
 import Icon from "./Icon";
@@ -77,6 +78,12 @@ function GuestLayout() {
 
 function MemberLayout({ user }) {
   const location = useLocation();
+  // A ref, so following a device notification doesn't restart the live connection.
+  const nav = useNavigate();
+  const navigate = useRef(nav);
+  useEffect(() => {
+    navigate.current = nav;
+  }, [nav]);
   const [creating, setCreating] = useState(false);
   const [unread, setUnread] = useState(0);
   const [alerts, setAlerts] = useState(0);
@@ -98,7 +105,10 @@ function MemberLayout({ user }) {
     loadAlerts();
     const off = live.on((ev) => {
       if (ev.type === "message" || ev.type === "read") loadUnread();
-      if (ev.type === "notification") loadAlerts();
+      if (ev.type === "notification") {
+        loadAlerts();
+        showDeviceNotification(ev, (to) => navigate.current(to));
+      }
     });
     const cleared = () => setAlerts(0);
     window.addEventListener("notifications-read", cleared);

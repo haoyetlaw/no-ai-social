@@ -63,6 +63,13 @@ struct UpdateMe {
     tag_policy: Option<String>,
     hide_like_counts: Option<bool>,
     notify_off: Option<Vec<String>>,
+    notify_push_off: Option<Vec<String>>,
+    notify_email_off: Option<Vec<String>>,
+    email_digest: Option<String>,
+    /// Minutes to pause notifications for; 0 resumes them.
+    pause_minutes: Option<i64>,
+    mention_policy: Option<String>,
+    show_in_suggestions: Option<bool>,
     gender: Option<String>,
 }
 
@@ -80,6 +87,8 @@ const NOTIFY_KINDS: &[&str] = &[
     "vouch",
     "credit",
     "credit_accept",
+    "met",
+    "quote",
 ];
 
 fn one_of(v: &Option<String>, allowed: &[&str], what: &str) -> AppResult<()> {
@@ -127,10 +136,30 @@ async fn update_me(
         &["", "female", "male", "nonbinary", "other", "prefer_not"],
         "gender",
     )?;
-    if let Some(off) = &b.notify_off {
-        if off.iter().any(|k| !NOTIFY_KINDS.contains(&k.as_str())) {
+    one_of(
+        &b.mention_policy,
+        &["everyone", "following", "none"],
+        "mentions",
+    )?;
+    one_of(
+        &b.email_digest,
+        &["off", "daily", "weekly"],
+        "email summary",
+    )?;
+    for list in [&b.notify_off, &b.notify_push_off, &b.notify_email_off]
+        .into_iter()
+        .flatten()
+    {
+        if list.iter().any(|k| !NOTIFY_KINDS.contains(&k.as_str())) {
             return Err(AppError::BadRequest("Unknown notification type".into()));
         }
+    }
+    if b.pause_minutes
+        .is_some_and(|m| !(0..=60 * 24 * 30).contains(&m))
+    {
+        return Err(AppError::BadRequest(
+            "You can pause notifications for up to 30 days".into(),
+        ));
     }
 
     let mut tx = s.db.begin().await?;
@@ -139,7 +168,13 @@ async fn update_me(
          bio = COALESCE($4, bio), is_private = COALESCE($5, is_private), website = COALESCE($6, website), \
          pronouns = COALESCE($7, pronouns), dm_policy = COALESCE($8, dm_policy), comment_policy = COALESCE($9, comment_policy), \
          tag_policy = COALESCE($10, tag_policy), hide_like_counts = COALESCE($11, hide_like_counts), \
-         notify_off = COALESCE($12, notify_off), gender = COALESCE($13, gender), updated_at = now() WHERE id = $1",
+         notify_off = COALESCE($12, notify_off), gender = COALESCE($13, gender), \
+         notify_push_off = COALESCE($14, notify_push_off), notify_email_off = COALESCE($15, notify_email_off), \
+         email_digest = COALESCE($16, email_digest), mention_policy = COALESCE($17, mention_policy), \
+         show_in_suggestions = COALESCE($18, show_in_suggestions), \
+         notify_paused_until = CASE WHEN $19::bigint IS NULL THEN notify_paused_until \
+                                    WHEN $19 = 0 THEN NULL ELSE now() + make_interval(mins => $19::int) END, \
+         updated_at = now() WHERE id = $1",
     )
     .bind(user.id)
     .bind(username)
@@ -154,6 +189,12 @@ async fn update_me(
     .bind(b.hide_like_counts)
     .bind(&b.notify_off)
     .bind(&b.gender)
+    .bind(&b.notify_push_off)
+    .bind(&b.notify_email_off)
+    .bind(&b.email_digest)
+    .bind(&b.mention_policy)
+    .bind(b.show_in_suggestions)
+    .bind(b.pause_minutes)
     .execute(&mut *tx)
     .await?;
     // Going public accepts everyone who was waiting.
@@ -704,7 +745,7 @@ async fn suggestions(
            SELECT id, mutual_count, followed_by, 1 AS tier FROM friends \
            UNION ALL SELECT id, mutual_count, followed_by, 2 FROM popular) \
          SELECT DISTINCT ON (p.id) {SUMMARY_COLUMNS}, p.mutual_count, p.followed_by, p.tier \
-         FROM pool p JOIN users u ON u.id = p.id AND u.status = 'active' \
+         FROM pool p JOIN users u ON u.id = p.id AND u.status = 'active' AND u.show_in_suggestions \
          WHERE p.id IS DISTINCT FROM $1 AND NOT EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = p.id) \
            AND NOT is_blocked($1, p.id) \
          ORDER BY p.id, p.tier"

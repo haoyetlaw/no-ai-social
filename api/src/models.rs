@@ -24,6 +24,12 @@ pub struct Me {
     pub tag_policy: String,
     pub hide_like_counts: bool,
     pub notify_off: Vec<String>,
+    pub notify_push_off: Vec<String>,
+    pub notify_email_off: Vec<String>,
+    pub email_digest: String,
+    pub notify_paused_until: Option<DateTime<Utc>>,
+    pub mention_policy: String,
+    pub show_in_suggestions: bool,
     pub gender: String,
     pub email_verified: bool,
 }
@@ -31,6 +37,7 @@ pub struct Me {
 pub const ME_COLUMNS: &str = "id, username::text AS username, display_name, bio, avatar_url, email::text AS email, phone, \
      is_private, role, (password_hash IS NOT NULL) AS has_password, (google_sub IS NOT NULL) AS google_linked, created_at, \
      website, pronouns, dm_policy, comment_policy, tag_policy, hide_like_counts, notify_off, gender, \
+     notify_push_off, notify_email_off, email_digest, notify_paused_until, mention_policy, show_in_suggestions, \
      (email_verified_at IS NOT NULL) AS email_verified";
 
 /// A short user card for lists (followers, search results, requests).

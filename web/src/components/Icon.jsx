@@ -14,7 +14,7 @@ import {
   ArrowsIn, ArrowsOut, CameraRotate, Fingerprint, LockKey, LockOpen, MicrophoneSlash, Phone, PhoneIncoming, PhoneOutgoing,
   PhoneSlash, PhoneX, VideoCamera, VideoCameraSlash,
 } from "@phosphor-icons/react";
-import { BookOpen, CaretDown, Clock, Lifebuoy, Note, Question, ThumbsDown, ThumbsUp, Ticket, Tray } from "@phosphor-icons/react";
+import { BookOpen, CaretDown, Clock, Devices, Lifebuoy, Note, Question, ThumbsDown, ThumbsUp, Ticket, Tray } from "@phosphor-icons/react";
 
 // name -> [component, always filled?]
 const MAP = {
@@ -42,6 +42,8 @@ const MAP = {
   // help and support
   support: [Lifebuoy], help: [Question], ticket: [Ticket], inbox: [Tray], note: [Note], chevronDown: [CaretDown],
   book: [BookOpen], thumbUp: [ThumbsUp], thumbDown: [ThumbsDown], clock: [Clock],
+  // settings
+  devices: [Devices],
 };
 
 /**

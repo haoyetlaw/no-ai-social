@@ -110,6 +110,7 @@ async fn main() -> anyhow::Result<()> {
     push::init();
     hub::spawn_listener(state.clone());
     spawn_housekeeping(state.clone());
+    routes::notifications::spawn_digest(state.clone());
 
     // Prometheus metrics on a separate port that is not exposed to the internet.
     let metrics_addr = std::env::var("METRICS_ADDR").unwrap_or_else(|_| "0.0.0.0:9100".into());
