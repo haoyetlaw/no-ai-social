@@ -67,6 +67,8 @@ services:
   api:
     <<: *restart
     build: ./api
+    volumes:
+      - ./secrets:/run/secrets:ro
     environment:
       DATABASE_URL: postgres://social:${POSTGRES_PASSWORD:-social}@db:5432/social
       REDIS_URL: redis://redis:6379
@@ -81,6 +83,8 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-Human <no-reply@localhost>}
       GIPHY_API_KEY: ${GIPHY_API_KEY:-}
+      # Push notifications for the Android app: drop Firebase's service account file in secrets/.
+      FCM_SERVICE_ACCOUNT_FILE: /run/secrets/firebase-service-account.json
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
       DEV_MODE: ${DEV_MODE:-true}
       LOG_FORMAT: ${LOG_FORMAT:-text}

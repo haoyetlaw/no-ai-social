@@ -93,6 +93,8 @@ the links on screen instead.
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD` | api | empty, 587, starttls | Sending email (see above) |
 | `MAIL_FROM` | api | `Human <no-reply@localhost>` | Sender of every email |
 | `GIPHY_API_KEY` | api | empty | GIF search |
+| `FCM_SERVICE_ACCOUNT_FILE` | api | `/run/secrets/firebase-service-account.json` (the `secrets/` folder) | Firebase service account for Android push notifications; see [Android](ANDROID.md#turn-on-push-notifications) |
+| `FCM_SERVICE_ACCOUNT` | api | empty | The same service account as JSON text, instead of a file |
 | `CORS_ORIGINS` | api | empty | Only needed if the web app is served from a different domain |
 | `LOG_FORMAT` | api | `text` | `json` for structured logs |
 | `METRICS_ADDR` | api | `0.0.0.0:9100` | Prometheus metrics |

@@ -865,6 +865,7 @@ pub async fn deliver(
         &json!({ "type": "message", "conversation_id": conv, "message": view }),
     )
     .await;
+    crate::push::message(s, conv, sender);
     Ok(view)
 }
 

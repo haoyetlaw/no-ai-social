@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { DialogHost } from "./components/Dialogs";
+import NativeBridge from "./components/NativeBridge";
 import { AuthProvider } from "./lib/auth";
 import "@fontsource/ibm-plex-sans-arabic/400.css";
 import "@fontsource/ibm-plex-sans-arabic/500.css";
@@ -25,6 +26,7 @@ createRoot(document.getElementById("root")).render(
       <AuthProvider>
         <App />
         <DialogHost />
+        <NativeBridge />
       </AuthProvider>
     </BrowserRouter>
   </StrictMode>

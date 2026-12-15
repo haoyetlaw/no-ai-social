@@ -325,3 +325,14 @@ Profiles return `met_count` and `met_by_me`.
   original's). `height` is the "p" size, the video's short side. Empty for everything else.
 - Videos are kept at up to 1080p on their short side.
 
+## Push notifications (Android app)
+
+Sent through Firebase Cloud Messaging when the server has a service account (see [Android](ANDROID.md#turn-on-push-notifications)). Every saved notification and every chat message (except in chats the person muted) is pushed to the person's phones. Message pushes say who wrote, never what.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/push/status` | `{enabled}`: whether this server can send pushes. No login needed. |
+| POST | `/push/devices` | `{token, platform}` (`android`, `ios` or `web`; default `android`). Ties the phone's Firebase token to the current session; signing that session out stops its pushes. Calling again refreshes it. |
+| DELETE | `/push/devices/{token}` | Forgets a phone. |
+
+Each push carries `data.url`, the in-app path to open (`/p/{id}`, `/{username}`, `/messages/{id}` or `/activity`).

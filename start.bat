@@ -48,6 +48,7 @@ if errorlevel 1 (
 )
 echo.
 echo  Human is running at http://localhost:8080
+echo  Using the Android app? Double-click phone.bat for the address to type in it.
 start "" http://localhost:8080
 timeout /t 4 >nul
 exit /b 0

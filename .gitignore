@@ -3,3 +3,5 @@ dist/
 target/
 __pycache__/
 .env
+secrets/*
+!secrets/README.md
