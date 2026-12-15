@@ -331,3 +331,25 @@ Profiles return `met_count` and `met_by_me`.
   original's). `height` is the "p" size, the video's short side. Empty for everything else.
 - Videos are kept at up to 1080p on their short side.
 
+
+## Support tickets
+
+Members write to the team; replies arrive as `support_reply` and `support_status` notifications (with a `ticket` object) and as live `{ "type": "support", "ticket": id }` events.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET, POST | `/support/tickets` | Your tickets; open one with `subject`, `category` (`account`, `login`, `bug`, `safety`, `content`, `appeal`, `feedback`, `other`), `body`, optional `media_id` (a photo) and `context`. |
+| GET | `/support/tickets/{id}` | The ticket and its messages (internal notes are never included). |
+| POST | `/support/tickets/{id}/messages` | Reply (`body`, optional `media_id`). Reopens a solved ticket. Closed tickets refuse replies. |
+| POST | `/support/tickets/{id}/resolve` | "It's solved". |
+| POST | `/support/tickets/{id}/feedback` | `{ "helpful": bool }` once solved. |
+| POST | `/support/guest` | No sign-in: `email`, `name`, `subject`, `category`, `body`. Emails a private link (`dev_link` in test mode). |
+| GET, POST | `/support/guest/{id}?key=` / `/support/guest/{id}/messages?key=` | Read and reply through the private link. Each email from the team carries a new link and the older ones stop working. |
+
+Admins: `GET /admin/support?status=active|open|pending|resolved|closed|all&q=&assignee=me|none&priority=&category=`, `GET /admin/support/stats`, `GET, PATCH /admin/support/{id}` (`status`, `priority`, `category`, `assignee`), `POST /admin/support/{id}/messages` (`body`, `internal`, `status` to leave it in, default `pending`), and saved replies at `GET, POST /admin/support/replies` and `DELETE /admin/support/replies/{id}` (`{name}` is filled in with the person's name). Resolved tickets close themselves after 14 days.
+
+## Help hub
+
+Public, no sign-in: `GET /help` (sections, articles, FAQs), `GET /help/search?q=` (full text plus typo-tolerant titles; `log=true` records the search for the team), `GET /help/articles/{slug}`, `POST /help/articles/{slug}/feedback` with `{ "helpful": bool }`.
+
+Admins: `GET, POST /admin/help`, `PATCH, DELETE /admin/help/{id}` and `GET /admin/help/insights` (top searches and searches that found nothing, last 30 days). Article bodies are plain text with `## ` headings, `- ` bullets, `**bold**` and `[links](/path)`.
