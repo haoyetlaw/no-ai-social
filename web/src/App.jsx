@@ -16,6 +16,7 @@ import Settings from "./pages/Settings";
 import TagPage from "./pages/TagPage";
 import Prompt from "./pages/Prompt";
 import { ResetPasswordPage, VerifyEmailPage } from "./pages/EmailPages";
+import { FEATURES } from "./lib/features";
 import { rememberReturnPath, takeReturnPath } from "./lib/join";
 import { SplashSkeleton } from "./components/Skeleton";
 
@@ -65,8 +66,8 @@ export default function App() {
         <Route path="messages/:id" element={<Messages />} />
         <Route path="p/:id" element={<PostPage />} />
         <Route path="tags/:tag" element={<TagPage />} />
-        <Route path="prompt" element={<Prompt />} />
-        <Route path="prompt/:day" element={<Prompt />} />
+        <Route path="prompt" element={FEATURES.dailyPrompt ? <Prompt /> : <Navigate to="/" replace />} />
+        <Route path="prompt/:day" element={FEATURES.dailyPrompt ? <Prompt /> : <Navigate to="/" replace />} />
         <Route path="settings" element={<Settings />} />
         <Route path="admin" element={user.role === "admin" ? <Admin /> : <Navigate to="/" replace />} />
         <Route path=":username" element={<Profile />} />

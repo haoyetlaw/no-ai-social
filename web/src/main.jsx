@@ -20,6 +20,7 @@ import "./explore.css";
 import "./account.css";
 import "./palette.css";
 import "./guest.css";
+import "./actions.css";
 import "./design.css";
 
 createRoot(document.getElementById("root")).render(
