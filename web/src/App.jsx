@@ -3,22 +3,24 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./lib/auth";
 import { lazyPage } from "./lib/lazyPage";
 import Layout from "./components/Layout";
-const Admin = lazyPage(() => import("./pages/Admin"));
 import AuthPage from "./pages/AuthPage";
 import Explore from "./pages/Explore";
 import Home from "./pages/Home";
+import Search from "./pages/Search";
+import { ResetPasswordPage, VerifyEmailPage } from "./pages/EmailPages";
+import { FEATURES } from "./lib/features";
+import { rememberReturnPath, takeReturnPath } from "./lib/join";
+
+// Opened less often: their code loads on first visit.
+const Admin = lazyPage(() => import("./pages/Admin"));
 const Activity = lazyPage(() => import("./pages/Activity"));
 const Messages = lazyPage(() => import("./pages/Messages"));
 const PostPage = lazyPage(() => import("./pages/PostPage"));
 const Profile = lazyPage(() => import("./pages/Profile"));
 const Reels = lazyPage(() => import("./pages/Reels"));
-import Search from "./pages/Search";
 const Settings = lazyPage(() => import("./pages/Settings"));
 const TagPage = lazyPage(() => import("./pages/TagPage"));
 const Prompt = lazyPage(() => import("./pages/Prompt"));
-import { ResetPasswordPage, VerifyEmailPage } from "./pages/EmailPages";
-import { FEATURES } from "./lib/features";
-import { rememberReturnPath, takeReturnPath } from "./lib/join";
 
 export default function App() {
   const { user, loading } = useAuth();
