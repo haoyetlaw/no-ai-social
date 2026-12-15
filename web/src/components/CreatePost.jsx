@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
-import { barValue, checkFile, describe, kindOf, retryable, upload } from "../lib/upload";
+import { barValue, checkFile, describe, editVideo, kindOf, retryable, setCover, upload, videoDuration } from "../lib/upload";
 import { useAuth } from "../lib/auth";
 import { useDebounced } from "../lib/hooks";
 import { duration } from "../lib/format";
@@ -12,6 +12,9 @@ import Icon from "./Icon";
 import { ask } from "./Dialogs";
 import { CooldownPicker, CreditsEditor } from "./Credits";
 import { AltEditor, PollEditor, pollReady, QuoteEmbed, TypingMeter, useWritingLog } from "./HumanSignals";
+import PhotoEditor from "./PhotoEditor";
+import { isBlank } from "../lib/photoEdit";
+import VideoEditor, { reshapes } from "./VideoEditor";
 
 const MAX_STEPS = 8;
 const MAX_WORDS = 2200;
@@ -23,6 +26,8 @@ const MODES = [
   { key: "text", label: "Words", icon: "comment", hint: "Just what you have to say" },
   { key: "story", label: "Story", icon: "plus", hint: "Gone after 24 hours" },
 ];
+
+const SHORT_MS = 180000;
 
 const accepts = { photo: "image/*,video/*", video: "video/*", reel: "video/*", story: "image/*,video/*" };
 const maxFiles = { photo: 10, video: 1, reel: 1, story: 1 };
@@ -98,6 +103,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const [dragging, setDragging] = useState(false);
   const [poll, setPoll] = useState(null);
   const [alt, setAlt] = useState([]);
+  const [editing, setEditing] = useState(null); // {key, tab}: the photo or video open in an editor
   const writing = useWritingLog();
   const input = useRef(null);
   const stepInput = useRef(null);
@@ -118,14 +124,14 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   }, [onClose]);
 
   useEffect(() => {
-    const onKey = (e) => e.key === "Escape" && !camera && !asking.current && requestClose();
+    const onKey = (e) => e.key === "Escape" && !camera && !editing && !asking.current && requestClose();
     window.addEventListener("keydown", onKey);
     document.body.classList.add("no-scroll");
     return () => {
       window.removeEventListener("keydown", onKey);
       document.body.classList.remove("no-scroll");
     };
-  }, [requestClose, camera]);
+  }, [requestClose, camera, editing]);
 
   const switchMode = (k) => {
     if (k === type) return;
@@ -137,6 +143,9 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     setError("");
   };
 
+  // An entry: {key, name, file, preview, isVideo, u (upload state), origin (the upload as sent),
+  // media (ready to post: the upload, or its edited version), error, live,
+  // source and pedit (a photo's unedited file and its edit), vedit (a video's trim, crop and cover)}.
   const entryFor = (f, extra = {}) => ({
     key: `${f.name}-${f.size}-${Math.random()}`,
     name: f.name,
@@ -155,21 +164,75 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     const live = uploads.current;
     return () => live.forEach((c) => c.abort());
   }, []);
-  const runUpload = (setList, entry, capture) => {
-    const patch = (p) => setList((old) => old.map((x) => (x.key === entry.key ? { ...x, ...p } : x)));
+  // Video edits saved before their upload finished: applied as soon as it does.
+  const videoEdits = useRef(new Map());
+  const patcher = (setList, key) => (p) => setList((old) => old.map((x) => (x.key === key ? { ...x, ...p } : x)));
+  /** Makes an uploaded video into what the editor asked for: trimmed and cropped, then its cover. */
+  const finishVideo = async (setList, key, origin, ed, signal) => {
+    const patch = patcher(setList, key);
+    let m = origin;
+    if (reshapes(ed)) {
+      m = await editVideo(origin.id, { start_ms: ed.start, end_ms: ed.end ?? undefined, crop: ed.crop ?? undefined }, { signal, onUpdate: (u) => patch({ u }) });
+    }
+    if (ed.cover?.blob) {
+      patch({ u: { phase: "cover" } });
+      m = await setCover(m.id, ed.cover.blob, { signal });
+    }
+    patch({ media: m, u: null });
+  };
+  const track = (setList, key, work) => {
+    const patch = patcher(setList, key);
+    uploads.current.get(key)?.abort();
     const ctrl = new AbortController();
-    uploads.current.set(entry.key, ctrl);
-    patch({ error: "", u: { phase: "preparing", progress: 0 } });
-    upload(entry.file, { capture, signal: ctrl.signal, onUpdate: (u) => patch({ u }) })
-      .then((media) => patch({ media, u: null }))
+    uploads.current.set(key, ctrl);
+    work(ctrl.signal, patch)
       .catch((err) => err.name !== "AbortError" && patch({ error: err.message, canRetry: retryable(err), u: null }))
-      .finally(() => uploads.current.delete(entry.key));
+      .finally(() => uploads.current.get(key) === ctrl && uploads.current.delete(key));
+  };
+  const runUpload = (setList, entry, capture) =>
+    track(setList, entry.key, async (signal, patch) => {
+      patch({ error: "", media: null, origin: null, u: { phase: "preparing", progress: 0 } });
+      const media = await upload(entry.file, { capture, signal, onUpdate: (u) => patch({ u }) });
+      patch({ origin: media });
+      const ed = videoEdits.current.get(entry.key);
+      if (ed && media.media_type === "video") return finishVideo(setList, entry.key, media, ed, signal);
+      patch({ media, u: null });
+    });
+  /** Applies (or undoes) a video's edits once its upload is there. */
+  const applyVideoEdit = (entry, ed) => {
+    setEditing(null);
+    const blank = !reshapes(ed) && !ed.cover?.blob;
+    if (blank) videoEdits.current.delete(entry.key);
+    else videoEdits.current.set(entry.key, ed);
+    const patch = patcher(setFiles, entry.key);
+    patch({ vedit: blank ? null : ed });
+    if (!entry.origin) return; // still uploading: it picks the edit up when it's done
+    if (blank) {
+      uploads.current.get(entry.key)?.abort();
+      return patch({ media: entry.origin, u: null, error: "" });
+    }
+    track(setFiles, entry.key, (signal) => {
+      patch({ media: null, error: "", u: { phase: "editing", progress: 0 } });
+      return finishVideo(setFiles, entry.key, entry.origin, ed, signal);
+    });
+  };
+  /** A photo came back from the editor: send the edited version instead. */
+  const applyPhotoEdit = (entry, file, pedit) => {
+    setEditing(null);
+    if (file === entry.file) return;
+    const next = { ...entry, source: entry.source || entry.file, file, pedit: isBlank(pedit) ? null : pedit, preview: URL.createObjectURL(file) };
+    setFiles((old) => old.map((x) => (x.key === entry.key ? next : x)));
+    runUpload(setFiles, next);
   };
   const startUpload = (setList, entry, capture) => {
     setList((old) => [...old, entry]);
     runUpload(setList, entry, capture);
   };
-  const retry = (entry, setList = setFiles) => runUpload(setList, entry);
+  const retry = (entry, setList = setFiles) => {
+    const ed = videoEdits.current.get(entry.key);
+    if (entry.origin && ed) return applyVideoEdit(entry, ed);
+    runUpload(setList, entry);
+  };
   const add = async (list) => {
     const room = (maxFiles[type] || 1) - files.length;
     const videoOnly = type === "video" || type === "reel";
@@ -180,8 +243,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       picked.map((f) =>
         checkFile(f, {
           kinds: videoOnly ? ["video"] : ["image", "video"],
-          maxVideoMs: type === "reel" ? 180000 : undefined,
-          tooLongHint: type === "reel" ? "Post it as a Video instead." : "",
+          // A short picked too long opens the editor to trim it.
         })
       )
     );
@@ -189,7 +251,12 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     setError(checks.find(Boolean) || "");
     if (!chosen.length) return;
     if (type === "video" && !title) setTitle(chosen[0].name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").slice(0, 100));
-    chosen.forEach((f) => startUpload(setFiles, entryFor(f)));
+    const entries = chosen.map((f) => entryFor(f));
+    entries.forEach((e) => startUpload(setFiles, e));
+    if (type === "reel" && entries[0]) {
+      const ms = await videoDuration(entries[0].file);
+      if (ms > SHORT_MS + 999) setEditing({ key: entries[0].key, tab: "trim", why: "long" });
+    }
   };
   const shot = (file, ticket) => {
     setCamera(false);
@@ -219,6 +286,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const cancel = (key) => uploads.current.get(key)?.abort();
   const removeFile = (key) => {
     cancel(key);
+    videoEdits.current.delete(key);
     setAlt(alt.filter((_, k) => files[k]?.key !== key));
     setFiles(files.filter((x) => x.key !== key));
     setActive(0);
@@ -246,7 +314,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     !(prompt && type === "text" && !writing.stats(caption).live) &&
     (type === "text" ? caption.trim().length > 0 && caption.length <= MAX_WORDS : files.length > 0) &&
     !(type === "video" && !title.trim()) &&
-    !(type === "reel" && files[0]?.media?.duration_ms > 180000);
+    !(type === "reel" && files[0]?.media?.duration_ms > SHORT_MS);
 
   const share = async (draft = false) => {
     setBusy(true);
@@ -293,6 +361,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   };
 
   const mode = MODES.find((m) => m.key === type);
+  const editEntry = editing && files.find((f) => f.key === editing.key);
 
   // ---------- shared detail sections ----------
   const extras = (
@@ -390,11 +459,20 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       )}
     </>
   );
+  // An edited video plays as edited once it's ready; until then, the file as picked.
+  const curSrc = cur && (cur.isVideo && cur.vedit && cur.media ? cur.media.url : cur.preview);
+  const openEditor = (entry, tab) => setEditing({ key: entry.key, tab: tab || (entry.isVideo ? "trim" : "crop") });
+  const edited = (f) => !!(f.pedit || f.vedit);
   const preview = cur && (
     <div className={`cr-preview ${type}`}>
       <div className="cr-stage">
-        {cur.isVideo ? <video key={cur.key} src={cur.preview} controls={type === "video"} autoPlay={type !== "video"} muted loop={type !== "video"} playsInline /> : <img src={cur.preview} alt="" />}
+        {cur.isVideo ? <video key={`${cur.key}-${curSrc}`} src={curSrc} controls={type === "video"} autoPlay={type !== "video"} muted loop={type !== "video"} playsInline /> : <img src={curSrc} alt="" />}
         {cur.live && cur.media && <div className="tile-live"><Icon name="seal" size={12} /> Live</div>}
+        {!cur.live && !(cur.error && !cur.origin) && (
+          <button className={edited(cur) ? "cr-edit on" : "cr-edit"} onClick={() => openEditor(cur)} title={cur.isVideo ? "Trim, crop and choose a cover" : "Crop, filters and light"}>
+            <Icon name="adjust" size={16} /> {edited(cur) ? "Edited" : "Edit"}
+          </button>
+        )}
         {type !== "video" && status}
         {files.length > 1 && (
           <>
@@ -409,6 +487,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
             <div key={f.key} className={i === active ? "cr-thumb on" : "cr-thumb"} onClick={() => setActive(i)}>
               {f.isVideo ? <video src={f.preview} muted /> : <img src={f.preview} alt="" />}
               {f.error && <span className="cr-thumb-err">!</span>}
+              {edited(f) && !f.error && <span className="cr-thumb-edited" title="Edited"><Icon name="adjust" size={10} stroke={2.4} /></span>}
               {!f.media && !f.error && <span className="cr-thumb-bar"><span style={{ width: `${Math.round(barValue(f.u) * 100)}%` }} /></span>}
               <div className="cr-thumb-tools">
                 <button onClick={(e) => { e.stopPropagation(); move(i, -1); }} aria-label="Move left">‹</button>
@@ -427,6 +506,23 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       )}
       {type === "video" && <div className="cr-status-below">{status}</div>}
       {type !== "photo" && <button className="btn link small" onClick={() => removeFile(cur.key)}>Choose a different file</button>}
+    </div>
+  );
+
+  // The cover of a long video or short: automatic, a frame, or a picture of the person's own.
+  const coverSrc = cur && (cur.vedit?.cover?.blob ? cur.vedit.cover.url : cur.media?.thumb_url || cur.origin?.thumb_url);
+  const coverRow = cur?.isVideo && (type === "video" || type === "reel") && (
+    <div className="cr-cover">
+      <div className={type === "reel" ? "cr-cover-pic tall" : "cr-cover-pic"}>
+        {coverSrc ? <img src={coverSrc} alt="Cover" /> : <Icon name="image" size={18} />}
+      </div>
+      <div className="grow">
+        <b className="small">Cover</b>
+        <div className="muted tiny">
+          {cur.vedit?.cover?.mode === "frame" ? "A frame you picked" : cur.vedit?.cover?.mode === "image" ? "Your own picture" : coverSrc ? "Picked automatically" : "Made when the upload finishes"}
+        </div>
+      </div>
+      <button className="btn small" onClick={() => openEditor(cur, "cover")}>Change</button>
     </div>
   );
 
@@ -488,6 +584,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
         </div>
         <div className="cr-studio-side">
           {preview}
+          {coverRow}
           <div className="cr-facts">
             <div><span className="muted tiny">Filename</span><div className="small">{files[0].name}</div></div>
             {m && <div><span className="muted tiny">Length</span><div className="small">{duration(m.duration_ms)}{m.width ? ` · ${m.width}×${m.height}` : ""}</div></div>}
@@ -511,7 +608,12 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
             maxLength={type === "story" ? 200 : 2200}
           />
           <div className="muted tiny right">{caption.length}/{type === "story" ? 200 : 2200}</div>
-          {type === "reel" && files[0]?.media?.duration_ms > 180000 && <p className="error small">Shorts are up to 3 minutes. Switch to Video to post this.</p>}
+          {type === "reel" && files[0]?.media?.duration_ms > SHORT_MS && (
+            <p className="error small">
+              Shorts are up to 3 minutes. <button className="btn link small" onClick={() => openEditor(files[0], "trim")}>Trim it</button> or switch to Video to post this.
+            </p>
+          )}
+          {coverRow}
           {extras}
         </div>
       </div>
@@ -556,6 +658,26 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
           </div>
         </div>
         <input ref={input} type="file" accept={accepts[type]} multiple={(maxFiles[type] || 1) > 1} hidden onChange={(e) => add(e.target.files)} />
+        {editEntry && (editEntry.isVideo ? (
+          <VideoEditor
+            key={editEntry.key}
+            src={editEntry.preview}
+            fallback={editEntry.origin?.url}
+            initial={editEntry.vedit}
+            maxMs={type === "video" ? null : SHORT_MS - 300}
+            startTab={editing.tab}
+            onCancel={() => setEditing(null)}
+            onSave={(ed) => applyVideoEdit(editEntry, ed)}
+          />
+        ) : (
+          <PhotoEditor
+            key={editEntry.key}
+            file={editEntry.source || editEntry.file}
+            initial={editEntry.pedit}
+            onCancel={() => setEditing(null)}
+            onSave={(file, pedit) => applyPhotoEdit(editEntry, file, pedit)}
+          />
+        ))}
       </div>
       {camera && <Camera onShot={shot} onClose={() => setCamera(false)} />}
     </div>,

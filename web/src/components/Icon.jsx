@@ -9,6 +9,7 @@ import {
   Repeat, SealCheck, ShieldCheck, ShieldWarning, Shuffle, SignOut, Smiley, Sparkle, SpeakerHigh, SpeakerSlash,
   SquaresFour, Sticker, Sun, Trash, TrendUp, UserSquare, Users, Warning, X,
 } from "@phosphor-icons/react";
+import { CircleHalf, Crop, FlipHorizontal, ImageSquare, Scissors, SlidersHorizontal } from "@phosphor-icons/react";
 
 // name -> [component, always filled?]
 const MAP = {
@@ -26,6 +27,9 @@ const MAP = {
   trending: [TrendUp], pen: [PenNib], hammer: [Hammer], music: [MusicNote], food: [ForkKnife], mountain: [Mountains],
   palette: [Palette], shuffle: [Shuffle], mail: [Envelope], alert: [Warning], key: [Key], shieldAlert: [ShieldWarning],
   up: [ArrowUpRight], downRight: [ArrowDownRight], refresh: [ArrowsClockwise], ok: [CheckCircle],
+  // the photo and video editors
+  crop: [Crop], rotate: [ArrowCounterClockwise], flip: [FlipHorizontal], adjust: [SlidersHorizontal], trim: [Scissors],
+  coverImage: [ImageSquare], filters: [CircleHalf],
 };
 
 /**

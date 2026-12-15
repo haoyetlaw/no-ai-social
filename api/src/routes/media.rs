@@ -38,7 +38,15 @@ pub fn router() -> Router<AppState> {
             post(upload_media).layer(DefaultBodyLimit::max(MAX_MEDIA_BYTES)),
         )
         .route("/media/{id}", get(media_status))
+        .route("/media/{id}/edit", post(edit_video))
+        .route(
+            "/media/{id}/cover",
+            post(set_cover).layer(DefaultBodyLimit::max(MAX_COVER_BYTES + 64 * 1024)),
+        )
 }
+
+/// A video's own cover picture (a frame the person picked, or a photo).
+const MAX_COVER_BYTES: usize = 8 * 1024 * 1024;
 
 /// An upload and where it is in processing.
 #[derive(Serialize)]
@@ -361,6 +369,175 @@ async fn upload_media(
     Ok(Json(view(row, progress)))
 }
 
+/// A crop, as shares (0 to 1) of the picture as it's shown.
+#[derive(Deserialize, Serialize, Clone, Copy)]
+struct Crop {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+#[derive(Deserialize)]
+struct EditBody {
+    /// Where the kept part starts and ends, in ms of the uploaded video. No end means the end.
+    #[serde(default)]
+    start_ms: i64,
+    end_ms: Option<i64>,
+    crop: Option<Crop>,
+}
+
+/// Checks an edit before the worker is asked. Returns a message for the person if it's wrong.
+fn check_edit(e: &EditBody, duration_ms: Option<i32>) -> Result<(), &'static str> {
+    let end = e.end_ms.or(duration_ms.map(i64::from)).unwrap_or(i64::MAX);
+    if e.start_ms < 0 || end - e.start_ms < 500 {
+        return Err("Keep at least half a second of the video");
+    }
+    if let Some(c) = e.crop {
+        let fits = [c.x, c.y, c.w, c.h].iter().all(|v| v.is_finite())
+            && c.x >= 0.0
+            && c.y >= 0.0
+            && (0.05..=1.0).contains(&c.w)
+            && (0.05..=1.0).contains(&c.h)
+            && c.x + c.w <= 1.001
+            && c.y + c.h <= 1.001;
+        if !fits {
+            return Err("That crop doesn't fit the video");
+        }
+    }
+    Ok(())
+}
+
+/// Trims and crops one of your uploaded videos. The answer is a new upload, converting in the
+/// background like any video; the original stays as it was, so the editor can start over from it.
+async fn edit_video(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Query(q): Query<UploadQuery>,
+    Json(body): Json<EditBody>,
+) -> AppResult<Json<UploadView>> {
+    ratelimit::check(&s, &format!("upload:{}", user.id), 200, 3600).await?;
+    let source = load(&s, user.id, id).await?;
+    if source.media.media_type != "video" {
+        return Err(AppError::BadRequest("Only videos can be trimmed".into()));
+    }
+    if source.status != "ready" {
+        return Err(AppError::BadRequest(
+            "The video is still processing. Try again when it's ready".into(),
+        ));
+    }
+    check_edit(&body, source.media.duration_ms).map_err(|m| AppError::BadRequest(m.into()))?;
+    let res = s
+        .http
+        .post(format!("{}/media/edit", s.config.worker_url))
+        .json(&serde_json::json!({
+            "url": source.media.url,
+            "start_ms": body.start_ms,
+            "end_ms": body.end_ms,
+            "crop": body.crop,
+        }))
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await?;
+    let ok = res.status().is_success();
+    let answer = res.json::<Value>().await.ok();
+    if !ok {
+        return Err(worker_error(answer, "We couldn't edit that video"));
+    }
+    let job = answer
+        .and_then(|v| v["job"].as_str().map(String::from))
+        .ok_or_else(|| AppError::Internal(anyhow::anyhow!("worker gave no job")))?;
+    let new_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO media (id, owner_id, media_type, url, status, job_id) \
+         VALUES ($1, $2, 'video', '', 'processing', $3)",
+    )
+    .bind(new_id)
+    .bind(user.id)
+    .bind(&job)
+    .execute(&s.db)
+    .await?;
+    let wait = q.wait.map_or(Duration::from_secs(3), |w| {
+        Duration::from_secs(w).min(WAIT_FOR_VIDEO)
+    });
+    let started = tokio::time::Instant::now();
+    let mut row = load(&s, user.id, new_id).await?;
+    let mut progress = 0.0;
+    while row.status == "processing" && started.elapsed() < wait {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        progress = refresh(&s, &mut row).await?;
+    }
+    if row.status == "failed" {
+        return Err(AppError::BadRequest(row.error));
+    }
+    Ok(Json(view(row, progress)))
+}
+
+/// Sets a video's cover: send a picture as `file` (a frame from the video, or a photo).
+async fn set_cover(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    mut form: Multipart,
+) -> AppResult<Json<UploadView>> {
+    ratelimit::check(&s, &format!("upload:{}", user.id), 200, 3600).await?;
+    let row = load(&s, user.id, id).await?;
+    if row.media.media_type != "video" || row.status != "ready" {
+        return Err(AppError::BadRequest(
+            "Covers can be set on a video once it's ready".into(),
+        ));
+    }
+    let mut file: Option<(Bytes, String, String)> = None;
+    while let Some(field) = form
+        .next_field()
+        .await
+        .map_err(|e| AppError::BadRequest(e.to_string()))?
+    {
+        if field.name() == Some("file") {
+            let name = field.file_name().unwrap_or("cover.jpg").to_string();
+            let mime = field.content_type().unwrap_or("image/jpeg").to_string();
+            let bytes = field
+                .bytes()
+                .await
+                .map_err(|e| AppError::BadRequest(e.to_string()))?;
+            if bytes.len() > MAX_COVER_BYTES {
+                return Err(AppError::BadRequest("Covers can be at most 8 MB".into()));
+            }
+            file = Some((bytes, name, mime));
+        }
+    }
+    let (bytes, name, mime) =
+        file.ok_or_else(|| AppError::BadRequest("Choose a picture for the cover".into()))?;
+    if !mime.starts_with("image/") {
+        return Err(AppError::BadRequest("A cover must be a picture".into()));
+    }
+    let part = reqwest::multipart::Part::bytes(bytes.to_vec())
+        .file_name(name)
+        .mime_str(&mime)?;
+    let res = s
+        .http
+        .post(format!("{}/images/cover", s.config.worker_url))
+        .multipart(reqwest::multipart::Form::new().part("file", part))
+        .send()
+        .await?;
+    let ok = res.status().is_success();
+    let answer = res.json::<Value>().await.ok();
+    if !ok {
+        return Err(worker_error(answer, "We couldn't use that picture"));
+    }
+    let url = answer
+        .and_then(|v| v["url"].as_str().map(String::from))
+        .ok_or_else(|| AppError::Internal(anyhow::anyhow!("worker gave no url")))?;
+    sqlx::query("UPDATE media SET thumb_url = $3 WHERE id = $1 AND owner_id = $2")
+        .bind(id)
+        .bind(user.id)
+        .bind(&url)
+        .execute(&s.db)
+        .await?;
+    Ok(Json(view(load(&s, user.id, id).await?, 1.0)))
+}
+
 /// Where an upload is: the app asks this while a video converts.
 async fn media_status(
     State(s): State<AppState>,
@@ -405,4 +582,29 @@ pub async fn owned_media(s: &AppState, owner: Uuid, ids: &[Uuid]) -> AppResult<V
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn edit(start_ms: i64, end_ms: Option<i64>, crop: Option<(f64, f64, f64, f64)>) -> EditBody {
+        EditBody {
+            start_ms,
+            end_ms,
+            crop: crop.map(|(x, y, w, h)| Crop { x, y, w, h }),
+        }
+    }
+
+    #[test]
+    fn edits_are_checked() {
+        assert!(check_edit(&edit(0, Some(2000), None), Some(5000)).is_ok());
+        assert!(check_edit(&edit(4800, None, None), Some(5000)).is_err());
+        assert!(check_edit(&edit(1000, Some(1200), None), Some(5000)).is_err());
+        assert!(check_edit(&edit(-1, None, None), Some(5000)).is_err());
+        assert!(check_edit(&edit(0, None, Some((0.5, 0.0, 0.28, 1.0))), Some(5000)).is_ok());
+        assert!(check_edit(&edit(0, None, Some((0.5, 0.0, 0.6, 1.0))), Some(5000)).is_err());
+        assert!(check_edit(&edit(0, None, Some((0.0, 0.0, 0.01, 1.0))), None).is_err());
+        assert!(check_edit(&edit(0, None, Some((f64::NAN, 0.0, 0.5, 1.0))), None).is_err());
+    }
 }
