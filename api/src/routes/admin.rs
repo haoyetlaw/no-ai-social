@@ -141,14 +141,22 @@ async fn stats(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Value
     let ad_impressions = q("SELECT COALESCE(sum(impressions), 0)::bigint FROM ads").await?;
     let ad_clicks = q("SELECT COALESCE(sum(clicks), 0)::bigint FROM ads").await?;
     let signups: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT to_char(d, 'YYYY-MM-DD'), (SELECT count(*) FROM users WHERE created_at::date = d::date) \
-         FROM generate_series(current_date - 13, current_date, interval '1 day') d ORDER BY d",
+        // One pass over the last two weeks (uses the created_at index), not one count per day.
+        "SELECT to_char(d, 'YYYY-MM-DD'), COALESCE(c.n, 0) \
+         FROM generate_series(current_date - 13, current_date, interval '1 day') d \
+         LEFT JOIN (SELECT created_at::date AS day, count(*) AS n FROM users \
+                    WHERE created_at >= current_date - 13 GROUP BY 1) c ON c.day = d::date \
+         ORDER BY d",
     )
     .fetch_all(&s.db)
     .await?;
     let posts_by_day: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT to_char(d, 'YYYY-MM-DD'), (SELECT count(*) FROM posts WHERE created_at::date = d::date) \
-         FROM generate_series(current_date - 13, current_date, interval '1 day') d ORDER BY d",
+        // One pass over the last two weeks (uses the created_at index), not one count per day.
+        "SELECT to_char(d, 'YYYY-MM-DD'), COALESCE(c.n, 0) \
+         FROM generate_series(current_date - 13, current_date, interval '1 day') d \
+         LEFT JOIN (SELECT created_at::date AS day, count(*) AS n FROM posts \
+                    WHERE created_at >= current_date - 13 GROUP BY 1) c ON c.day = d::date \
+         ORDER BY d",
     )
     .fetch_all(&s.db)
     .await?;

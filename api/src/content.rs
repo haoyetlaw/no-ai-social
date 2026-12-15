@@ -220,6 +220,20 @@ struct TagRow {
     user: UserSummary,
 }
 
+/// SQL condition: the viewer (`viewer`, a bind like `$1`, may be NULL for guests) may see
+/// posts by the user joined as `u`. Same rule as the `can_see` SQL function, but written as
+/// sub-queries Postgres runs once per query instead of a function call per row, which matters
+/// for list queries that look at thousands of posts.
+pub fn visible_author(viewer: &str) -> String {
+    format!(
+        "u.status = 'active' \
+         AND (NOT u.is_private OR u.id = {viewer} \
+              OR u.id IN (SELECT followee_id FROM follows WHERE follower_id = {viewer} AND status = 'accepted')) \
+         AND u.id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id = {viewer} \
+                          UNION ALL SELECT blocker_id FROM blocks WHERE blocked_id = {viewer})"
+    )
+}
+
 /// Loads posts by id, in the given order, dropping any the viewer may not see.
 pub async fn hydrate(s: &AppState, viewer: Option<Uuid>, ids: &[Uuid]) -> AppResult<Vec<PostView>> {
     hydrate_level(s, viewer, ids, true).await
@@ -267,31 +281,27 @@ async fn hydrate_level(
     .fetch_all(&s.db)
     .await?;
 
+    // What the viewer has done to each post, in one round trip instead of four.
     let (mut liked, mut saved, mut reposted, mut ai_flagged) = (vec![], vec![], vec![], vec![]);
     if let Some(v) = viewer {
-        let q = |table: &str| {
-            format!("SELECT post_id FROM {table} WHERE user_id = $1 AND post_id = ANY($2)")
-        };
-        liked = sqlx::query_scalar(&q("likes"))
-            .bind(v)
-            .bind(&found)
-            .fetch_all(&s.db)
-            .await?;
-        saved = sqlx::query_scalar(&q("saves"))
-            .bind(v)
-            .bind(&found)
-            .fetch_all(&s.db)
-            .await?;
-        reposted = sqlx::query_scalar(&q("reposts"))
-            .bind(v)
-            .bind(&found)
-            .fetch_all(&s.db)
-            .await?;
-        ai_flagged = sqlx::query_scalar(&q("ai_flags"))
-            .bind(v)
-            .bind(&found)
-            .fetch_all(&s.db)
-            .await?;
+        let marks: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT post_id, 'like' FROM likes WHERE user_id = $1 AND post_id = ANY($2) \
+             UNION ALL SELECT post_id, 'save' FROM saves WHERE user_id = $1 AND post_id = ANY($2) \
+             UNION ALL SELECT post_id, 'repost' FROM reposts WHERE user_id = $1 AND post_id = ANY($2) \
+             UNION ALL SELECT post_id, 'flag' FROM ai_flags WHERE user_id = $1 AND post_id = ANY($2)",
+        )
+        .bind(v)
+        .bind(&found)
+        .fetch_all(&s.db)
+        .await?;
+        for (id, mark) in marks {
+            match mark.as_str() {
+                "like" => liked.push(id),
+                "save" => saved.push(id),
+                "repost" => reposted.push(id),
+                _ => ai_flagged.push(id),
+            }
+        }
     }
 
     let process = sqlx::query_as::<_, ProcessRow>(

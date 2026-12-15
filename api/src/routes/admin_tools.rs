@@ -90,8 +90,12 @@ async fn overview(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Va
     .await?;
     let series = |sql: &'static str| sqlx::query_as::<_, (String, i64)>(sql).fetch_all(&s.db);
     let messages_by_day = series(
-        "SELECT to_char(d, 'YYYY-MM-DD'), (SELECT count(*) FROM messages WHERE created_at::date = d::date) \
-         FROM generate_series(current_date - 13, current_date, interval '1 day') d ORDER BY d",
+        // One pass over the last two weeks (uses the created_at index), not one count per day.
+        "SELECT to_char(d, 'YYYY-MM-DD'), COALESCE(c.n, 0) \
+         FROM generate_series(current_date - 13, current_date, interval '1 day') d \
+         LEFT JOIN (SELECT created_at::date AS day, count(*) AS n FROM messages \
+                    WHERE created_at >= current_date - 13 GROUP BY 1) c ON c.day = d::date \
+         ORDER BY d",
     )
     .await?;
     let active_by_day = series(
