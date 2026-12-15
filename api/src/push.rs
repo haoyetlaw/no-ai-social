@@ -284,6 +284,35 @@ pub fn message(s: &AppState, conversation: Uuid, sender: Uuid) {
     });
 }
 
+/// Rings a phone whose app is closed: "@name is calling you". Opens the chat when tapped.
+pub fn call(s: &AppState, conversation: Uuid, caller: Uuid, callee: Uuid, video: bool) {
+    if fcm().is_none() {
+        return;
+    }
+    let s = s.clone();
+    tokio::spawn(async move {
+        let Ok(Some(name)) =
+            sqlx::query_scalar::<_, String>("SELECT username::text FROM users WHERE id = $1")
+                .bind(caller)
+                .fetch_optional(&s.db)
+                .await
+        else {
+            return;
+        };
+        let body = if video { "Video call" } else { "Voice call" };
+        let url = format!("/messages/{conversation}");
+        send_to_users(
+            &s,
+            &[callee],
+            &format!("@{name} is calling you"),
+            body,
+            &url,
+            &format!("call-{conversation}"),
+        )
+        .await;
+    });
+}
+
 async fn send_to_users(
     s: &AppState,
     users: &[Uuid],

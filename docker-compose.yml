@@ -64,6 +64,24 @@ services:
       storage:
         condition: service_healthy
 
+  # STUN and TURN for voice and video calls. Unlike the other services, this one must be
+  # reachable from the internet: UDP/TCP 3478 and UDP 49160-49200. On a server, set
+  # TURN_EXTERNAL_IP to its public address and TURN_SECRET to a long random string.
+  turn:
+    <<: *restart
+    image: coturn/coturn:4.6
+    command:
+      - -c
+      - /etc/coturn/turnserver.conf
+      - --static-auth-secret=${TURN_SECRET:-dev-turn-secret-change-me}
+      - --external-ip=${TURN_EXTERNAL_IP:-127.0.0.1}
+    volumes:
+      - ./turn/turnserver.conf:/etc/coturn/turnserver.conf:ro
+    ports:
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+      - "49160-49200:49160-49200/udp"
+
   api:
     <<: *restart
     build: ./api
@@ -86,6 +104,9 @@ services:
       # Push notifications for the Android app: drop Firebase's service account file in secrets/.
       FCM_SERVICE_ACCOUNT_FILE: /run/secrets/firebase-service-account.json
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      TURN_SECRET: ${TURN_SECRET:-dev-turn-secret-change-me}
+      TURN_URLS: ${TURN_URLS:-}
+      STUN_URLS: ${STUN_URLS:-}
       DEV_MODE: ${DEV_MODE:-true}
       LOG_FORMAT: ${LOG_FORMAT:-text}
       RUST_LOG: ${RUST_LOG:-info}

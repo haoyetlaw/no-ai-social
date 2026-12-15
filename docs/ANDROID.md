@@ -4,7 +4,7 @@ The Android app is the Human web app in an Android shell (built with [Capacitor]
 It opens your own Human server, so everything you can do on the website you can do in the app,
 plus a few things only an app can do:
 
-- **Notifications on your phone** for likes, comments, follows, mentions and new messages, even
+- **Notifications on your phone** for likes, comments, follows, mentions, new messages and calls, even
   when the app is closed. Message notifications only say who wrote, never what they wrote.
 - **The phone's camera** for "Shot on Human" photos.
 - **Android's share sheet** to send a post to WhatsApp, Messages and other apps.

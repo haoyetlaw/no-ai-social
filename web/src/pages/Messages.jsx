@@ -18,14 +18,35 @@ import ReportModal from "../components/ReportModal";
 import Icon from "../components/Icon";
 import RichText from "../components/RichText";
 import { ask } from "../components/Dialogs";
+import { chatKeys, forgetAllKeys, forgetChatKeys, keysChanged, myDevice, openMessages, rememberSent, safetyNumber, seal, setVerified, verifiedNumber } from "../lib/e2ee";
+import { startCall, useCall } from "../lib/calls";
 
 const others = (c, me) => c.members.filter((m) => m.id !== me.id);
 const chatTitle = (c, me) => c.title || others(c, me).map((m) => m.username).join(", ") || "Just you";
 
+/** "Missed video call", "Voice call · 3:12" from a call log message. */
+export function callText(m, me) {
+  let c = {};
+  try {
+    c = JSON.parse(m.body);
+  } catch {
+    /* old or odd entry */
+  }
+  const what = c.kind === "video" ? "video call" : "voice call";
+  const mine = m.sender?.id === me.id;
+  if (c.status === "missed") return mine ? `No answer · ${what}` : `Missed ${what}`;
+  if (c.status === "declined") return mine ? `Declined ${what}` : `You declined a ${what}`;
+  const secs = c.seconds || 0;
+  const len = secs >= 3600 ? `${Math.floor(secs / 3600)}:${String(Math.floor((secs % 3600) / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}` : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  return `${what[0].toUpperCase()}${what.slice(1)} · ${len}`;
+}
+
 function preview(m, me) {
   if (!m) return "";
   if (m.deleted) return "Message unsent";
+  if (m.kind === "call") return callText(m, me);
   const who = m.sender?.id === me.id ? "You: " : "";
+  if (m.encrypted && m.e2ee !== "ok") return `${who}Encrypted message`;
   const text = { text: m.body, sticker: m.attachment_url ? "sent a sticker" : m.body, gif: "sent a GIF", image: "sent a photo", video: "sent a video", voice: "sent a voice message", post: "shared a post", system: m.body }[m.kind];
   return m.kind === "system" ? text : who + text;
 }
@@ -102,7 +123,16 @@ export default function Messages() {
   const [q, setQ] = useState("");
   const [typingIn, setTypingIn] = useState({});
 
-  const load = useCallback(() => api("/conversations").then(setConvs).catch(() => setConvs([])), []);
+  const load = useCallback(
+    () =>
+      api("/conversations")
+        .then(async (cs) => {
+          await openMessages(me, cs.map((c) => c.last_message).filter(Boolean)).catch(() => {});
+          setConvs(cs);
+        })
+        .catch(() => setConvs([])),
+    [me]
+  );
   useEffect(() => {
     load();
   }, [load]);
@@ -359,11 +389,12 @@ const QUICK_REACTIONS = ["❤️", "😂", "😮", "😢", "😡", "👍", "🔥
 
 function describe(m) {
   if (m.deleted) return "Message unsent";
+  if (m.encrypted && m.e2ee !== "ok") return "Encrypted message";
   if (m.kind === "text") return m.body;
   return { image: "Photo", video: "Video", gif: "GIF", voice: "Voice message", post: "Shared post", sticker: m.attachment_url ? "Sticker" : m.body }[m.kind] || "Message";
 }
 
-function ReplyQuote({ r, mine, meName }) {
+function ReplyQuote({ r, mine, meName, source }) {
   const who = r.sender === meName ? "yourself" : r.sender ? `@${r.sender}` : "a message";
   const jump = () => {
     const el = document.getElementById(`msg-${r.id}`);
@@ -376,7 +407,7 @@ function ReplyQuote({ r, mine, meName }) {
   return (
     <button type="button" className={mine ? "reply-quote mine" : "reply-quote"} onClick={jump}>
       <span className="tiny muted"><Icon name="reply" size={12} /> {mine ? "You replied to" : "Replied to"} {who}</span>
-      <span className="reply-quote-body">{r.deleted ? <i>Message unsent</i> : describe(r)}</span>
+      <span className="reply-quote-body">{r.deleted ? <i>Message unsent</i> : describe(source || r)}</span>
     </button>
   );
 }
@@ -410,7 +441,32 @@ function Reactions({ list, meId, onToggle }) {
   );
 }
 
-function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport, onReply, onReact, me }) {
+/** A call in the chat history. Tap to call back. */
+function CallLog({ m, me, onCall }) {
+  let c = {};
+  try {
+    c = JSON.parse(m.body);
+  } catch {
+    /* old entry */
+  }
+  const mine = m.sender?.id === me.id;
+  const missed = c.status === "missed" || c.status === "declined";
+  const icon = missed && !mine ? "phoneMissed" : mine ? "phoneOut" : "phoneIn";
+  return (
+    <div className={`call-log${mine ? " mine" : ""}${missed ? " missed" : ""}`}>
+      <span className="call-log-icon"><Icon name={c.kind === "video" ? "videoCam" : icon} size={18} /></span>
+      <span className="grow">
+        <span className="strong small">{callText(m, me)}</span>
+        <span className="tiny muted">{new Date(m.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+      </span>
+      {onCall && <button type="button" className="btn small" onClick={() => onCall(c.kind === "video" ? "video" : "audio")}>Call back</button>}
+    </div>
+  );
+}
+
+const PLAIN_KINDS = ["image", "video", "voice", "gif", "post"];
+
+function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport, onReply, onReact, me, replySource, e2eeChat, onCall }) {
   const [picking, setPicking] = useState(false);
   const [allEmoji, setAllEmoji] = useState(false);
   const [viewing, setViewing] = useState(null);
@@ -427,8 +483,11 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
     };
   }, [picking]);
   if (m.kind === "system") return <div className="sys-msg muted tiny">{m.body}</div>;
+  if (m.kind === "call") return <CallLog m={m} me={me} onCall={onCall} />;
   const body = m.deleted ? (
     <span className="muted"><i>Message unsent</i></span>
+  ) : m.encrypted && m.e2ee !== "ok" ? (
+    <span className="muted e2ee-failed"><Icon name="e2ee" size={14} /> <i>{m.e2eeNote || "Decrypting…"}</i></span>
   ) : m.kind === "text" ? (
     <span className="pre"><MessageText text={m.body} /></span>
   ) : m.kind === "sticker" ? (
@@ -470,7 +529,7 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
       {!mine && (showAvatar ? <Link to={`/${m.sender?.username}`} className="plain msg-avatar" tabIndex={-1}><Avatar user={m.sender} size={28} /></Link> : <span className="msg-avatar-gap" />)}
       <div className="msg-col">
         {showName && !mine && <div className="tiny muted">{m.sender?.username}</div>}
-        {m.reply_to && <ReplyQuote r={m.reply_to} mine={mine} meName={me.username} />}
+        {m.reply_to && <ReplyQuote r={m.reply_to} mine={mine} meName={me.username} source={replySource} />}
         {m.story && !m.deleted && <StoryRef story={m.story} mine={mine} reaction={m.kind === "sticker"} />}
         <div className="bubble-wrap">
           {picking && (
@@ -488,6 +547,9 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
           >
             {body}
             {caption && <div className="msg-caption pre">{caption}</div>}
+            {e2eeChat && !m.deleted && (PLAIN_KINDS.includes(m.kind) || (m.kind === "sticker" && m.attachment_url) || (m.kind === "text" && !m.encrypted)) && (
+              <span className="not-e2ee" title="Not end-to-end encrypted. Photos, videos, voice messages, GIFs and shared posts are stored so the server can process them." aria-label="Not end-to-end encrypted"><Icon name="unlocked" size={11} /></span>
+            )}
           </div>
           {allEmoji && (
             <div className="react-all">
@@ -503,7 +565,7 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
         <div className="msg-actions">
           <button type="button" className="icon-btn" aria-label="React" onClick={() => setPicking(!picking)}><Icon name="smile" size={18} /></button>
           <button type="button" className="icon-btn" aria-label="Reply" onClick={() => onReply(m)}><Icon name="reply" size={18} /></button>
-          <Menu items={[{ label: "Reply", onClick: () => onReply(m) }, mine && { label: "Unsend", danger: true, onClick: () => onUnsend(m) }, !mine && { label: "Report", danger: true, onClick: () => onReport(m) }]} />
+          <Menu items={[{ label: "Reply", onClick: () => onReply(m) }, m.kind === "text" && m.body && { label: "Copy text", onClick: () => navigator.clipboard?.writeText(m.body).then(() => toast("Copied")) }, mine && { label: "Unsend", danger: true, onClick: () => onUnsend(m) }, !mine && { label: "Report", danger: true, onClick: () => onReport(m) }]} />
         </div>
       )}
     </div>
@@ -511,7 +573,16 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
 }
 
 /** The top of a chat: who you're talking to, before the first message. */
-function ChatIntro({ conv, me }) {
+/** One line on what's end-to-end encrypted in this chat. */
+function E2eeNote({ conv, keys, me }) {
+  const other = !conv.is_group && others(conv, me)[0];
+  if (conv.is_group) return <p className="e2ee-note"><Icon name="unlocked" size={14} /> Group chats aren't end-to-end encrypted yet.</p>;
+  if (!keys) return null;
+  if (keys.end_to_end) return <p className="e2ee-note on"><Icon name="e2ee" size={14} /> Messages and calls are end-to-end encrypted. Photos, videos, voice messages and GIFs aren't yet.</p>;
+  return <p className="e2ee-note"><Icon name="unlocked" size={14} /> Not end-to-end encrypted: @{other?.username} hasn't opened Messages on an up-to-date app yet.</p>;
+}
+
+function ChatIntro({ conv, me, keys }) {
   const other = !conv.is_group && others(conv, me)[0];
   return (
     <div className="chat-intro">
@@ -525,6 +596,7 @@ function ChatIntro({ conv, me }) {
       ) : (
         <div className="muted small">{conv.members.length} people · {others(conv, me).map((m) => m.username).slice(0, 4).join(", ")}{conv.members.length > 5 ? "…" : ""}</div>
       )}
+      <E2eeNote conv={conv} keys={keys} me={me} />
     </div>
   );
 }
@@ -550,6 +622,41 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   const lastTyping = useRef(0);
   const [fresh, setFresh] = useState(0); // messages that arrived while you were scrolled up
   const [away, setAway] = useState(false);
+  const [keys, setKeys] = useState(null); // who has encryption keys; null while loading
+  const [keyNotice, setKeyNotice] = useState(false);
+  const [keysVersion, setKeysVersion] = useState(0);
+  const callState = useCall();
+  useEffect(() => {
+    if (conv.is_group) return;
+    let gone = false;
+    myDevice(me)
+      .then(() => chatKeys(conv.id, { fresh: true }))
+      .then((k) => {
+        if (gone) return;
+        setKeys(k);
+        if (keysChanged(me.id, k)) setKeyNotice(true);
+      })
+      .catch(() => !gone && setKeys({ end_to_end: false, members: [] }));
+    return () => {
+      gone = true;
+    };
+  }, [conv.id, conv.is_group, me, keysVersion]);
+  useEffect(
+    () =>
+      live.on((ev) => {
+        if (ev.type !== "keys") return;
+        forgetAllKeys();
+        if (conv.members.some((m) => m.id === ev.user_id)) setKeysVersion((v) => v + 1);
+      }),
+    [conv.members]
+  );
+  const call = async (kind) => {
+    try {
+      await startCall(me, conv, kind);
+    } catch (e) {
+      toast(e.message);
+    }
+  };
   const toBottom = () => {
     const el = scroller.current;
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
@@ -559,10 +666,11 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   const loadOlder = useCallback(
     async (cursor) => {
       const r = await api(`/conversations/${conv.id}/messages${cursor ? `?before=${encodeURIComponent(cursor)}` : ""}`);
+      await openMessages(me, r.items).catch(() => {});
       setItems((old) => [...r.items.slice().reverse(), ...(cursor ? old : [])]);
       setNext(r.next_cursor);
     },
-    [conv.id]
+    [conv.id, me]
   );
 
   useEffect(() => {
@@ -577,7 +685,9 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       live.on((ev) => {
         if (ev.conversation_id !== conv.id) return;
         if (ev.type === "message") {
-          setItems((old) => (old.some((m) => m.id === ev.message.id) ? old : [...old, ev.message]));
+          openMessages(me, [ev.message])
+            .catch(() => {})
+            .then(() => setItems((old) => (old.some((m) => m.id === ev.message.id) ? old : [...old, ev.message])));
           setTyping(null);
           if (!stick.current && ev.message.sender?.id !== me.id) setFresh((n) => n + 1);
           if (ev.message.sender?.id !== me.id) api(`/conversations/${conv.id}/read`, { method: "POST" }).catch(() => {});
@@ -590,7 +700,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
           setTyping.t = setTimeout(() => setTyping(null), 4000);
         }
       }),
-    [conv.id, conv.members, me.id]
+    [conv.id, conv.members, me]
   );
 
   useLayoutEffect(() => {
@@ -617,11 +727,37 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
     const reply = replyTo;
     setReplyTo(null);
     try {
-      const m = await api(`/conversations/${conv.id}/messages`, { method: "POST", body: reply ? { ...body, reply_to: reply.id } : body });
+      const m = await post(reply ? { ...body, reply_to: reply.id } : body);
+      await openMessages(me, [m]).catch(() => {});
       setItems((old) => (old.some((x) => x.id === m.id) ? old : [...old, m]));
       onChanged();
     } catch (e) {
       setError(e.message);
+    }
+  };
+
+  /** Sends a message, sealing text and emoji when this chat is end-to-end encrypted. */
+  const post = async (body, retry = true) => {
+    const sealable = !conv.is_group && keys?.end_to_end && (body.kind === "text" || (body.kind === "sticker" && !body.sticker_id));
+    if (!sealable) return api(`/conversations/${conv.id}/messages`, { method: "POST", body });
+    const text = body.body.trim();
+    const sealed = await seal(me, conv.id, { c: conv.id, body: text }, { fresh: !retry });
+    if (!sealed) throw new Error("Encryption isn't ready on this device. Reload and try again");
+    try {
+      const m = await api(`/conversations/${conv.id}/messages`, { method: "POST", body: { ...body, body: "", ...sealed } });
+      rememberSent(m.id, text);
+      return m;
+    } catch (e) {
+      // Someone added or removed a device since we fetched keys: seal again for the new set.
+      if (e.status === 409 && retry) {
+        forgetChatKeys(conv.id);
+        const k = await chatKeys(conv.id, { fresh: true });
+        setKeys(k);
+        if (keysChanged(me.id, k)) setKeyNotice(true);
+        if (!k.end_to_end) return api(`/conversations/${conv.id}/messages`, { method: "POST", body });
+        return post(body, false);
+      }
+      throw e;
     }
   };
 
@@ -704,6 +840,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
 
   const other = others(conv, me)[0];
   const rows = layout(items);
+  const byId = new Map(items.map((m) => [m.id, m]));
   // "Seen" goes under your latest message, once the others have opened the chat since.
   const lastMine = [...items].reverse().find((m) => m.sender?.id === me.id && !m.deleted);
   const lastMineIsLatest = lastMine && items.slice(items.indexOf(lastMine) + 1).every((m) => m.kind === "system");
@@ -722,11 +859,16 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
           <span className="grow ellipsis">
             <span className="strong row-inline">{chatTitle(conv, me)}{!conv.is_group && other && <HumanBadge user={other} size={13} />}{conv.muted && <Icon name="bellOff" size={13} />}</span>
             <span className={typing ? "tiny thread-sub typing-now" : "muted tiny thread-sub"}>
-              {typing ? <>{conv.is_group ? `${typing.username} is typing` : "typing"} <TypingDots /></> : conv.is_group ? `${conv.members.length} people` : other ? `@${other.username}${other.display_name ? ` · ${other.display_name}` : ""}` : ""}
+              {typing ? <>{conv.is_group ? `${typing.username} is typing` : "typing"} <TypingDots /></> : conv.is_group ? `${conv.members.length} people` : other ? <>{keys?.end_to_end && <Icon name="e2ee" size={11} label="End-to-end encrypted" />}{`@${other.username}${other.display_name ? ` · ${other.display_name}` : ""}`}</> : ""}
             </span>
           </span>
         </button>
-        {!conv.is_group && other && <Link to={`/${other.username}`} className="icon-btn plain" aria-label="View profile" title="View profile"><Icon name="tag" /></Link>}
+        {!conv.is_group && other && (
+          <>
+            <button type="button" className="icon-btn" onClick={() => call("audio")} disabled={callState.phase !== "idle" && callState.phase !== "ended"} aria-label={`Voice call ${other.username}`} title="Voice call"><Icon name="phone" /></button>
+            <button type="button" className="icon-btn" onClick={() => call("video")} disabled={callState.phase !== "idle" && callState.phase !== "ended"} aria-label={`Video call ${other.username}`} title="Video call"><Icon name="videoCam" /></button>
+          </>
+        )}
         <button className="icon-btn" onClick={() => setInfo(true)} aria-label="Chat details" title="Details"><Icon name="info" /></button>
       </div>
       <div
@@ -738,7 +880,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
         onDragLeave={() => setDragging(false)}
         onDrop={(e) => { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); }}
       >
-        {(next === null || (next === undefined && items.length === 0)) && <ChatIntro conv={conv} me={me} />}
+        {(next === null || (next === undefined && items.length === 0)) && <ChatIntro conv={conv} me={me} keys={keys} />}
         {next === null && items.length === 0 && (
           <div className="say-hi">
             <p className="muted small">No messages yet. Say hello.</p>
@@ -754,6 +896,9 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
               mine={m.sender?.id === me.id}
               showName={conv.is_group && (pos === "first" || pos === "single")}
               footer={m === lastMine && receipt ? <div className="receipt tiny muted">{receipt}</div> : null}
+              replySource={m.reply_to ? byId.get(m.reply_to.id) : undefined}
+              e2eeChat={!!keys?.end_to_end}
+              onCall={!conv.is_group && callState.phase === "idle" ? call : undefined}
               onUnsend={unsend}
               onReport={setReporting}
               onReply={startReply}
@@ -781,6 +926,13 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
           onSticker={(st) => { setPicker(null); send({ kind: "sticker", sticker_id: st.id }); }}
           onClose={() => setPicker(null)}
         />
+      )}
+      {keyNotice && (
+        <div className="key-notice" role="status">
+          <Icon name="fingerprint" size={18} />
+          <span className="grow small">@{other?.username} signed in on a new device, so your safety number changed. <button type="button" className="linkish" onClick={() => setInfo(true)}>Verify it</button> if you want to be sure it's them.</span>
+          <button type="button" className="icon-btn" aria-label="Dismiss" onClick={() => setKeyNotice(false)}><Icon name="close" size={16} /></button>
+        </div>
       )}
       {error && <p className="error small pad">{error}</p>}
       {replyTo && (
@@ -840,13 +992,62 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
           <VoiceRecorder onActive={setRecording} onDone={(m) => send({ kind: "voice", media_id: m.id })} />
         )}
       </form>
-      {info && <ChatInfo conv={conv} onClose={() => setInfo(false)} onChanged={onChanged} onPrefs={onPrefs} onLeft={onLeft} />}
-      {reporting && <ReportModal targetType="message" targetId={reporting.id} onClose={() => setReporting(null)} />}
+      {info && <ChatInfo conv={conv} keys={keys} onClose={() => setInfo(false)} onChanged={onChanged} onPrefs={onPrefs} onLeft={onLeft} />}
+      {reporting && <ReportModal targetType="message" targetId={reporting.id} sharedText={reporting.encrypted && reporting.e2ee === "ok" ? reporting.body : undefined} onClose={() => setReporting(null)} />}
     </>
   );
 }
 
-function ChatInfo({ conv, onClose, onChanged, onPrefs, onLeft }) {
+/** The safety number for a one-to-one chat, and a local "verified" mark. */
+function Encryption({ conv, keys, me }) {
+  const other = others(conv, me)[0];
+  const [number, setNumber] = useState(null);
+  const [verified, setV] = useState(() => (other ? verifiedNumber(me.id, other.id) : null));
+  useEffect(() => {
+    if (keys?.end_to_end) safetyNumber(keys).then((g) => setNumber(g.join(" ")));
+  }, [keys]);
+  if (conv.is_group) {
+    return (
+      <section>
+        <div className="info-label">Encryption</div>
+        <p className="e2ee-note"><Icon name="unlocked" size={14} /> Group chats aren't end-to-end encrypted yet. Messages here are protected in transit and stored on our servers.</p>
+      </section>
+    );
+  }
+  if (!keys) return null;
+  if (!keys.end_to_end) {
+    return (
+      <section>
+        <div className="info-label">Encryption</div>
+        <p className="e2ee-note"><Icon name="unlocked" size={14} /> Not end-to-end encrypted yet. It turns on by itself once you've both opened Messages on an up-to-date app.</p>
+      </section>
+    );
+  }
+  const isVerified = verified && verified === number;
+  const toggle = () => {
+    const next = isVerified ? null : number;
+    setVerified(me.id, other.id, next);
+    setV(next);
+  };
+  const devices = keys.members.find((m) => m.user_id === other.id)?.devices.length || 0;
+  return (
+    <section>
+      <div className="info-label">Encryption</div>
+      <p className="e2ee-note on"><Icon name="e2ee" size={14} /> Messages and calls with @{other.username} are end-to-end encrypted: only your devices and theirs can read them. Photos, videos, voice messages and GIFs aren't yet.</p>
+      <div className="safety">
+        <div className="tiny muted">Safety number{devices > 1 ? ` · they use ${devices} devices` : ""}</div>
+        <code className="safety-number">{number || "…"}</code>
+        <p className="tiny muted">Compare this with @{other.username}, in person or on a call. If it matches on both screens, nobody is listening in between. It changes when either of you adds a device.</p>
+        <button type="button" className={isVerified ? "btn small ok" : "btn small"} onClick={toggle} disabled={!number}>
+          <Icon name={isVerified ? "ok" : "fingerprint"} size={16} /> {isVerified ? "Verified" : "Mark as verified"}
+        </button>
+        {verified && !isVerified && <p className="tiny error">Your safety number changed since you verified it.</p>}
+      </div>
+    </section>
+  );
+}
+
+function ChatInfo({ conv, keys, onClose, onChanged, onPrefs, onLeft }) {
   const { user: me } = useAuth();
   const [title, setTitle] = useState(conv.title);
   const [add, setAdd] = useState("");
@@ -904,6 +1105,7 @@ function ChatInfo({ conv, onClose, onChanged, onPrefs, onLeft }) {
           )}
         </section>
         {viewing && <Lightbox src={viewing.url} kind={viewing.kind === "video" ? "video" : "image"} onClose={() => setViewing(null)} />}
+        <Encryption conv={conv} keys={keys} me={me} />
         <section>
           <div className="info-label">{conv.is_group ? `Members · ${conv.members.length}` : "In this chat"}</div>
           {conv.members.map((m) => (

@@ -140,6 +140,7 @@ jobs:
       - run: pip install websockets
       - run: python scripts/smoke_test.py http://localhost:8080
       - run: python scripts/e2e_test.py http://localhost:8080
+      - run: python scripts/e2ee_calls_test.py http://localhost:8080
       - if: failure()
         run: docker compose logs --tail 200
       - if: always()

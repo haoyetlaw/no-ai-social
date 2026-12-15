@@ -20,6 +20,7 @@ use crate::{
     hub,
     models::{UserSummary, SUMMARY_COLUMNS},
     ratelimit,
+    routes::e2ee,
     routes::{gifs::allowed_gif_url, posts::owned_media},
     state::AppState,
 };
@@ -64,7 +65,7 @@ pub struct Member {
     last_read_at: DateTime<Utc>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct MessageView {
     id: Uuid,
     conversation_id: Uuid,
@@ -83,6 +84,16 @@ pub struct MessageView {
     reactions: Vec<Value>,
     created_at: DateTime<Utc>,
     deleted: bool,
+    /// End-to-end encrypted: `body` is empty and the text is in `envelopes`, sealed for
+    /// each of the viewer's devices. The server can't read it.
+    encrypted: bool,
+    /// The sender's device and its public key, needed to open the envelope.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sender_device: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sender_key: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    envelopes: Vec<Value>,
 }
 
 #[derive(Serialize)]
@@ -113,9 +124,11 @@ struct MessageRow {
     reply_to: Option<Uuid>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    encrypted: bool,
+    sender_device: Option<Uuid>,
 }
 
-const MSG_COLS: &str = "id, conversation_id, sender_id, kind, body, attachment_url, duration_ms, post_id, story_id, reply_to, created_at, deleted_at";
+const MSG_COLS: &str = "id, conversation_id, sender_id, kind, body, attachment_url, duration_ms, post_id, story_id, reply_to, created_at, deleted_at, encrypted, sender_device";
 
 /// Reactions on these messages, grouped by message id.
 async fn reactions_for(
@@ -146,8 +159,8 @@ async fn reply_previews(
     if ids.is_empty() {
         return Ok(Default::default());
     }
-    let rows: Vec<(Uuid, Option<String>, String, String, bool)> = sqlx::query_as(
-        "SELECT m.id, u.username::text, m.kind, left(m.body, 140), m.deleted_at IS NOT NULL \
+    let rows: Vec<(Uuid, Option<String>, String, String, bool, bool)> = sqlx::query_as(
+        "SELECT m.id, u.username::text, m.kind, left(m.body, 140), m.deleted_at IS NOT NULL, m.encrypted \
          FROM messages m LEFT JOIN users u ON u.id = m.sender_id WHERE m.id = ANY($1)",
     )
     .bind(ids)
@@ -155,11 +168,11 @@ async fn reply_previews(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, sender, kind, body, deleted)| {
+        .map(|(id, sender, kind, body, deleted, encrypted)| {
             let body = if deleted { String::new() } else { body };
             (
                 id,
-                json!({ "id": id, "sender": sender, "kind": kind, "body": body, "deleted": deleted }),
+                json!({ "id": id, "sender": sender, "kind": kind, "body": body, "deleted": deleted, "encrypted": encrypted }),
             )
         })
         .collect())
@@ -193,6 +206,25 @@ async fn to_views(
     let mut reactions = reactions_for(s, &ids).await?;
     let reply_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.reply_to).collect();
     let replies = reply_previews(s, &reply_ids).await?;
+    let sealed: Vec<Uuid> = rows
+        .iter()
+        .filter(|r| r.encrypted && r.deleted_at.is_none())
+        .map(|r| r.id)
+        .collect();
+    let mut envelopes = e2ee::envelopes_for(s, viewer, &sealed).await?;
+    let device_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.sender_device).collect();
+    let keys: std::collections::HashMap<Uuid, String> = if device_ids.is_empty() {
+        Default::default()
+    } else {
+        sqlx::query_as::<_, (Uuid, String)>(
+            "SELECT id, public_key FROM e2ee_devices WHERE id = ANY($1)",
+        )
+        .bind(&device_ids)
+        .fetch_all(&s.db)
+        .await?
+        .into_iter()
+        .collect()
+    };
     let story_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.story_id).collect();
     let stories: Vec<(Uuid, String, Option<String>, String, String, bool)> = if story_ids.is_empty()
     {
@@ -249,6 +281,14 @@ async fn to_views(
                 },
                 created_at: r.created_at,
                 deleted,
+                encrypted: r.encrypted,
+                sender_key: r.sender_device.and_then(|d| keys.get(&d).cloned()),
+                sender_device: r.sender_device,
+                envelopes: if deleted {
+                    vec![]
+                } else {
+                    envelopes.remove(&r.id).unwrap_or_default()
+                },
             }
         })
         .collect())
@@ -722,6 +762,11 @@ pub struct NewMessage {
     /// Set by the story reply route only, never from the request body.
     #[serde(skip)]
     pub story_id: Option<Uuid>,
+    /// End-to-end encrypted text: one sealed copy per device of both people, and the
+    /// device that sealed them. `body` stays empty.
+    #[serde(default)]
+    pub envelopes: Option<Vec<e2ee::Envelope>>,
+    pub sender_device: Option<Uuid>,
 }
 
 /// Saves a message and pushes it to every member's open apps.
@@ -732,13 +777,13 @@ pub async fn deliver(
     m: NewMessage,
 ) -> AppResult<MessageView> {
     let members = members_of(s, conv, sender).await?;
+    let is_group: bool = sqlx::query_scalar("SELECT is_group FROM conversations WHERE id = $1")
+        .bind(conv)
+        .fetch_one(&s.db)
+        .await?;
     // In a one-to-one chat, a block on either side stops new messages.
     if members.len() == 2 {
         let other = members.iter().find(|u| **u != sender).copied();
-        let is_group: bool = sqlx::query_scalar("SELECT is_group FROM conversations WHERE id = $1")
-            .bind(conv)
-            .fetch_one(&s.db)
-            .await?;
         if let (false, Some(other)) = (is_group, other) {
             let blocked: bool = sqlx::query_scalar("SELECT is_blocked($1, $2)")
                 .bind(sender)
@@ -752,7 +797,24 @@ pub async fn deliver(
     }
     let body = m.body.trim().to_string();
     let (mut url, mut media_id, mut duration) = (None, None, None);
+    let sealed = match &m.envelopes {
+        Some(list) => {
+            if !body.is_empty()
+                || !matches!(m.kind.as_str(), "text" | "sticker")
+                || m.sticker_id.is_some()
+            {
+                return Err(AppError::BadRequest(
+                    "Only text and emoji can be end-to-end encrypted".into(),
+                ));
+            }
+            let device =
+                e2ee::check_envelopes(s, sender, &members, is_group, m.sender_device, list).await?;
+            Some((device, list.clone()))
+        }
+        None => None,
+    };
     match m.kind.as_str() {
+        _ if sealed.is_some() => {}
         "text" => {
             if body.is_empty() || body.chars().count() > MAX_TEXT {
                 return Err(AppError::BadRequest(format!(
@@ -817,7 +879,7 @@ pub async fn deliver(
     }
     if let Some(rid) = m.reply_to {
         let ok: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM messages WHERE id = $1 AND conversation_id = $2 AND deleted_at IS NULL AND kind <> 'system')",
+            "SELECT EXISTS (SELECT 1 FROM messages WHERE id = $1 AND conversation_id = $2 AND deleted_at IS NULL AND kind NOT IN ('system', 'call'))",
         )
         .bind(rid)
         .bind(conv)
@@ -832,8 +894,8 @@ pub async fn deliver(
     let id = Uuid::now_v7();
     let mut tx = s.db.begin().await?;
     let row = sqlx::query_as::<_, MessageRow>(&format!(
-        "INSERT INTO messages (id, conversation_id, sender_id, kind, body, attachment_url, media_id, duration_ms, post_id, story_id, reply_to) \
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING {MSG_COLS}"
+        "INSERT INTO messages (id, conversation_id, sender_id, kind, body, attachment_url, media_id, duration_ms, post_id, story_id, reply_to, encrypted, sender_device) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING {MSG_COLS}"
     ))
     .bind(id)
     .bind(conv)
@@ -846,8 +908,25 @@ pub async fn deliver(
     .bind(m.post_id)
     .bind(m.story_id)
     .bind(m.reply_to)
+    .bind(sealed.is_some())
+    .bind(sealed.as_ref().map(|(d, _)| *d))
     .fetch_one(&mut *tx)
     .await?;
+    if let Some((_, list)) = &sealed {
+        let devices: Vec<Uuid> = list.iter().map(|e| e.device_id).collect();
+        let nonces: Vec<&str> = list.iter().map(|e| e.nonce.as_str()).collect();
+        let cts: Vec<&str> = list.iter().map(|e| e.ciphertext.as_str()).collect();
+        sqlx::query(
+            "INSERT INTO message_envelopes (message_id, device_id, nonce, ciphertext) \
+             SELECT $1, * FROM UNNEST($2::uuid[], $3::text[], $4::text[])",
+        )
+        .bind(id)
+        .bind(&devices)
+        .bind(&nonces)
+        .bind(&cts)
+        .execute(&mut *tx)
+        .await?;
+    }
     sqlx::query("UPDATE conversations SET last_message_at = now() WHERE id = $1")
         .bind(conv)
         .execute(&mut *tx)
@@ -859,14 +938,72 @@ pub async fn deliver(
         .await?;
     tx.commit().await?;
     let view = to_views(s, sender, vec![row]).await?.remove(0);
-    hub::publish(
-        s,
-        &members,
-        &json!({ "type": "message", "conversation_id": conv, "message": view }),
-    )
-    .await;
+    publish_message(s, &members, conv, &view).await?;
     crate::push::message(s, conv, sender);
     Ok(view)
+}
+
+/// Pushes a new message to every member. Sealed messages carry only the envelopes that
+/// member's own devices can open.
+pub async fn publish_message(
+    s: &AppState,
+    members: &[Uuid],
+    conv: Uuid,
+    view: &MessageView,
+) -> AppResult<()> {
+    if !view.encrypted {
+        hub::publish(
+            s,
+            members,
+            &json!({ "type": "message", "conversation_id": conv, "message": view }),
+        )
+        .await;
+        return Ok(());
+    }
+    for member in members {
+        let mut v = view.clone();
+        v.envelopes = e2ee::envelopes_for(s, *member, &[view.id])
+            .await?
+            .remove(&view.id)
+            .unwrap_or_default();
+        hub::publish(
+            s,
+            &[*member],
+            &json!({ "type": "message", "conversation_id": conv, "message": v }),
+        )
+        .await;
+    }
+    Ok(())
+}
+
+/// Adds a call to the chat history, such as a missed video call. `body` is a small JSON
+/// object the app turns into words: {"kind": "video", "status": "missed", "seconds": 0}.
+pub async fn call_log(s: &AppState, conv: Uuid, caller: Uuid, body: &Value) -> AppResult<()> {
+    let row = sqlx::query_as::<_, MessageRow>(&format!(
+        "INSERT INTO messages (id, conversation_id, sender_id, kind, body) VALUES ($1,$2,$3,'call',$4) RETURNING {MSG_COLS}"
+    ))
+    .bind(Uuid::now_v7())
+    .bind(conv)
+    .bind(caller)
+    .bind(body.to_string())
+    .fetch_one(&s.db)
+    .await?;
+    sqlx::query("UPDATE conversations SET last_message_at = now() WHERE id = $1")
+        .bind(conv)
+        .execute(&s.db)
+        .await?;
+    sqlx::query("UPDATE conversation_members SET last_read_at = now() WHERE conversation_id = $1 AND user_id = $2")
+        .bind(conv)
+        .bind(caller)
+        .execute(&s.db)
+        .await?;
+    let members: Vec<Uuid> =
+        sqlx::query_scalar("SELECT user_id FROM conversation_members WHERE conversation_id = $1")
+            .bind(conv)
+            .fetch_all(&s.db)
+            .await?;
+    let view = to_views(s, caller, vec![row]).await?.remove(0);
+    publish_message(s, &members, conv, &view).await
 }
 
 async fn system_message(s: &AppState, conv: Uuid, actor: Uuid, text: &str) -> AppResult<()> {
@@ -968,6 +1105,11 @@ async fn unsend(
     .await?;
     let conv =
         conv.ok_or_else(|| AppError::NotFound("That message isn't yours or is gone".into()))?;
+    // Unsending an encrypted message deletes the sealed copies too.
+    sqlx::query("DELETE FROM message_envelopes WHERE message_id = $1")
+        .bind(id)
+        .execute(&s.db)
+        .await?;
     let members: Vec<Uuid> =
         sqlx::query_scalar("SELECT user_id FROM conversation_members WHERE conversation_id = $1")
             .bind(conv)
@@ -1179,7 +1321,7 @@ struct Reaction {
 /// Finds the chat a live, non-system message belongs to, checking the user is in it.
 async fn reactable(s: &AppState, user: Uuid, message: Uuid) -> AppResult<(Uuid, Vec<Uuid>)> {
     let conv: Option<Uuid> = sqlx::query_scalar(
-        "SELECT conversation_id FROM messages WHERE id = $1 AND deleted_at IS NULL AND kind <> 'system'",
+        "SELECT conversation_id FROM messages WHERE id = $1 AND deleted_at IS NULL AND kind NOT IN ('system', 'call')",
     )
     .bind(message)
     .fetch_optional(&s.db)
