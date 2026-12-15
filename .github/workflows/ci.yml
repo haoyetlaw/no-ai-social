@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Lets you run everything again from the Actions tab, such as to rebuild the Android app.
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -63,6 +65,67 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+
+  android:
+    name: Android app (APK)
+    runs-on: ubuntu-latest
+    # Writing is only needed to publish the APK as a release from main.
+    permissions:
+      contents: write
+    env:
+      # Optional. Paste the google-services.json from Firebase into this repository secret to
+      # turn on push notifications (see docs/ANDROID.md).
+      GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: npm ci
+      - name: Add the Firebase file for push notifications
+        if: env.GOOGLE_SERVICES_JSON != ''
+        run: printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+      - run: npx cap sync android
+      - name: Build the APK
+        working-directory: web/android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          # Optional repository variable: the address pre-filled on the app's first screen.
+          HUMAN_SERVER_URL: ${{ vars.HUMAN_SERVER_URL }}
+        run: ./gradlew assembleDebug --no-daemon
+      - name: Name the APK
+        run: |
+          mkdir -p ../out
+          cp android/app/build/outputs/apk/debug/app-debug.apk "../out/Human-1.0.${{ github.run_number }}.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk ../out/Human.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Human-android-1.0.${{ github.run_number }}
+          path: out/Human-1.0.${{ github.run_number }}.apk
+          if-no-files-found: error
+      # Every change on main replaces the "android-latest" release, so the newest APK is always at
+      # https://github.com/<owner>/<repo>/releases/tag/android-latest (tap Human.apk to install).
+      - name: Publish as the latest Android release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        working-directory: out
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete android-latest --cleanup-tag --yes --repo "$GITHUB_REPOSITORY" || true
+          gh release create android-latest Human.apk "Human-1.0.${{ github.run_number }}.apk" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Android app 1.0.${{ github.run_number }}" \
+            --notes "Open this page on your Android phone and tap **Human.apk** to install or update. Built from ${GITHUB_SHA::7}. Setup help: docs/ANDROID.md"
 
   e2e:
     name: End-to-end (Docker)

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { DialogHost } from "./components/Dialogs";
+import NativeBridge from "./components/NativeBridge";
 import { AuthProvider } from "./lib/auth";
 import { JoinHost } from "./lib/join";
 import "@fontsource-variable/inter/opsz.css";
@@ -32,6 +33,7 @@ createRoot(document.getElementById("root")).render(
         <App />
         <DialogHost />
         <JoinHost />
+        <NativeBridge />
       </AuthProvider>
     </BrowserRouter>
   </StrictMode>

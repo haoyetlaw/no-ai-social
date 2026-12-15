@@ -243,6 +243,7 @@ async fn start(
         &json!({ "type": "call", "event": "ring", "call": v }),
     )
     .await;
+    crate::push::call(&s, conv, user.id, callee, b.kind == "video");
     // Nobody picked up: it's a missed call.
     let s2 = s.clone();
     tokio::spawn(async move {

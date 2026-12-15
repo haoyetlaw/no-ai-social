@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { useDebounced } from "../lib/hooks";
 import { useAuth } from "../lib/auth";
+import { isNative, shareOut } from "../lib/native";
 import Avatar from "./Avatar";
 import Icon from "./Icon";
 import Modal from "./Modal";
@@ -75,13 +76,9 @@ export default function ShareModal({ post, onClose, onShared, onQuote }) {
     }
     counted();
   };
+  // The phone's own share sheet (Android's in the app, the browser's elsewhere).
   const native = async () => {
-    try {
-      await navigator.share({ title: blurb || "A post on Human", url: link });
-      counted();
-    } catch {
-      // They closed the system sheet; nothing to do.
-    }
+    if (await shareOut({ title: blurb || "A post on Human", url: link })) counted();
   };
   const out = (o) => {
     window.open(o.url(link, blurb), "_blank", "noopener");
@@ -115,7 +112,7 @@ export default function ShareModal({ post, onClose, onShared, onQuote }) {
       }));
   // Keep people you've already ticked visible while you search for more.
   const grid = [...picked.filter((x) => !rows.some((r) => r.key === x.key)), ...rows];
-  const canNative = typeof navigator !== "undefined" && !!navigator.share;
+  const canNative = isNative || (typeof navigator !== "undefined" && !!navigator.share);
 
   return (
     <Modal

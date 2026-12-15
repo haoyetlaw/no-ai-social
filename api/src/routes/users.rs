@@ -329,8 +329,8 @@ async fn profile(
     }
     let row = sqlx::query_as::<_, Row>(
         "SELECT id, username::text AS username, display_name, bio, website, pronouns, avatar_url, is_private, \
-           (SELECT count(*) FROM follows WHERE followee_id = users.id AND status = 'accepted') AS followers_count, \
-           (SELECT count(*) FROM follows WHERE follower_id = users.id AND status = 'accepted') AS following_count, \
+           follower_count::bigint AS followers_count, \
+           following_count::bigint AS following_count, \
            (SELECT count(*) FROM posts WHERE author_id = users.id AND status = 'active') AS posts_count, \
            (vouched_at IS NOT NULL) AS vouched, user_badges(users) AS badges, \
            (SELECT count(*) FROM vouches v JOIN users x ON x.id = v.voucher_id WHERE v.vouchee_id = users.id AND x.status = 'active') AS vouch_count, \
@@ -649,7 +649,7 @@ async fn search_users(
     // and well-followed accounts, then the closest spelling.
     let list = sqlx::query_as::<_, PersonResult>(&format!(
         "SELECT * FROM (SELECT {SUMMARY_COLUMNS}, left(u.bio, 120) AS bio, \
-           (SELECT count(*) FROM follows f WHERE f.followee_id = u.id AND f.status = 'accepted') AS followers_count, \
+           u.follower_count::bigint AS followers_count, \
            COALESCE((SELECT f.status FROM follows f WHERE f.follower_id = $3 AND f.followee_id = u.id), 'none') AS follow_status, \
            EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = u.id AND f.followee_id = $3 AND f.status = 'accepted') AS follows_you, \
            (SELECT count(*) FROM follows a JOIN follows b ON b.follower_id = a.followee_id \
@@ -698,8 +698,8 @@ async fn suggestions(
            WHERE f.status = 'accepted' GROUP BY f.followee_id), \
          popular AS ( \
            SELECT u.id, 0::bigint AS mutual_count, NULL::text AS followed_by, \
-                  (SELECT count(*) FROM follows x WHERE x.followee_id = u.id AND x.status = 'accepted') AS fans \
-           FROM users u WHERE u.status = 'active' AND NOT u.is_private ORDER BY fans DESC, u.created_at DESC LIMIT 60), \
+                  u.follower_count AS fans \
+           FROM users u WHERE u.status = 'active' AND NOT u.is_private ORDER BY u.follower_count DESC, u.created_at DESC LIMIT 60), \
          pool AS ( \
            SELECT id, mutual_count, followed_by, 1 AS tier FROM friends \
            UNION ALL SELECT id, mutual_count, followed_by, 2 FROM popular) \

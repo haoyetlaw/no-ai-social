@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Human</title>
+<!--
+  The Android app shows this page on first launch, and again whenever the server can't be reached.
+  It asks for the server address, then the app loads the real web app from that server.
+-->
+<style>
+  :root { --bg: #f6f5f2; --surface: #fff; --ink: #26282c; --muted: #6d7177; --line: #e2e0da; --accent: #4b7a6d; --on-accent: #fff; --bad: #b3261e; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #16181b; --surface: #1c1f22; --ink: #e9e7e2; --muted: #a3a6ab; --line: #2e3236; --accent: #82b5a6; --on-accent: #16181b; --bad: #f2b8b5; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+  main { min-height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 20px;
+    max-width: 440px; margin: 0 auto;
+    padding: calc(env(safe-area-inset-top) + 32px) 24px calc(env(safe-area-inset-bottom) + 32px); }
+  .logo { width: 64px; height: 64px; border-radius: 16px; background: var(--ink); color: var(--bg);
+    display: grid; place-items: center; font: 700 36px/1 Helvetica, Arial, sans-serif; }
+  h1 { margin: 0; font-size: 26px; letter-spacing: -0.01em; }
+  p { margin: 0; color: var(--muted); }
+  label { display: block; font-weight: 600; margin-bottom: 8px; }
+  input { width: 100%; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line);
+    border-radius: 12px; padding: 14px 16px; outline: none; }
+  input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+  button { width: 100%; font-family: inherit; font-size: 16px; font-weight: 600; line-height: 1; border: 0; border-radius: 12px; padding: 16px; cursor: pointer; }
+  .primary { background: var(--accent); color: var(--on-accent); }
+  .ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  button:disabled { opacity: .55; }
+  .error { color: var(--bad); }
+  .hint { font-size: 14px; }
+  .hint code { font-size: 13px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 1px 5px; color: var(--ink); }
+  .stack { display: flex; flex-direction: column; gap: 10px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="logo" aria-hidden="true">H</div>
+
+  <section id="offline" class="stack" hidden>
+    <h1>Can't reach Human</h1>
+    <p>The app couldn't connect to <strong id="current"></strong>. Check that you're online and that the server is running.</p>
+    <p class="hint">Running it on your own computer? Your phone has to be on the same Wi-Fi, and the computer must be on with Docker started.</p>
+    <button class="primary" id="retry">Try again</button>
+    <button class="ghost" id="change">Use a different address</button>
+  </section>
+
+  <form id="setup" class="stack" hidden>
+    <h1>Connect to Human</h1>
+    <p>Type the address of your Human server. You only need to do this once.</p>
+    <div>
+      <label for="url">Server address</label>
+      <input id="url" type="text" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false"
+             placeholder="https://human.example" required>
+    </div>
+    <p class="hint">On your home Wi-Fi it looks like <code>192.168.1.20:8080</code>: your computer's address plus <code>:8080</code>.</p>
+    <p id="error" class="error" role="alert" hidden></p>
+    <button class="primary" id="go" type="submit">Connect</button>
+  </form>
+</main>
+<script>
+  // Talks to the app's own small native plugin (HumanAppPlugin.java) through Capacitor's bridge.
+  const native = () => window.Capacitor?.Plugins?.HumanApp;
+  const $ = (id) => document.getElementById(id);
+
+  function normalise(raw) {
+    let s = raw.trim();
+    if (!s) return null;
+    if (!/^https?:\/\//i.test(s)) {
+      // A bare IP address or "localhost" is almost always plain http on a home network.
+      s = (/^(\d{1,3}(\.\d{1,3}){3}|localhost)(:\d+)?(\/|$)/i.test(s) ? "http://" : "https://") + s;
+    }
+    try {
+      const u = new URL(s);
+      return u.origin;
+    } catch {
+      return null;
+    }
+  }
+
+  async function reachable(origin) {
+    // Any answer from the server's health check counts. It works without CORS because the reply is opaque.
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    try {
+      await fetch(origin + "/api/health", { mode: "no-cors", cache: "no-store", signal: ctrl.signal });
+      return true;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function showSetup(prefill) {
+    $("offline").hidden = true;
+    $("setup").hidden = false;
+    if (prefill) $("url").value = prefill.replace(/^http:\/\//, "");
+  }
+
+  $("setup").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const origin = normalise($("url").value);
+    const err = $("error");
+    err.hidden = true;
+    if (!origin) {
+      err.textContent = "That doesn't look like an address. Try something like 192.168.1.20:8080.";
+      err.hidden = false;
+      return;
+    }
+    $("go").disabled = true;
+    $("go").textContent = "Connecting…";
+    const ok = await reachable(origin);
+    if (!ok) {
+      err.textContent = `Nothing answered at ${origin}. Check the address and that the server is running.`;
+      err.hidden = false;
+      $("go").disabled = false;
+      $("go").textContent = "Connect";
+      return;
+    }
+    // The app restarts itself and opens the server.
+    await native()?.set({ url: origin });
+  });
+
+  $("retry").addEventListener("click", async () => {
+    $("retry").disabled = true;
+    $("retry").textContent = "Trying…";
+    await native()?.reload();
+    setTimeout(() => { $("retry").disabled = false; $("retry").textContent = "Try again"; }, 3000);
+  });
+
+  $("change").addEventListener("click", () => showSetup($("current").textContent));
+
+  (async () => {
+    const info = (await native()?.get()) || {};
+    if (info.url) {
+      $("current").textContent = info.url;
+      $("offline").hidden = false;
+    } else {
+      showSetup(info.defaultUrl || "");
+    }
+  })();
+</script>
+</body>
+</html>

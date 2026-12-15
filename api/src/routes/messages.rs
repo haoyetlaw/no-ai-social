@@ -939,6 +939,7 @@ pub async fn deliver(
     tx.commit().await?;
     let view = to_views(s, sender, vec![row]).await?.remove(0);
     publish_message(s, &members, conv, &view).await?;
+    crate::push::message(s, conv, sender);
     Ok(view)
 }
 

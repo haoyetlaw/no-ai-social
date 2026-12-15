@@ -1,0 +1,85 @@
+apply plugin: 'com.android.application'
+
+def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+def junitVersion = rootProject.ext.junitVersion
+def androidxJunitVersion = rootProject.ext.androidxJunitVersion
+def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+
+// Set by CI so every build installs over the last one: VERSION_CODE=42 gives version 1.0.42.
+def buildNumber = (System.getenv("VERSION_CODE") ?: "1").toInteger()
+// Optional address pre-filled on the first-launch screen, such as https://human.example.
+def defaultServerUrl = System.getenv("HUMAN_SERVER_URL") ?: ""
+// Push notifications need a Firebase file; without it the app works, just without push.
+def pushEnabled = file('google-services.json').exists()
+
+// One fixed key signs every build, so a new APK installs over the old one and keeps you signed in.
+// CI can pass its own key through ANDROID_KEYSTORE_* variables; otherwise the key in this folder is used.
+def keystorePath = System.getenv("ANDROID_KEYSTORE_FILE") ?: "human-sideload.jks"
+def keystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "human-sideload"
+def keyAliasName = System.getenv("ANDROID_KEY_ALIAS") ?: "human"
+def keyPassword_ = System.getenv("ANDROID_KEY_PASSWORD") ?: keystorePassword
+
+android {
+    namespace = "app.human.social"
+    compileSdk = rootProject.ext.compileSdkVersion
+    buildFeatures {
+        buildConfig = true
+    }
+    signingConfigs {
+        sideload {
+            storeFile file(keystorePath)
+            storePassword keystorePassword
+            keyAlias keyAliasName
+            keyPassword keyPassword_
+        }
+    }
+    defaultConfig {
+        applicationId "app.human.social"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode buildNumber
+        versionName "1.0.${buildNumber}"
+        buildConfigField "String", "DEFAULT_SERVER_URL", "\"${defaultServerUrl}\""
+        buildConfigField "boolean", "PUSH_ENABLED", pushEnabled.toString()
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.sideload
+        }
+        release {
+            signingConfig signingConfigs.sideload
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

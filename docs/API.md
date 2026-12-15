@@ -422,3 +422,15 @@ Admins: `GET /admin/support?status=active|open|pending|resolved|closed|all&q=&as
 Public, no sign-in: `GET /help` (sections, articles, FAQs), `GET /help/search?q=` (full text plus typo-tolerant titles; `log=true` records the search for the team), `GET /help/articles/{slug}`, `POST /help/articles/{slug}/feedback` with `{ "helpful": bool }`.
 
 Admins: `GET, POST /admin/help`, `PATCH, DELETE /admin/help/{id}` and `GET /admin/help/insights` (top searches and searches that found nothing, last 30 days). Article bodies are plain text with `## ` headings, `- ` bullets, `**bold**` and `[links](/path)`.
+
+## Push notifications (Android app)
+
+Sent through Firebase Cloud Messaging when the server has a service account (see [Android](ANDROID.md#turn-on-push-notifications)). Every saved notification, every chat message (except in chats the person muted) and every incoming call is pushed to the person's phones. Message pushes say who wrote, never what.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/push/status` | `{enabled}`: whether this server can send pushes. No login needed. |
+| POST | `/push/devices` | `{token, platform}` (`android`, `ios` or `web`; default `android`). Ties the phone's Firebase token to the current session; signing that session out stops its pushes. Calling again refreshes it. |
+| DELETE | `/push/devices/{token}` | Forgets a phone. |
+
+Each push carries `data.url`, the in-app path to open (`/p/{id}`, `/{username}`, `/messages/{id}` or `/activity`).

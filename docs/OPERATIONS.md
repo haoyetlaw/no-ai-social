@@ -96,6 +96,8 @@ the links on screen instead.
 | `TURN_SECRET` | api, turn | dev value | Shared by the API and coturn to sign TURN logins; 32+ random characters on a server |
 | `TURN_EXTERNAL_IP` | turn | `127.0.0.1` | The server's public IP, which coturn tells browsers to relay through |
 | `TURN_URLS`, `STUN_URLS` | api | port 3478 on the `PUBLIC_URL` host | Comma-separated addresses browsers use for calls |
+| `FCM_SERVICE_ACCOUNT_FILE` | api | `/run/secrets/firebase-service-account.json` (the `secrets/` folder) | Firebase service account for Android push notifications; see [Android](ANDROID.md#turn-on-push-notifications) |
+| `FCM_SERVICE_ACCOUNT` | api | empty | The same service account as JSON text, instead of a file |
 | `CORS_ORIGINS` | api | empty | Only needed if the web app is served from a different domain |
 | `LOG_FORMAT` | api | `text` | `json` for structured logs |
 | `METRICS_ADDR` | api | `0.0.0.0:9100` | Prometheus metrics |

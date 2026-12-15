@@ -1055,7 +1055,7 @@ pub struct OffsetQuery {
 /// Popular recent posts: engagement divided by age, like a "hot" ranking.
 const HOT_SCORE: &str =
     "(p.like_count + 2 * p.comment_count + 3 * p.repost_count + 2 * p.share_count + 1) \
-     / power(extract(epoch FROM now() - p.created_at) / 3600 + 2, 1.5)";
+     / power(extract(epoch FROM now() - p.created_at)::float8 / 3600 + 2, 1.5)";
 
 async fn ranked(
     s: &AppState,
@@ -1064,11 +1064,11 @@ async fn ranked(
     offset: i64,
     limit: i64,
 ) -> AppResult<Vec<PostView>> {
+    let visible = content::visible_author("$1");
     let ids: Vec<Uuid> = sqlx::query_scalar(&format!(
         "SELECT p.id FROM posts p JOIN users u ON u.id = p.author_id \
-         WHERE p.status = 'active' AND u.status = 'active' AND {kind_filter} \
-           AND (NOT u.is_private OR u.id = $1 OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = u.id AND f.status = 'accepted')) \
-           AND NOT is_blocked($1, u.id) AND u.id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1) \
+         WHERE p.status = 'active' AND {kind_filter} AND {visible} \
+           AND u.id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1) \
          ORDER BY {HOT_SCORE} DESC, p.created_at DESC, p.id LIMIT $2 OFFSET $3"
     ))
     .bind(viewer)
@@ -1283,11 +1283,12 @@ async fn tag_posts(
     let tag = tag.trim().trim_start_matches('#').to_lowercase();
     let viewer = v.map(|v| v.id);
     let (at, after) = decode_cursor(q.cursor.as_deref())?;
-    let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT p.id, p.created_at FROM post_hashtags h JOIN posts p ON p.id = h.post_id \
-         WHERE h.tag = $1 AND p.status = 'active' AND can_see($5, p.author_id) AND (p.created_at, p.id) < ($2, $3) \
+    let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(&format!(
+        "SELECT p.id, p.created_at FROM post_hashtags h JOIN posts p ON p.id = h.post_id JOIN users u ON u.id = p.author_id \
+         WHERE h.tag = $1 AND p.status = 'active' AND {} AND (p.created_at, p.id) < ($2, $3) \
          ORDER BY 2 DESC, 1 DESC LIMIT $4",
-    )
+        content::visible_author("$5")
+    ))
     .bind(&tag)
     .bind(at)
     .bind(after)
@@ -1319,11 +1320,13 @@ async fn trending_tags(
     State(s): State<AppState>,
     MaybeUser(user): MaybeUser,
 ) -> AppResult<Json<Value>> {
-    let rows: Vec<(String, i64)> = sqlx::query_as(
+    let rows: Vec<(String, i64)> = sqlx::query_as(&format!(
         "SELECT h.tag::text, count(DISTINCT p.id) FROM post_hashtags h JOIN posts p ON p.id = h.post_id \
-         WHERE p.status = 'active' AND p.created_at > now() - interval '7 days' AND can_see($1, p.author_id) \
+           JOIN users u ON u.id = p.author_id \
+         WHERE p.status = 'active' AND p.created_at > now() - interval '7 days' AND {} \
          GROUP BY h.tag ORDER BY 2 DESC, 1 LIMIT 8",
-    )
+        content::visible_author("$1")
+    ))
     .bind(user.map(|u| u.id))
     .fetch_all(&s.db)
     .await?;
@@ -1400,9 +1403,10 @@ async fn search_posts(
             .replace('%', "\\%")
             .replace('_', "\\_")
     );
+    let visible = content::visible_author("$1");
     let ids: Vec<Uuid> = sqlx::query_scalar(&format!(
         "SELECT p.id FROM posts p JOIN users u ON u.id = p.author_id \
-         WHERE p.status = 'active' AND u.status = 'active' AND {kf} AND can_see($1, u.id) \
+         WHERE p.status = 'active' AND {kf} AND {visible} \
            AND (to_tsvector('simple', p.title || ' ' || p.caption) @@ plainto_tsquery('simple', $2) \
                 OR p.title ILIKE $3 OR p.caption ILIKE $3) \
          ORDER BY ts_rank(to_tsvector('simple', p.title || ' ' || p.caption), plainto_tsquery('simple', $2)) DESC, \
