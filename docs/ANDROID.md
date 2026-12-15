@@ -1,0 +1,165 @@
+# Android app
+
+The Android app is the Human web app in an Android shell (built with [Capacitor](https://capacitorjs.com)).
+It opens your own Human server, so everything you can do on the website you can do in the app,
+plus a few things only an app can do:
+
+- **Notifications on your phone** for likes, comments, follows, mentions, new messages and calls, even
+  when the app is closed. Message notifications only say who wrote, never what they wrote.
+- **The phone's camera** for "Shot on Human" photos.
+- **Android's share sheet** to send a post to WhatsApp, Messages and other apps.
+- **The back button** closes whatever is open, then goes back a page.
+- An app icon and a splash screen, and it follows your phone's light or dark mode.
+
+## Why it's built this way
+
+The app doesn't contain its own copy of the website. It loads the pages from your server, so:
+
+- **Every change to the website is in the app right away.** You only install a new APK when the
+  Android part itself changes (new permissions or native features), and it installs over the old one
+  without signing you out.
+- **There's one codebase.** Design, messaging, settings and every other improvement to the web app
+  arrive in the app too, with no extra work.
+- It's a normal APK you install yourself. Publishing to the Play Store needs a $25 developer account
+  and a release key; see [Publishing to Google Play](#publishing-to-google-play) for when you're ready.
+
+## Install it on your phone
+
+### 1. Make sure your phone can reach Human
+
+**At home, on the same Wi-Fi as the computer running Human** (the simplest):
+
+1. Start Human on the computer (`start.bat`).
+2. Double-click **`phone.bat`**. It shows the address to type in the app, such as `192.168.1.20:8080`.
+3. If the app later says it can't reach Human, right-click `phone.bat`, choose
+   **Run as administrator**, and answer **Y** to let Windows accept the connection. Your Wi-Fi must be
+   set to **Private** in Windows (Settings > Network & internet > Wi-Fi > your network).
+
+**From anywhere** (mobile data, other Wi-Fi): Human needs a public https address. Follow
+[Operations](OPERATIONS.md) to put HTTPS in front of port 8080, or try it quickly with a
+[Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/):
+`cloudflared tunnel --url http://localhost:8080` prints an `https://….trycloudflare.com` address
+to type in the app. With https, the in-app live camera, voice clips and calls work too
+(Android only allows those on https; on a plain `http://192.168…` address the app uses your
+phone's camera app for photos instead).
+
+### 2. Download and install the app
+
+1. On your Android phone, open
+   **https://github.com/haoyetlaw/no-ai-social/releases/tag/android-latest** and sign in to GitHub
+   if asked.
+2. Tap **Human.apk**. Chrome may warn that the file can be harmful: tap **Download anyway**.
+3. Open the downloaded file. Android asks to allow installs from Chrome the first time: tap
+   **Settings**, turn on **Allow from this source**, go back, and tap **Install**.
+4. If Google Play Protect asks to scan the app, tap **Scan app** or **Install anyway**. It warns about
+   every app that isn't from the Play Store.
+
+A new APK is published there every time a change lands on `main`. To update, do the same steps:
+it installs over the old app and keeps you signed in.
+
+### 3. Open the app
+
+Type the server address from step 1 and tap **Connect**. The app remembers it. If the server is
+ever unreachable, the app shows **Try again** and **Use a different address**.
+
+Sign in with your email or phone number. Google blocks its sign-in inside apps that show web pages,
+so **Sign in with Google** only works in a browser. If your account was made with Google, set a
+password first in Settings on the website, then sign in with your email in the app.
+
+## Turn on push notifications
+
+Push notifications go through Google's free Firebase Cloud Messaging. Without this setup the app
+works the same, just without notifications on your phone. It takes about 10 minutes, once.
+
+1. Go to https://console.firebase.google.com, **Create a project** (for example "Human"). Analytics
+   isn't needed.
+2. In the project, click the **Android** icon to add an app. Package name: **`app.human.social`**.
+   Click **Register app**, then **Download google-services.json**. Skip the remaining steps.
+3. In GitHub, open the repository's **Settings > Secrets and variables > Actions > New repository
+   secret**. Name: `GOOGLE_SERVICES_JSON`. Value: open `google-services.json` in Notepad, copy all of
+   it and paste it. Save.
+4. Back in Firebase, click the gear > **Project settings > Service accounts > Generate new private
+   key**. Rename the downloaded file to **`firebase-service-account.json`** and put it in the
+   `secrets` folder of your Human folder (next to `start.bat`). Keep it private: it lets anyone send
+   notifications as your app.
+5. Restart Human (`stop.bat`, then `start.bat`).
+6. Build a new APK: on GitHub open **Actions > CI > Run workflow** (or wait for the next change on
+   `main`), then install it from the release page as above.
+
+Open the app and sign in: Android asks if Human may send notifications. Tap **Allow**.
+
+To check the server side, open `http://localhost:8000/api/push/status` on the computer. It says
+`"enabled": true` when the service account was found.
+
+## Pre-fill the server address (optional)
+
+To save typing on every phone, in GitHub open **Settings > Secrets and variables > Actions >
+Variables > New repository variable**, name it `HUMAN_SERVER_URL` and give it your address, such
+as `https://human.example`. The next APK shows it on the first screen.
+
+## Build it yourself
+
+You need Node.js 24, Java 21 and the Android SDK (Android Studio installs the last two).
+
+```bash
+cd web
+npm ci
+npx cap sync android            # copies the first-launch screen and plugins into android/
+cd android
+./gradlew assembleDebug         # Windows: gradlew.bat assembleDebug
+# The APK is at android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Or open `web/android` in Android Studio and press Run with your phone plugged in (turn on
+**USB debugging** in Developer options first).
+
+To debug the pages inside the app, open `chrome://inspect` in Chrome on your computer while the
+phone is plugged in.
+
+### Changing the app icon or splash screen
+
+Replace the images in `web/assets/` (`icon-only.png`, `icon-foreground.png`,
+`icon-background.png`, `splash.png`, `splash-dark.png`) and run:
+
+```bash
+cd web
+npx @capacitor/assets generate --android
+```
+
+## How it fits together
+
+| Part | Where |
+| --- | --- |
+| Capacitor settings (app id, colours, plugins) | `web/capacitor.config.json` |
+| Android project | `web/android/` |
+| First-launch and "can't reach" screen | `web/android-shell/index.html` |
+| Opening the saved server, status bar colour | `web/android/app/src/main/java/app/human/social/` |
+| Back button, notification taps, share, camera in the web app | `web/src/lib/native.js`, `web/src/components/NativeBridge.jsx` |
+| Push sending and device list | `api/src/push.rs`, table `push_devices` |
+| APK build and release | `android` job in `.github/workflows/ci.yml` |
+
+- On first launch the app shows the bundled screen in `web/android-shell/`. Once you connect, it
+  restarts with your address as Capacitor's `server.url`, so the web app runs with the Capacitor
+  bridge and can call native plugins. In a normal browser `web/src/lib/native.js` does nothing and
+  the plugin code is never downloaded.
+- After you sign in, the app asks for notification permission and sends its Firebase token to
+  `POST /api/push/devices`. The token is tied to that sign-in: signing out, or signing that device
+  out from Settings, stops its notifications. Whenever the server saves a notification or a chat
+  message, `api/src/push.rs` sends it through Firebase. Chats you muted don't notify.
+- Every build is signed with the same key (`web/android/app/human-sideload.jks`), so updates install
+  over each other. This key is only for installing the APK yourself. For the Play Store, make a
+  private key and give it to CI through the `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`,
+  `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` environment variables.
+
+## Publishing to Google Play
+
+When you want other people to install it from the Play Store:
+
+1. Put Human on a real https domain ([Operations](OPERATIONS.md)) and set `HUMAN_SERVER_URL` to it.
+   For a public app, consider hiding the address screen and always opening that domain.
+2. Create a private upload key (`keytool -genkeypair -v -keystore upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000`)
+   and keep it safe and out of git.
+3. Build an app bundle with that key: `./gradlew bundleRelease` with the `ANDROID_KEYSTORE_*`
+   variables set.
+4. Create a developer account at https://play.google.com/console ($25 once) and upload the
+   `.aab` from `app/build/outputs/bundle/release/`.

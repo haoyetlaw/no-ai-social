@@ -57,7 +57,8 @@ pub async fn notify(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target
     .await;
     match res {
         Ok(r) if r.rows_affected() > 0 => {
-            hub::publish(s, &[user], &json!({ "type": "notification", "kind": kind })).await
+            hub::publish(s, &[user], &json!({ "type": "notification", "kind": kind })).await;
+            crate::push::activity(s, user, actor, kind, t);
         }
         Ok(_) => {}
         Err(e) => tracing::warn!("notification not saved: {e}"),

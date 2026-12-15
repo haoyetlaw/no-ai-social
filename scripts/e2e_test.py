@@ -14,6 +14,7 @@ import struct
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 import zlib
@@ -1263,6 +1264,23 @@ s, r = call("PATCH", f"/admin/users/{me_b['id']}", {"status": "banned"}, ADMIN)
 check("an admin can't be banned without removing their role", s == 400, r)
 s, r = call("PATCH", f"/admin/users/{me_b['id']}", {"role": "user"}, ADMIN)
 check("remove admin again", s == 200, r)
+
+# ---------------------------------------------------------------- push (Android app)
+s, r = call("GET", "/push/status")
+check("push is off without a Firebase account", s == 200 and r["enabled"] is False, r)
+push_token = f"fcm-test-{RUN}:APA91b_x-y"
+s, r = call("POST", "/push/devices", {"token": push_token, "platform": "android"}, A)
+check("a phone registers for push", s == 200 and r["ok"], r)
+s, r = call("POST", "/push/devices", {"token": push_token}, A)
+check("registering again just refreshes it", s == 200, r)
+s, r = call("POST", "/push/devices", {"token": "", "platform": "android"}, A)
+check("an empty device token is refused", s == 400, r)
+s, r = call("POST", "/push/devices", {"token": "x", "platform": "fax"}, A)
+check("an unknown platform is refused", s == 400, r)
+s, r = call("POST", "/push/devices", {"token": push_token})
+check("registering needs a session", s == 401, r)
+s, r = call("DELETE", "/push/devices/" + urllib.parse.quote(push_token, safe=""), token=A)
+check("a phone unregisters", s == 200 and r["ok"], r)
 
 # ---------------------------------------------------------------- badges
 s, r = call("POST", "/admin/badges/beta", {"enabled": True}, ADMIN)

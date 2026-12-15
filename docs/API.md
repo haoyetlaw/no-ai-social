@@ -398,3 +398,15 @@ Profiles return `met_count` and `met_by_me`.
   it (kept `KEEP_ORIGINALS_HOURS`, default 6) and from the converted copy otherwise. The cover is a frame the
   app takes from the video, or the person's own picture, sent to `POST /media/{id}/cover`. Without one, the
   worker picks a frame as before.
+
+## Push notifications (Android app)
+
+Sent through Firebase Cloud Messaging when the server has a service account (see [Android](ANDROID.md#turn-on-push-notifications)). Every saved notification, every chat message (except in chats the person muted) and every incoming call is pushed to the person's phones. Message pushes say who wrote, never what.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/push/status` | `{enabled}`: whether this server can send pushes. No login needed. |
+| POST | `/push/devices` | `{token, platform}` (`android`, `ios` or `web`; default `android`). Ties the phone's Firebase token to the current session; signing that session out stops its pushes. Calling again refreshes it. |
+| DELETE | `/push/devices/{token}` | Forgets a phone. |
+
+Each push carries `data.url`, the in-app path to open (`/p/{id}`, `/{username}`, `/messages/{id}` or `/activity`).
