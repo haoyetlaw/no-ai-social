@@ -10,6 +10,9 @@ import Icon from "./Icon";
 import Brand from "./Brand";
 import CalmTime from "./CalmTime";
 import { rememberReturnPath } from "../lib/join";
+import CallScreen from "./CallScreen";
+import { startCalls } from "../lib/calls";
+import { myDevice } from "../lib/e2ee";
 
 export default function Layout() {
   const { user } = useAuth();
@@ -79,6 +82,12 @@ function MemberLayout({ user }) {
     []
   );
   const loadAlerts = useCallback(() => api("/notifications/unread").then((r) => setAlerts(r.count)).catch(() => {}), []);
+  useEffect(() => startCalls(user), [user]);
+  useEffect(() => {
+    // Sets up this browser's encryption key in the background, so the first chat is quick.
+    const t = setTimeout(() => myDevice(user), 1500);
+    return () => clearTimeout(t);
+  }, [user]);
   useEffect(() => {
     live.start();
     loadUnread();
@@ -169,6 +178,7 @@ function MemberLayout({ user }) {
       </main>
       {creating && <CreatePost onClose={() => setCreating(false)} />}
       <CalmTime />
+      <CallScreen />
     </div>
   );
 }

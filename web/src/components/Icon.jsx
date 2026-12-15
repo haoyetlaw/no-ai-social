@@ -7,6 +7,7 @@ import {
   Keyboard, ChartBar, Sun, Flame, RotateCcw, Handshake, Quote, BellOff, PinOff, ArrowDown, Sparkles, TrendingUp, PenLine, Hammer, Music, UtensilsCrossed, Mountain, Palette, Shuffle,
   Mail, TriangleAlert, KeyRound, ShieldAlert, ArrowUpRight, ArrowDownRight, RefreshCw, CircleCheck,
   LifeBuoy, CircleHelp, Ticket, Inbox, StickyNote, ChevronDown, BookOpen, ThumbsUp, ThumbsDown, Clock,
+  Phone, PhoneOff, Video, VideoOff, MicOff, SwitchCamera, PhoneMissed, PhoneIncoming, PhoneOutgoing, Maximize2, Minimize2, LockKeyhole, LockOpen, Fingerprint,
 } from "lucide-react";
 import { Crop, RotateCcwSquare, FlipHorizontal2, SlidersHorizontal, Scissors, ImagePlus, Contrast } from "lucide-react";
 
@@ -23,6 +24,9 @@ const MAP = {
   video: [CirclePlay], keyboard: [Keyboard], poll: [ChartBar], sun: [Sun], flame: [Flame], replay: [RotateCcw], handshake: [Handshake], quote: [Quote], bellOff: [BellOff], pinOff: [PinOff], down: [ArrowDown], sparkles: [Sparkles], trending: [TrendingUp], pen: [PenLine], hammer: [Hammer], music: [Music], food: [UtensilsCrossed], mountain: [Mountain], palette: [Palette], shuffle: [Shuffle],
   mail: [Mail], alert: [TriangleAlert], key: [KeyRound], shieldAlert: [ShieldAlert], up: [ArrowUpRight], downRight: [ArrowDownRight], refresh: [RefreshCw], ok: [CircleCheck],
   support: [LifeBuoy], help: [CircleHelp], ticket: [Ticket], inbox: [Inbox], note: [StickyNote], chevronDown: [ChevronDown], book: [BookOpen], thumbUp: [ThumbsUp], thumbDown: [ThumbsDown], clock: [Clock],
+  phone: [Phone], phoneOff: [PhoneOff], videoCam: [Video], videoOff: [VideoOff], micOff: [MicOff], flipCam: [SwitchCamera],
+  phoneMissed: [PhoneMissed], phoneIn: [PhoneIncoming], phoneOut: [PhoneOutgoing], expand: [Maximize2], shrink: [Minimize2],
+  e2ee: [LockKeyhole], unlocked: [LockOpen], fingerprint: [Fingerprint],
 };
 
 // The photo and video editors.

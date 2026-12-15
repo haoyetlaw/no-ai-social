@@ -58,3 +58,57 @@ worker and the Docker setup.
 - A live chat connection is checked when it opens; one that is already open isn't closed the
   moment its session is signed out (it ends when the page reloads or reconnects).
 - Real SMS for phone sign-in still needs a provider.
+- Set `TURN_SECRET` and `TURN_EXTERNAL_IP` (see OPERATIONS.md, "Set up calls").
+
+## End-to-end encrypted messages
+
+**What is end-to-end encrypted**
+
+- Text and emoji messages in one-to-one chats, once both people have opened Messages on an
+  up-to-date app. Each browser makes its own key pair with [libsodium](https://doc.libsodium.org/)
+  (`crypto_box`: X25519 key agreement, XSalsa20-Poly1305 authenticated encryption). The private
+  key stays in that browser's IndexedDB. Every message is sealed separately for each current
+  device of both people, so the server stores and relays only ciphertext it can't read.
+- The setup of voice and video calls. Call audio and video are always encrypted by WebRTC
+  (DTLS-SRTP), browser to browser or through the TURN relay, which can't decrypt them. The offer
+  and answer that carry the DTLS fingerprints are sealed like messages, so the server can't
+  quietly swap in its own keys and listen. The call screen says "End-to-end encrypted" only when
+  both directions were sealed; otherwise it says "Encrypted".
+
+**What is not**
+
+- Group chats, photos, videos, voice messages, GIFs, image stickers, shared posts and story
+  replies. Media goes through the server's converter, which needs to see it. Each chat says which
+  case it's in, and non-encrypted items in an encrypted chat carry an open-lock mark.
+- Metadata: who talks to whom and when, message sizes, reactions, read receipts, typing, and
+  call times and lengths. These are needed to deliver messages and stay visible to the server.
+- Messages sent before both people had a key.
+
+**Limits, said plainly**
+
+- *We built on a vetted library, not a vetted messaging protocol.* There is no maintained,
+  audited Signal-protocol (Double Ratchet) or MLS library that runs in the browser today, so this
+  uses libsodium's standard public-key box directly. The trade-off: **no forward secrecy**. Anyone
+  who steals a device's private key can read every message that was sealed for that device. Moving
+  to MLS (RFC 9420) once a browser implementation is mature is the upgrade path.
+- *You trust the server for keys unless you check.* The server hands out everyone's public keys.
+  A malicious server could add a key of its own. Each chat's Details shows a **safety number**;
+  compare it in person or on a call and mark it verified. The app also warns when the other
+  person's keys change, and only accepts messages from keys listed for the sender.
+- *A new browser can't read old messages.* Keys never leave a device and there is no key backup,
+  so messages sent before a browser was set up show as "can't be read here".
+- *A browser is a weaker vault than a phone's secure enclave.* Anyone who can run code in the page
+  (a successful XSS, a malicious extension, or a compromised server sending bad JavaScript) could
+  read keys. The strict CSP makes injection hard; native apps would make keys harder to reach.
+  The only CSP change is `'wasm-unsafe-eval'`, which lets libsodium's WebAssembly run.
+- *Signing out keeps the key* in that browser, so you can read your history when you sign back in.
+  On a shared computer, remove the key in Settings > Where you're signed in > Encryption keys.
+
+**Moderation and search**
+
+- Admins can't read encrypted messages. When someone reports one, the app offers to include the
+  text the reporter sees, and the report says it was "shared by the reporter". Admins can't prove
+  that text is genuine (there's no message franking yet), so judge it with the account's other
+  activity. Unsending a message deletes its sealed copies from the server.
+- There is no server-side search of message text, for encrypted chats or otherwise; chat search
+  matches names. Any future message search for encrypted chats has to run in the browser.
