@@ -1,0 +1,327 @@
+# API reference
+
+All routes are under `/api`. Requests and responses are JSON unless noted. Send the login token
+as `Authorization: Bearer <token>`. Errors look like `{"error": "message"}` with a matching HTTP
+status (400 bad input, 401 not logged in, 403 not allowed, 404 not found or not visible to you,
+409 conflict, 413 too large, 429 slow down). Lists return `{"items": [...], "next": "<cursor>"}`;
+pass `?cursor=<next>` for the next page. `next` is `null` on the last page.
+
+## Accounts
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/auth/config` | Which sign-in methods are on, Google client id, dev mode |
+| POST | `/auth/register` | `{email, password, username, display_name}` |
+| POST | `/auth/login` | `{identifier, password}` where identifier is email or username |
+| POST | `/auth/phone/start` | `{phone}`; sends a code (in dev mode the code is returned as `dev_code`) |
+| POST | `/auth/phone/verify` | `{phone, code, username?, display_name?}` (name needed only the first time) |
+| POST | `/auth/google` | `{credential}` (Google ID token); in dev mode `{dev_email, dev_name}` |
+| POST | `/auth/logout`, `/auth/logout-all` | Ends this session, or every session |
+| POST | `/auth/email/verify/send` | Signed in. Emails a new link to confirm your address (5 an hour). Test mode returns it as `dev_link` |
+| POST | `/auth/email/verify` | `{token}` from the link. Works signed in or out. Makes listed `ADMIN_EMAILS` admins |
+| POST | `/auth/password/forgot` | `{email}`. Always answers `{sent: true}`; emails a reset link if the account exists (test mode: `dev_link`) |
+| POST | `/auth/password/reset` | `{token, new_password}`. Signs out every device, verifies the email, and signs in (same answer as login) |
+
+`/auth/register` and `POST /me/email` include `dev_email_link` in test mode without an email
+provider. `/me` has `email_verified`. `/auth/config` adds `email_enabled`, `email_dev_mode` and
+`password_reset_enabled`.
+
+Admin only: `GET /admin/pulse` (this week vs last, and counts that need attention),
+`GET /admin/security` (setup checks, sign-in providers, admins; never secrets),
+`GET /admin/emails?status=` (last 100 emails), `POST /admin/email/test` (log in to the SMTP server
+without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}/password-reset`.
+`GET /admin/users` also takes `role=admin|user` and `verified=yes|no`.
+| GET / PATCH | `/me` | Your account; PATCH `{username?, display_name?, bio?, website?, pronouns?, is_private?, dm_policy? (everyone/following/none), comment_policy? (everyone/followers), tag_policy? (everyone/following/none), hide_like_counts?, notify_off? [kinds]}` |
+| POST | `/me/password` | `{current_password?, new_password}`; current password needed if you have one. Signs out your other devices |
+| POST | `/me/email` | `{email, password?}` |
+| POST | `/me/phone/start`, `/me/phone/verify` · DELETE `/me/phone` | `{phone}` then `{phone, code}`; removing needs another way to sign in |
+| GET / DELETE | `/me/sessions` · DELETE `/me/sessions/{id}` | Where you're signed in; DELETE without an id signs out every other device |
+| GET | `/me/export` | Your profile, posts, comments, following and followers as JSON |
+| POST | `/me/delete` | `{confirm: your username, password?}`. Can't be undone |
+| GET | `/site` | Public: `{announcement, signups_open}` |
+| POST / DELETE | `/me/avatar` | Multipart `file` |
+| GET | `/me/follow-requests` | POST `/me/follow-requests/{username}/accept` or `/decline` |
+| GET | `/users/{username}` | Profile with counts and follow state |
+| POST / DELETE | `/users/{username}/follow` | Follow (pending if private) / unfollow |
+| DELETE | `/users/{username}/follower` | Remove someone who follows you |
+| GET | `/users/{username}/followers`, `/following` | |
+| GET | `/search/users?q=` | |
+| GET | `/me/suggestions` | People followed by people you follow (with `mutual_count`, `followed_by`), then popular public accounts |
+
+## Posts and feeds
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | `/media` | Multipart `file`; returns the media with `status`. Photos (up to 20 MB), videos (up to 1 hour and 1 GB), audio (up to 5 min). `?wait=0..20` sets how many seconds a video upload waits for its conversion (default 20) |
+| GET | `/media/{id}` | Your own upload: `status` (`processing`, `ready` or `failed`), `progress` (0 to 1) and `error` |
+| POST | `/posts` | `{kind: photo/carousel/reel/video/text, title (videos, 1 to 100 characters), caption, media_ids, tagged, comments_disabled}`. Reels and carousel videos are up to 3 min; `video` is one long video |
+| GET / PATCH / DELETE | `/posts/{id}` | PATCH `{caption?, title?, comments_disabled?}` |
+| POST / DELETE | `/posts/{id}/like`, `/save`, `/repost` | |
+| GET | `/posts/{id}/likes` | |
+| POST | `/posts/{id}/share` | `{method: "dm" or "link", usernames?, conversation_ids?, note?}` |
+| GET | `/feed` | People you follow, plus reposts, with ads mixed in (`type: "post"` or `"ad"`) |
+| GET | `/reels`, `/explore` | Ranked; reels also carry ads. `/feed` and `/explore` take `?type=all/videos/shorts/photos/words` |
+| GET | `/search/posts?q=&type=&offset=` | Full-text search over titles and captions |
+| GET | `/users/{username}/posts?tab=` | `posts`, `reels`, `reposts`, `tagged`, `commented` |
+| GET | `/me/saved` | |
+| GET | `/tags/{tag}/posts`, `/search/tags?q=` | |
+
+## Comments
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET / POST | `/posts/{id}/comments` | POST `{body?, parent_id?, gif_url?, media_id?}` (photo or audio media) |
+| GET | `/comments/{id}/replies` | |
+| DELETE | `/comments/{id}` | By the author or the post owner |
+| POST / DELETE | `/comments/{id}/like` | |
+| GET | `/gifs/search?q=` | GIPHY when configured, otherwise the built-in set |
+
+## Stories and highlights
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | `/stories` | `{media_id, caption?}`; visible for 24 hours |
+| GET | `/stories/feed` | The story tray |
+| GET | `/users/{username}/stories` | |
+| POST | `/stories/{id}/view` · GET `/stories/{id}/viewers` · DELETE `/stories/{id}` | |
+| GET | `/me/stories/archive` | All your past stories |
+| POST | `/stories/{id}/reply` | `{body}` or `{reaction}` (one of ❤️ 😂 😮 😢 🔥 👏 😍 🙌); arrives in your chat with the author, with the story attached |
+| POST | `/highlights` | `{title, story_ids}`; at most 150 stories |
+| GET / PATCH / DELETE | `/highlights/{id}` | PATCH `{title?, add?, remove?, cover_url?}` |
+| GET | `/users/{username}/highlights` | |
+
+## Messages
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET / POST | `/conversations` | POST `{usernames, title?}`; one name opens the one-to-one chat |
+| GET / PATCH | `/conversations/{id}` | PATCH renames a group |
+| POST | `/conversations/{id}/members` | `{usernames}` |
+| DELETE | `/conversations/{id}/members/{username}` | Remove someone (group admins), or yourself to leave |
+| GET / POST | `/conversations/{id}/messages` | POST `{kind: text/image/video/gif/sticker/voice/post, body?, media_id?, gif_url?, post_id?}` (a sticker is either an emoji in `body` or an image `sticker_id`; image, video and voice may carry a caption in `body`); GET pages with `?before=` |
+| POST | `/conversations/{id}/read`, `/typing` | Typing events carry `username` |
+| PUT | `/conversations/{id}/prefs` | `{pinned?, muted?}`; only changes your own list. Up to 5 pinned chats; muted chats don't count toward the badge. Conversations carry `pinned`, `muted`, and each member's `last_read_at` (for Seen) |
+| GET | `/conversations/{id}/media` | Photos, videos and GIFs sent in the chat, newest first (up to 60) |
+| DELETE | `/messages/{id}` | Unsend your own message |
+| POST | `/ws/ticket` | One-time ticket, valid 60 seconds |
+| GET | `/ws?ticket=` | WebSocket. Events (`type`): `hello`, `message`, `unsend`, `read`, `typing` |
+
+## Notifications
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/notifications` | Newest first: `like`, `comment`, `reply`, `comment_like`, `follow`, `follow_request`, `follow_accept`, `mention`, `tag`, `repost` |
+| GET | `/notifications/unread` | `{count}` |
+| POST | `/notifications/read` | Marks everything read |
+
+A live `{"type": "notification"}` event arrives on the WebSocket when a new one is created.
+
+## Ads, reports and admin
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | `/ads/{id}/impression`, `/ads/{id}/click` | Impressions count once per session |
+| POST | `/reports` | `{target_type: post/comment/user/message, target_id, reason, details?}` |
+| GET | `/admin/stats` | Totals and 14-day sign-up and post series |
+| GET / PATCH | `/admin/users`, `/admin/users/{id}` | PATCH `{status?: active/banned, role?, note?}`; GET supports `?q=&status=&offset=` |
+| GET | `/admin/reports?status=` | POST `/admin/reports/{id}/resolve` `{action: dismiss/remove/ban, note?}` |
+| POST | `/admin/posts/{id}/remove`, `/admin/posts/{id}/restore` | |
+| GET | `/admin/overview` | Posts by kind, sign-in methods, today's engagement, top creators, test-account count |
+| GET | `/admin/users/{id}/detail` | Everything about one account: counts, sessions, recent posts, admin history |
+| POST | `/admin/users/{id}/logout`, `/admin/users/{id}/delete` | Sign out everywhere; delete (not admins) |
+| GET | `/admin/posts?q=&kind=&status=&reported=&offset=` | Content browser |
+| GET / PATCH | `/admin/site` | `{announcement?, signups_open?}` |
+| GET / POST | `/admin/cleanup` | Preview, then delete accounts with @test.com emails (admins kept) |
+| GET | `/admin/actions` | Audit log |
+| GET / POST | `/admin/ads` · PATCH / DELETE `/admin/ads/{id}` | |
+| GET | `/health` | Database and Redis check |
+
+Metrics for Prometheus are served on a separate port (9100) at `/metrics`, not through `/api`.
+
+## Blocking and muting
+
+| Method | Path | Notes |
+|---|---|---|
+| POST / DELETE | `/users/{username}/block` | Block or unblock. Blocking removes follows both ways and the notifications between you. |
+| POST / DELETE | `/users/{username}/mute` | Mute or unmute. Muted accounts' posts, reposts and stories leave your feed, tray, reels and explore. |
+| GET | `/me/blocked` | People you've blocked. |
+| GET | `/me/muted` | People you've muted. |
+
+A block works both ways: neither person can see the other's profile, posts, stories or comments, find them in search or suggestions, follow them, or message them in a one-to-one chat. To the blocked person the blocker's profile returns 404. `GET /users/{username}` now also returns `blocked` and `muted`.
+
+## Message reactions and replies
+
+| Method | Path | Notes |
+|---|---|---|
+| PUT | `/messages/{id}/reaction` | `{emoji}`, any single emoji (story reactions too). Replaces your earlier reaction on that message. |
+| DELETE | `/messages/{id}/reaction` | Removes your reaction. |
+
+Send `reply_to` (a message id from the same chat) with any message to quote it. Every message now carries `reply_to` (`{id, sender, kind, body, deleted}`) and `reactions` (`[{user_id, username, emoji}]`). A new WebSocket event `reaction` carries `{conversation_id, message_id, reactions}`.
+
+## Drafts and pinned posts
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/posts` with `"draft": true` | Saves without publishing (up to 50 drafts). Only the author can open it; it can't be liked, commented on, shared or saved. Tags and mentions notify nobody yet. |
+| PATCH | `/posts/{id}` | Works on drafts too. |
+| POST | `/posts/{id}/publish` | Publishes a draft, dated now, and sends tag and mention notifications. |
+| GET | `/me/drafts` | Your drafts, last edited first. |
+| POST / DELETE | `/posts/{id}/pin` | Pin or unpin one of your posts. Up to 3. |
+| GET | `/users/{username}/pinned` | Pinned posts, newest pin first. The profile "posts" tab leaves them out so they aren't shown twice. |
+
+Posts now carry `draft` and `pinned`.
+
+## Vouched humans
+
+| Method | Path | Notes |
+|---|---|---|
+| POST / DELETE | `/users/{username}/vouch` | `{note}` (optional, up to 140 characters). Only vouched members and admins can vouch, only for someone they follow or who follows them, and at most 10 times a week. Three vouches from vouched members give the badge; withdrawing one can take it away. |
+| GET | `/users/{username}/vouches` | Who vouches, with their notes. |
+| POST / DELETE | `/admin/users/{id}/vouched` | Admins grant or remove a badge (to seed the first vouched members). |
+
+User summaries now carry `vouched`. Profiles also carry `vouch_count`, `vouched_by_me` and `can_vouch`. A `vouch` notification tells people when someone vouches for them.
+
+## Community AI flags
+
+| Method | Path | Notes |
+|---|---|---|
+| POST / DELETE | `/posts/{id}/ai-flag` | `{reason}`: image, video, text, deepfake or other. Not on your own posts. Three flags mark the post `disputed`. |
+| POST | `/posts/{id}/ai-response` | `{note}`: the creator explains how they made it (up to 600 characters). |
+| GET | `/admin/ai-disputes` | Disputed posts with flag counts by reason. |
+| POST | `/admin/posts/{id}/ai-verdict` | `{verdict: "human" \| "ai", note}`. Human marks the post `cleared` for good; ai removes it. Both go in the audit log. |
+
+Posts now carry `ai_status` (none, disputed, cleared), `ai_response`, `ai_flag_count` and `ai_flagged`.
+
+## Shot on Human
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/capture/ticket` | The in-app camera asks for this right before the shutter fires. Returns `{ticket, expires_in: 90}`. |
+| POST | `/media` | Send the ticket in a `capture` form field alongside the photo. It works once, only for the person it was issued to, and only for photos. The media comes back with `captured_live: true`. |
+
+Media now carries `captured_live`. A post whose photos were all shot live carries `shot_on_human: true`.
+
+This raises the bar rather than proving anything: someone could still point the camera at a screen. It does stop the easy case of uploading an edited or generated file and calling it a live shot.
+
+## Process posts
+
+`POST /posts` takes `process: [{media_id, note}]`, up to 8 steps of your own uploads (photos or videos), oldest first, notes up to 120 characters. Posts carry `process: [{media, note}]` in the same order.
+
+## Credits
+
+`POST /posts` takes `credits: [{username, role}]`: up to 10 people who made the post with you, each with a role of up to 40 characters. Each person gets a `credit` notification and must accept before their name shows to anyone else.
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/posts/{id}/credit` | Accept a credit you were given. The author gets a `credit_accept` notification. |
+| DELETE | `/posts/{id}/credit` | Turn a credit down, or take your name off later. |
+| GET | `/users/{username}/posts?tab=credited` | Posts the person accepted a credit on. |
+
+Posts carry `credits: [{user, role, pending}]`. Pending credits are only shown to the author and the person asked. The person asked also gets `credit_request` (the role).
+
+## Slow comments
+
+`POST /posts` and `PATCH /posts/{id}` take `comment_cooldown`: 0 (off), 60, 300, 1800 or 3600 seconds. Each person can then comment once per cooldown on that post; earlier tries get 429 with how long to wait. The author is never slowed. Posts carry `comment_cooldown`.
+
+## Stickers
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/stickers?scope=mine\|all&q=&offset=` | `mine` is stickers you made or kept; `all` is everyone's, most used first |
+| POST | `/stickers` | Multipart `file` (image, up to 8 MB) and optional `name`. Cut to a transparent PNG up to 384px. 300 per person. |
+| DELETE | `/stickers/{id}` | Your own (or any, for admins) |
+| POST / DELETE | `/stickers/{id}/save` | Keep or drop someone else's sticker in your tray |
+
+## Discovery
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/tags/trending` | Top 8 tags from the last 7 days |
+| GET | `/explore` | With no `type`, mixes videos, shorts, photos and words in equal turns |
+| GET | `/search/users?q=` | Each result adds `bio`, `followers_count`, `follow_status`, `follows_you`, `mutual_count` |
+
+## Profile and site extras
+
+- `PATCH /me` accepts `gender`: `""`, `female`, `male`, `nonbinary`, `other` or `prefer_not`. Only you see it.
+- Site setting `auto_follow` (admin `PATCH /admin/site`) names an account every new sign-up follows. `POST /admin/auto-follow/apply` makes every existing account follow it.
+- `GET /admin/overview` adds `reports_by_reason`, `top_tags`, `messages_by_day`, `active_by_day`, `media_by_type`, `direct_chats`, `group_chats`, `stickers`, `stories_24h`, `database_size` and `recent_signups`.
+
+## Typed by hand
+
+Words posts written in the app carry a keystroke log so the server can check them and people can watch them being written.
+
+- `POST /posts` (kind `text`) accepts `writing`: a list of `[ms since start, position, chars deleted, text inserted, pasted 0/1]`, positions in Unicode code points. The server replays it from an empty box. If it doesn't produce the caption exactly it is dropped (the post still goes up, unmarked).
+- The post is `typed_live` when no more than 5% (at least 20 characters) was pasted or inserted in chunks over 30 characters, and it took at least 40 ms per character. Posts return `typed_live` and `writing` (a summary: `ms`, `typed`, `pasted`, `edits`, `events`).
+- Changing the words with `PATCH /posts/{id}` removes the mark and the log.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/posts/{id}/writing` | `{summary, events}` for the replay. 404 when the post has none. |
+
+## Polls
+
+- `POST /posts` (kind `text`) accepts `poll: {options: [2 to 4 strings, up to 60 chars, all different], hours: 1 | 24 | 72 | 168}`.
+- Posts return `poll: {options: [{text, votes}], total, closes_at, closed, voted, results_visible}`. `votes` is `null` until the viewer votes, the poll closes, or for the author.
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/posts/{id}/vote` | `{choice}` (index). One vote each, final. Returns the post. |
+
+## Descriptions (alt text)
+
+- `POST /posts` accepts `alt`: one string per item in `media_ids` (up to 500 chars each). `PATCH /posts/{id}` accepts `alt` to change them.
+- Each item in `media` returns `alt`.
+
+## Daily prompt
+
+One question for everyone each UTC day. Admins can write any future day's prompt; other days come from a built-in list.
+
+- `POST /posts` accepts `answer_prompt: true`. Words must be `typed_live`; photo posts must be all Shot on Human. No drafts, one answer per person per day. Answers return `prompt: {day, text}`.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/prompt/today` | `day`, `text`, `answered`, `my_post_id`, `answer_count`, `streak` (days in a row), `total_answers`, `ends_at` |
+| GET | `/prompt/days` | The last 14 days: `day`, `text`, `answer_count`, `answered` |
+| GET | `/prompt/{day}/answers?cursor=` | Today's are `locked` (no `items`) until you answer. Past days are open. |
+| GET | `/admin/prompts` | Admin: the next 14 days with `custom` |
+| PUT / DELETE | `/admin/prompts/{day}` | Admin: `{text}` (up to 140 chars) for today or later, or go back to the built-in one |
+
+## Met in person
+
+Two people standing together swap a one-time code. It can't be done alone, so the count is a trust signal fake accounts can't farm.
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/me/meet-code` | `{code, expires_in: 300}`. Six letters and digits (no 0/O/1/I). A new code replaces your old one. |
+| POST | `/meet` | `{code}` (case, spaces and dashes ignored). Works once. Returns `{user, new}`; the other person gets a `met` notification. 20 tries an hour. |
+| GET | `/users/{username}/met` | People they've met, newest first |
+
+Profiles return `met_count` and `met_by_me`.
+
+## Comments typed by hand
+
+`POST /posts/{id}/comments` accepts `writing` (same format as words posts). Comments return `typed_live`.
+
+## Quote posts
+
+- `POST /posts` accepts `quote_of` (a post id). Posts from private accounts can't be quoted (except your own). The quoted author gets a `quote` notification.
+- Posts return `quote_of`, `quoted` (the quoted post, one level deep; missing when it's gone or hidden from you) and `quote_count`.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/posts/{id}/quotes` | Up to 50 posts quoting it, newest first |
+
+## Uploads
+
+- The API streams each upload to the media worker as it arrives, so a 1 GB video never sits in memory.
+- Photos and audio come back converted (`status: "ready"`). A video converts in the background: if it is
+  not done within `wait` seconds, the answer is `status: "processing"` with `progress`, and `url` is empty.
+  Ask `GET /media/{id}` (every second or two) until `status` is `ready` or `failed`.
+- Only ready media can go into a post, story, comment or message; others are refused with a message saying
+  the video is still processing or couldn't be processed.
+- Send the camera's `capture` field before `file`, so the ticket is checked before the upload.
+- Media items carry `variants`: smaller versions of videos longer than 3 minutes, as
+  `[{"height": 720, "url": ...}, {"height": 480, "url": ...}]`, largest first (only sizes below the
+  original's). `height` is the "p" size, the video's short side. Empty for everything else.
+- Videos are kept at up to 1080p on their short side.
+

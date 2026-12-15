@@ -1,0 +1,130 @@
+name: no-ai-social
+
+# Local and single-server setup. Only the web app (port 8080) is meant to be reached
+# from outside; the other ports are bound to 127.0.0.1 for debugging.
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  db:
+    <<: *restart
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: social
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-social}
+      POSTGRES_DB: social
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U social"]
+      interval: 3s
+      retries: 20
+
+  redis:
+    <<: *restart
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redisdata:/data
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  # S3-compatible storage for photos, videos and audio. Anyone can read files; only the app can write.
+  storage:
+    <<: *restart
+    image: chrislusf/seaweedfs:latest
+    command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -master.volumeSizeLimitMB=1024
+    volumes:
+      - media:/data
+      - ./storage/s3.json:/etc/seaweedfs/s3.json:ro
+    ports:
+      - "127.0.0.1:8333:8333"
+    healthcheck:
+      test: ["CMD", "curl", "-s", "-o", "/dev/null", "http://127.0.0.1:8333/"]
+      interval: 5s
+      retries: 30
+
+  worker:
+    <<: *restart
+    build: ./worker
+    environment:
+      S3_ENDPOINT: http://storage:8333
+      S3_ACCESS_KEY: localkey
+      S3_SECRET_KEY: localsecret
+      S3_BUCKET: media
+      PUBLIC_MEDIA_URL: /media
+    depends_on:
+      storage:
+        condition: service_healthy
+
+  api:
+    <<: *restart
+    build: ./api
+    environment:
+      DATABASE_URL: postgres://social:${POSTGRES_PASSWORD:-social}@db:5432/social
+      REDIS_URL: redis://redis:6379
+      WORKER_URL: http://worker:8001
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-Human <no-reply@localhost>}
+      GIPHY_API_KEY: ${GIPHY_API_KEY:-}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      DEV_MODE: ${DEV_MODE:-true}
+      LOG_FORMAT: ${LOG_FORMAT:-text}
+      RUST_LOG: ${RUST_LOG:-info}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      worker:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  web:
+    <<: *restart
+    build: ./web
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+
+  # Optional monitoring: docker compose --profile monitoring up
+  prometheus:
+    profiles: ["monitoring"]
+    image: prom/prometheus:latest
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  grafana:
+    profiles: ["monitoring"]
+    image: grafana/grafana:latest
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./monitoring/grafana:/etc/grafana/provisioning:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  pgdata:
+  redisdata:
+  media:

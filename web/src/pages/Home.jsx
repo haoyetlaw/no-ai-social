@@ -1,0 +1,86 @@
+import { Fragment, useState } from "react";
+import { Link } from "react-router-dom";
+import { api } from "../lib/api";
+import { usePaged, useOnScreen } from "../lib/hooks";
+import AdCard from "../components/AdCard";
+import CreatePost from "../components/CreatePost";
+import PostCard from "../components/PostCard";
+import { StoryTray } from "../components/Stories";
+import Suggested from "../components/Suggested";
+import HomeRail from "../components/HomeRail";
+import Icon from "../components/Icon";
+import { TypeChips } from "./Explore";
+import { PromptCard, usePrompt } from "../components/HumanSignals";
+
+const FRESH_DAYS = 3;
+
+/** The end of the new posts: the feed tells you, instead of scrolling forever. */
+function CaughtUp({ count, onOlder }) {
+  return (
+    <div className="caught-up" role="status">
+      <div className="seal"><Icon name="check" size={34} stroke={2.2} /></div>
+      <h3>You're all caught up</h3>
+      <p className="muted">
+        {count > 0 ? `That's all ${count} ${count === 1 ? "post" : "posts"} from people you follow in the last ${FRESH_DAYS} days.` : `Nothing new from the last ${FRESH_DAYS} days.`}
+        {" "}No algorithm, nothing hidden, nothing extra.
+      </p>
+      <span className="hand">now go outside for a bit</span>
+      {onOlder && <div><button className="btn small" onClick={onOlder}>Show older posts</button></div>}
+    </div>
+  );
+}
+
+export default function Home() {
+  const [creating, setCreating] = useState(null);
+  const prompt = usePrompt();
+  const [answering, setAnswering] = useState(null);
+  const [older, setOlder] = useState(false);
+  const [type, setType] = useState("all");
+  const [cutoff] = useState(() => Date.now() - FRESH_DAYS * 86400000);
+  const feed = usePaged(async (cursor) => {
+    const r = await api(`/feed?type=${type}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    return { items: r.items, next: r.next_cursor };
+  }, [type]);
+  const boundary = feed.items.findIndex((i) => i.type === "post" && new Date(i.post.created_at).getTime() < cutoff);
+  const paused = !older && boundary >= 0;
+  const shown = paused ? feed.items.slice(0, boundary) : feed.items;
+  const freshCount = shown.filter((i) => i.type === "post" && new Date(i.post.created_at).getTime() >= cutoff).length;
+  const sentinel = useOnScreen(() => !paused && feed.hasMore && feed.more());
+  const remove = (id) => feed.setItems(feed.items.filter((i) => i.type !== "post" || i.post.id !== id));
+
+  return (
+    <div className="home-layout">
+    <div className="page feed-page">
+      <StoryTray onCreate={() => setCreating("story")} />
+      <PromptCard prompt={prompt} onAnswer={setAnswering} />
+      <TypeChips value={type} onChange={(t) => { setType(t); setOlder(false); }} />
+      {!feed.loading && feed.items.length < 4 && <Suggested />}
+      {shown.map((it, k) => (
+        <Fragment key={it.type === "ad" ? `ad-${k}-${it.ad.id}` : `${it.post.id}-${it.post.reposted_by?.id || ""}`}>
+          {older && k === boundary && boundary > 0 && <div className="older-divider">Older than {FRESH_DAYS} days</div>}
+          {it.type === "ad" ? <AdCard ad={it.ad} /> : <PostCard post={it.post} onDeleted={remove} />}
+          {k === 3 && <Suggested />}
+        </Fragment>
+      ))}
+      {paused && <CaughtUp count={freshCount} onOlder={() => setOlder(true)} />}
+      {feed.loading && <div className="skeleton-card" />}
+      {feed.error && <p className="error center">{feed.error} <button className="btn link" onClick={feed.reload}>Try again</button></p>}
+      {!feed.loading && !feed.error && feed.items.length === 0 && (
+        <div className="card center stack">
+          <h3>Your feed is empty</h3>
+          <p className="muted">Follow people to see their posts here, or share something of your own.</p>
+          <div className="row gap center">
+            <Link className="btn primary" to="/explore">Explore</Link>
+            <button className="btn" onClick={() => setCreating("photo")}>Create a post</button>
+          </div>
+        </div>
+      )}
+      {!paused && !feed.loading && !feed.hasMore && feed.items.length > 0 && (older ? <p className="muted center small">That's everything. You've reached the very first post.</p> : <CaughtUp count={freshCount} />)}
+      <div ref={sentinel} />
+      {creating && <CreatePost initialType={creating} onClose={() => setCreating(null)} />}
+      {answering && <CreatePost initialType={answering} prompt={prompt} onClose={() => setAnswering(null)} />}
+    </div>
+    <HomeRail />
+    </div>
+  );
+}

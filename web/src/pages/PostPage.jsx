@@ -1,0 +1,269 @@
+import { useEffect, useState } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { api } from "../lib/api";
+import { count, plural, timeAgo } from "../lib/format";
+import { useAuth } from "../lib/auth";
+import Comments from "../components/Comments";
+import PostMedia from "../components/PostMedia";
+import { ActionBar, AiNotice, PostHeader, PostMenu, usePostActions } from "../components/PostCard";
+import HumanBadge from "../components/HumanBadge";
+import { useFollow } from "../components/useFollow";
+import { ShortsFeed } from "./Reels";
+import { ProcessStrip, ShotStamp } from "../components/Provenance";
+import { CreditRequest, CreditsLine } from "../components/Credits";
+import RichText from "../components/RichText";
+import Avatar from "../components/Avatar";
+import Modal from "../components/Modal";
+import UserRow from "../components/UserRow";
+import Icon from "../components/Icon";
+import MoreBelow from "../components/MoreBelow";
+import { VideoCard } from "./Explore";
+import { Poll, PromptLine, QuoteEmbed, QuotesLink, TypedStamp } from "../components/HumanSignals";
+
+function DraftBar({ p, onPublished }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const publish = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      onPublished(await api(`/posts/${p.id}/publish`, { method: "POST" }));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="draft-bar">
+      <Icon name="lock" size={18} />
+      <div className="grow">
+        <div className="strong small">Draft</div>
+        <div className="muted tiny">Only you can see this. Publish it to share it with your followers.</div>
+        {error && <div className="error tiny">{error}</div>}
+      </div>
+      <button className="btn primary small" onClick={publish} disabled={busy}>{busy ? "Publishing…" : "Publish"}</button>
+    </div>
+  );
+}
+
+function Detail({ post }) {
+  const navigate = useNavigate();
+  const a = usePostActions(post);
+  const { p } = a;
+  const [likers, setLikers] = useState(null);
+  return (
+    <div className={p.kind === "text" ? "post-detail text" : "post-detail"}>
+      <div className="detail-media"><PostMedia post={p} onDoubleTap={a.likeOnly} /><ShotStamp p={p} /><TypedStamp p={p} /></div>
+      <div className="detail-side">
+        <PostHeader p={p} onDeleted={() => navigate(-1)} onChanged={a.setP} />
+        {p.draft && <DraftBar p={p} onPublished={a.setP} />}
+        <CreditRequest p={p} onChanged={a.setP} />
+        <AiNotice p={p} onChanged={a.setP} />
+        <div className="detail-scroll">
+          <PromptLine p={p} />
+          <Poll p={p} onChanged={a.setP} />
+          <QuoteEmbed p={p} />
+          <CreditsLine p={p} />
+          <ProcessStrip p={p} />
+          {p.kind !== "text" && p.caption && (
+            <div className="comment">
+              <Avatar user={p.author} size={30} />
+              <div><Link to={`/${p.author.username}`} className="strong plain">{p.author.username}</Link> <RichText text={p.caption} />
+                <div className="muted tiny">{timeAgo(p.created_at)}</div></div>
+            </div>
+          )}
+          {!p.draft && <Comments post={p} onCountChange={(d) => a.setP({ ...p, comment_count: p.comment_count + d })} />}
+        </div>
+        {!p.draft && (
+          <>
+            <ActionBar a={a} onComment={() => document.querySelector(".composer input")?.focus()} />
+            <div className="post-body">
+              <button className="btn link strong" onClick={() => p.like_count && api(`/posts/${p.id}/likes`).then(setLikers)}>{plural(p.like_count, "like")}</button>
+              <div className="muted tiny">{new Date(p.created_at).toLocaleString()}{p.repost_count ? ` · ${plural(p.repost_count, "repost")}` : ""}{p.share_count ? ` · ${plural(p.share_count, "share")}` : ""}</div>
+              <QuotesLink p={p} />
+            </div>
+          </>
+        )}
+      </div>
+      {likers && (
+        <Modal title="Likes" onClose={() => setLikers(null)}>
+          {likers.map((u) => <UserRow key={u.id} user={u} onClick={() => setLikers(null)} />)}
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+/** "Up next": other long videos, beside the player. */
+function useUpNext(exclude) {
+  const [list, setList] = useState(null);
+  useEffect(() => {
+    api("/explore?type=videos").then((r) => setList(r.items.filter((p) => p.id !== exclude).slice(0, 10))).catch(() => setList([]));
+  }, [exclude]);
+  return list;
+}
+
+function UpNext({ list }) {
+  if (!list?.length) return null;
+  return (
+    <aside className="up-next">
+      <div className="section-label">Up next</div>
+      {list.map((p) => <VideoCard key={p.id} p={p} from={{ type: "explore", kind: "videos" }} />)}
+    </aside>
+  );
+}
+
+/** The channel line under a video: who made it, how many follow them, and a follow button. */
+function Channel({ p }) {
+  const { user } = useAuth();
+  const own = p.author.id === user.id;
+  const [status, follow, profile] = useFollow(p.author.username, true);
+  return (
+    <div className="watch-channel">
+      <Link to={`/${p.author.username}`}><Avatar user={p.author} size={42} /></Link>
+      <div className="watch-channel-name">
+        <Link to={`/${p.author.username}`} className="plain strong">{p.author.display_name || p.author.username}<HumanBadge user={p.author} size={14} /></Link>
+        <div className="muted tiny">{profile ? plural(profile.followers_count, "follower") : `@${p.author.username}`}</div>
+      </div>
+      {!own && status && (
+        <button className={status === "none" ? "btn primary watch-follow" : "btn watch-follow"} onClick={follow}>
+          {status === "accepted" ? "Following" : status === "pending" ? "Requested" : "Follow"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Long videos get a watch page: the player, then title, channel, actions and the conversation. */
+function Watch({ post }) {
+  const navigate = useNavigate();
+  const a = usePostActions(post);
+  const { p } = a;
+  const [more, setMore] = useState(false);
+  const [theater, setTheater] = useState(() => localStorage.getItem("human:theater") === "1");
+  const list = useUpNext(p.id);
+  const setT = (on) => {
+    setTheater(on);
+    try { localStorage.setItem("human:theater", on ? "1" : "0"); } catch { /* private mode */ }
+  };
+  const longDesc = p.caption.length > 220 || p.caption.split("\n").length > 3;
+  return (
+    <div className={theater ? "watch theater" : "watch"}>
+      <div className="watch-player">
+        <PostMedia post={p} playerProps={{ theater, onTheater: setT, next: list?.[0] }} />
+      </div>
+      <div className="watch-main">
+        <h1 className="watch-title">{p.title}</h1>
+        <div className="watch-bar">
+          <Channel p={p} />
+          <div className="watch-actions">
+            {!p.draft && <ActionBar a={a} pills onComment={() => document.querySelector(".watch-comments .composer input, .watch-comments .composer textarea")?.focus()} />}
+            <PostMenu p={p} onDeleted={() => navigate(-1)} onChanged={a.setP} />
+          </div>
+        </div>
+        {p.draft && <DraftBar p={p} onPublished={a.setP} />}
+        <CreditRequest p={p} onChanged={a.setP} />
+        <AiNotice p={p} onChanged={a.setP} />
+        <div className={more || !longDesc ? "watch-desc open" : "watch-desc"} onClick={() => setMore(true)}>
+          <div className="watch-stats">
+            {!p.likes_hidden && <span>{plural(p.like_count, "like")}</span>}
+            <span title={new Date(p.created_at).toLocaleString()}>{new Date(p.created_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}</span>
+          </div>
+          {p.caption && <div className="watch-caption"><RichText text={p.caption} /></div>}
+          <CreditsLine p={p} />
+          <ProcessStrip p={p} />
+          {longDesc && (more
+            ? <button className="btn link small" onClick={(e) => { e.stopPropagation(); setMore(false); }}>Show less</button>
+            : <button className="btn link small">…more</button>)}
+        </div>
+        {!p.draft && (
+          <div className="watch-comments">
+            <h3>{plural(p.comment_count, "comment")}</h3>
+            <Comments post={p} onCountChange={(d) => a.setP({ ...p, comment_count: p.comment_count + d })} />
+          </div>
+        )}
+      </div>
+      <UpNext list={list} />
+    </div>
+  );
+}
+
+/** A words post on its own: the words big, the details under, then the replies. */
+function TextDetail({ post }) {
+  const navigate = useNavigate();
+  const a = usePostActions(post);
+  const { p } = a;
+  const [likers, setLikers] = useState(null);
+  const when = new Date(p.created_at);
+  return (
+    <div className="tp-detail">
+      <div className="tp-detail-top">
+        <button className="icon-btn" onClick={() => navigate(-1)} aria-label="Back"><Icon name="back" size={22} /></button>
+        <b>Post</b>
+      </div>
+      <article className="tp-focus">
+        <div className="tp-focus-head">
+          <Link to={`/${p.author.username}`}><Avatar user={p.author} size={46} /></Link>
+          <div className="grow">
+            <Link to={`/${p.author.username}`} className="plain tp-name"><b>{p.author.display_name || p.author.username}</b><HumanBadge user={p.author} size={15} /></Link>
+            <div className="tp-handle">@{p.author.username}</div>
+          </div>
+          <PostMenu p={p} onDeleted={() => navigate(-1)} onChanged={a.setP} />
+        </div>
+        {p.draft && <DraftBar p={p} onPublished={a.setP} />}
+        <CreditRequest p={p} onChanged={a.setP} />
+        <AiNotice p={p} onChanged={a.setP} />
+        <PromptLine p={p} />
+        {p.caption && <div className="tp-focus-text"><RichText text={p.caption} /></div>}
+        <Poll p={p} onChanged={a.setP} />
+        <QuoteEmbed p={p} />
+        <CreditsLine p={p} />
+        {p.typed_live && <div className="tp-stamp"><TypedStamp p={p} inline /></div>}
+        <div className="tp-when">
+          <time dateTime={p.created_at}>{when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} · {when.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}</time>
+        </div>
+        {!p.draft && (p.like_count > 0 || p.repost_count > 0 || p.quote_count > 0) && (
+          <div className="tp-stats">
+            {p.repost_count > 0 && <span><b>{count(p.repost_count)}</b> {p.repost_count === 1 ? "Repost" : "Reposts"}</span>}
+            <QuotesLink p={p} />
+            {p.like_count > 0 && !p.likes_hidden && (
+              <button className="btn link" onClick={() => api(`/posts/${p.id}/likes`).then(setLikers)}><b>{count(p.like_count)}</b> {p.like_count === 1 ? "Like" : "Likes"}</button>
+            )}
+          </div>
+        )}
+        {!p.draft && <ActionBar a={a} compact onComment={() => document.querySelector(".tp-replies .composer input, .tp-replies .composer textarea")?.focus()} />}
+      </article>
+      {!p.draft && (
+        <div className="tp-replies">
+          <Comments post={p} onCountChange={(d) => a.setP({ ...p, comment_count: p.comment_count + d })} />
+        </div>
+      )}
+      {likers && (
+        <Modal title="Likes" onClose={() => setLikers(null)}>
+          {likers.map((u) => <UserRow key={u.id} user={u} onClick={() => setLikers(null)} />)}
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+export default function PostPage() {
+  const { id } = useParams();
+  const from = useLocation().state?.from;
+  const [post, setPost] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setPost(null);
+    api(`/posts/${id}`).then(setPost).catch((e) => setError(e.message));
+  }, [id]);
+  if (error) return <div className="page narrow"><div className="card center"><h3>{error}</h3><p className="muted">The link may be broken, or the post may have been removed.</p><Link to="/">Go home</Link></div></div>;
+  if (!post) return <div className="page"><div className="skeleton-card" /></div>;
+  if (post.kind === "reel" && !post.draft) return <ShortsFeed key={post.id} first={post} />;
+  return (
+    <div className={post.kind === "video" ? "page wide-page" : post.kind === "text" ? "page narrow-page" : "page"}>
+      {post.kind === "video" ? <Watch key={post.id} post={post} /> : post.kind === "text" ? <TextDetail key={post.id} post={post} /> : <Detail key={post.id} post={post} />}
+      {!post.draft && <MoreBelow key={`more-${post.id}`} from={from} exclude={post.id} />}
+    </div>
+  );
+}

@@ -1,0 +1,127 @@
+/* Design fixes found by screenshotting every page on desktop and phone, light and dark.
+   Loaded after the other sheets (but before formats.css) so these win over older rules. */
+
+/* ---------- Home side rail ---------- */
+/* Long tags pushed past the card edge. */
+.rail-tags .grow { min-width: 0; }
+.rail-tags .grow b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-tags a { min-width: 0; }
+/* The rail is taller than a laptop screen: let it scroll on its own, with a thin bar so people can tell. */
+.home-rail { scrollbar-width: thin; scrollbar-color: transparent transparent; overscroll-behavior: contain; }
+.home-rail:hover { scrollbar-color: var(--line) transparent; }
+
+/* ---------- Feed cards ---------- */
+/* Poll choices shrank to their text, so every choice had a different width. */
+.post-card .poll { align-self: stretch; width: 100%; }
+/* Long words and links can't push a card wider than the screen. */
+.post-card .caption, .post-card .text-post, .quote-text { overflow-wrap: anywhere; }
+/* Quoted posts: keep the thumbnail and text from crowding on phones. */
+@media (max-width: 480px) {
+  .quote-in-card { padding: 0 14px 4px; }
+  .quote-thumb { width: 56px; height: 56px; }
+}
+
+/* ---------- Daily prompt card ---------- */
+/* On phones the answers link wrapped onto its own line with a stray indent. */
+.prompt-card .row.wrap { row-gap: 10px; }
+@media (max-width: 480px) {
+  .prompt-card .row.wrap .grow { display: none; }
+  .prompt-card .row.wrap > .btn.link { margin-left: auto; padding-left: 0; padding-right: 0; }
+}
+
+/* ---------- Grids of posts (profile, explore, tags) ---------- */
+/* Words tiles cut their last line in half: fade it out instead. */
+.thumb-text { overflow-wrap: anywhere; -webkit-mask-image: linear-gradient(#000 calc(100% - 30px), transparent calc(100% - 8px)); mask-image: linear-gradient(#000 calc(100% - 30px), transparent calc(100% - 8px)); }
+.mixed-grid .words-card { overflow: hidden; min-height: 0; }
+.mixed-grid .words-card p { min-height: 0; overflow: hidden; -webkit-mask-image: linear-gradient(#000 calc(100% - 28px), transparent); mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
+@media (max-width: 900px) {
+  .mixed-grid .words-card { padding: 12px; gap: 6px; }
+  .mixed-grid .words-card p { font-size: 15px; line-height: 24px; }
+}
+/* Photos sharing a row with a taller video left a hole under them: fill the row. */
+.mixed-grid .mix.grid-item { display: flex; flex-direction: column; }
+.mixed-grid .mix.grid-item .thumb { flex: 1; min-height: 100%; }
+
+/* ---------- Profile ---------- */
+/* Centred tabs that overflow on phones hid the first tab (Posts) where it can't be scrolled to. */
+.profile-tabs { justify-content: safe center; }
+@media (max-width: 640px) { .profile-tabs { justify-content: flex-start; width: 100%; } }
+
+/* ---------- Settings ---------- */
+/* Hints inside labels ran into the label ("Gender Only you can see this"). */
+label > .muted.small { font-weight: 400; margin-left: 6px; }
+/* The photo row overlapped the name with the buttons on phones. */
+.setting-photo { flex-wrap: wrap; }
+.setting-photo .grow { min-width: 0; }
+.setting-photo .grow > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 520px) {
+  .setting-photo { gap: 12px 14px; }
+  .setting-photo .grow { flex: 1 1 calc(100% - 90px); }
+  .setting-photo .btn { flex: 1; }
+}
+
+/* ---------- Explore ---------- */
+/* Centred chips under the search box were clipped at the right edge on phones. */
+.sticky-search .type-chips { justify-content: safe center; }
+@media (max-width: 480px) { .sticky-search .type-chips { justify-content: flex-start; } .sticky-search input::placeholder { font-size: 14px; } }
+
+/* ---------- Post page ---------- */
+/* Words posts kept two columns on phones, squeezing the words into one letter per line. */
+@media (max-width: 900px) {
+  .post-detail.text { grid-template-columns: 1fr; }
+  .post-detail.text .detail-media { min-height: 200px; }
+  .post-detail.text .detail-media .text-post { font-size: 19px; padding: 28px 22px 56px; }
+}
+
+/* ---------- Notifications ---------- */
+/* The kind badge was white on white in dark mode (and purple for follows): one ink colour everywhere. */
+.notif-badge, .notif-badge[class*="k-"] { background: var(--ink); color: var(--paper); border-color: var(--bg); }
+.notif-text { min-width: 0; overflow-wrap: anywhere; }
+
+/* ---------- Chat ---------- */
+/* On phones the always-on message tools took a third of the row and squeezed bubbles to a few words a line. */
+@media (hover: none) and (max-width: 640px) {
+  .msg { max-width: 100%; gap: 6px; }
+  .msg-col { flex: 0 1 auto; max-width: calc(100% - 112px); }
+  .msg.mine .msg-col { max-width: calc(100% - 84px); }
+  .msg-actions { flex: none; opacity: .6; }
+  .msg-actions .icon-btn { width: 26px; height: 26px; }
+}
+
+/* ---------- Sign-in ---------- */
+/* The tick in each point is drawn in white, so in dark mode it vanished into the white dot. */
+@media (prefers-color-scheme: dark) {
+  .hero-points li::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5 9.5-10'/%3E%3C/svg%3E"); }
+}
+
+/* ---------- Admin ---------- */
+/* On phones: two numbers per row instead of one, and charts no wider than the screen. */
+@media (max-width: 520px) {
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .tile { padding: 14px; min-width: 0; }
+  .tile-value { font-size: 26px; }
+  .charts { grid-template-columns: minmax(0, 1fr) !important; }
+  .chart { min-width: 0; padding: 14px; }
+}
+
+/* ---------- Stories ---------- */
+/* The reply box sat straight on the photo; on a light photo its text was hard to read. */
+.story-reply-row input { background: rgba(0, 0, 0, .35); color: #fff; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.story-reply-row input::placeholder { color: rgba(255, 255, 255, .85); }
+
+/* ---------- Profile header ---------- */
+/* On tablets the ⋯ button dropped onto a line of its own; on phones the buttons wrapped unevenly.
+   Name on its own line on narrow screens, then the buttons sharing one row. */
+.profile-info { flex: 1; }
+.profile-info > .row { flex-wrap: wrap; row-gap: 10px; }
+@media (max-width: 900px) {
+  .profile-head { gap: 28px; padding: 8px 8px 28px; }
+  .profile-head > .avatar { width: 112px !important; height: 112px !important; }
+}
+@media (max-width: 760px) {
+  .profile-head { gap: 18px; padding: 0 4px 22px; align-items: flex-start; }
+  .profile-head > .avatar { width: 84px !important; height: 84px !important; }
+  .profile-info { gap: 12px; }
+  .profile-info > .row .username { flex: 1 0 100%; font-size: 21px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .profile-info > .row > .btn { flex: 1 1 0; min-width: 0; padding-left: 10px; padding-right: 10px; }
+}

@@ -1,0 +1,217 @@
+use argon2::{
+    password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
+    Argon2,
+};
+use axum::{extract::FromRequestParts, http::request::Parts};
+use chrono::Utc;
+use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::{error::AppError, state::AppState};
+
+const TOKEN_DAYS: i64 = 30;
+
+#[derive(Serialize, Deserialize)]
+struct Claims {
+    sub: Uuid,
+    sid: Uuid,
+    exp: i64,
+}
+
+/// Starts a login session and returns its token.
+pub async fn start_session(
+    s: &AppState,
+    user_id: Uuid,
+    client: &ClientInfo,
+) -> Result<String, AppError> {
+    let sid = Uuid::now_v7();
+    sqlx::query("INSERT INTO sessions (id, user_id, user_agent, ip) VALUES ($1, $2, $3, $4)")
+        .bind(sid)
+        .bind(user_id)
+        .bind(&client.user_agent)
+        .bind(&client.ip)
+        .execute(&s.db)
+        .await?;
+    let claims = Claims {
+        sub: user_id,
+        sid,
+        exp: (Utc::now() + chrono::Duration::days(TOKEN_DAYS)).timestamp(),
+    };
+    encode(
+        &Header::default(),
+        &claims,
+        &EncodingKey::from_secret(s.config.jwt_secret.as_bytes()),
+    )
+    .map_err(|e| AppError::Internal(e.into()))
+}
+
+pub fn read_token(secret: &str, token: &str) -> Option<(Uuid, Uuid)> {
+    decode::<Claims>(
+        token,
+        &DecodingKey::from_secret(secret.as_bytes()),
+        &Validation::default(),
+    )
+    .ok()
+    .map(|d| (d.claims.sub, d.claims.sid))
+}
+
+pub fn hash_password(password: &str) -> Result<String, AppError> {
+    let salt = SaltString::generate(&mut OsRng);
+    Argon2::default()
+        .hash_password(password.as_bytes(), &salt)
+        .map(|h| h.to_string())
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("hash: {e}")))
+}
+
+pub fn verify_password(password: &str, hash: &str) -> bool {
+    PasswordHash::new(hash)
+        .map(|h| {
+            Argon2::default()
+                .verify_password(password.as_bytes(), &h)
+                .is_ok()
+        })
+        .unwrap_or(false)
+}
+
+/// The logged-in user. Rejects the request with 401 when there is no valid session,
+/// and with 403 when the account is banned.
+#[derive(Clone)]
+pub struct AuthUser {
+    pub id: Uuid,
+    pub role: String,
+    pub sid: Uuid,
+}
+
+/// Like AuthUser, but lets anonymous requests through.
+pub struct MaybeUser(pub Option<AuthUser>);
+
+/// An admin. Everyone else gets 403.
+pub struct AdminUser(pub AuthUser);
+
+/// Who is calling, for session records and rate limits.
+pub struct ClientInfo {
+    pub user_agent: String,
+    pub ip: String,
+}
+
+pub fn client_ip(parts: &Parts) -> String {
+    // nginx sets X-Real-IP; take the first X-Forwarded-For entry otherwise.
+    let h = |k: &str| {
+        parts
+            .headers
+            .get(k)
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.to_string())
+    };
+    h("x-real-ip")
+        .or_else(|| {
+            h("x-forwarded-for").and_then(|v| v.split(',').next().map(|s| s.trim().to_string()))
+        })
+        .unwrap_or_else(|| "unknown".into())
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for ClientInfo {
+    type Rejection = AppError;
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        let user_agent = parts
+            .headers
+            .get("user-agent")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .chars()
+            .take(300)
+            .collect();
+        Ok(ClientInfo {
+            user_agent,
+            ip: client_ip(parts),
+        })
+    }
+}
+
+pub fn bearer(parts: &Parts) -> Option<String> {
+    if let Some(h) = parts
+        .headers
+        .get("authorization")
+        .and_then(|h| h.to_str().ok())
+    {
+        return h.strip_prefix("Bearer ").map(|t| t.to_string());
+    }
+    None
+}
+
+pub async fn user_from_token(state: &AppState, token: &str) -> Result<AuthUser, AppError> {
+    let (id, sid) = read_token(&state.config.jwt_secret, token).ok_or(AppError::Unauthorized)?;
+    let row: Option<(String, String, bool)> = sqlx::query_as(
+        "SELECT u.role, u.status, s.revoked_at IS NULL FROM users u JOIN sessions s ON s.user_id = u.id \
+         WHERE u.id = $1 AND s.id = $2",
+    )
+    .bind(id)
+    .bind(sid)
+    .fetch_optional(&state.db)
+    .await?;
+    match row {
+        None | Some((_, _, false)) => Err(AppError::Unauthorized),
+        Some((_, status, _)) if status == "banned" => Err(AppError::Forbidden(
+            "This account has been suspended".into(),
+        )),
+        Some((role, _, _)) => {
+            // Cheap activity tracking for the admin dashboard: at most one write per 5 minutes.
+            let _ = sqlx::query("UPDATE sessions SET last_seen = now() WHERE id = $1 AND last_seen < now() - interval '5 minutes'")
+                .bind(sid)
+                .execute(&state.db)
+                .await;
+            Ok(AuthUser { id, role, sid })
+        }
+    }
+}
+
+async fn user_from_parts(parts: &Parts, state: &AppState) -> Result<Option<AuthUser>, AppError> {
+    match bearer(parts) {
+        None => Ok(None),
+        Some(token) => user_from_token(state, &token).await.map(Some),
+    }
+}
+
+impl FromRequestParts<AppState> for AuthUser {
+    type Rejection = AppError;
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        if let Some(u) = parts.extensions.get::<AuthUser>() {
+            return Ok(u.clone());
+        }
+        let u = user_from_parts(parts, state)
+            .await?
+            .ok_or(AppError::Unauthorized)?;
+        parts.extensions.insert(u.clone());
+        Ok(u)
+    }
+}
+
+impl FromRequestParts<AppState> for MaybeUser {
+    type Rejection = AppError;
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        Ok(MaybeUser(
+            user_from_parts(parts, state).await.unwrap_or(None),
+        ))
+    }
+}
+
+impl FromRequestParts<AppState> for AdminUser {
+    type Rejection = AppError;
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let u = AuthUser::from_request_parts(parts, state).await?;
+        if u.role != "admin" {
+            return Err(AppError::Forbidden("Admins only".into()));
+        }
+        Ok(AdminUser(u))
+    }
+}

@@ -1,0 +1,186 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
+import { duration, timeAgo } from "../lib/format";
+import { usePaged } from "../lib/hooks";
+import Avatar from "./Avatar";
+import { GifPicker, UploadButton, VoiceRecorder } from "./Pickers";
+import Icon from "./Icon";
+import { toast } from "./PostCard";
+import ReportModal from "./ReportModal";
+import HumanBadge from "./HumanBadge";
+import RichText from "./RichText";
+import { cooldownLabel } from "./Credits";
+import { ask } from "./Dialogs";
+import { useWritingLog } from "./HumanSignals";
+
+function Attachment({ c }) {
+  if (c.attachment_type === "gif" || c.attachment_type === "image") return <img className="comment-img" src={c.attachment_url} alt="" loading="lazy" />;
+  if (c.attachment_type === "audio")
+    return (
+      <div className="audio-row">
+        <audio controls preload="none" src={c.attachment_url} />
+        <span className="muted tiny">{duration(c.duration_ms)}</span>
+      </div>
+    );
+  return null;
+}
+
+function Comment({ c, post, onReply, onDeleted, isReply }) {
+  const { user } = useAuth();
+  const [liked, setLiked] = useState(c.liked);
+  const [likes, setLikes] = useState(c.like_count);
+  const [showReplies, setShowReplies] = useState(false);
+  const [reporting, setReporting] = useState(false);
+  const replies = usePaged(
+    async (cursor) => {
+      if (!showReplies) return { items: [], next: null };
+      const r = await api(`/comments/${c.id}/replies${cursor ? `?cursor=${cursor}` : ""}`);
+      return { items: r.items, next: r.next_cursor };
+    },
+    [c.id, showReplies, c.reply_count]
+  );
+  const like = async () => {
+    const was = liked;
+    setLiked(!was);
+    setLikes(likes + (was ? -1 : 1));
+    try {
+      const r = await api(`/comments/${c.id}/like`, { method: was ? "DELETE" : "POST" });
+      setLikes(r.like_count);
+    } catch {
+      setLiked(was);
+    }
+  };
+  const canDelete = c.author.id === user.id || post.author.id === user.id || user.role === "admin";
+  const remove = async () => {
+    if (!(await ask("Delete this comment?", { body: "Replies to it are removed too.", confirm: "Delete", danger: true }))) return;
+    try {
+      await api(`/comments/${c.id}`, { method: "DELETE" });
+      onDeleted(c);
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  return (
+    <div className={isReply ? "comment reply" : "comment"}>
+      <Link to={`/${c.author.username}`} aria-label={`${c.author.username}'s profile`}><Avatar user={c.author} size={30} /></Link>
+      <div className="grow">
+        <div>
+          <Link to={`/${c.author.username}`} className="strong plain">{c.author.username}</Link><HumanBadge user={c.author} size={13} />{" "}
+          {c.body && <RichText text={c.body} />}
+          {c.typed_live && <span className="typed-mark" title="Typed by hand in Human, nothing pasted"><Icon name="keyboard" size={12} /></span>}
+        </div>
+        <Attachment c={c} />
+        <div className="comment-meta muted tiny">
+          <span>{timeAgo(c.created_at)}</span>
+          {likes > 0 && <span>{likes} like{likes === 1 ? "" : "s"}</span>}
+          <button className="btn link tiny" onClick={() => onReply(isReply ? { ...c, id: c.parent_id } : c)}>Reply</button>
+          {canDelete && <button className="btn link tiny" onClick={remove}>Delete</button>}
+          {c.author.id !== user.id && <button className="btn link tiny" onClick={() => setReporting(true)}>Report</button>}
+        </div>
+        {!isReply && c.reply_count > 0 && (
+          <button className="btn link tiny muted" onClick={() => setShowReplies(!showReplies)}>
+            ── {showReplies ? "Hide replies" : `View replies (${c.reply_count})`}
+          </button>
+        )}
+        {showReplies && replies.items.map((r) => (
+          <Comment key={r.id} c={r} post={post} onReply={onReply} isReply onDeleted={() => replies.setItems(replies.items.filter((x) => x.id !== r.id))} />
+        ))}
+        {showReplies && replies.hasMore && !replies.loading && <button className="btn link tiny" onClick={replies.more}>More replies</button>}
+      </div>
+      <button className={liked ? "act small liked" : "act small"} onClick={like} aria-label="Like comment">{liked ? "♥" : "♡"}</button>
+      {reporting && <ReportModal targetType="comment" targetId={c.id} onClose={() => setReporting(false)} />}
+    </div>
+  );
+}
+
+export function CommentComposer({ post, replyTo, clearReply, onPosted }) {
+  const [body, setBody] = useState("");
+  const writing = useWritingLog();
+  const [gif, setGif] = useState(null);
+  const [media, setMedia] = useState(null);
+  const [picker, setPicker] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async (extra = {}) => {
+    setBusy(true);
+    setError("");
+    try {
+      const c = await api(`/posts/${post.id}/comments`, {
+        method: "POST",
+        body: { body, parent_id: replyTo?.id, gif_url: gif || undefined, media_id: media?.id, writing: body.trim() ? writing.events() || undefined : undefined, ...extra },
+      });
+      setBody("");
+      writing.reset();
+      setGif(null);
+      setMedia(null);
+      clearReply?.();
+      onPosted(c);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (post.comments_disabled) return <div className="composer muted small center">Comments are off for this post.</div>;
+
+  return (
+    <div className="composer">
+      {post.comment_cooldown > 0 && (
+        <div className="slow-note">Slow comments · one every {cooldownLabel(post.comment_cooldown)} per person. Make it count.</div>
+      )}
+      {replyTo && (
+        <div className="muted tiny">Replying to @{replyTo.author.username} <button className="btn link tiny" onClick={clearReply}>Cancel</button></div>
+      )}
+      {(gif || media) && (
+        <div className="attach-preview">
+          <img src={gif || media.thumb_url || media.url} alt="" />
+          <button className="btn link" onClick={() => { setGif(null); setMedia(null); }}>Remove</button>
+        </div>
+      )}
+      {picker && <GifPicker onPick={(u) => { setGif(u); setMedia(null); setPicker(false); }} onClose={() => setPicker(false)} />}
+      <form className="composer-row" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <input placeholder="Add a comment…" value={body} onChange={(e) => { writing.record(e.target.value); setBody(e.target.value); }} onPaste={writing.markPaste} onDrop={writing.markPaste} maxLength={2200} />
+        <button type="button" className="btn small" onClick={() => setPicker(!picker)}>GIF</button>
+        <UploadButton accept="image/*" label={<Icon name="image" size={20} />} title="Add a photo" className="icon-btn" onUploaded={(m) => { setMedia(m); setGif(null); }} />
+        <VoiceRecorder maxMs={60000} onDone={(m) => submit({ media_id: m.id, gif_url: undefined, body: "" })} />
+        <button className="btn primary small" disabled={busy || (!body.trim() && !gif && !media)}>Post</button>
+      </form>
+      {error && <p className="error small">{error}</p>}
+    </div>
+  );
+}
+
+export default function Comments({ post, onCountChange }) {
+  const [replyTo, setReplyTo] = useState(null);
+  const list = usePaged(async (cursor) => {
+    const r = await api(`/posts/${post.id}/comments${cursor ? `?cursor=${cursor}` : ""}`);
+    return { items: r.items, next: r.next_cursor };
+  }, [post.id]);
+  return (
+    <div className="comments">
+      <div className="comment-list">
+        {list.items.map((c) => (
+          <Comment key={c.id} c={c} post={post} onReply={setReplyTo} onDeleted={(x) => { list.setItems(list.items.filter((y) => y.id !== x.id)); onCountChange?.(-1 - x.reply_count); }} />
+        ))}
+        {list.loading && <p className="muted small">Loading…</p>}
+        {!list.loading && list.items.length === 0 && <p className="muted small center">No comments yet. Start the conversation.</p>}
+        {list.hasMore && !list.loading && <button className="btn link small" onClick={list.more}>Load more comments</button>}
+        {list.error && <p className="error small">{list.error}</p>}
+      </div>
+      <CommentComposer
+        post={post}
+        replyTo={replyTo}
+        clearReply={() => setReplyTo(null)}
+        onPosted={(c) => {
+          onCountChange?.(1);
+          if (c.parent_id) list.setItems(list.items.map((x) => (x.id === c.parent_id ? { ...x, reply_count: x.reply_count + 1 } : x)));
+          else list.setItems([...list.items, c]);
+        }}
+      />
+    </div>
+  );
+}

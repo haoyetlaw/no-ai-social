@@ -1,0 +1,503 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Link } from "react-router-dom";
+import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
+import { timeAgo } from "../lib/format";
+import Avatar from "./Avatar";
+import Menu from "./Menu";
+import Modal from "./Modal";
+import { toast } from "./PostCard";
+import ReportModal from "./ReportModal";
+import UserRow from "./UserRow";
+import Icon from "./Icon";
+import { ask } from "./Dialogs";
+
+const PHOTO_MS = 5000;
+
+/** Full-screen story player. groups: [{user, stories}] — plays each person's stories in turn. */
+export function StoryViewer({ groups, startGroup = 0, onClose, onSeen }) {
+  const { user: me } = useAuth();
+  const [g, setG] = useState(startGroup);
+  const [i, setI] = useState(() => {
+    const first = groups[startGroup]?.stories.findIndex((s) => !s.seen);
+    return first > 0 ? first : 0;
+  });
+  const [progress, setProgress] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [held, setHeld] = useState(false); // pressed and held to pause
+  const [drag, setDrag] = useState(0); // swipe-down distance
+  const [panel, setPanel] = useState(null); // viewers | highlight | report
+  const [muted, setMuted] = useState(false);
+  const [seenBy, setSeenBy] = useState(null);
+  const videoRef = useRef(null);
+  const group = groups[g];
+  const story = group?.stories[i];
+
+  const next = useCallback(() => {
+    setProgress(0);
+    if (i + 1 < group.stories.length) setI(i + 1);
+    else if (g + 1 < groups.length) {
+      setG(g + 1);
+      setI(0);
+    } else onClose();
+  }, [i, g, group, groups.length, onClose]);
+  const prev = () => {
+    setProgress(0);
+    if (i > 0) setI(i - 1);
+    else if (g > 0) {
+      setG(g - 1);
+      setI(groups[g - 1].stories.length - 1);
+    }
+  };
+
+  useEffect(() => {
+    if (!story) return;
+    if (!story.seen && group.user.id !== me.id) {
+      api(`/stories/${story.id}/view`, { method: "POST" }).catch(() => {});
+      story.seen = true;
+      onSeen?.(group.user.id, story.id);
+    }
+  }, [story, group, me.id, onSeen]);
+
+  // Photos advance on a timer; videos advance when they end.
+  useEffect(() => {
+    if (!story || story.media_type === "video" || paused || held || panel) return;
+    const t0 = Date.now() - progress * PHOTO_MS;
+    const t = setInterval(() => {
+      const p = (Date.now() - t0) / PHOTO_MS;
+      if (p >= 1) next();
+      else setProgress(p);
+    }, 50);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [story, paused, held, panel, next]);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (paused || held || panel) v.pause();
+    else v.play().catch(() => {});
+  }, [paused, held, panel, story]);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.target.closest?.("input, textarea")) return;
+      if (e.key === "ArrowRight") next();
+      if (e.key === "ArrowLeft") prev();
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  // Tap the left third to go back, anywhere else to go forward. Press and hold to pause.
+  // Swipe down to close, swipe sideways to jump to the previous or next person.
+  const press = useRef(null);
+  const gesture = {
+    down: (e) => {
+      if (e.button > 0) return;
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      const rect = e.currentTarget.getBoundingClientRect();
+      press.current = { x: e.clientX, y: e.clientY, t: Date.now(), rect, timer: setTimeout(() => setHeld(true), 220) };
+      const move = (ev) => press.current && setDrag(ev.clientY - press.current.y);
+      press.current.move = move;
+      e.currentTarget.addEventListener("pointermove", move);
+    },
+    up: (e) => {
+      const p = press.current;
+      if (!p) return;
+      clearTimeout(p.timer);
+      e.currentTarget.removeEventListener("pointermove", p.move);
+      press.current = null;
+      const dx = e.clientX - p.x;
+      const dy = e.clientY - p.y;
+      const wasHeld = held;
+      setHeld(false);
+      setDrag(0);
+      if (dy > 110 && Math.abs(dy) > Math.abs(dx)) return onClose();
+      if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy)) return dx < 0 ? nextGroup() : prevGroup();
+      if (wasHeld || Date.now() - p.t > 220) return;
+      if (e.clientX - p.rect.left < p.rect.width / 3) prev();
+      else next();
+    },
+    cancel: (e) => {
+      const p = press.current;
+      if (p) {
+        clearTimeout(p.timer);
+        e.currentTarget.removeEventListener("pointermove", p.move);
+      }
+      press.current = null;
+      setHeld(false);
+      setDrag(0);
+    },
+  };
+  const nextGroup = () => {
+    setProgress(0);
+    if (g + 1 < groups.length) {
+      setG(g + 1);
+      setI(0);
+    } else onClose();
+  };
+  const prevGroup = () => {
+    setProgress(0);
+    if (g > 0) {
+      setG(g - 1);
+      setI(0);
+    } else setI(0);
+  };
+
+  useEffect(() => {
+    setSeenBy(null);
+    if (!story || group?.user.id !== me.id) return;
+    api(`/stories/${story.id}/viewers`).then(setSeenBy).catch(() => setSeenBy([]));
+  }, [story, group, me.id]);
+
+  if (!story) return null;
+  const mine = group.user.id === me.id;
+  const peek = (k) => {
+    const pg = groups[k];
+    if (!pg) return null;
+    const ps = pg.stories.find((x) => !x.seen) || pg.stories[0];
+    return (
+      <button type="button" className="story-peek" onClick={() => { setProgress(0); setG(k); setI(0); }} aria-label={`${pg.user.username}'s story`}>
+        <img src={ps.thumb_url || ps.url} alt="" draggable={false} />
+        <span className="story-peek-who"><Avatar user={pg.user} size={44} /><b>{pg.user.username}</b><span>{timeAgo(ps.created_at)}</span></span>
+      </button>
+    );
+  };
+
+  const remove = async () => {
+    if (!(await ask("Delete this story?", { body: "It will also leave any highlight it is in.", confirm: "Delete", danger: true }))) return;
+    await api(`/stories/${story.id}`, { method: "DELETE" }).catch((e) => toast(e.message));
+    window.dispatchEvent(new Event("stories-changed"));
+    onClose();
+  };
+
+  return createPortal(
+    <div className="story-viewer" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="story-backdrop" style={{ backgroundImage: `url(${story.thumb_url || story.url})` }} aria-hidden="true" />
+      <div className="story-brand">Human</div>
+      <button type="button" className="story-close-outer" onClick={onClose} aria-label="Close stories"><Icon name="close" size={28} /></button>
+      <div className="story-stage">
+        <div className="story-side left">{peek(g - 1)}</div>
+        {(g > 0 || i > 0) && <button type="button" className="story-arrow left" onClick={prev} aria-label="Previous"><Icon name="back" size={20} /></button>}
+      <div className="story-frame">
+        <div className="story-bars">
+          {group.stories.map((s, k) => (
+            <div key={s.id} className="bar"><div style={{ width: k < i ? "100%" : k === i ? `${progress * 100}%` : "0%" }} /></div>
+          ))}
+        </div>
+        <div className="story-top">
+          <Link to={`/${group.user.username}`} onClick={onClose} className="row gap plain light">
+            <Avatar user={group.user} size={34} />
+            <span className="story-who"><b>{group.user.username}</b><span className="dim">{timeAgo(story.created_at)}</span></span>
+          </Link>
+          <span className="grow" />
+          {story.media_type === "video" && (
+            <button className="icon-btn light" onClick={() => setMuted(!muted)} aria-label={muted ? "Unmute" : "Mute"}><Icon name={muted ? "mute" : "volume"} size={20} /></button>
+          )}
+          <button className="icon-btn light" onClick={() => setPaused(!paused)} aria-label={paused ? "Play" : "Pause"}><Icon name={paused ? "play" : "pause"} size={20} /></button>
+          {!mine && <Menu items={[{ label: "Report", danger: true, onClick: () => setPanel("report") }]} label="Story options" />}
+          <button className="icon-btn light story-x" onClick={onClose} aria-label="Close"><Icon name="close" size={22} /></button>
+        </div>
+        <div
+          className="story-media"
+          key={story.id}
+          onPointerDown={gesture.down}
+          onPointerUp={gesture.up}
+          onPointerCancel={gesture.cancel}
+          onContextMenu={(e) => e.preventDefault()}
+          style={drag ? { transform: `translateY(${Math.max(0, drag)}px) scale(${1 - Math.max(0, drag) / 1500})` } : undefined}
+        >
+          <div className="story-fill" style={{ backgroundImage: `url(${story.thumb_url || story.url})` }} aria-hidden="true" />
+          {story.media_type === "video" ? (
+            <video
+              ref={videoRef}
+              src={story.url}
+              autoPlay
+              playsInline
+              muted={muted}
+              onTimeUpdate={(e) => setProgress(e.target.currentTime / (e.target.duration || 1))}
+              onEnded={next}
+            />
+          ) : (
+            <img src={story.url} alt="" draggable={false} />
+          )}
+          {story.caption && <div className="story-caption">{story.caption}</div>}
+          {held && <div className="story-paused" aria-hidden="true"><Icon name="pause" size={36} /></div>}
+        </div>
+        <div className="story-bottom">
+          {mine ? (
+            <div className="story-owner-bar">
+              <button type="button" className="seen-by" onClick={() => setPanel("viewers")}>
+                <span className="seen-faces">{seenBy?.slice(0, 3).map((u) => <Avatar key={u.id} user={u} size={24} />)}</span>
+                <span>{seenBy == null ? "Viewers" : seenBy.length ? `Seen by ${seenBy.length}` : "No views yet"}</span>
+              </button>
+              <span className="grow" />
+              <button type="button" className="story-tool" onClick={() => setPanel("highlight")}><Icon name="heart" size={20} /><span>Highlight</span></button>
+              <button type="button" className="story-tool" onClick={remove}><Icon name="trash" size={20} /><span>Delete</span></button>
+            </div>
+          ) : (
+            <StoryReply key={story.id} story={story} owner={group.user} onPause={setPaused} />
+          )}
+        </div>
+      </div>
+        {(g + 1 < groups.length || i + 1 < group.stories.length) && <button type="button" className="story-arrow right" onClick={next} aria-label="Next"><Icon name="forward" size={20} /></button>}
+        <div className="story-side right">{peek(g + 1)}</div>
+      </div>
+      {panel === "viewers" && <Viewers storyId={story.id} onClose={() => setPanel(null)} />}
+      {panel === "highlight" && <AddToHighlight storyIds={[story.id]} onClose={() => setPanel(null)} />}
+      {panel === "report" && <ReportModal targetType="story" targetId={story.id} onClose={() => setPanel(null)} />}
+    </div>,
+    document.body
+  );
+}
+
+const REACTIONS = ["❤️", "😂", "😮", "😢", "🔥", "👏", "😍", "🙌"];
+
+/** Reply box and quick reactions under someone else's story. Both land in your chat with them. */
+function StoryReply({ story, owner, onPause }) {
+  const [text, setText] = useState("");
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [burst, setBurst] = useState(null);
+  const send = async (body) => {
+    setBusy(true);
+    try {
+      await api(`/stories/${story.id}/reply`, { method: "POST", body });
+      if (body.reaction) {
+        setBurst(body.reaction);
+        setTimeout(() => setBurst(null), 1100);
+      }
+      setText("");
+      setOpen(false);
+      onPause(false);
+      toast(`Sent to ${owner.username}`);
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="story-reply">
+      {burst && <div className="reaction-burst" aria-hidden="true">{Array.from({ length: 7 }, (_, k) => <span key={k} style={{ "--i": k }}>{burst}</span>)}</div>}
+      {open && (
+        <div className="reaction-row">
+          {REACTIONS.map((r, k) => (
+            <button key={r} type="button" style={{ animationDelay: `${k * 25}ms` }} disabled={busy} onMouseDown={(e) => e.preventDefault()} onClick={() => send({ reaction: r })} aria-label={`React ${r}`}>{r}</button>
+          ))}
+        </div>
+      )}
+      <form className="story-reply-row" onSubmit={(e) => { e.preventDefault(); if (text.trim()) send({ body: text }); }}>
+        <input
+          placeholder={`Reply to ${owner.username}…`}
+          value={text}
+          maxLength={1000}
+          onChange={(e) => setText(e.target.value)}
+          onFocus={() => { setOpen(true); onPause(true); }}
+          onBlur={() => { if (!text) { setOpen(false); onPause(false); } }}
+        />
+        {text.trim() ? (
+          <button className="icon-btn light" disabled={busy} aria-label="Send reply"><Icon name="send" size={22} /></button>
+        ) : (
+          <button type="button" className="icon-btn light" onClick={() => send({ reaction: "❤️" })} disabled={busy} aria-label="Like story"><Icon name="heart" size={24} /></button>
+        )}
+      </form>
+    </div>
+  );
+}
+
+function Viewers({ storyId, onClose }) {
+  const [list, setList] = useState(null);
+  useEffect(() => {
+    api(`/stories/${storyId}/viewers`).then(setList).catch(() => setList([]));
+  }, [storyId]);
+  return (
+    <Modal title={`Viewers${list ? ` (${list.length})` : ""}`} onClose={onClose}>
+      {list?.length === 0 && <p className="muted">No views yet.</p>}
+      {list?.map((u) => <UserRow key={u.id} user={u} onClick={onClose} />)}
+    </Modal>
+  );
+}
+
+/** Adds stories to an existing highlight or a new one. */
+export function AddToHighlight({ storyIds, onClose }) {
+  const { user } = useAuth();
+  const [list, setList] = useState(null);
+  const [title, setTitle] = useState("");
+  const [msg, setMsg] = useState("");
+  useEffect(() => {
+    api(`/users/${user.username}/highlights`).then(setList).catch(() => setList([]));
+  }, [user.username]);
+  const done = (text) => {
+    setMsg(text);
+    window.dispatchEvent(new Event("highlights-changed"));
+    setTimeout(onClose, 700);
+  };
+  const add = async (h) => {
+    try {
+      await api(`/highlights/${h.id}`, { method: "PATCH", body: { add: storyIds } });
+      done(`Added to ${h.title}`);
+    } catch (e) {
+      setMsg(e.message);
+    }
+  };
+  const create = async () => {
+    try {
+      await api("/highlights", { method: "POST", body: { title, story_ids: storyIds } });
+      done(`Created ${title}`);
+    } catch (e) {
+      setMsg(e.message);
+    }
+  };
+  return (
+    <Modal title="Add to highlight" onClose={onClose}>
+      <div className="stack">
+        {list?.map((h) => (
+          <button key={h.id} className="hl-row" onClick={() => add(h)}>
+            <span className="hl-ring small">{h.cover_url ? <img src={h.cover_url} alt="" /> : null}</span>
+            <span className="grow">{h.title}</span>
+            <span className="muted tiny">{h.item_count}/150</span>
+          </button>
+        ))}
+        <div className="row gap">
+          <input placeholder="New highlight name" value={title} maxLength={30} onChange={(e) => setTitle(e.target.value)} />
+          <button className="btn primary" disabled={!title.trim()} onClick={create}>Create</button>
+        </div>
+        {msg && <p className="muted small">{msg}</p>}
+      </div>
+    </Modal>
+  );
+}
+
+/** The row of story circles at the top of the home feed. */
+export function StoryTray({ onCreate }) {
+  const { user } = useAuth();
+  const [tray, setTray] = useState(null);
+  const [open, setOpen] = useState(null);
+  const load = useCallback(() => api("/stories/feed").then(setTray).catch(() => setTray([])), []);
+  useEffect(() => {
+    load();
+    window.addEventListener("stories-changed", load);
+    return () => window.removeEventListener("stories-changed", load);
+  }, [load]);
+  const mine = tray?.find((t) => t.user.id === user.id);
+  const others = tray?.filter((t) => t.user.id !== user.id) || [];
+  const groups = [...(mine ? [mine] : []), ...others];
+  return (
+    <div className="story-tray">
+      <div className="story-bubble" onClick={() => (mine ? setOpen(0) : onCreate())}>
+        <div className={mine ? (mine.has_unseen ? "ring" : "ring seen") : "ring none"}>
+          <Avatar user={user} size={60} />
+          {!mine && <span className="plus"><Icon name="plus" size={12} stroke={3} /></span>}
+        </div>
+        <span>Your story</span>
+      </div>
+      {mine && <button className="story-add-small" onClick={onCreate} aria-label="Add to your story"><Icon name="plus" size={12} stroke={3} /></button>}
+      {others.map((t) => (
+        <div key={t.user.id} className="story-bubble" onClick={() => setOpen(groups.indexOf(t))}>
+          <div className={t.has_unseen ? "ring" : "ring seen"}><Avatar user={t.user} size={60} /></div>
+          <span>{t.user.username}</span>
+        </div>
+      ))}
+      {tray && tray.length === 0 && <span className="muted small tray-empty">Stories from people you follow show up here.</span>}
+      {open !== null && (
+        <StoryViewer
+          groups={groups}
+          startGroup={open}
+          onClose={() => { setOpen(null); load(); }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Highlights row on a profile. */
+export function Highlights({ username, isMe }) {
+  const [list, setList] = useState([]);
+  const [open, setOpen] = useState(null);
+  const [creating, setCreating] = useState(false);
+  const load = useCallback(() => api(`/users/${username}/highlights`).then(setList).catch(() => setList([])), [username]);
+  useEffect(() => {
+    load();
+    window.addEventListener("highlights-changed", load);
+    return () => window.removeEventListener("highlights-changed", load);
+  }, [load]);
+  const play = async (h) => {
+    const r = await api(`/highlights/${h.id}`);
+    if (!r.stories.length) return toast("This highlight is empty");
+    const owner = await api(`/users/${username}`);
+    setOpen({ user: owner, stories: r.stories.map((s) => ({ ...s, seen: true })), id: h.id, title: h.title });
+  };
+  const remove = async (h) => {
+    if (!(await ask(`Delete the highlight "${h.title}"?`, { body: "The stories stay in your archive.", confirm: "Delete", danger: true }))) return;
+    await api(`/highlights/${h.id}`, { method: "DELETE" });
+    load();
+  };
+  if (!list.length && !isMe) return null;
+  return (
+    <section className="highlights">
+      {isMe && (
+        <div className="hl" onClick={() => setCreating(true)}>
+          <span className="hl-ring new"><Icon name="plus" size={28} stroke={1.5} /></span>
+          <span>New</span>
+        </div>
+      )}
+      {list.map((h) => (
+        <div className="hl" key={h.id} onClick={() => play(h)} onContextMenu={(e) => { if (isMe) { e.preventDefault(); remove(h); } }} title={isMe ? "Right-click to delete" : h.title}>
+          <span className="hl-ring">{h.cover_url ? <img src={h.cover_url} alt="" /> : null}</span>
+          <span>{h.title}</span>
+        </div>
+      ))}
+      {open && <StoryViewer groups={[open]} onClose={() => setOpen(null)} />}
+      {creating && <NewHighlight onClose={() => { setCreating(false); load(); }} />}
+    </section>
+  );
+}
+
+function NewHighlight({ onClose }) {
+  const [stories, setStories] = useState(null);
+  const [picked, setPicked] = useState([]);
+  const [title, setTitle] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api("/me/stories/archive").then(setStories).catch(() => setStories([]));
+  }, []);
+  const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= 150 ? p : [...p, id]));
+  const create = async () => {
+    try {
+      await api("/highlights", { method: "POST", body: { title, story_ids: picked } });
+      onClose();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  return (
+    <Modal
+      title="New highlight"
+      wide
+      onClose={onClose}
+      footer={
+        <div className="row gap">
+          <input placeholder="Name" value={title} maxLength={30} onChange={(e) => setTitle(e.target.value)} />
+          <span className="muted small">{picked.length}/150</span>
+          <button className="btn primary" disabled={!title.trim() || !picked.length} onClick={create}>Create</button>
+          {error && <span className="error small">{error}</span>}
+        </div>
+      }
+    >
+      {stories?.length === 0 && <p className="muted">Post a story first. Your old stories stay here so you can add them to highlights.</p>}
+      <div className="archive-grid">
+        {stories?.map((s) => (
+          <button key={s.id} className={picked.includes(s.id) ? "arch on" : "arch"} onClick={() => toggle(s.id)}>
+            <img src={s.thumb_url || s.url} alt="" />
+            <span className="arch-date">{new Date(s.created_at).toLocaleDateString()}</span>
+            {picked.includes(s.id) && <span className="arch-check">{picked.indexOf(s.id) + 1}</span>}
+          </button>
+        ))}
+      </div>
+    </Modal>
+  );
+}

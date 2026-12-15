@@ -1,0 +1,367 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
+import { usePaged, useOnScreen } from "../lib/hooks";
+import { count, timeAgo } from "../lib/format";
+import AdCard from "../components/AdCard";
+import Avatar from "../components/Avatar";
+import Comments from "../components/Comments";
+import HumanBadge from "../components/HumanBadge";
+import Icon from "../components/Icon";
+import Menu from "../components/Menu";
+import ReportModal from "../components/ReportModal";
+import RichText from "../components/RichText";
+import { ActionBar, toast, usePostActions } from "../components/PostCard";
+import { CreditsLine } from "../components/Credits";
+import { useFollow } from "../components/useFollow";
+
+/*
+ * Shorts: one vertical video per screen, swipe or scroll to move on.
+ * The video plays while it fills the screen; sound stays on once you turn it on.
+ */
+
+const BREATH_EVERY = 20;
+const SOUND_KEY = "human:shorts-sound";
+
+const fmtS = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+function Short({ post, active, near, muted, setMuted, idx, onActive }) {
+  const a = usePostActions(post);
+  const { p } = a;
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const section = useRef(null);
+  const video = useRef(null);
+  const bar = useRef(null);
+  const tapTimer = useRef(0);
+  const lastTap = useRef(0);
+  const [paused, setPaused] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [scrub, setScrub] = useState(null);
+  const [hearts, setHearts] = useState([]);
+  const [comments, setComments] = useState(false);
+  const [more, setMore] = useState(false);
+  const [reporting, setReporting] = useState(false);
+  const own = p.author.id === user.id;
+  const [follow, doFollow] = useFollow(p.author.username, active && !own);
+  const m = p.media[0];
+
+  // Tell the feed which short fills the screen.
+  useEffect(() => {
+    const el = section.current;
+    const io = new IntersectionObserver(([e]) => e.intersectionRatio >= 0.6 && onActive(idx), { threshold: [0, 0.6, 1] });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [idx, onActive]);
+
+  // Play the active one from the top; pause and rewind the rest.
+  useEffect(() => {
+    const v = video.current;
+    if (!v) return;
+    if (active) {
+      setPaused(false);
+      v.play().catch(() => {
+        // No sound allowed until the person taps: retry muted.
+        setMuted(true);
+        v.muted = true;
+        v.play().catch(() => setPaused(true));
+      });
+    } else {
+      v.pause();
+      if (v.currentTime > 0) v.currentTime = 0;
+      setProgress(0);
+      setComments(false);
+      setMore(false);
+    }
+  }, [active, setMuted]);
+
+  const togglePause = useCallback(() => {
+    const v = video.current;
+    if (!v) return;
+    if (v.paused) { v.play().catch(() => {}); setPaused(false); } else { v.pause(); setPaused(true); }
+  }, []);
+
+  // The feed calls these for the space and L keys.
+  useEffect(() => {
+    if (!active) return;
+    const el = section.current;
+    el.togglePause = togglePause;
+    el.like = a.like;
+    return () => { delete el.togglePause; delete el.like; };
+  }, [active, togglePause, a.like]);
+
+  const onTap = (e) => {
+    const now = Date.now();
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    if (now - lastTap.current < 280) {
+      clearTimeout(tapTimer.current);
+      a.likeOnly();
+      const id = now;
+      setHearts((h) => [...h, { id, x, y, r: Math.round(Math.random() * 30 - 15) }]);
+      setTimeout(() => setHearts((h) => h.filter((k) => k.id !== id)), 900);
+      lastTap.current = 0;
+      return;
+    }
+    lastTap.current = now;
+    tapTimer.current = setTimeout(togglePause, 280);
+  };
+
+  const scrubAt = (clientX) => {
+    const r = bar.current.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+  };
+  const onBarDown = (e) => {
+    e.stopPropagation();
+    bar.current.setPointerCapture?.(e.pointerId);
+    setScrub(scrubAt(e.clientX));
+  };
+  const onBarMove = (e) => scrub != null && setScrub(scrubAt(e.clientX));
+  const onBarUp = (e) => {
+    if (scrub == null) return;
+    const v = video.current;
+    const f = scrubAt(e.clientX);
+    if (v?.duration) v.currentTime = f * v.duration;
+    setProgress(f);
+    setScrub(null);
+  };
+
+  const dur = (m?.duration_ms || 0) / 1000;
+  const shown = scrub ?? progress;
+  const long = p.caption.length > 90 || p.caption.split("\n").length > 2;
+
+  return (
+    <section ref={section} className={`short${active ? " is-active" : ""}`} data-idx={idx} aria-label={`Short by ${p.author.username}`}>
+      <div className="short-stage">
+        <video
+          ref={video}
+          className={m.width && m.height && m.width / m.height > 0.7 ? "short-video contain" : "short-video"}
+          src={near ? m.url : undefined}
+          poster={m.thumb_url || undefined}
+          muted={muted}
+          loop
+          playsInline
+          preload={active ? "auto" : near ? "metadata" : "none"}
+          onTimeUpdate={(e) => e.currentTarget.duration && setProgress(e.currentTarget.currentTime / e.currentTarget.duration)}
+        />
+        <div className="short-tap" onClick={onTap} />
+        {paused && active && <div className="short-paused" aria-hidden="true"><Icon name="play" size={56} /></div>}
+        {hearts.map((h) => (
+          <span key={h.id} className="short-heart" style={{ left: h.x, top: h.y, "--r": `${h.r}deg` }} aria-hidden="true"><Icon name="heartFill" size={96} /></span>
+        ))}
+
+        <div className="short-top">
+          <span className="short-label">Shorts</span>
+          <button className="short-sound" onClick={() => setMuted(!muted)} aria-label={muted ? "Turn sound on" : "Turn sound off"}>
+            <Icon name={muted ? "mute" : "volume"} size={18} stroke={2} />
+          </button>
+        </div>
+
+        <div className={more ? "short-info open" : "short-info"}>
+          <div className="short-author">
+            <Link to={`/${p.author.username}`} className="plain short-name">
+              <b>{p.author.username}</b>
+              <HumanBadge user={p.author} size={14} />
+            </Link>
+            <span className="short-when">· {timeAgo(p.created_at)}</span>
+            {!own && follow === "none" && <button className="short-follow" onClick={doFollow}>Follow</button>}
+          </div>
+          {p.caption && (
+            <div className="short-caption" onClick={() => long && setMore(!more)}>
+              <RichText text={p.caption} />
+            </div>
+          )}
+          {long && <button className="short-more" onClick={() => setMore(!more)}>{more ? "less" : "more"}</button>}
+          {more && <CreditsLine p={p} />}
+        </div>
+
+        <div
+          ref={bar}
+          className={scrub != null ? "short-progress drag" : "short-progress"}
+          onPointerDown={onBarDown}
+          onPointerMove={onBarMove}
+          onPointerUp={onBarUp}
+          role="slider"
+          aria-label="Seek"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(shown * 100)}
+        >
+          <div className="short-progress-fill" style={{ width: `${shown * 100}%` }} />
+          {scrub != null && dur > 0 && <span className="short-scrub-time">{fmtS(scrub * dur)} / {fmtS(dur)}</span>}
+        </div>
+      </div>
+
+      <div className="short-rail">
+        <Link to={`/${p.author.username}`} className="short-avatar" aria-label={p.author.username}>
+          <Avatar user={p.author} size={46} />
+          {!own && follow === "none" && (
+            <button className="short-plus" onClick={(e) => { e.preventDefault(); doFollow(); }} aria-label={`Follow ${p.author.username}`}><Icon name="plus" size={14} stroke={3} /></button>
+          )}
+        </Link>
+        <ActionBar a={a} vertical onComment={() => setComments(true)} />
+        <Menu
+          label="More"
+          triggerClass="act"
+          trigger={<span className="act-icon"><Icon name="more" size={26} /></span>}
+          items={[
+            { label: "Open post", onClick: () => navigate(`/p/${p.id}`) },
+            { label: "Copy link", onClick: () => navigator.clipboard?.writeText(`${location.origin}/p/${p.id}`).then(() => toast("Link copied")) },
+            !own && { label: "Report", danger: true, onClick: () => setReporting(true) },
+          ]}
+        />
+      </div>
+
+      {comments && createPortal(
+        <div className="short-sheet-wrap" onMouseDown={() => setComments(false)}>
+          <aside className="short-sheet" onMouseDown={(e) => e.stopPropagation()} aria-label="Comments">
+            <div className="short-sheet-head">
+              <b>{count(p.comment_count)} {p.comment_count === 1 ? "comment" : "comments"}</b>
+              <button className="icon-btn" onClick={() => setComments(false)} aria-label="Close"><Icon name="close" size={20} /></button>
+            </div>
+            <div className="short-sheet-body">
+              <Comments post={p} onCountChange={(d) => a.setP({ ...p, comment_count: p.comment_count + d })} />
+            </div>
+          </aside>
+        </div>,
+        document.body
+      )}
+      {reporting && <ReportModal targetType="post" targetId={p.id} onClose={() => setReporting(false)} />}
+    </section>
+  );
+}
+
+function useActiveWhenShown(idx, onActive) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const io = new IntersectionObserver(([e]) => e.intersectionRatio >= 0.6 && onActive(idx), { threshold: [0, 0.6] });
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, [idx, onActive]);
+  return ref;
+}
+
+/** Every 20 shorts, a pause. "Keep watching" unlocks after a few slow breaths' worth of seconds. */
+function Breath({ watched, idx, onActive, onNext }) {
+  const ref = useActiveWhenShown(idx, onActive);
+  const [wait, setWait] = useState(6);
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+  return (
+    <section ref={ref} className="short" data-idx={idx}>
+      <div className="short-stage breath-stage">
+        <div className="breath">
+          <div>
+            <div className="circle" aria-hidden="true" />
+            <h3>Take a breath</h3>
+            <p>You've watched {watched} shorts. Breathe in as the circle grows, out as it shrinks.</p>
+            <div className="row gap center">
+              <Link className="btn" to="/">Back to my feed</Link>
+              <button className="btn" disabled={wait > 0} onClick={onNext}>{wait > 0 ? `Keep watching (${wait})` : "Keep watching"}</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function AdShort({ ad, idx, onActive }) {
+  const ref = useActiveWhenShown(idx, onActive);
+  return <section ref={ref} className="short" data-idx={idx}><div className="short-stage ad-stage"><AdCard ad={ad} variant="reel" /></div></section>;
+}
+
+/** The vertical feed. `first` puts one short at the top (when opened from a link). */
+export function ShortsFeed({ first }) {
+  const feed = usePaged(async (offset) => {
+    const r = await api(`/reels?offset=${offset || 0}`);
+    return { items: r.items, next: r.next_offset };
+  }, []);
+  const box = useRef(null);
+  const [active, setActive] = useState(0);
+  const [muted, setMutedState] = useState(() => sessionStorage.getItem(SOUND_KEY) !== "on");
+  const setMuted = useCallback((m) => {
+    setMutedState(m);
+    try { sessionStorage.setItem(SOUND_KEY, m ? "off" : "on"); } catch { /* private mode */ }
+  }, []);
+
+  const rows = useMemo(() => {
+    const out = [];
+    let n = 0;
+    const items = first ? [{ type: "post", post: first }, ...feed.items.filter((it) => it.type !== "post" || it.post.id !== first.id)] : feed.items;
+    items.forEach((it, k) => {
+      if (it.type === "ad") { out.push({ kind: "ad", key: `ad-${k}`, ad: it.ad }); return; }
+      n += 1;
+      out.push({ kind: "post", key: it.post.id, post: it.post });
+      if (n % BREATH_EVERY === 0) out.push({ kind: "breath", key: `breath-${n}`, watched: n });
+    });
+    return out;
+  }, [feed.items, first]);
+
+  const go = useCallback((delta) => {
+    const el = box.current?.querySelector(`[data-idx="${active + delta}"]`);
+    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [active]);
+
+  // Arrow keys move between shorts; space pauses; M toggles sound; L likes.
+  useEffect(() => {
+    const onKey = (e) => {
+      const t = e.target;
+      if (e.ctrlKey || e.metaKey || e.altKey || document.body.classList.contains("no-scroll")) return;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      if (document.querySelector(".short-sheet")) return;
+      const cur = box.current?.querySelector(`[data-idx="${active}"]`);
+      if (e.key === "ArrowDown" || e.key === "j" || e.key === "PageDown") { e.preventDefault(); go(1); }
+      else if (e.key === "ArrowUp" || e.key === "k" || e.key === "PageUp") { e.preventDefault(); go(-1); }
+      else if (e.key === " " && t?.tagName !== "BUTTON") { e.preventDefault(); cur?.togglePause?.(); }
+      else if (e.key === "m" || e.key === "M") setMuted(!muted);
+      else if (e.key === "l" || e.key === "L") cur?.like?.();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [go, active, muted, setMuted]);
+
+  const sentinel = useOnScreen(() => feed.hasMore && feed.more(), { rootMargin: "1600px" });
+
+  return (
+    <div className="shorts" ref={box}>
+      {rows.map((r, idx) => {
+        if (r.kind === "ad") return <AdShort key={r.key} ad={r.ad} idx={idx} onActive={setActive} />;
+        if (r.kind === "breath") return <Breath key={r.key} watched={r.watched} idx={idx} onActive={setActive} onNext={() => go(1)} />;
+        return (
+          <Short
+            key={r.key}
+            post={r.post}
+            idx={idx}
+            active={idx === active}
+            near={Math.abs(idx - active) <= 2}
+            muted={muted}
+            setMuted={setMuted}
+            onActive={setActive}
+          />
+        );
+      })}
+      {!feed.loading && rows.length === 0 && (
+        <section className="short"><div className="short-empty"><Icon name="reels" size={40} /><h3>No shorts yet</h3><p>Be the first: tap Create and choose Short.</p></div></section>
+      )}
+      {feed.loading && rows.length === 0 && <section className="short"><div className="short-stage short-skeleton" /></section>}
+      <div ref={sentinel} className="shorts-sentinel" />
+      {rows.length > 1 && (
+        <div className="shorts-nav">
+          <button onClick={() => go(-1)} disabled={active === 0} aria-label="Previous short"><Icon name="back" size={22} stroke={2.2} className="rot90" /></button>
+          <button onClick={() => go(1)} disabled={active >= rows.length - 1} aria-label="Next short"><Icon name="forward" size={22} stroke={2.2} className="rot90" /></button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function Reels() {
+  return <ShortsFeed />;
+}

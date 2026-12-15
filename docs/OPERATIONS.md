@@ -1,0 +1,134 @@
+# Running it for real
+
+## Before going live
+
+1. In `.env`: `DEV_MODE=false`, a random `JWT_SECRET` (`openssl rand -hex 32`), a strong
+   `POSTGRES_PASSWORD`, and your `ADMIN_EMAILS`.
+2. Put HTTPS in front of port 8080 (a load balancer, Cloudflare, or Caddy/Traefik on the same
+   server). Then uncomment the `Strict-Transport-Security` line in `web/nginx.conf`.
+3. Set `PUBLIC_URL` to your site's https address (links in emails use it).
+4. Google sign-in and email: follow the two setup guides below. Until then the site runs in
+   test mode (simulated Google, email links shown on screen).
+5. Phone sign-in is off when `DEV_MODE=false` until an SMS provider is connected
+   (`phone_start` in `api/src/routes/auth.rs` is where it plugs in).
+6. Change the storage keys in `storage/s3.json` and the worker's `S3_ACCESS_KEY`/`S3_SECRET_KEY`,
+   or point the worker at a managed S3 bucket.
+7. Optional: `GIPHY_API_KEY` for full GIF search, `LOG_FORMAT=json` for log collectors.
+
+8. Open **Admin > Security**: every line should be a tick before real people use the site.
+
+## Set up Google sign-in
+
+You need a Google account and about 10 minutes. No client secret is needed: the browser gets
+a signed ID token from Google, and the API checks it against Google's public keys, your client
+ID, the issuer and the expiry.
+
+1. Go to https://console.cloud.google.com/ and create a project (for example "Human").
+2. **APIs & Services > OAuth consent screen**: choose External, fill in the app name, support
+   email and your domain, and add the scopes `openid`, `email` and `profile`. While it's in
+   Testing, only the test users you list can sign in; press **Publish app** when you launch.
+3. **APIs & Services > Credentials > Create credentials > OAuth client ID**, type
+   **Web application**.
+4. Under **Authorised JavaScript origins** add your site's address, such as
+   `https://human.example`, and `http://localhost:8080` for testing on your computer.
+   No redirect URIs are needed.
+5. Copy the **Client ID** (it ends in `.apps.googleusercontent.com`) into `.env` as
+   `GOOGLE_CLIENT_ID=...` and restart (`docker compose up -d`).
+6. The log in page now shows Google's own button. Admin > Security shows "Google sign-in is live".
+
+When someone signs in with Google and an account already has that email: if the account had
+verified its email, Google is simply linked. If it hadn't, whoever made it never proved they own
+the address, so its password, phone number and sessions are removed and the account becomes the
+Google user's (this stops people from registering someone else's email and waiting).
+
+## Set up email
+
+Emails confirm addresses and reset passwords. Any provider that speaks SMTP works. Resend,
+Postmark and Brevo have free tiers and are quick to set up.
+
+1. Sign up with the provider and **verify your sending domain** (they give you DNS records: SPF,
+   DKIM and usually DMARC). Mail from unverified domains lands in spam or is refused.
+2. Create SMTP credentials. Typical settings:
+
+   | Provider | `SMTP_HOST` | `SMTP_USERNAME` | `SMTP_PASSWORD` |
+   | --- | --- | --- | --- |
+   | Resend | `smtp.resend.com` | `resend` | your API key |
+   | Postmark | `smtp.postmarkapp.com` | server API token | the same token |
+   | Brevo | `smtp-relay.brevo.com` | your SMTP login | your SMTP key |
+   | SendGrid | `smtp.sendgrid.net` | `apikey` | your API key |
+   | Amazon SES | `email-smtp.<region>.amazonaws.com` | SMTP user | SMTP password |
+
+   Use `SMTP_PORT=587` with `SMTP_SECURITY=starttls` (or 465 with `tls`).
+3. Set `MAIL_FROM`, such as `Human <no-reply@human.example>`, on the verified domain.
+4. Restart, then **Admin > Email > Check email settings** to confirm the API can log in.
+   Sign up with a test address to see a real verification email arrive.
+
+What it does:
+
+- New email sign-ups get a link to confirm their address (valid 48 hours). A bar at the top of
+  the app reminds them until they do. Changing your email sends a new link and marks it unverified.
+- **Forgot password?** on the log in card emails a reset link (valid 1 hour, works once). Using it
+  signs out every other device. The answer is the same whether or not the address has an account.
+- Only a hash of each link's token is stored, and outside test mode the copy of the email kept
+  for Admin > Email has the link removed, so admins and backups can't use it.
+- `ADMIN_EMAILS` make someone an admin only after they confirm that email (or sign in with Google
+  using it).
+- Admins can mark an email verified or send someone a reset link from the user's detail panel.
+
+Without `SMTP_HOST`, emails are recorded in Admin > Email but not sent. In test mode the app shows
+the links on screen instead.
+
+## Configuration
+
+| Variable | Used by | Default | Meaning |
+| --- | --- | --- | --- |
+| `DEV_MODE` | api | `false` (compose: `true`) | Test shortcuts; see README |
+| `JWT_SECRET` | api | dev value | Signs login tokens; 32+ characters required outside dev mode |
+| `DATABASE_URL` | api | local | Postgres connection |
+| `REDIS_URL` | api | local | Redis connection |
+| `WORKER_URL` | api | `http://localhost:8001` | Media worker |
+| `ADMIN_EMAILS` | api | empty | Emails that sign up as admins |
+| `GOOGLE_CLIENT_ID` | api | empty | Real Google sign-in (see above) |
+| `PUBLIC_URL` | api | `http://localhost:8080` | Your site's address, used in email links |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD` | api | empty, 587, starttls | Sending email (see above) |
+| `MAIL_FROM` | api | `Human <no-reply@localhost>` | Sender of every email |
+| `GIPHY_API_KEY` | api | empty | GIF search |
+| `CORS_ORIGINS` | api | empty | Only needed if the web app is served from a different domain |
+| `LOG_FORMAT` | api | `text` | `json` for structured logs |
+| `METRICS_ADDR` | api | `0.0.0.0:9100` | Prometheus metrics |
+| `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_REGION` | worker | local | Storage |
+| `PUBLIC_MEDIA_URL` | worker | `/media` | Address files are served from (a CDN URL in production) |
+
+## Scaling
+
+- The API is stateless apart from WebSockets, and chat fan-out goes through Redis, so you can
+  run several API instances behind nginx or a load balancer.
+- The media worker does CPU-heavy video conversion. Run more worker containers (or raise
+  `--workers`) when uploads queue up.
+- Serve `/media` from a CDN in front of the bucket and set `PUBLIC_MEDIA_URL` to it.
+- Use managed Postgres and Redis with backups and failover for a real launch.
+
+## Backups
+
+`scripts/backup.sh` (or `scripts\backup.ps1` on Windows) dumps the database to `backups/`.
+Photos and videos are in the `media` volume; the script shows how to archive it. Test a restore
+before you rely on it.
+
+## Monitoring
+
+- `GET /api/health` answers 200 when the database and Redis respond (used by the container healthcheck).
+- Metrics on port 9100. `docker compose --profile monitoring up -d` starts Prometheus
+  (http://localhost:9090) and Grafana (http://localhost:3000) with an API dashboard.
+- Admin actions are logged in the dashboard's Audit log tab and in the API logs.
+
+## Security notes
+
+See [SECURITY.md](SECURITY.md) for the latest review: what was checked, what was fixed, and what
+is left to do before launch.
+
+- Passwords are hashed with Argon2. Tokens are tied to revocable sessions.
+- All SQL uses bound parameters. Privacy is enforced in SQL with `can_see`.
+- Uploads are checked and re-encoded by the worker; only files the user uploaded can be attached.
+- GIFs are only accepted from the built-in set or GIPHY's CDN.
+- Containers run as non-root users. Postgres, Redis, storage and the API listen on 127.0.0.1 only.
+- nginx sends a strict Content-Security-Policy and refuses writes to `/media`.

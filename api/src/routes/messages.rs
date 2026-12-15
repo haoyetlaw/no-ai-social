@@ -1,0 +1,1280 @@
+use axum::{
+    extract::{
+        ws::{Message as WsMessage, WebSocket, WebSocketUpgrade},
+        Path, Query, State,
+    },
+    response::Response,
+    routing::{delete, get, post, put},
+    Json, Router,
+};
+use chrono::{DateTime, Utc};
+use futures::{SinkExt, StreamExt};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+use crate::{
+    auth::AuthUser,
+    content::{self, decode_cursor, encode_cursor, PostView},
+    error::{AppError, AppResult},
+    hub,
+    models::{UserSummary, SUMMARY_COLUMNS},
+    ratelimit,
+    routes::{gifs::allowed_gif_url, posts::owned_media},
+    state::AppState,
+};
+
+const MAX_GROUP: usize = 50;
+const PAGE: i64 = 40;
+const MAX_TEXT: usize = 4000;
+const MAX_VOICE_MS: i32 = 5 * 60_000;
+const MAX_PINNED: i64 = 5;
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/conversations", get(list).post(start))
+        .route("/conversations/{id}", get(get_one).patch(rename))
+        .route("/conversations/{id}/members", post(add_members))
+        .route(
+            "/conversations/{id}/members/{username}",
+            delete(remove_member),
+        )
+        .route("/conversations/{id}/messages", get(history).post(send))
+        .route("/conversations/{id}/read", post(mark_read))
+        .route("/conversations/{id}/typing", post(typing))
+        .route("/conversations/{id}/prefs", put(set_prefs))
+        .route("/conversations/{id}/media", get(shared_media))
+        .route("/messages/{id}", delete(unsend))
+        .route(
+            "/messages/{id}/reaction",
+            put(react_to_message).delete(unreact_message),
+        )
+        .route("/posts/{id}/share", post(share_post))
+        .route("/ws/ticket", post(ws_ticket))
+        .route("/stories/{id}/reply", post(reply_to_story))
+        .route("/ws", get(ws))
+}
+
+#[derive(Serialize, Clone)]
+pub struct Member {
+    #[serde(flatten)]
+    user: UserSummary,
+    role: String,
+    /// When this member last opened the chat, for "Seen" receipts.
+    last_read_at: DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+pub struct MessageView {
+    id: Uuid,
+    conversation_id: Uuid,
+    sender: Option<UserSummary>,
+    kind: String,
+    body: String,
+    attachment_url: Option<String>,
+    duration_ms: Option<i32>,
+    post: Option<PostView>,
+    post_unavailable: bool,
+    /// The story this message replies or reacts to, if any.
+    story: Option<Value>,
+    /// The earlier message this one replies to: {id, sender, kind, body, deleted}.
+    reply_to: Option<Value>,
+    /// Who reacted with what: [{user_id, username, emoji}].
+    reactions: Vec<Value>,
+    created_at: DateTime<Utc>,
+    deleted: bool,
+}
+
+#[derive(Serialize)]
+struct ConversationView {
+    id: Uuid,
+    is_group: bool,
+    title: String,
+    members: Vec<Member>,
+    last_message: Option<MessageView>,
+    unread_count: i64,
+    last_message_at: DateTime<Utc>,
+    /// The viewer's own settings for this chat.
+    pinned: bool,
+    muted: bool,
+}
+
+#[derive(sqlx::FromRow)]
+struct MessageRow {
+    id: Uuid,
+    conversation_id: Uuid,
+    sender_id: Option<Uuid>,
+    kind: String,
+    body: String,
+    attachment_url: Option<String>,
+    duration_ms: Option<i32>,
+    post_id: Option<Uuid>,
+    story_id: Option<Uuid>,
+    reply_to: Option<Uuid>,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+const MSG_COLS: &str = "id, conversation_id, sender_id, kind, body, attachment_url, duration_ms, post_id, story_id, reply_to, created_at, deleted_at";
+
+/// Reactions on these messages, grouped by message id.
+async fn reactions_for(
+    s: &AppState,
+    ids: &[Uuid],
+) -> AppResult<std::collections::HashMap<Uuid, Vec<Value>>> {
+    let rows: Vec<(Uuid, Uuid, String, String)> = sqlx::query_as(
+        "SELECT r.message_id, r.user_id, u.username::text, r.emoji FROM message_reactions r \
+         JOIN users u ON u.id = r.user_id WHERE r.message_id = ANY($1) ORDER BY r.created_at",
+    )
+    .bind(ids)
+    .fetch_all(&s.db)
+    .await?;
+    let mut map: std::collections::HashMap<Uuid, Vec<Value>> = Default::default();
+    for (mid, uid, name, emoji) in rows {
+        map.entry(mid)
+            .or_default()
+            .push(json!({ "user_id": uid, "username": name, "emoji": emoji }));
+    }
+    Ok(map)
+}
+
+/// Short previews of the messages being replied to.
+async fn reply_previews(
+    s: &AppState,
+    ids: &[Uuid],
+) -> AppResult<std::collections::HashMap<Uuid, Value>> {
+    if ids.is_empty() {
+        return Ok(Default::default());
+    }
+    let rows: Vec<(Uuid, Option<String>, String, String, bool)> = sqlx::query_as(
+        "SELECT m.id, u.username::text, m.kind, left(m.body, 140), m.deleted_at IS NOT NULL \
+         FROM messages m LEFT JOIN users u ON u.id = m.sender_id WHERE m.id = ANY($1)",
+    )
+    .bind(ids)
+    .fetch_all(&s.db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, sender, kind, body, deleted)| {
+            let body = if deleted { String::new() } else { body };
+            (
+                id,
+                json!({ "id": id, "sender": sender, "kind": kind, "body": body, "deleted": deleted }),
+            )
+        })
+        .collect())
+}
+
+async fn summaries(s: &AppState, ids: &[Uuid]) -> AppResult<Vec<UserSummary>> {
+    Ok(sqlx::query_as::<_, UserSummary>(&format!(
+        "SELECT {SUMMARY_COLUMNS} FROM users u WHERE u.id = ANY($1)"
+    ))
+    .bind(ids)
+    .fetch_all(&s.db)
+    .await?)
+}
+
+async fn to_views(
+    s: &AppState,
+    viewer: Uuid,
+    rows: Vec<MessageRow>,
+) -> AppResult<Vec<MessageView>> {
+    let mut sender_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.sender_id).collect();
+    sender_ids.sort();
+    sender_ids.dedup();
+    let senders = summaries(s, &sender_ids).await?;
+    let post_ids: Vec<Uuid> = rows
+        .iter()
+        .filter(|r| r.deleted_at.is_none())
+        .filter_map(|r| r.post_id)
+        .collect();
+    let posts = content::hydrate(s, Some(viewer), &post_ids).await?;
+    let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
+    let mut reactions = reactions_for(s, &ids).await?;
+    let reply_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.reply_to).collect();
+    let replies = reply_previews(s, &reply_ids).await?;
+    let story_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.story_id).collect();
+    let stories: Vec<(Uuid, String, Option<String>, String, String, bool)> = if story_ids.is_empty()
+    {
+        vec![]
+    } else {
+        sqlx::query_as(
+            "SELECT st.id, m.url, m.thumb_url, m.media_type, u.username::text, st.expires_at < now() \
+             FROM stories st JOIN media m ON m.id = st.media_id JOIN users u ON u.id = st.author_id \
+             WHERE st.id = ANY($1) AND st.status = 'active'",
+        )
+        .bind(&story_ids)
+        .fetch_all(&s.db)
+        .await?
+    };
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let deleted = r.deleted_at.is_some();
+            let post = if deleted {
+                None
+            } else {
+                r.post_id
+                    .and_then(|p| posts.iter().find(|x| x.id == p).cloned())
+            };
+            MessageView {
+                id: r.id,
+                conversation_id: r.conversation_id,
+                sender: r
+                    .sender_id
+                    .and_then(|id| senders.iter().find(|u| u.id == id).cloned()),
+                kind: r.kind.clone(),
+                body: if deleted { String::new() } else { r.body },
+                attachment_url: if deleted { None } else { r.attachment_url },
+                duration_ms: r.duration_ms,
+                post_unavailable: r.kind == "post" && post.is_none() && !deleted,
+                post,
+                story: r.story_id.filter(|_| !deleted).map(|sid| {
+                    match stories.iter().find(|x| x.0 == sid) {
+                        Some((id, url, thumb, kind, author, expired)) => json!({
+                            "id": id, "url": url, "thumb_url": thumb, "media_type": kind,
+                            "author": author, "expired": expired,
+                        }),
+                        None => json!({ "id": sid, "expired": true, "unavailable": true }),
+                    }
+                }),
+                reply_to: r
+                    .reply_to
+                    .filter(|_| !deleted)
+                    .and_then(|id| replies.get(&id).cloned()),
+                reactions: if deleted {
+                    vec![]
+                } else {
+                    reactions.remove(&r.id).unwrap_or_default()
+                },
+                created_at: r.created_at,
+                deleted,
+            }
+        })
+        .collect())
+}
+
+/// Checks membership and returns the member ids.
+async fn members_of(s: &AppState, conv: Uuid, user: Uuid) -> AppResult<Vec<Uuid>> {
+    let ids: Vec<Uuid> =
+        sqlx::query_scalar("SELECT user_id FROM conversation_members WHERE conversation_id = $1")
+            .bind(conv)
+            .fetch_all(&s.db)
+            .await?;
+    if !ids.contains(&user) {
+        return Err(AppError::NotFound("That chat doesn't exist".into()));
+    }
+    Ok(ids)
+}
+
+async fn view_conversation(s: &AppState, viewer: Uuid, id: Uuid) -> AppResult<ConversationView> {
+    let (is_group, title, last_at): (bool, String, DateTime<Utc>) =
+        sqlx::query_as("SELECT is_group, title, last_message_at FROM conversations WHERE id = $1")
+            .bind(id)
+            .fetch_one(&s.db)
+            .await?;
+    let rows: Vec<(Uuid, String, DateTime<Utc>, bool, bool)> = sqlx::query_as(
+        "SELECT user_id, role, last_read_at, pinned_at IS NOT NULL, muted FROM conversation_members WHERE conversation_id = $1 ORDER BY joined_at",
+    )
+        .bind(id)
+        .fetch_all(&s.db)
+        .await?;
+    let users = summaries(s, &rows.iter().map(|r| r.0).collect::<Vec<_>>()).await?;
+    let (pinned, muted) = rows
+        .iter()
+        .find(|r| r.0 == viewer)
+        .map(|r| (r.3, r.4))
+        .unwrap_or_default();
+    let members = rows
+        .iter()
+        .filter_map(|(uid, role, read_at, _, _)| {
+            users.iter().find(|u| &u.id == uid).map(|u| Member {
+                user: u.clone(),
+                role: role.clone(),
+                last_read_at: *read_at,
+            })
+        })
+        .collect();
+    let last = sqlx::query_as::<_, MessageRow>(&format!(
+        "SELECT {MSG_COLS} FROM messages WHERE conversation_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1"
+    ))
+    .bind(id)
+    .fetch_optional(&s.db)
+    .await?;
+    let last_message = match last {
+        Some(r) => to_views(s, viewer, vec![r]).await?.pop(),
+        None => None,
+    };
+    let unread_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM messages m JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = $2 \
+         WHERE m.conversation_id = $1 AND m.created_at > cm.last_read_at AND m.sender_id IS DISTINCT FROM $2 AND m.deleted_at IS NULL",
+    )
+    .bind(id)
+    .bind(viewer)
+    .fetch_one(&s.db)
+    .await?;
+    Ok(ConversationView {
+        id,
+        is_group,
+        title,
+        members,
+        last_message,
+        unread_count,
+        last_message_at: last_at,
+        pinned,
+        muted,
+    })
+}
+
+async fn list(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Vec<ConversationView>>> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT c.id FROM conversations c JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = $1 \
+         ORDER BY cm.pinned_at DESC NULLS LAST, c.last_message_at DESC LIMIT 100",
+    )
+    .bind(user.id)
+    .fetch_all(&s.db)
+    .await?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        out.push(view_conversation(&s, user.id, id).await?);
+    }
+    Ok(Json(out))
+}
+
+async fn get_one(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<ConversationView>> {
+    members_of(&s, id, user.id).await?;
+    Ok(Json(view_conversation(&s, user.id, id).await?))
+}
+
+/// Resolves usernames and checks the sender may message each person:
+/// public accounts, or anyone who follows the sender or is followed by them.
+async fn reachable(s: &AppState, sender: Uuid, usernames: &[String]) -> AppResult<Vec<Uuid>> {
+    let names: Vec<String> = usernames
+        .iter()
+        .map(|n| n.trim().trim_start_matches('@').to_lowercase())
+        .collect();
+    let rows: Vec<(Uuid, String, bool, bool)> = sqlx::query_as(
+        "SELECT u.id, u.username::text, (NOT u.is_private OR EXISTS (SELECT 1 FROM follows f WHERE \
+            f.status = 'accepted' AND ((f.follower_id = $2 AND f.followee_id = u.id) OR (f.follower_id = u.id AND f.followee_id = $2)))), \
+           (u.id = $2 OR u.dm_policy = 'everyone' OR (u.dm_policy = 'following' AND EXISTS (SELECT 1 FROM follows f WHERE \
+            f.status = 'accepted' AND f.follower_id = u.id AND f.followee_id = $2)) \
+            OR EXISTS (SELECT 1 FROM conversation_members a JOIN conversation_members b ON a.conversation_id = b.conversation_id \
+              JOIN conversations c ON c.id = a.conversation_id WHERE c.dm_key IS NOT NULL AND a.user_id = u.id AND b.user_id = $2)) \
+         FROM users u WHERE u.username = ANY($1::citext[]) AND u.status = 'active' AND NOT is_blocked($2, u.id)",
+    )
+    .bind(&names)
+    .bind(sender)
+    .fetch_all(&s.db)
+    .await?;
+    let mut ids = vec![];
+    for n in &names {
+        match rows.iter().find(|r| &r.1 == n) {
+            None => return Err(AppError::NotFound(format!("@{n} doesn't exist"))),
+            Some((_, _, false, _)) => {
+                return Err(AppError::Forbidden(format!(
+                    "You can't message @{n} until one of you follows the other"
+                )))
+            }
+            Some((_, _, true, false)) => {
+                return Err(AppError::Forbidden(format!(
+                    "@{n} isn't taking new messages from you"
+                )))
+            }
+            Some((id, _, true, true)) => {
+                if *id != sender && !ids.contains(id) {
+                    ids.push(*id)
+                }
+            }
+        }
+    }
+    Ok(ids)
+}
+
+/// Finds or creates the one-to-one chat between two people.
+async fn dm_between(s: &AppState, a: Uuid, b: Uuid) -> AppResult<Uuid> {
+    let mut pair = [a, b];
+    pair.sort();
+    let key = format!("{}:{}", pair[0], pair[1]);
+    if let Some(id) =
+        sqlx::query_scalar::<_, Uuid>("SELECT id FROM conversations WHERE dm_key = $1")
+            .bind(&key)
+            .fetch_optional(&s.db)
+            .await?
+    {
+        return Ok(id);
+    }
+    let id = Uuid::now_v7();
+    let mut tx = s.db.begin().await?;
+    let inserted: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO conversations (id, is_group, dm_key, created_by) VALUES ($1, false, $2, $3) ON CONFLICT (dm_key) DO NOTHING RETURNING id",
+    )
+    .bind(id)
+    .bind(&key)
+    .bind(a)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if inserted.is_none() {
+        tx.rollback().await?;
+        return Ok(
+            sqlx::query_scalar("SELECT id FROM conversations WHERE dm_key = $1")
+                .bind(&key)
+                .fetch_one(&s.db)
+                .await?,
+        );
+    }
+    sqlx::query(
+        "INSERT INTO conversation_members (conversation_id, user_id) VALUES ($1,$2), ($1,$3)",
+    )
+    .bind(id)
+    .bind(a)
+    .bind(b)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+#[derive(Deserialize)]
+struct Start {
+    usernames: Vec<String>,
+    #[serde(default)]
+    title: String,
+}
+
+/// One username opens (or reopens) a direct chat. Two or more start a group.
+async fn start(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Json(b): Json<Start>,
+) -> AppResult<Json<ConversationView>> {
+    ratelimit::check(&s, &format!("conv:{}", user.id), 100, 3600).await?;
+    let others = reachable(&s, user.id, &b.usernames).await?;
+    if others.is_empty() {
+        return Err(AppError::BadRequest("Pick someone to message".into()));
+    }
+    let id = if others.len() == 1 && b.title.trim().is_empty() {
+        dm_between(&s, user.id, others[0]).await?
+    } else {
+        if others.len() + 1 > MAX_GROUP {
+            return Err(AppError::BadRequest(format!(
+                "Groups can have at most {MAX_GROUP} people"
+            )));
+        }
+        let id = Uuid::now_v7();
+        let title: String = b.title.trim().chars().take(60).collect();
+        let mut tx = s.db.begin().await?;
+        sqlx::query(
+            "INSERT INTO conversations (id, is_group, title, created_by) VALUES ($1, true, $2, $3)",
+        )
+        .bind(id)
+        .bind(&title)
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("INSERT INTO conversation_members (conversation_id, user_id, role) VALUES ($1, $2, 'admin')")
+            .bind(id)
+            .bind(user.id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO conversation_members (conversation_id, user_id) SELECT $1, unnest($2::uuid[])")
+            .bind(id)
+            .bind(&others)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        system_message(&s, id, user.id, "created the group").await?;
+        id
+    };
+    Ok(Json(view_conversation(&s, user.id, id).await?))
+}
+
+async fn is_group_admin(s: &AppState, conv: Uuid, user: Uuid) -> AppResult<bool> {
+    let row: Option<(bool, String)> = sqlx::query_as(
+        "SELECT c.is_group, cm.role FROM conversations c JOIN conversation_members cm ON cm.conversation_id = c.id WHERE c.id = $1 AND cm.user_id = $2",
+    )
+    .bind(conv)
+    .bind(user)
+    .fetch_optional(&s.db)
+    .await?;
+    match row {
+        None => Err(AppError::NotFound("That chat doesn't exist".into())),
+        Some((false, _)) => Err(AppError::BadRequest("This is a one-to-one chat".into())),
+        Some((true, role)) => Ok(role == "admin"),
+    }
+}
+
+#[derive(Deserialize)]
+struct Rename {
+    title: String,
+}
+
+async fn rename(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Rename>,
+) -> AppResult<Json<ConversationView>> {
+    is_group_admin(&s, id, user.id).await?; // any member may rename
+    let title: String = b.title.trim().chars().take(60).collect();
+    sqlx::query("UPDATE conversations SET title = $2 WHERE id = $1")
+        .bind(id)
+        .bind(&title)
+        .execute(&s.db)
+        .await?;
+    system_message(&s, id, user.id, &format!("named the group \"{title}\"")).await?;
+    Ok(Json(view_conversation(&s, user.id, id).await?))
+}
+
+#[derive(Deserialize)]
+struct AddMembers {
+    usernames: Vec<String>,
+}
+
+async fn add_members(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(b): Json<AddMembers>,
+) -> AppResult<Json<ConversationView>> {
+    is_group_admin(&s, id, user.id).await?;
+    let ids = reachable(&s, user.id, &b.usernames).await?;
+    let current = members_of(&s, id, user.id).await?;
+    let new: Vec<Uuid> = ids.into_iter().filter(|u| !current.contains(u)).collect();
+    if current.len() + new.len() > MAX_GROUP {
+        return Err(AppError::BadRequest(format!(
+            "Groups can have at most {MAX_GROUP} people"
+        )));
+    }
+    sqlx::query("INSERT INTO conversation_members (conversation_id, user_id) SELECT $1, unnest($2::uuid[]) ON CONFLICT DO NOTHING")
+        .bind(id)
+        .bind(&new)
+        .execute(&s.db)
+        .await?;
+    let names: Vec<String> = summaries(&s, &new)
+        .await?
+        .into_iter()
+        .map(|u| format!("@{}", u.username))
+        .collect();
+    if !names.is_empty() {
+        system_message(&s, id, user.id, &format!("added {}", names.join(", "))).await?;
+    }
+    Ok(Json(view_conversation(&s, user.id, id).await?))
+}
+
+/// Leave a group (your own username), or remove someone (group admins only).
+async fn remove_member(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path((id, username)): Path<(Uuid, String)>,
+) -> AppResult<Json<Value>> {
+    let admin = is_group_admin(&s, id, user.id).await?;
+    let target: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE username = $1")
+        .bind(username.trim())
+        .fetch_optional(&s.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("That account doesn't exist".into()))?;
+    if target != user.id && !admin {
+        return Err(AppError::Forbidden(
+            "Only group admins can remove people".into(),
+        ));
+    }
+    sqlx::query("DELETE FROM conversation_members WHERE conversation_id = $1 AND user_id = $2")
+        .bind(id)
+        .bind(target)
+        .execute(&s.db)
+        .await?;
+    // Keep the group usable: promote someone if the last admin left.
+    sqlx::query(
+        "UPDATE conversation_members SET role = 'admin' WHERE conversation_id = $1 AND user_id = \
+           (SELECT user_id FROM conversation_members WHERE conversation_id = $1 ORDER BY joined_at LIMIT 1) \
+         AND NOT EXISTS (SELECT 1 FROM conversation_members WHERE conversation_id = $1 AND role = 'admin')",
+    )
+    .bind(id)
+    .execute(&s.db)
+    .await?;
+    let text = if target == user.id {
+        "left the group".to_string()
+    } else {
+        format!("removed @{}", username.trim())
+    };
+    system_message(&s, id, user.id, &text).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct Before {
+    before: Option<String>,
+}
+
+/// Messages, newest first, in pages.
+async fn history(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Query(q): Query<Before>,
+) -> AppResult<Json<Value>> {
+    members_of(&s, id, user.id).await?;
+    let (at, after) = decode_cursor(q.before.as_deref())?;
+    let rows = sqlx::query_as::<_, MessageRow>(&format!(
+        "SELECT {MSG_COLS} FROM messages WHERE conversation_id = $1 AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT $4"
+    ))
+    .bind(id)
+    .bind(at)
+    .bind(after)
+    .bind(PAGE)
+    .fetch_all(&s.db)
+    .await?;
+    let next = (rows.len() as i64 == PAGE)
+        .then(|| rows.last().map(|r| encode_cursor(r.created_at, r.id)))
+        .flatten();
+    let items = to_views(&s, user.id, rows).await?;
+    Ok(Json(json!({ "items": items, "next_cursor": next })))
+}
+
+#[derive(Deserialize)]
+struct Prefs {
+    pinned: Option<bool>,
+    muted: Option<bool>,
+}
+
+/// Pins a chat to the top of your list, or mutes it. Only changes your own view.
+async fn set_prefs(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Prefs>,
+) -> AppResult<Json<ConversationView>> {
+    members_of(&s, id, user.id).await?;
+    if let Some(pin) = b.pinned {
+        if pin {
+            let count: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM conversation_members WHERE user_id = $1 AND pinned_at IS NOT NULL AND conversation_id <> $2",
+            )
+            .bind(user.id)
+            .bind(id)
+            .fetch_one(&s.db)
+            .await?;
+            if count >= MAX_PINNED {
+                return Err(AppError::BadRequest(format!(
+                    "You can pin up to {MAX_PINNED} chats. Unpin one first."
+                )));
+            }
+        }
+        sqlx::query(
+            "UPDATE conversation_members SET pinned_at = CASE WHEN $3 THEN coalesce(pinned_at, now()) END \
+             WHERE conversation_id = $1 AND user_id = $2",
+        )
+        .bind(id)
+        .bind(user.id)
+        .bind(pin)
+        .execute(&s.db)
+        .await?;
+    }
+    if let Some(mute) = b.muted {
+        sqlx::query("UPDATE conversation_members SET muted = $3 WHERE conversation_id = $1 AND user_id = $2")
+            .bind(id)
+            .bind(user.id)
+            .bind(mute)
+            .execute(&s.db)
+            .await?;
+    }
+    Ok(Json(view_conversation(&s, user.id, id).await?))
+}
+
+/// Photos, videos and GIFs sent in a chat, newest first, for the details panel.
+async fn shared_media(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    members_of(&s, id, user.id).await?;
+    let rows: Vec<(Uuid, String, Option<String>, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT id, kind, attachment_url, created_at FROM messages \
+         WHERE conversation_id = $1 AND kind IN ('image','video','gif') AND deleted_at IS NULL AND attachment_url IS NOT NULL \
+         ORDER BY created_at DESC LIMIT 60",
+    )
+    .bind(id)
+    .fetch_all(&s.db)
+    .await?;
+    let items: Vec<Value> = rows
+        .into_iter()
+        .map(|(id, kind, url, at)| json!({ "id": id, "kind": kind, "url": url, "created_at": at }))
+        .collect();
+    Ok(Json(json!({ "items": items })))
+}
+
+#[derive(Deserialize, Default)]
+pub struct NewMessage {
+    pub kind: String,
+    #[serde(default)]
+    pub body: String,
+    pub media_id: Option<Uuid>,
+    pub gif_url: Option<String>,
+    /// An image sticker (from /stickers) instead of an emoji sticker.
+    pub sticker_id: Option<Uuid>,
+    pub post_id: Option<Uuid>,
+    /// An earlier message in the same chat that this one answers.
+    pub reply_to: Option<Uuid>,
+    /// Set by the story reply route only, never from the request body.
+    #[serde(skip)]
+    pub story_id: Option<Uuid>,
+}
+
+/// Saves a message and pushes it to every member's open apps.
+pub async fn deliver(
+    s: &AppState,
+    sender: Uuid,
+    conv: Uuid,
+    m: NewMessage,
+) -> AppResult<MessageView> {
+    let members = members_of(s, conv, sender).await?;
+    // In a one-to-one chat, a block on either side stops new messages.
+    if members.len() == 2 {
+        let other = members.iter().find(|u| **u != sender).copied();
+        let is_group: bool = sqlx::query_scalar("SELECT is_group FROM conversations WHERE id = $1")
+            .bind(conv)
+            .fetch_one(&s.db)
+            .await?;
+        if let (false, Some(other)) = (is_group, other) {
+            let blocked: bool = sqlx::query_scalar("SELECT is_blocked($1, $2)")
+                .bind(sender)
+                .bind(other)
+                .fetch_one(&s.db)
+                .await?;
+            if blocked {
+                return Err(AppError::Forbidden("You can't message this account".into()));
+            }
+        }
+    }
+    let body = m.body.trim().to_string();
+    let (mut url, mut media_id, mut duration) = (None, None, None);
+    match m.kind.as_str() {
+        "text" => {
+            if body.is_empty() || body.chars().count() > MAX_TEXT {
+                return Err(AppError::BadRequest(format!(
+                    "Messages are 1 to {MAX_TEXT} characters"
+                )));
+            }
+        }
+        "sticker" if m.sticker_id.is_some() => {
+            url = Some(
+                crate::routes::stickers::use_sticker(s, sender, m.sticker_id.unwrap_or_default())
+                    .await?,
+            );
+        }
+        "sticker" => {
+            if !is_emoji(&body) {
+                return Err(AppError::BadRequest("Unknown sticker".into()));
+            }
+        }
+        "gif" => {
+            let g = m.gif_url.clone().unwrap_or_default();
+            if !allowed_gif_url(&g) {
+                return Err(AppError::BadRequest("That GIF can't be used".into()));
+            }
+            url = Some(g);
+        }
+        "image" | "video" | "voice" => {
+            if body.chars().count() > MAX_TEXT {
+                return Err(AppError::BadRequest(format!(
+                    "Captions are at most {MAX_TEXT} characters"
+                )));
+            }
+            let mid = m
+                .media_id
+                .ok_or_else(|| AppError::BadRequest("Attach a file".into()))?;
+            let media = owned_media(s, sender, &[mid]).await?.remove(0);
+            let expected = if m.kind == "voice" {
+                "audio"
+            } else {
+                m.kind.as_str()
+            };
+            if media.media_type != expected {
+                return Err(AppError::BadRequest(
+                    "That file doesn't match the message type".into(),
+                ));
+            }
+            if m.kind == "voice" && media.duration_ms.unwrap_or(0) > MAX_VOICE_MS {
+                return Err(AppError::BadRequest(
+                    "Voice messages can be at most 5 minutes".into(),
+                ));
+            }
+            url = Some(media.url);
+            media_id = Some(media.id);
+            duration = media.duration_ms;
+        }
+        "post" => {
+            let pid = m
+                .post_id
+                .ok_or_else(|| AppError::BadRequest("Pick a post to share".into()))?;
+            content::one(s, Some(sender), pid).await?;
+        }
+        _ => return Err(AppError::BadRequest("Unknown message type".into())),
+    }
+    if let Some(rid) = m.reply_to {
+        let ok: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM messages WHERE id = $1 AND conversation_id = $2 AND deleted_at IS NULL AND kind <> 'system')",
+        )
+        .bind(rid)
+        .bind(conv)
+        .fetch_one(&s.db)
+        .await?;
+        if !ok {
+            return Err(AppError::BadRequest(
+                "That message can't be replied to".into(),
+            ));
+        }
+    }
+    let id = Uuid::now_v7();
+    let mut tx = s.db.begin().await?;
+    let row = sqlx::query_as::<_, MessageRow>(&format!(
+        "INSERT INTO messages (id, conversation_id, sender_id, kind, body, attachment_url, media_id, duration_ms, post_id, story_id, reply_to) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING {MSG_COLS}"
+    ))
+    .bind(id)
+    .bind(conv)
+    .bind(sender)
+    .bind(&m.kind)
+    .bind(&body)
+    .bind(&url)
+    .bind(media_id)
+    .bind(duration)
+    .bind(m.post_id)
+    .bind(m.story_id)
+    .bind(m.reply_to)
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE conversations SET last_message_at = now() WHERE id = $1")
+        .bind(conv)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE conversation_members SET last_read_at = now() WHERE conversation_id = $1 AND user_id = $2")
+        .bind(conv)
+        .bind(sender)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    let view = to_views(s, sender, vec![row]).await?.remove(0);
+    hub::publish(
+        s,
+        &members,
+        &json!({ "type": "message", "conversation_id": conv, "message": view }),
+    )
+    .await;
+    Ok(view)
+}
+
+async fn system_message(s: &AppState, conv: Uuid, actor: Uuid, text: &str) -> AppResult<()> {
+    let name: String = sqlx::query_scalar("SELECT username::text FROM users WHERE id = $1")
+        .bind(actor)
+        .fetch_one(&s.db)
+        .await?;
+    let row = sqlx::query_as::<_, MessageRow>(&format!(
+        "INSERT INTO messages (id, conversation_id, sender_id, kind, body) VALUES ($1,$2,NULL,'system',$3) RETURNING {MSG_COLS}"
+    ))
+    .bind(Uuid::now_v7())
+    .bind(conv)
+    .bind(format!("@{name} {text}"))
+    .fetch_one(&s.db)
+    .await?;
+    sqlx::query("UPDATE conversations SET last_message_at = now() WHERE id = $1")
+        .bind(conv)
+        .execute(&s.db)
+        .await?;
+    let members: Vec<Uuid> =
+        sqlx::query_scalar("SELECT user_id FROM conversation_members WHERE conversation_id = $1")
+            .bind(conv)
+            .fetch_all(&s.db)
+            .await?;
+    let view = to_views(s, actor, vec![row]).await?.remove(0);
+    hub::publish(
+        s,
+        &members,
+        &json!({ "type": "message", "conversation_id": conv, "message": view }),
+    )
+    .await;
+    Ok(())
+}
+
+async fn send(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(b): Json<NewMessage>,
+) -> AppResult<Json<MessageView>> {
+    ratelimit::check(&s, &format!("msg:{}", user.id), 600, 600).await?;
+    Ok(Json(deliver(&s, user.id, id, b).await?))
+}
+
+async fn mark_read(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    let members = members_of(&s, id, user.id).await?;
+    sqlx::query("UPDATE conversation_members SET last_read_at = now() WHERE conversation_id = $1 AND user_id = $2")
+        .bind(id)
+        .bind(user.id)
+        .execute(&s.db)
+        .await?;
+    hub::publish(
+        &s,
+        &members,
+        &json!({ "type": "read", "conversation_id": id, "user_id": user.id, "at": Utc::now() }),
+    )
+    .await;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn typing(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    let members: Vec<Uuid> = members_of(&s, id, user.id)
+        .await?
+        .into_iter()
+        .filter(|m| *m != user.id)
+        .collect();
+    let username: String = sqlx::query_scalar("SELECT username::text FROM users WHERE id = $1")
+        .bind(user.id)
+        .fetch_one(&s.db)
+        .await?;
+    hub::publish(
+        &s,
+        &members,
+        &json!({ "type": "typing", "conversation_id": id, "user_id": user.id, "username": username }),
+    )
+    .await;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn unsend(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    let conv: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE messages SET deleted_at = now() WHERE id = $1 AND sender_id = $2 AND deleted_at IS NULL RETURNING conversation_id",
+    )
+    .bind(id)
+    .bind(user.id)
+    .fetch_optional(&s.db)
+    .await?;
+    let conv =
+        conv.ok_or_else(|| AppError::NotFound("That message isn't yours or is gone".into()))?;
+    let members: Vec<Uuid> =
+        sqlx::query_scalar("SELECT user_id FROM conversation_members WHERE conversation_id = $1")
+            .bind(conv)
+            .fetch_all(&s.db)
+            .await?;
+    hub::publish(
+        &s,
+        &members,
+        &json!({ "type": "unsend", "conversation_id": conv, "message_id": id }),
+    )
+    .await;
+    Ok(Json(json!({ "deleted": true })))
+}
+
+#[derive(Deserialize)]
+struct Share {
+    /// "link" when the person copied the link, "dm" to send it in chats.
+    #[serde(default)]
+    method: String,
+    #[serde(default)]
+    usernames: Vec<String>,
+    #[serde(default)]
+    conversation_ids: Vec<Uuid>,
+    #[serde(default)]
+    note: String,
+}
+
+async fn share_post(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(post_id): Path<Uuid>,
+    Json(b): Json<Share>,
+) -> AppResult<Json<Value>> {
+    ratelimit::check(&s, &format!("share:{}", user.id), 200, 3600).await?;
+    content::one(&s, Some(user.id), post_id).await?;
+    let mut convs = b.conversation_ids.clone();
+    for uid in reachable(&s, user.id, &b.usernames).await? {
+        convs.push(dm_between(&s, user.id, uid).await?);
+    }
+    convs.sort();
+    convs.dedup();
+    if b.method != "link" && convs.is_empty() {
+        return Err(AppError::BadRequest("Pick who to send it to".into()));
+    }
+    for c in &convs {
+        deliver(
+            &s,
+            user.id,
+            *c,
+            NewMessage {
+                kind: "post".into(),
+                post_id: Some(post_id),
+                ..Default::default()
+            },
+        )
+        .await?;
+        if !b.note.trim().is_empty() {
+            deliver(
+                &s,
+                user.id,
+                *c,
+                NewMessage {
+                    kind: "text".into(),
+                    body: b.note.clone(),
+                    ..Default::default()
+                },
+            )
+            .await?;
+        }
+    }
+    let count: i32 = sqlx::query_scalar(
+        "UPDATE posts SET share_count = share_count + 1 WHERE id = $1 RETURNING share_count",
+    )
+    .bind(post_id)
+    .fetch_one(&s.db)
+    .await?;
+    Ok(Json(
+        json!({ "share_count": count, "sent_to": convs.len() }),
+    ))
+}
+
+/// Browsers can't send headers when opening a WebSocket, and URLs end up in logs, so the
+/// app swaps its login token for a one-time ticket that works for 60 seconds.
+async fn ws_ticket(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
+    let ticket = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    let mut r = s.redis.clone();
+    let _: () = redis::AsyncCommands::set_ex(
+        &mut r,
+        format!("wsticket:{ticket}"),
+        format!("{}:{}", user.id, user.sid),
+        60,
+    )
+    .await?;
+    Ok(Json(json!({ "ticket": ticket })))
+}
+
+#[derive(Deserialize)]
+struct WsQuery {
+    ticket: String,
+}
+
+/// Live events: new messages, read receipts, typing and unsends.
+async fn ws(
+    State(s): State<AppState>,
+    Query(q): Query<WsQuery>,
+    upgrade: WebSocketUpgrade,
+) -> AppResult<Response> {
+    let mut r = s.redis.clone();
+    let val: Option<String> = redis::cmd("GETDEL")
+        .arg(format!("wsticket:{}", q.ticket))
+        .query_async(&mut r)
+        .await?;
+    let (uid, sid) = val
+        .as_deref()
+        .and_then(|v| v.split_once(':'))
+        .and_then(|(u, s)| Some((u.parse::<Uuid>().ok()?, s.parse::<Uuid>().ok()?)))
+        .ok_or(AppError::Unauthorized)?;
+    let live: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL AND u.status = 'active')",
+    )
+    .bind(sid)
+    .bind(uid)
+    .fetch_one(&s.db)
+    .await?;
+    if !live {
+        return Err(AppError::Unauthorized);
+    }
+    Ok(upgrade.on_upgrade(move |socket| run_socket(s, uid, socket)))
+}
+
+async fn run_socket(s: AppState, user: Uuid, socket: WebSocket) {
+    let (conn, mut rx) = s.hub.register(user).await;
+    let (mut sink, mut stream) = socket.split();
+    let _ = sink
+        .send(WsMessage::Text(
+            json!({ "type": "hello" }).to_string().into(),
+        ))
+        .await;
+    let mut ping = tokio::time::interval(std::time::Duration::from_secs(25));
+    loop {
+        tokio::select! {
+            out = rx.recv() => match out {
+                Some(text) => if sink.send(WsMessage::Text(text.into())).await.is_err() { break },
+                None => break,
+            },
+            incoming = stream.next() => match incoming {
+                Some(Ok(WsMessage::Close(_))) | None | Some(Err(_)) => break,
+                _ => {}
+            },
+            _ = ping.tick() => if sink.send(WsMessage::Ping(Vec::new().into())).await.is_err() { break },
+        }
+    }
+    s.hub.unregister(user, conn).await;
+}
+
+#[derive(Deserialize)]
+struct StoryReply {
+    #[serde(default)]
+    body: String,
+    /// An emoji reaction instead of words.
+    reaction: Option<String>,
+}
+
+/// Replies to (or reacts to) someone's live story in your one-to-one chat with them.
+async fn reply_to_story(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(b): Json<StoryReply>,
+) -> AppResult<Json<MessageView>> {
+    ratelimit::check(&s, &format!("msg:{}", user.id), 600, 3600).await?;
+    let author: Uuid = sqlx::query_scalar(
+        "SELECT author_id FROM stories WHERE id = $1 AND status = 'active' AND expires_at > now() AND can_see($2, author_id)",
+    )
+    .bind(id)
+    .bind(user.id)
+    .fetch_optional(&s.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("That story is gone".into()))?;
+    if author == user.id {
+        return Err(AppError::BadRequest(
+            "You can't reply to your own story".into(),
+        ));
+    }
+    let msg = match b.reaction.as_deref() {
+        Some(r) if is_emoji(r) => NewMessage {
+            kind: "sticker".into(),
+            body: r.into(),
+            story_id: Some(id),
+            ..Default::default()
+        },
+        Some(_) => return Err(AppError::BadRequest("Unknown reaction".into())),
+        None => NewMessage {
+            kind: "text".into(),
+            body: b.body,
+            story_id: Some(id),
+            ..Default::default()
+        },
+    };
+    let conv = dm_between(&s, user.id, author).await?;
+    Ok(Json(deliver(&s, user.id, conv, msg).await?))
+}
+
+#[derive(Deserialize)]
+struct Reaction {
+    emoji: String,
+}
+
+/// Finds the chat a live, non-system message belongs to, checking the user is in it.
+async fn reactable(s: &AppState, user: Uuid, message: Uuid) -> AppResult<(Uuid, Vec<Uuid>)> {
+    let conv: Option<Uuid> = sqlx::query_scalar(
+        "SELECT conversation_id FROM messages WHERE id = $1 AND deleted_at IS NULL AND kind <> 'system'",
+    )
+    .bind(message)
+    .fetch_optional(&s.db)
+    .await?;
+    let conv = conv.ok_or_else(|| AppError::NotFound("That message is gone".into()))?;
+    let members = members_of(s, conv, user)
+        .await
+        .map_err(|_| AppError::NotFound("That message is gone".into()))?;
+    Ok((conv, members))
+}
+
+async fn publish_reactions(
+    s: &AppState,
+    conv: Uuid,
+    members: &[Uuid],
+    message: Uuid,
+) -> AppResult<Vec<Value>> {
+    let list = reactions_for(s, &[message])
+        .await?
+        .remove(&message)
+        .unwrap_or_default();
+    hub::publish(
+        s,
+        members,
+        &json!({ "type": "reaction", "conversation_id": conv, "message_id": message, "reactions": list }),
+    )
+    .await;
+    Ok(list)
+}
+
+/// Sets your reaction on a message, replacing any earlier one.
+async fn react_to_message(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Reaction>,
+) -> AppResult<Json<Value>> {
+    if !is_emoji(&b.emoji) {
+        return Err(AppError::BadRequest("That reaction isn't available".into()));
+    }
+    ratelimit::check(&s, &format!("react:{}", user.id), 300, 600).await?;
+    let (conv, members) = reactable(&s, user.id, id).await?;
+    sqlx::query(
+        "INSERT INTO message_reactions (message_id, user_id, emoji) VALUES ($1, $2, $3) \
+         ON CONFLICT (message_id, user_id) DO UPDATE SET emoji = EXCLUDED.emoji, created_at = now()",
+    )
+    .bind(id)
+    .bind(user.id)
+    .bind(&b.emoji)
+    .execute(&s.db)
+    .await?;
+    let list = publish_reactions(&s, conv, &members, id).await?;
+    Ok(Json(json!({ "reactions": list })))
+}
+
+async fn unreact_message(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    let (conv, members) = reactable(&s, user.id, id).await?;
+    sqlx::query("DELETE FROM message_reactions WHERE message_id = $1 AND user_id = $2")
+        .bind(id)
+        .bind(user.id)
+        .execute(&s.db)
+        .await?;
+    let list = publish_reactions(&s, conv, &members, id).await?;
+    Ok(Json(json!({ "reactions": list })))
+}
+
+/// One emoji (including skin tones, flags and joined sequences like 👩‍💻), nothing else.
+pub fn is_emoji(e: &str) -> bool {
+    let n = e.chars().count();
+    (1..=16).contains(&n)
+        && e.chars().all(|c| {
+            !c.is_ascii()
+                || c == '\u{200d}'
+                || c == '\u{fe0f}'
+                || matches!(c, '#' | '*' | '0'..='9')
+        })
+        && e.chars()
+            .any(|c| (c as u32) >= 0x2100 || c == '\u{a9}' || c == '\u{ae}')
+        && !e.chars().any(|c| c.is_alphabetic() && (c as u32) < 0x2100)
+}
+
+#[cfg(test)]
+mod emoji_tests {
+    use super::is_emoji;
+    #[test]
+    fn accepts_emoji_only() {
+        for e in ["❤️", "👍🏽", "👩‍💻", "🇲🇾", "🫶", "🏳️‍🌈", "1️⃣"]
+        {
+            assert!(is_emoji(e), "{e}");
+        }
+        for e in ["", "hi", "a😀", "😀 ", "<b>", "é"] {
+            assert!(!is_emoji(e), "{e}");
+        }
+    }
+}

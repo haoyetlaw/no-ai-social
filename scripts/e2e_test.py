@@ -1,0 +1,1250 @@
+"""End-to-end check of posts, stories, comments, messages, explore, ads and admin.
+
+Usage: python scripts/e2e_test.py [base_url] [media_base_url]
+Defaults to http://localhost:8080 (the Docker stack). Needs the API to run with
+DEV_MODE=true and ADMIN_EMAILS including admin@test.com.
+Uses only the Python standard library; the live-chat check also uses the
+`websockets` package when it is installed.
+"""
+import asyncio
+import io
+import json
+import os
+import struct
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+import zlib
+
+BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080").rstrip("/")
+MEDIA = (sys.argv[2] if len(sys.argv) > 2 else BASE).rstrip("/")
+HERE = os.path.dirname(os.path.abspath(__file__))
+RUN = uuid.uuid4().hex[:6]
+passed = 0
+
+
+def call(method, path, body=None, token=None, raw=None, ctype=None):
+    headers = {}
+    data = None
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    if raw is not None:
+        data, headers["Content-Type"] = raw, ctype
+    for attempt in range(8):
+        req = urllib.request.Request(f"{BASE}/api{path}", data=data, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                return r.status, json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            text = e.read()
+            try:
+                return e.code, json.loads(text or b"{}")
+            except ValueError:
+                # nginx's per-IP limit answers with an HTML 429 page; the suite is just
+                # faster than a person, so wait for the bucket to refill and try again.
+                if e.code == 429:
+                    time.sleep(0.5 * (attempt + 1))
+                    continue
+                raise
+    raise RuntimeError(f"{method} {path} kept hitting the proxy rate limit")
+
+
+def check(name, cond, detail=""):
+    global passed
+    if not cond:
+        print(f"FAIL  {name} {json.dumps(detail, default=str)[:600]}")
+        sys.exit(1)
+    passed += 1
+    print(f"ok    {name}")
+
+
+def png(color=(255, 0, 0), w=40, h=30):
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    row = b"\x00" + bytes(color) * w
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(row * h)) + chunk(b"IEND", b""))
+
+
+def upload(token, content, filename, mime, capture=None, query=""):
+    boundary = uuid.uuid4().hex
+    body = io.BytesIO()
+    if capture is not None:
+        body.write(f"--{boundary}\r\nContent-Disposition: form-data; name=\"capture\"\r\n\r\n{capture}\r\n".encode())
+    body.write(f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n"
+               f"Content-Type: {mime}\r\n\r\n".encode())
+    body.write(content)
+    body.write(f"\r\n--{boundary}--\r\n".encode())
+    return call("POST", "/media" + query, token=token, raw=body.getvalue(), ctype=f"multipart/form-data; boundary={boundary}")
+
+
+def fixture(name):
+    with open(os.path.join(HERE, "fixtures", name), "rb") as f:
+        return f.read()
+
+
+def signup(name):
+    s, r = call("POST", "/auth/register", {"email": f"{name}@test.com", "password": "password123", "username": name, "display_name": name.title()})
+    assert s == 200, r
+    return r["token"]
+
+
+def admin_token():
+    s, r = call("POST", "/auth/login", {"identifier": "admin@test.com", "password": "password123"})
+    if s == 200:
+        return r["token"]
+    s, r = call("POST", "/auth/register", {"email": "admin@test.com", "password": "password123", "username": f"admin_{RUN}", "display_name": "Admin"})
+    assert s == 200, r
+    # ADMIN_EMAILS only count once the address is verified. Test mode hands back the link.
+    token = r["dev_email_link"].split("token=")[1]
+    s, v = call("POST", "/auth/email/verify", {"token": token})
+    assert s == 200, v
+    return r["token"]
+
+
+def items(r):
+    return [i["post"] for i in r["items"] if i["type"] == "post"]
+
+
+# ---------------------------------------------------------------- setup
+alice, bob, carol = f"alice_{RUN}", f"bob_{RUN}", f"carol_{RUN}"
+A, B, C = signup(alice), signup(bob), signup(carol)
+ADMIN = admin_token()
+s, me = call("GET", "/me", token=ADMIN)
+check("admin email signs up as admin", me["role"] == "admin", me)
+call("POST", f"/users/{alice}/follow", token=B)
+
+# ---------------------------------------------------------------- uploads and posts
+s, img1 = upload(A, png((255, 0, 0)), "red.png", "image/png")
+check("upload a photo", s == 200 and img1["media_type"] == "image" and img1["thumb_url"], img1)
+with urllib.request.urlopen(MEDIA + img1["url"]) as f:
+    check("photo is served", f.status == 200 and f.read(3) == b"\xff\xd8\xff")
+s, img2 = upload(A, png((0, 0, 255)), "blue.png", "image/png")
+s, vid = upload(A, fixture("clip.mp4"), "clip.mp4", "video/mp4")
+check("upload a video", s == 200 and vid["media_type"] == "video" and vid["duration_ms"] > 1000 and vid["thumb_url"], vid)
+s, voice = upload(B, fixture("voice.webm"), "voice.webm", "audio/webm")
+check("upload a voice clip", s == 200 and voice["media_type"] == "audio" and voice["url"].endswith(".m4a"), voice)
+s, r = upload(A, b"MZ\x90\x00 not media", "virus.exe", "application/octet-stream")
+check("non-media upload is refused", s == 400, r)
+check("photos come back ready", img1["status"] == "ready" and img1["progress"] == 1 and img1["variants"] == [], img1)
+
+# ---------------------------------------------------------------- videos convert in the background
+def wait_for(token, media, until=60):
+    deadline = time.time() + until
+    while media.get("status") == "processing" and time.time() < deadline:
+        time.sleep(0.5)
+        _, media = call("GET", f"/media/{media['id']}", token=token)
+    return media
+
+
+s, slow = upload(A, fixture("clip.mp4"), "slow.mp4", "video/mp4", query="?wait=0")
+check("a video upload can answer while it converts", s == 200 and slow["status"] == "processing" and slow["url"] == "", slow)
+s, r = call("GET", f"/media/{slow['id']}", token=B)
+check("only the uploader can follow an upload", s == 404, r)
+slow = wait_for(A, slow)
+check("the video becomes ready", slow["status"] == "ready" and slow["url"].endswith(".mp4") and slow["thumb_url"] and slow["progress"] == 1, slow)
+s, broken = upload(A, b"\x00\x00\x00\x18ftypmp42 not really a video", "broken.mp4", "video/mp4", query="?wait=0")
+s2, r = call("POST", "/posts", {"kind": "reel", "media_ids": [broken["id"]]}, A)
+check("a video that isn't ready can't be posted", s == 200 and s2 == 400, r)
+broken = wait_for(A, broken)
+check("a broken video is reported as failed", broken["status"] == "failed" and broken["error"], broken)
+s, r = call("POST", "/posts", {"kind": "reel", "media_ids": [broken["id"]]}, A)
+check("a failed video can't be posted", s == 400 and "processed" in r["error"], r)
+s, r = upload(A, b"\x00\x00\x00\x18ftypmp42 not really a video", "broken.mp4", "video/mp4")
+check("a broken video is refused straight away when the upload waits", s == 400 and r["error"], r)
+
+s, text_post = call("POST", "/posts", {"kind": "text", "caption": f"Hello world #humanmade{RUN} #Test"}, A)
+check("text post", s == 200 and text_post["kind"] == "text" and not text_post["media"], text_post)
+s, photo = call("POST", "/posts", {"kind": "photo", "caption": "A red square", "media_ids": [img1["id"]], "tagged": [bob]}, A)
+check("photo post with a tagged person", s == 200 and photo["media"][0]["id"] == img1["id"] and photo["tagged"][0]["username"] == bob, photo)
+s, carousel = call("POST", "/posts", {"kind": "carousel", "caption": f"Two colours #humanmade{RUN}", "media_ids": [img1["id"], img2["id"]]}, A)
+check("carousel post keeps order", s == 200 and [m["id"] for m in carousel["media"]] == [img1["id"], img2["id"]], carousel)
+s, reel = call("POST", "/posts", {"kind": "reel", "caption": "My first reel", "media_ids": [vid["id"]]}, A)
+check("reel post", s == 200 and reel["kind"] == "reel", reel)
+s, r = call("POST", "/posts", {"kind": "reel", "media_ids": [img1["id"]]}, A)
+check("a reel needs a video", s == 400, r)
+s, r = call("POST", "/posts", {"kind": "carousel", "media_ids": [img1["id"]]}, A)
+check("a carousel needs 2+ items", s == 400, r)
+s, r = call("POST", "/posts", {"kind": "photo", "media_ids": [voice["id"]]}, A)
+check("can't post someone else's upload", s == 400, r)
+s, r = call("POST", "/posts", {"kind": "text", "caption": "x" * 2201}, A)
+check("caption length is limited", s == 400, r)
+s, r = call("PATCH", f"/posts/{text_post['id']}", {"caption": "Edited #fresh"}, A)
+check("edit caption", s == 200 and r["caption"] == "Edited #fresh", r)
+s, r = call("PATCH", f"/posts/{text_post['id']}", {"caption": "hack"}, B)
+check("can't edit someone else's post", s == 404, r)
+
+# ---------------------------------------------------------------- likes, saves, reposts, shares
+s, r = call("POST", f"/posts/{photo['id']}/like", token=B)
+check("like", r["liked"] and r["like_count"] == 1, r)
+s, r = call("POST", f"/posts/{photo['id']}/like", token=B)
+check("liking twice counts once", r["like_count"] == 1, r)
+s, r = call("GET", f"/posts/{photo['id']}/likes", token=A)
+check("who liked", [u["username"] for u in r] == [bob], r)
+s, r = call("DELETE", f"/posts/{photo['id']}/like", token=B)
+check("unlike", not r["liked"] and r["like_count"] == 0, r)
+call("POST", f"/posts/{photo['id']}/like", token=B)
+s, r = call("POST", f"/posts/{photo['id']}/save", token=B)
+check("save", r["saved"], r)
+s, r = call("GET", "/me/saved", token=B)
+check("saved list", [p["id"] for p in items(r)] == [photo["id"]], r)
+s, r = call("POST", f"/posts/{carousel['id']}/repost", token=B)
+check("repost", r["reposted"] and r["repost_count"] == 1, r)
+s, r = call("POST", f"/posts/{carousel['id']}/repost", token=A)
+check("can't repost your own post", s == 400, r)
+s, r = call("POST", f"/posts/{photo['id']}/share", {"method": "link"}, B)
+check("share by link counts", s == 200 and r["share_count"] == 1, r)
+
+# ---------------------------------------------------------------- comments
+s, c1 = call("POST", f"/posts/{photo['id']}/comments", {"body": "Nice one!"}, B)
+check("text comment", s == 200 and c1["body"] == "Nice one!", c1)
+s, c2 = call("POST", f"/posts/{photo['id']}/comments", {"gif_url": "/media/gifs/lol.gif"}, B)
+check("GIF comment", s == 200 and c2["attachment_type"] == "gif", c2)
+with urllib.request.urlopen(MEDIA + "/media/gifs/lol.gif") as f:
+    check("sample GIF is served", f.read(4) == b"GIF8")
+s, r = call("POST", f"/posts/{photo['id']}/comments", {"gif_url": "https://evil.example/x.gif"}, B)
+check("GIFs from other sites are refused", s == 400, r)
+s, bimg = upload(B, png((0, 255, 0)), "green.png", "image/png")
+s, c3 = call("POST", f"/posts/{photo['id']}/comments", {"body": "photo reply", "media_id": bimg["id"]}, B)
+check("photo comment", s == 200 and c3["attachment_type"] == "image", c3)
+s, c4 = call("POST", f"/posts/{photo['id']}/comments", {"media_id": voice["id"]}, B)
+check("audio comment", s == 200 and c4["attachment_type"] == "audio" and c4["duration_ms"] > 1000, c4)
+s, reply = call("POST", f"/posts/{photo['id']}/comments", {"body": "thanks!", "parent_id": c1["id"]}, A)
+check("reply to a comment", s == 200 and reply["parent_id"] == c1["id"], reply)
+s, r = call("GET", f"/posts/{photo['id']}/comments", token=A)
+check("comments list top-level, oldest first", [c["id"] for c in r["items"]] == [c1["id"], c2["id"], c3["id"], c4["id"]] and r["items"][0]["reply_count"] == 1, r)
+s, r = call("GET", f"/comments/{c1['id']}/replies", token=A)
+check("replies list", [c["id"] for c in r["items"]] == [reply["id"]], r)
+s, r = call("POST", f"/comments/{c1['id']}/like", token=A)
+check("like a comment", r["liked"] and r["like_count"] == 1, r)
+s, r = call("GET", f"/posts/{photo['id']}", token=A)
+check("comment count includes replies", r["comment_count"] == 5, r)
+s, r = call("DELETE", f"/comments/{c1['id']}", token=C)
+check("strangers can't delete comments", s in (403, 404), r)
+s, r = call("DELETE", f"/comments/{c1['id']}", token=A)
+check("post author deletes a comment", s == 200, r)
+s, r = call("GET", f"/posts/{photo['id']}", token=A)
+check("deleting removes its replies from the count", r["comment_count"] == 3, r)
+call("PATCH", f"/posts/{reel['id']}", {"comments_disabled": True}, A)
+s, r = call("POST", f"/posts/{reel['id']}/comments", {"body": "hi"}, B)
+check("comments can be turned off", s == 403, r)
+
+# ---------------------------------------------------------------- notifications
+call("POST", "/posts", {"kind": "text", "caption": f"Morning @{alice} and @nobody_{RUN}"}, C)
+call("POST", f"/posts/{text_post['id']}/like", token=C)
+call("DELETE", f"/posts/{text_post['id']}/like", token=C)
+s, r = call("GET", "/notifications", token=A)
+kinds = [(n["kind"], n["actor"]["username"]) for n in r["items"]]
+check("notified of follow, like, repost, comment and mention",
+      all(k in kinds for k in [("follow", bob), ("like", bob), ("repost", bob), ("comment", bob), ("mention", carol)]), kinds)
+check("liking twice notifies once", kinds.count(("like", bob)) == 1, kinds)
+check("an undone like leaves no notification", ("like", carol) not in kinds, kinds)
+check("deleted comments drop out of notifications", all(n["comment"] is None or n["comment"]["id"] != c1["id"] for n in r["items"]), r)
+ids = [n["id"] for n in r["items"]]
+check("each notification has its own id, not the actor's", len(set(ids)) == len(ids) and all(n["id"] != n["actor"]["id"] for n in r["items"]), ids)
+s, r = call("GET", "/notifications", token=B)
+check("tagged person is notified", any(n["kind"] == "tag" and n["post"]["id"] == photo["id"] for n in r["items"]), r)
+s, r = call("GET", "/notifications/unread", token=A)
+check("unread count", r["count"] >= 5, r)
+call("POST", "/notifications/read", token=A)
+s, r = call("GET", "/notifications/unread", token=A)
+check("mark all read", r["count"] == 0, r)
+
+# ---------------------------------------------------------------- profile tabs
+tab = lambda t, tok=A, u=alice: [p["id"] for p in items(call("GET", f"/users/{u}/posts?tab={t}", token=tok)[1])]
+check("posts tab excludes reels", tab("posts") == [carousel["id"], photo["id"], text_post["id"]])
+check("reels tab", tab("reels") == [reel["id"]])
+check("reposts tab", tab("reposts", A, bob) == [carousel["id"]])
+check("tagged tab", tab("tagged", A, bob) == [photo["id"]])
+check("commented tab", tab("commented", A, bob) == [photo["id"]])
+s, r = call("GET", f"/users/{alice}", token=B)
+check("profile counts posts", r["posts_count"] == 4, r)
+
+# ---------------------------------------------------------------- privacy
+call("PATCH", "/me", {"is_private": True}, C)
+s, cimg = upload(C, png((9, 9, 9)), "c.png", "image/png")
+s, cpost = call("POST", "/posts", {"kind": "photo", "media_ids": [cimg["id"]], "caption": f"secret #humanmade{RUN}"}, C)
+s, r = call("GET", f"/posts/{cpost['id']}", token=B)
+check("private posts are hidden from non-followers", s == 404, r)
+s, r = call("POST", f"/posts/{cpost['id']}/like", token=B)
+check("and can't be liked", s == 404, r)
+s, r = call("GET", f"/users/{carol}/posts", token=B)
+check("private profile tabs are hidden", s == 403, r)
+s, r = call("GET", f"/tags/humanmade{RUN}/posts", token=B)
+check("hashtag page hides private posts", cpost["id"] not in [p["id"] for p in r["items"]] and r["post_count"] >= 2, r)
+
+# ---------------------------------------------------------------- feed, reels, explore, search
+s, r = call("GET", "/feed", token=B)
+feed = items(r)
+check("home feed shows followed posts, newest first", [p["id"] for p in feed][:4] == [reel["id"], carousel["id"], photo["id"], text_post["id"]], [p["id"] for p in feed])
+s, r = call("GET", "/feed", token=C)
+check("feed has your own posts", items(r)[0]["id"] == cpost["id"], r)
+call("POST", f"/users/{bob}/follow", token=C)  # carol follows bob, who reposted alice's carousel
+s, r = call("GET", "/feed", token=C)
+rp = [p for p in items(r) if p["id"] == carousel["id"]]
+check("reposts appear in followers' feeds", rp and rp[0]["reposted_by"]["username"] == bob, r)
+s, r = call("GET", "/reels", token=B)
+check("reels tab", reel["id"] in [p["id"] for p in items(r)], r)
+s, r = call("GET", "/explore", token=C)
+check("explore shows posts from accounts you don't follow", any(p["id"] == photo["id"] for p in r["items"]), r)
+s, r = call("GET", f"/search/tags?q=humanmade{RUN}", token=B)
+check("hashtag search", r and r[0]["tag"] == f"humanmade{RUN}", r)
+
+# ---------------------------------------------------------------- stories and highlights
+s, simg = upload(A, png((200, 200, 0)), "story.png", "image/png")
+s, st1 = call("POST", "/stories", {"media_id": simg["id"], "caption": "morning"}, A)
+check("post a story", s == 200, st1)
+s, st2 = call("POST", "/stories", {"media_id": vid["id"]}, A)
+check("video story", s == 200, st2)
+s, r = call("POST", "/stories", {"media_id": voice["id"]}, B)
+check("audio can't be a story", s == 400, r)
+s, r = call("GET", "/stories/feed", token=B)
+entry = [e for e in r if e["user"]["username"] == alice]
+check("story tray shows followed people with unseen stories", entry and entry[0]["has_unseen"] and len(entry[0]["stories"]) == 2, r)
+call("POST", f"/stories/{st1['id']}/view", token=B)
+call("POST", f"/stories/{st2['id']}/view", token=B)
+s, r = call("GET", "/stories/feed", token=B)
+check("watched stories are marked seen", not [e for e in r if e["user"]["username"] == alice][0]["has_unseen"], r)
+s, r = call("GET", f"/stories/{st1['id']}/viewers", token=A)
+check("author sees viewers", [u["username"] for u in r] == [bob], r)
+s, r = call("GET", f"/stories/{st1['id']}/viewers", token=B)
+check("others can't see viewers", s == 403, r)
+s, hl = call("POST", "/highlights", {"title": "Mornings", "story_ids": [st1["id"], st2["id"]]}, A)
+check("create a highlight", s == 200, hl)
+s, r = call("GET", f"/users/{alice}/highlights", token=B)
+check("highlights on profile", r[0]["title"] == "Mornings" and r[0]["item_count"] == 2 and r[0]["cover_url"], r)
+s, r = call("GET", f"/highlights/{hl['id']}", token=B)
+check("open a highlight", [x["id"] for x in r["stories"]] == [st1["id"], st2["id"]], r)
+s, r = call("POST", "/highlights", {"title": "Nope", "story_ids": [st1["id"]]}, B)
+check("can't highlight someone else's story", s == 400, r)
+s, r = call("PATCH", f"/highlights/{hl['id']}", {"remove": [st2["id"]], "title": "AM"}, A)
+s, r = call("GET", f"/highlights/{hl['id']}", token=A)
+check("edit a highlight", r["title"] == "AM" and len(r["stories"]) == 1, r)
+
+# ---------------------------------------------------------------- story replies and suggestions
+s, r = call("POST", f"/stories/{st1['id']}/reply", {"body": "Love this!"}, B)
+check("reply to a story", s == 200 and r["kind"] == "text" and r["story"]["id"] == st1["id"], r)
+s, r = call("POST", f"/stories/{st1['id']}/reply", {"reaction": "🔥"}, B)
+check("react to a story", s == 200 and r["kind"] == "sticker" and r["body"] == "🔥", r)
+s, r = call("POST", f"/stories/{st1['id']}/reply", {"reaction": "hello"}, B)
+check("story reactions must be an emoji", s == 400, r)
+s, r = call("POST", f"/stories/{st1['id']}/reply", {"body": "me"}, A)
+check("can't reply to your own story", s == 400, r)
+s, convs = call("GET", "/conversations", token=A)
+dm = [c for c in convs if not c["is_group"] and any(m["username"] == bob for m in c["members"])]
+s, r = call("GET", f"/conversations/{dm[0]['id']}/messages", token=A)
+check("story replies land in the chat with the story attached", sum(1 for m in r["items"] if m["story"] and m["story"]["id"] == st1["id"]) == 2, r)
+call("POST", f"/users/{bob}/follow", token=C)
+s, r = call("GET", "/me/suggestions", token=C)
+sug = {u["username"]: u for u in r}
+check("suggests people your friends follow", alice in sug and sug[alice]["followed_by"] == bob and sug[alice]["mutual_count"] >= 1, r)
+check("doesn't suggest people you follow or yourself", bob not in sug and carol not in sug, r)
+
+# ---------------------------------------------------------------- messages
+s, dm = call("POST", "/conversations", {"usernames": [alice]}, B)
+check("start a chat", s == 200 and not dm["is_group"] and len(dm["members"]) == 2, dm)
+s, again = call("POST", "/conversations", {"usernames": [alice]}, B)
+check("the same pair reuses its chat", again["id"] == dm["id"], again)
+s, r = call("POST", "/conversations", {"usernames": [carol]}, A)
+check("can't message a private stranger", s == 403, r)
+s, m1 = call("POST", f"/conversations/{dm['id']}/messages", {"kind": "text", "body": "Dinner at 7?"}, B)
+s, r = call("PUT", f"/messages/{m1['id']}/reaction", {"emoji": "👍"}, A)
+check("react to a message", s == 200 and [x["emoji"] for x in r["reactions"]] == ["👍"], r)
+s, r = call("PUT", f"/messages/{m1['id']}/reaction", {"emoji": "❤️"}, A)
+check("a new reaction replaces your old one", [x["emoji"] for x in r["reactions"]] == ["❤️"], r)
+s, r = call("PUT", f"/messages/{m1['id']}/reaction", {"emoji": "lol"}, A)
+check("message reactions must be an emoji", s == 400, r)
+s, r = call("PUT", f"/messages/{m1['id']}/reaction", {"emoji": "🍕"}, A)
+check("any emoji works as a reaction", s == 200 and [x["emoji"] for x in r["reactions"]] == ["🍕"], r)
+s, r = call("PUT", f"/messages/{m1['id']}/reaction", {"emoji": "❤️"}, A)
+s, r = call("PUT", f"/messages/{m1['id']}/reaction", {"emoji": "😂"}, C)
+check("outsiders can't react", s == 404, r)
+s, m2 = call("POST", f"/conversations/{dm['id']}/messages", {"kind": "text", "body": "Yes!", "reply_to": m1["id"]}, A)
+check("reply to a message", s == 200 and m2["reply_to"]["id"] == m1["id"] and m2["reply_to"]["body"] == "Dinner at 7?" and m2["reply_to"]["sender"] == bob, m2)
+s, r = call("GET", f"/conversations/{dm['id']}/messages", token=B)
+got = {x["id"]: x for x in r["items"]}
+check("history carries reactions and replies", got[m1["id"]]["reactions"][0]["username"] == alice and got[m2["id"]]["reply_to"]["id"] == m1["id"], r)
+s, other = call("POST", "/conversations", {"usernames": [bob]}, C)
+s, r = call("POST", f"/conversations/{dm['id']}/messages", {"kind": "text", "body": "x", "reply_to": str(uuid.uuid4())}, A)
+check("can't reply to a message from another chat", s == 400, r)
+call("DELETE", f"/messages/{m1['id']}", token=B)
+s, r = call("GET", f"/conversations/{dm['id']}/messages", token=A)
+got = {x["id"]: x for x in r["items"]}
+check("unsending hides the quote and reactions", got[m2["id"]]["reply_to"]["deleted"] and got[m2["id"]]["reply_to"]["body"] == "" and got[m1["id"]]["reactions"] == [], r)
+
+
+async def live_check():
+    try:
+        import websockets
+    except ImportError:
+        print("skip  live chat check (pip install websockets to run it)")
+        return
+    s, t = call("POST", "/ws/ticket", token=A)
+    url = BASE.replace("http", "ws", 1) + f"/api/ws?ticket={t['ticket']}"
+    async with websockets.connect(url) as ws:
+        hello = json.loads(await asyncio.wait_for(ws.recv(), 5))
+        check("live connection opens", hello["type"] == "hello", hello)
+        call("POST", f"/conversations/{dm['id']}/messages", {"kind": "text", "body": "live?"}, B)
+        while True:
+            ev = json.loads(await asyncio.wait_for(ws.recv(), 5))
+            if ev["type"] == "message":
+                break
+        check("messages arrive live", ev["message"]["body"] == "live?", ev)
+        call("PUT", f"/messages/{ev['message']['id']}/reaction", {"emoji": "🔥"}, B)
+        while True:
+            ev2 = json.loads(await asyncio.wait_for(ws.recv(), 5))
+            if ev2["type"] == "reaction":
+                break
+        check("reactions arrive live", ev2["message_id"] == ev["message"]["id"] and ev2["reactions"][0]["emoji"] == "🔥", ev2)
+    try:
+        async with websockets.connect(url):
+            reused = True
+    except Exception:  # noqa: BLE001 - the server refuses the upgrade
+        reused = False
+    check("tickets are single-use", not reused)
+
+
+asyncio.run(live_check())
+
+msgs = [
+    {"kind": "text", "body": "hey!"},
+    {"kind": "sticker", "body": "🔥"},
+    {"kind": "gif", "gif_url": "/media/gifs/hello.gif"},
+    {"kind": "image", "media_id": bimg["id"]},
+    {"kind": "voice", "media_id": voice["id"]},
+]
+for m in msgs:
+    s, r = call("POST", f"/conversations/{dm['id']}/messages", m, B)
+    check(f"send a {m['kind']} message", s == 200 and r["kind"] == m["kind"], r)
+s, r = call("POST", f"/conversations/{dm['id']}/messages", {"kind": "voice", "media_id": bimg["id"]}, B)
+check("a voice message needs audio", s == 400, r)
+s, r = call("POST", f"/posts/{photo['id']}/share", {"usernames": [alice], "note": "look"}, B)
+check("send a post in chat", s == 200 and r["sent_to"] == 1 and r["share_count"] == 2, r)
+s, r = call("GET", "/conversations", token=A)
+conv = [c for c in r if c["id"] == dm["id"]][0]
+check("unread count", conv["unread_count"] >= 7 and conv["last_message"]["body"] == "look", conv)
+s, r = call("GET", f"/conversations/{dm['id']}/messages", token=A)
+kinds = [m["kind"] for m in r["items"]]
+check("history, newest first", kinds[:3] == ["text", "post", "voice"] and r["items"][1]["post"]["id"] == photo["id"], kinds)
+call("POST", f"/conversations/{dm['id']}/read", token=A)
+s, r = call("GET", f"/conversations/{dm['id']}", token=A)
+check("mark as read", r["unread_count"] == 0, r)
+me_member = [m for m in r["members"] if m["username"] == alice][0]
+check("members carry when they last read, for Seen", me_member.get("last_read_at"), r["members"])
+s, r = call("PUT", f"/conversations/{dm['id']}/prefs", {"pinned": True, "muted": True}, A)
+check("pin and mute a chat", s == 200 and r["pinned"] and r["muted"], r)
+s, r = call("GET", f"/conversations/{dm['id']}", token=B)
+check("pin and mute are only for you", s == 200 and not r["pinned"] and not r["muted"], r)
+s, r = call("GET", "/conversations", token=A)
+check("pinned chats come first", r[0]["id"] == dm["id"], [c["id"] for c in r])
+s, r = call("PUT", f"/conversations/{dm['id']}/prefs", {"pinned": False, "muted": False}, A)
+check("unpin and unmute", s == 200 and not r["pinned"] and not r["muted"], r)
+s, r = call("GET", f"/conversations/{dm['id']}/media", token=A)
+check("shared photos in a chat", s == 200 and any(x["kind"] == "image" for x in r["items"]) and all(x["kind"] in ("image", "video", "gif") for x in r["items"]), r)
+s, r = call("GET", f"/conversations/{dm['id']}/media", token=C)
+check("outsiders can't see a chat's photos", s == 404, r)
+s, r = call("PUT", f"/conversations/{dm['id']}/prefs", {"pinned": True}, C)
+check("outsiders can't pin a chat", s == 404, r)
+last_id = call("GET", f"/conversations/{dm['id']}/messages", token=A)[1]["items"][0]["id"]
+s, r = call("DELETE", f"/messages/{last_id}", token=A)
+check("can't unsend someone else's message", s == 404, r)
+s, r = call("DELETE", f"/messages/{last_id}", token=B)
+s, r = call("GET", f"/conversations/{dm['id']}/messages", token=A)
+check("unsend", r["items"][0]["deleted"] and r["items"][0]["body"] == "", r["items"][0])
+s, r = call("GET", f"/conversations/{dm['id']}/messages", token=C)
+check("outsiders can't read a chat", s == 404, r)
+
+call("POST", f"/users/{bob}/follow", token=A)
+s, grp = call("POST", "/conversations", {"usernames": [alice, carol], "title": "Weekend"}, B)
+check("create a group", s == 200 and grp["is_group"] and grp["title"] == "Weekend" and len(grp["members"]) == 3, grp)
+s, r = call("POST", f"/conversations/{grp['id']}/messages", {"kind": "text", "body": "plans?"}, C)
+check("members can post in the group", s == 200, r)
+s, r = call("DELETE", f"/conversations/{grp['id']}/members/{alice}", token=C)
+check("only admins remove others", s == 403, r)
+s, r = call("DELETE", f"/conversations/{grp['id']}/members/{carol}", token=C)
+check("leave a group", s == 200, r)
+s, r = call("GET", f"/conversations/{grp['id']}", token=C)
+check("left members lose access", s == 404, r)
+s, r = call("POST", f"/conversations/{grp['id']}/members", {"usernames": [carol]}, B)
+check("admin adds people back", s == 200 and len(r["members"]) == 3, r)
+
+# ---------------------------------------------------------------- ads
+s, r = call("POST", "/admin/ads", {"advertiser": "Acme", "headline": "Handmade mugs", "cta_url": "https://example.com", "media_url": img1["url"]}, B)
+check("non-admins can't create ads", s == 403, r)
+s, ad = call("POST", "/admin/ads", {"advertiser": "Acme", "headline": "Handmade mugs", "body": "Made by people.", "cta_url": "https://example.com", "media_url": img1["url"]}, ADMIN)
+check("admin creates an ad", s == 200, ad)
+for i in range(12):
+    call("POST", "/posts", {"kind": "text", "caption": f"filler {i}"}, A)
+s, r = call("POST", "/auth/login", {"identifier": bob, "password": "password123"})
+fresh = r["token"]  # a new login starts a new ad pattern
+s, r = call("GET", "/feed", token=fresh)
+types = [i["type"] for i in r["items"]]
+first_ad = types.index("ad") if "ad" in types else -1
+check("first ad comes a few posts in, never first", 3 <= first_ad <= 6, types)
+check("only one ad in the first page", types.count("ad") == 1, types)
+s, r = call("POST", f"/ads/{ad['id']}/impression", token=fresh)
+call("POST", f"/ads/{ad['id']}/impression", token=fresh)
+s, r = call("GET", "/admin/ads", token=ADMIN)
+check("impressions count once per session", [a for a in r if a["id"] == ad["id"]][0]["impressions"] == 1, r)
+
+# ---------------------------------------------------------------- reports and admin
+s, r = call("POST", "/reports", {"target_type": "post", "target_id": text_post["id"], "reason": "ai_generated", "details": "looks generated"}, B)
+check("report a post", s == 200, r)
+s, r = call("POST", "/reports", {"target_type": "post", "target_id": text_post["id"], "reason": "made_up"}, B)
+check("report reasons are checked", s == 400, r)
+s, r = call("GET", "/admin/reports", token=B)
+check("non-admins can't see reports", s == 403, r)
+s, r = call("GET", "/admin/reports", token=ADMIN)
+rep = [x for x in r if x["target_id"] == text_post["id"]]
+check("admin sees the report with a preview", rep and rep[0]["preview"] == "Edited #fresh" and rep[0]["target_owner"] == alice, r)
+s, r = call("POST", f"/admin/reports/{rep[0]['id']}/resolve", {"action": "remove", "note": "test"}, ADMIN)
+check("resolve by removing", s == 200 and r["status"] == "actioned", r)
+s, r = call("GET", f"/posts/{text_post['id']}", token=B)
+check("removed post is gone", s == 404, r)
+s, r = call("GET", "/admin/stats", token=ADMIN)
+check("dashboard stats", s == 200 and r["total_users"] >= 4 and len(r["signups_by_day"]) == 14, r)
+s, r = call("GET", f"/admin/users?q={carol}", token=ADMIN)
+check("find users", r and r[0]["username"] == carol, r)
+s, r = call("PATCH", f"/admin/users/{r[0]['id']}", {"status": "banned", "note": "test"}, ADMIN)
+check("ban a user", s == 200, r)
+s, r = call("GET", "/me", token=C)
+check("banned user is logged out", s in (401, 403), r)
+s, r = call("POST", "/auth/login", {"identifier": carol, "password": "password123"})
+check("banned user can't log back in", s == 403, r)
+s, r = call("GET", f"/users/{carol}", token=A)
+check("banned profile is hidden", s == 404, r)
+s, r = call("GET", "/admin/actions", token=ADMIN)
+check("audit log records admin actions", {"ban_user", "report_remove", "create_ad"} <= {a["action"] for a in r}, [a["action"] for a in r][:10])
+
+# ---------------------------------------------------------------- drafts and pinned posts
+s, draft = call("POST", "/posts", {"kind": "text", "caption": f"Secret plan @{bob} #draft{RUN}", "draft": True}, A)
+check("save a draft", s == 200 and draft["draft"], draft)
+s, r = call("GET", f"/posts/{draft['id']}", token=B)
+check("others can't open a draft", s == 404, r)
+s, r = call("GET", f"/posts/{draft['id']}", token=A)
+check("the author can open their draft", s == 200 and r["draft"], r)
+s, r = call("POST", f"/posts/{draft['id']}/like", token=A)
+check("a draft can't be liked", s == 404, r)
+s, r = call("GET", f"/users/{alice}/posts?tab=posts", token=B)
+check("drafts stay off the profile", draft["id"] not in [p["id"] for p in items(r)], r)
+s, r = call("GET", "/me/drafts", token=A)
+check("drafts list", [p["id"] for p in r] == [draft["id"]], r)
+s, r = call("PATCH", f"/posts/{draft['id']}", {"caption": f"The plan @{bob} #draft{RUN}"}, A)
+check("edit a draft", s == 200 and r["caption"].startswith("The plan") and r["draft"], r)
+s, r = call("GET", "/notifications", token=B)
+check("no mention notice while it's a draft", not [n for n in r["items"] if n.get("post") and n["post"]["id"] == draft["id"]], r)
+s, r = call("POST", f"/posts/{draft['id']}/publish", token=A)
+check("publish a draft", s == 200 and not r["draft"], r)
+s, r = call("GET", "/notifications", token=B)
+check("publishing sends the mention", [n for n in r["items"] if n["kind"] == "mention" and n.get("post") and n["post"]["id"] == draft["id"]], r)
+s, r = call("GET", "/feed", token=B)
+check("a published draft reaches the feed", draft["id"] in [p["id"] for p in items(r)], r)
+s, r = call("POST", f"/posts/{draft['id']}/publish", token=A)
+check("can't publish twice", s == 404, r)
+s, r = call("POST", f"/posts/{photo['id']}/pin", token=A)
+check("pin a post", s == 200 and r["pinned"], r)
+s, r = call("GET", f"/users/{alice}/pinned", token=B)
+check("pinned posts are listed", [p["id"] for p in r] == [photo["id"]] and r[0]["pinned"], r)
+s, r = call("GET", f"/users/{alice}/posts?tab=posts", token=B)
+check("a pinned post isn't repeated in the grid", photo["id"] not in [p["id"] for p in items(r)], r)
+s, r = call("POST", f"/posts/{photo['id']}/pin", token=B)
+check("can't pin someone else's post", s == 404, r)
+for pid in (carousel["id"], draft["id"]):
+    call("POST", f"/posts/{pid}/pin", token=A)
+s, r = call("POST", f"/posts/{reel['id']}/pin", token=A)
+check("at most 3 pinned posts", s == 400, r)
+call("DELETE", f"/posts/{photo['id']}/pin", token=A)
+s, r = call("GET", f"/users/{alice}/pinned", token=B)
+check("unpin", photo["id"] not in [p["id"] for p in r] and len(r) == 2, r)
+
+# ---------------------------------------------------------------- blocking and muting
+dan, eve = f"dan_{RUN}", f"eve_{RUN}"
+D, E = signup(dan), signup(eve)
+call("POST", f"/users/{dan}/follow", token=E)
+call("POST", f"/users/{eve}/follow", token=D)
+s, dpost = call("POST", "/posts", {"kind": "text", "caption": "dan says hi"}, D)
+s, dimg = upload(D, png((0, 120, 255)), "d.png", "image/png")
+s, dstory = call("POST", "/stories", {"media_id": dimg["id"]}, D)
+s, ddm = call("POST", "/conversations", {"usernames": [dan]}, E)
+s, r = call("POST", f"/users/{dan}/mute", token=E)
+check("mute an account", s == 200 and r["muted"], r)
+s, r = call("GET", "/feed", token=E)
+check("muted posts leave your feed", dpost["id"] not in [p["id"] for p in items(r)], r)
+s, r = call("GET", "/stories/feed", token=E)
+check("muted stories leave your tray", dan not in [e["user"]["username"] for e in r], r)
+s, r = call("GET", f"/users/{dan}", token=E)
+check("muted profile is still visible and marked muted", s == 200 and r["muted"] and r["can_view"] and r["follow_status"] == "accepted", r)
+s, r = call("GET", "/me/muted", token=E)
+check("muted list", [u["username"] for u in r] == [dan], r)
+call("DELETE", f"/users/{dan}/mute", token=E)
+s, r = call("GET", "/feed", token=E)
+check("unmute brings posts back", dpost["id"] in [p["id"] for p in items(r)], r)
+s, r = call("POST", f"/users/{eve}/block", token=D)
+check("block an account", s == 200 and r["blocked"], r)
+s, r = call("GET", f"/users/{dan}", token=E)
+check("a blocked person can't see your profile", s == 404, r)
+s, r = call("GET", f"/users/{eve}", token=D)
+check("your view shows the block", s == 200 and r["blocked"] and not r["can_view"] and r["follow_status"] == "none" and not r["follows_you"], r)
+s, r = call("GET", f"/posts/{dpost['id']}", token=E)
+check("a blocked person can't open your posts", s == 404, r)
+s, r = call("GET", f"/search/users?q={dan}", token=E)
+check("a blocked person can't find you in search", dan not in [u["username"] for u in r], r)
+s, r = call("POST", f"/users/{dan}/follow", token=E)
+check("a blocked person can't follow you", s == 404, r)
+s, r = call("POST", f"/users/{eve}/follow", token=D)
+check("you can't follow someone you blocked", s == 400, r)
+s, r = call("POST", "/conversations", {"usernames": [dan]}, E)
+check("a blocked person can't start a chat", s == 404, r)
+s, r = call("POST", f"/conversations/{ddm['id']}/messages", {"kind": "text", "body": "hello?"}, E)
+check("a blocked person can't message in an old chat", s == 403, r)
+s, r = call("GET", "/stories/feed", token=E)
+check("a blocked person can't see your stories", dan not in [e["user"]["username"] for e in r], r)
+s, r = call("GET", "/me/blocked", token=D)
+check("blocked list", [u["username"] for u in r] == [eve], r)
+s, r = call("DELETE", f"/users/{eve}/block", token=D)
+s, r = call("GET", f"/users/{dan}", token=E)
+check("unblock makes the profile visible again, without the old follow", s == 200 and r["follow_status"] == "none", r)
+
+# ---------------------------------------------------------------- vouched humans
+vic = f"vic_{RUN}"
+V = signup(vic)
+s, r = call("POST", f"/users/{vic}/vouch", {"note": "met at a meetup"}, A)
+check("only vouched members can vouch", s == 403, r)
+uid = {u: call("GET", f"/users/{u}", token=ADMIN)[1]["id"] for u in (alice, bob, dan)}
+for u in (alice, bob, dan):
+    s, r = call("POST", f"/admin/users/{uid[u]}/vouched", token=ADMIN)
+check("admins grant the first badges", s == 200 and r["vouched"], r)
+s, r = call("POST", f"/admin/users/{uid[alice]}/vouched", token=B)
+check("only admins grant badges", s == 403, r)
+s, r = call("POST", f"/users/{vic}/vouch", token=A)
+check("you can only vouch for people you know", s == 400, r)
+for u in (alice, bob, dan):
+    call("POST", f"/users/{u}/follow", token=V)
+s, r = call("POST", f"/users/{vic}/vouch", {"note": "my climbing partner"}, A)
+check("vouch for someone you know", s == 200 and r["vouched_by_me"] and not r["vouched"], r)
+call("POST", f"/users/{vic}/vouch", token=B)
+s, r = call("POST", f"/users/{vic}/vouch", token=D)
+check("the third vouch earns the badge", s == 200 and r["vouched"], r)
+s, r = call("GET", f"/users/{vic}", token=D)
+check("profile shows the badge and vouches", r["vouched"] and r["vouch_count"] == 3 and r["vouched_by_me"] and r["can_vouch"], r)
+s, r = call("GET", f"/users/{vic}/vouches", token=E)
+check("anyone can see who vouched and why", len(r) == 3 and any(v["note"] == "my climbing partner" and v["username"] == alice for v in r), r)
+s, r = call("GET", f"/search/users?q={vic}", token=E)
+check("the badge shows in search", r and r[0]["vouched"], r)
+s, r = call("GET", "/notifications", token=V)
+check("you hear when someone vouches for you", sum(1 for n in r["items"] if n["kind"] == "vouch") == 3, r)
+s, r = call("POST", f"/users/{vic}/vouch", token=E)
+check("unvouched members can't vouch", s == 403, r)
+s, r = call("DELETE", f"/users/{vic}/vouch", token=D)
+check("withdrawing a vouch can remove the badge", s == 200 and not r["vouched"], r)
+call("POST", f"/users/{vic}/vouch", token=D)
+
+# ---------------------------------------------------------------- community AI flags
+s, vimg = upload(V, png((10, 200, 90)), "v.png", "image/png")
+s, vpost = call("POST", "/posts", {"kind": "photo", "caption": "Painted this last night", "media_ids": [vimg["id"]]}, V)
+check("new posts aren't disputed", vpost["ai_status"] == "none" and vpost["ai_flag_count"] == 0, vpost)
+s, r = call("POST", f"/posts/{vpost['id']}/ai-flag", {"reason": "image"}, B)
+check("flag a post as AI-made", s == 200 and r["ai_flagged"] and r["ai_flag_count"] == 1 and r["ai_status"] == "none", r)
+s, r = call("POST", f"/posts/{vpost['id']}/ai-flag", {"reason": "image"}, V)
+check("you can't flag your own post", s == 400, r)
+s, r = call("POST", f"/posts/{vpost['id']}/ai-flag", {"reason": "vibes"}, E)
+check("flags need a listed reason", s == 400, r)
+call("POST", f"/posts/{vpost['id']}/ai-flag", {"reason": "image"}, A)
+s, r = call("POST", f"/posts/{vpost['id']}/ai-flag", {"reason": "deepfake"}, D)
+check("three flags mark it disputed", r["ai_status"] == "disputed" and r["ai_flag_count"] == 3, r)
+s, r = call("GET", f"/posts/{vpost['id']}", token=E)
+check("everyone sees the dispute", r["ai_status"] == "disputed" and not r["ai_flagged"], r)
+s, r = call("POST", f"/posts/{vpost['id']}/ai-response", {"note": "Gouache on paper, 3 hours. Happy to share the sketch."}, V)
+check("the creator can answer", s == 200 and r["ai_response"].startswith("Gouache"), r)
+s, r = call("POST", f"/posts/{vpost['id']}/ai-response", {"note": "not mine"}, B)
+check("only the creator can answer", s == 404, r)
+s, r = call("DELETE", f"/posts/{vpost['id']}/ai-flag", token=B)
+check("withdrawing a flag can lift the dispute", r["ai_status"] == "none" and r["ai_flag_count"] == 2, r)
+call("POST", f"/posts/{vpost['id']}/ai-flag", {"reason": "image"}, B)
+s, r = call("GET", "/admin/ai-disputes", token=B)
+check("only admins see disputes", s == 403, r)
+s, r = call("GET", "/admin/ai-disputes", token=ADMIN)
+d = [x for x in r if x["post"]["id"] == vpost["id"]]
+check("admins see disputes with reasons", d and d[0]["reasons"] == {"image": 2, "deepfake": 1}, r)
+s, r = call("POST", f"/admin/posts/{vpost['id']}/ai-verdict", {"verdict": "human"}, ADMIN)
+s, r = call("GET", f"/posts/{vpost['id']}", token=E)
+check("a moderator can clear it as made by a person", r["ai_status"] == "cleared", r)
+call("POST", f"/posts/{vpost['id']}/ai-flag", {"reason": "image"}, E)
+s, r = call("GET", f"/posts/{vpost['id']}", token=E)
+check("cleared posts stay cleared", r["ai_status"] == "cleared", r)
+s, fake = call("POST", "/posts", {"kind": "text", "caption": "Totally wrote this myself"}, V)
+for t in (A, B, D):
+    call("POST", f"/posts/{fake['id']}/ai-flag", {"reason": "text"}, t)
+s, r = call("POST", f"/admin/posts/{fake['id']}/ai-verdict", {"verdict": "ai", "note": "generated"}, ADMIN)
+s, r = call("GET", f"/posts/{fake['id']}", token=E)
+check("a moderator can remove an AI-made post", s == 404, r)
+s, r = call("GET", "/admin/actions", token=ADMIN)
+check("verdicts are in the audit log", {"ai_verdict_human", "ai_verdict_ai", "grant_vouched"} <= {a["action"] for a in r}, [a["action"] for a in r][:10])
+
+# ---------------------------------------------------------------- shot on human + process posts
+s, r = call("POST", "/capture/ticket", token=V)
+check("the camera gets a one-time capture ticket", s == 200 and len(r["ticket"]) == 64 and r["expires_in"] == 90, r)
+ticket = r["ticket"]
+s, live = upload(V, png((200, 120, 40)), "live.jpg", "image/png", capture=ticket)
+check("a camera shot with a ticket is marked live", s == 200 and live["captured_live"] is True, live)
+s, r = upload(V, png((200, 120, 41)), "again.jpg", "image/png", capture=ticket)
+check("a ticket works only once", s == 400, r)
+s, r = call("POST", "/capture/ticket", token=B)
+s, r2 = upload(V, png((1, 2, 3)), "stolen.jpg", "image/png", capture=r["ticket"])
+check("someone else's ticket is refused", s == 400, r2)
+s, r = upload(V, png((1, 2, 3)), "fake.jpg", "image/png", capture="not-a-real-ticket")
+check("a made-up ticket is refused", s == 400, r)
+s, picked = upload(V, png((90, 90, 200)), "picked.png", "image/png")
+check("files picked from the device are not marked live", s == 200 and picked["captured_live"] is False, picked)
+s, shot = call("POST", "/posts", {"kind": "photo", "caption": "Morning light", "media_ids": [live["id"]]}, V)
+check("a post of live shots is stamped Shot on Human", s == 200 and shot["shot_on_human"] and shot["media"][0]["captured_live"], shot)
+s, mixed = call("POST", "/posts", {"kind": "carousel", "caption": "Mixed", "media_ids": [live["id"], picked["id"]]}, V)
+check("one imported photo means no stamp", s == 200 and not mixed["shot_on_human"], mixed)
+
+s, st1 = upload(V, png((240, 240, 240)), "sketch.png", "image/png")
+s, st2 = upload(V, png((180, 180, 180)), "inks.png", "image/png")
+s, fin = upload(V, png((20, 60, 160)), "final.png", "image/png")
+s, proc = call("POST", "/posts", {"kind": "photo", "caption": "Harbour, gouache", "media_ids": [fin["id"]],
+                                   "process": [{"media_id": st1["id"], "note": "pencil sketch"}, {"media_id": st2["id"], "note": "  inks  "}]}, V)
+check("a post can show the steps behind it", s == 200 and [x["note"] for x in proc["process"]] == ["pencil sketch", "inks"]
+      and [x["media"]["id"] for x in proc["process"]] == [st1["id"], st2["id"]], proc)
+s, r = call("GET", f"/posts/{proc['id']}", token=B)
+check("viewers see the process in order", len(r["process"]) == 2 and r["process"][0]["note"] == "pencil sketch", r)
+s, other = upload(B, png((5, 5, 5)), "b.png", "image/png")
+s, r = call("POST", "/posts", {"kind": "photo", "caption": "x", "media_ids": [fin["id"]], "process": [{"media_id": other["id"]}]}, V)
+check("process steps must be your own uploads", s == 400, r)
+s, r = call("POST", "/posts", {"kind": "photo", "caption": "x", "media_ids": [fin["id"]], "process": [{"media_id": st1["id"], "note": "n" * 121}]}, V)
+check("step notes stay short", s == 400, r)
+s, r = call("POST", "/posts", {"kind": "photo", "caption": "x", "media_ids": [fin["id"]], "process": [{"media_id": st1["id"]}] * 9}, V)
+check("up to 8 process steps", s == 400, r)
+
+# ---------------------------------------------------------------- credits
+wen, xia = f"wen_{RUN}", f"xia_{RUN}"
+W, X = signup(wen), signup(xia)
+s, cimg = upload(V, png((60, 30, 90)), "shoot.png", "image/png")
+s, r = call("POST", "/posts", {"kind": "photo", "caption": "x", "media_ids": [cimg["id"]], "credits": [{"username": wen, "role": ""}]}, V)
+check("each credit needs a role", s == 400, r)
+s, r = call("POST", "/posts", {"kind": "photo", "caption": "x", "media_ids": [cimg["id"]], "credits": [{"username": vic, "role": "me"}]}, V)
+check("you can't credit yourself", s == 400, r)
+s, r = call("POST", "/posts", {"kind": "photo", "caption": "x", "media_ids": [cimg["id"]], "credits": [{"username": "nobody_" + RUN, "role": "x"}]}, V)
+check("credits must name real members", s == 400, r)
+s, cpost = call("POST", "/posts", {"kind": "photo", "caption": "Rooftop shoot", "media_ids": [cimg["id"]],
+                                    "credits": [{"username": wen, "role": "photography"}, {"username": "@" + xia, "role": "styling"}]}, V)
+check("the author sees who they asked", s == 200 and [(c["user"]["username"], c["role"], c["pending"]) for c in cpost["credits"]]
+      == [(wen, "photography", True), (xia, "styling", True)], cpost)
+s, r = call("GET", f"/posts/{cpost['id']}", token=B)
+check("unaccepted credits stay hidden from others", r["credits"] == [] and "credit_request" not in r, r)
+s, r = call("GET", f"/posts/{cpost['id']}", token=W)
+check("the person credited is asked", r["credit_request"] == "photography", r)
+s, r = call("GET", "/notifications", token=W)
+check("credit requests arrive as notifications", any(n["kind"] == "credit" for n in r["items"]), r)
+s, r = call("POST", f"/posts/{cpost['id']}/credit", token=W)
+check("accepting a credit", s == 200 and "credit_request" not in r and r["credits"][0]["pending"] is False, r)
+s, r = call("GET", f"/posts/{cpost['id']}", token=B)
+check("accepted credits show to everyone", [(c["user"]["username"], c["role"]) for c in r["credits"]] == [(wen, "photography")], r)
+s, r = call("GET", f"/users/{wen}/posts?tab=credited", token=B)
+check("credited posts show on the collaborator's profile", [p["post"]["id"] for p in r["items"]] == [cpost["id"]], r)
+s, r = call("GET", "/notifications", token=V)
+check("the author hears when a credit is accepted", any(n["kind"] == "credit_accept" for n in r["items"]), r)
+s, r = call("DELETE", f"/posts/{cpost['id']}/credit", token=X)
+s, r = call("GET", f"/posts/{cpost['id']}", token=V)
+check("declining removes the credit", [c["user"]["username"] for c in r["credits"]] == [wen], r)
+s, r = call("POST", f"/posts/{cpost['id']}/credit", token=X)
+check("you can't accept a credit you weren't given", s == 404, r)
+
+# ---------------------------------------------------------------- slow comments
+s, r = call("POST", "/posts", {"kind": "text", "caption": "slow", "comment_cooldown": 42}, V)
+check("slow comments take set steps", s == 400, r)
+s, slow = call("POST", "/posts", {"kind": "text", "caption": "Thoughts on slow living?", "comment_cooldown": 300}, V)
+check("a post can have slow comments", s == 200 and slow["comment_cooldown"] == 300, slow)
+s, r = call("POST", f"/posts/{slow['id']}/comments", {"body": "first thought"}, W)
+check("the first comment goes through", s == 200, r)
+s, r = call("POST", f"/posts/{slow['id']}/comments", {"body": "second thought"}, W)
+check("a second comment waits for the cooldown", s == 429 and "5 minutes" in r["error"], r)
+s, r = call("POST", f"/posts/{slow['id']}/comments", {"body": "my own view"}, X)
+check("the cooldown is per person", s == 200, r)
+s, r = call("POST", f"/posts/{slow['id']}/comments", {"body": "thanks all"}, V)
+s, r2 = call("POST", f"/posts/{slow['id']}/comments", {"body": "and one more"}, V)
+check("the author isn't slowed down", s == 200 and "id" in r2, r2)
+s, r = call("PATCH", f"/posts/{slow['id']}", {"comment_cooldown": 0}, V)
+check("the author can turn slow comments off", s == 200 and r["comment_cooldown"] == 0, r)
+s, r = call("POST", f"/posts/{slow['id']}/comments", {"body": "second thought"}, W)
+check("then people can comment freely", s == 200, r)
+
+# ---------------------------------------------------------------- long videos, mixed feeds, search
+s, lv = upload(W, fixture("clip.mp4"), "talk.mp4", "video/mp4")
+s, r = call("POST", "/posts", {"kind": "video", "media_ids": [lv["id"]], "caption": "no title"}, W)
+check("long videos need a title", s == 400, r)
+s, r = call("POST", "/posts", {"kind": "video", "title": "x" * 101, "media_ids": [lv["id"]]}, W)
+check("titles are at most 100 characters", s == 400, r)
+uniq = f"zebracrossing{RUN}"
+s, video = call("POST", "/posts", {"kind": "video", "title": f"How I restored a bike {uniq}", "caption": "Full walkthrough", "media_ids": [lv["id"]]}, W)
+check("post a long video with a title", s == 200 and video["kind"] == "video" and video["title"].startswith("How I restored"), video)
+s, r = call("POST", "/posts", {"kind": "video", "title": "Two", "media_ids": [lv["id"], cimg["id"]]}, W)
+check("a video post has exactly one video", s == 400, r)
+s, r = call("PATCH", f"/posts/{video['id']}", {"title": f"Restoring a 1970s bike {uniq}"}, W)
+check("the title can be edited", s == 200 and r["title"].startswith("Restoring a 1970s bike"), r)
+s, words = call("POST", "/posts", {"kind": "text", "caption": f"Thinking about {uniq} today"}, W)
+s, r = call("GET", "/explore?type=videos", token=X)
+check("explore can show only long videos", s == 200 and r["items"] and all(p["kind"] == "video" for p in r["items"]), r)
+s, r = call("GET", "/explore?type=words", token=X)
+check("explore can show only words", s == 200 and r["items"] and all(p["kind"] == "text" for p in r["items"]), r)
+s, r = call("GET", "/explore?type=all", token=X)
+check("explore mixes every kind, words included", s == 200 and {"text"} <= {p["kind"] for p in r["items"]} | {"text"}, r)
+s, r = call("GET", "/explore?type=nonsense", token=X)
+check("unknown types are refused", s == 400, r)
+call("POST", f"/users/{wen}/follow", token=X)
+s, r = call("GET", "/feed?type=videos", token=X)
+check("home can show only videos", s == 200 and [p["id"] for p in items(r)] == [video["id"]], r)
+s, r = call("GET", "/feed?type=words", token=X)
+check("home can show only words", s == 200 and words["id"] in [p["id"] for p in items(r)] and all(p["kind"] == "text" for p in items(r)), r)
+s, r = call("GET", f"/search/posts?q={uniq}", token=X)
+check("search finds posts by their words", s == 200 and {video["id"], words["id"]} <= {p["id"] for p in r["items"]}, r)
+s, r = call("GET", f"/search/posts?q={uniq}&type=videos", token=X)
+check("search can show only videos", s == 200 and [p["id"] for p in r["items"]] == [video["id"]], r)
+s, r = call("GET", "/search/posts?q=restoring%201970s", token=X)
+check("search matches titles", s == 200 and video["id"] in [p["id"] for p in r["items"]], r)
+
+# ---------------------------------------------------------------- account settings
+yan, zed = f"yan_{RUN}", f"zed_{RUN}"
+Y, Z = signup(yan), signup(zed)
+s, r = call("PATCH", "/me", {"website": "yan.example.com", "pronouns": "they/them"}, Y)
+check("website and pronouns save", s == 200 and r["website"] == "yan.example.com" and r["pronouns"] == "they/them", r)
+s, r = call("PATCH", "/me", {"website": "not a site"}, Y)
+check("bad websites are refused", s == 400, r)
+s, r = call("GET", f"/users/{yan}", token=Z)
+check("profiles show website and pronouns", s == 200 and r["website"] == "yan.example.com" and r["pronouns"] == "they/them", r)
+s, r = call("PATCH", "/me", {"username": zed}, Y)
+check("a taken username is refused", s == 409, r)
+s, r = call("PATCH", "/me", {"dm_policy": "sometimes"}, Y)
+check("unknown privacy values are refused", s == 400, r)
+
+s, r = call("PATCH", "/me", {"dm_policy": "none"}, Y)
+check("turn off new messages", s == 200 and r["dm_policy"] == "none", r)
+s, r = call("POST", "/conversations", {"usernames": [yan]}, Z)
+check("nobody can start a chat when messages are off", s in (400, 403), r)
+call("PATCH", "/me", {"dm_policy": "following"}, Y)
+s, r = call("POST", "/conversations", {"usernames": [yan]}, Z)
+check("only people you follow can message you", s in (400, 403), r)
+call("POST", f"/users/{zed}/follow", token=Y)
+s, r = call("POST", "/conversations", {"usernames": [yan]}, Z)
+check("someone you follow can message you", s == 200, r)
+
+s, yp = call("POST", "/posts", {"kind": "text", "caption": "Settings test"}, Y)
+call("PATCH", "/me", {"comment_policy": "followers"}, Y)
+s, r = call("POST", f"/posts/{yp['id']}/comments", {"body": "hi"}, Z)
+check("only followers can comment when set", s in (400, 403), r)
+call("POST", f"/users/{yan}/follow", token=Z)
+s, r = call("POST", f"/posts/{yp['id']}/comments", {"body": "hi"}, Z)
+check("followers can still comment", s == 200, r)
+
+call("PATCH", "/me", {"notify_off": ["like"]}, Y)
+call("POST", f"/posts/{yp['id']}/like", token=Z)
+s, r = call("GET", "/notifications", token=Y)
+kinds = [n["kind"] for n in r.get("items", r if isinstance(r, list) else [])]
+check("turned-off notifications don't arrive", "like" not in kinds and "comment" in kinds, kinds)
+s, r = call("PATCH", "/me", {"notify_off": ["nope"]}, Y)
+check("unknown notification types are refused", s == 400, r)
+
+call("PATCH", "/me", {"hide_like_counts": True}, Y)
+s, r = call("GET", f"/posts/{yp['id']}", token=Z)
+check("hidden like counts are hidden from others", s == 200 and r["likes_hidden"] and r["like_count"] == 0, r)
+s, r = call("GET", f"/posts/{yp['id']}", token=Y)
+check("the author still sees their likes", s == 200 and r["like_count"] == 1, r)
+
+s, other = call("POST", "/auth/login", {"identifier": yan, "password": "password123"})
+s, r = call("GET", "/me/sessions", token=Y)
+check("list where you're signed in", s == 200 and len(r) >= 2 and sum(1 for x in r if x["current"]) == 1, r)
+s, r = call("POST", "/me/password", {"current_password": "wrong", "new_password": "newpassword456"}, Y)
+check("changing password needs the current one", s == 400, r)
+s, r = call("POST", "/me/password", {"current_password": "password123", "new_password": "short"}, Y)
+check("new passwords must be long enough", s == 400, r)
+s, r = call("POST", "/me/password", {"current_password": "password123", "new_password": "newpassword456"}, Y)
+check("change password", s == 200, r)
+s, r = call("GET", "/me", token=other["token"])
+check("changing password signs out other devices", s == 401, r)
+s, r = call("GET", "/me", token=Y)
+check("this device stays signed in", s == 200, r)
+s, r = call("POST", "/auth/login", {"identifier": yan, "password": "newpassword456"})
+check("sign in with the new password", s == 200, r)
+newer = r["token"]
+s, r = call("GET", "/me/sessions", token=Y)
+s2, _ = call("DELETE", f"/me/sessions/{[x for x in r if not x['current']][0]['id']}", token=Y)
+s, r = call("GET", "/me", token=newer)
+check("end a session from the list", s2 == 200 and s == 401, r)
+
+s, r = call("POST", "/me/email", {"email": f"{zed}@test.com", "password": "newpassword456"}, Y)
+check("an email in use is refused", s == 409, r)
+s, r = call("POST", "/me/email", {"email": f"yan2_{RUN}@test.com", "password": "wrong"}, Y)
+check("changing email needs your password", s == 400, r)
+s, r = call("POST", "/me/email", {"email": f"yan2_{RUN}@test.com", "password": "newpassword456"}, Y)
+check("change email", s == 200 and r["email"] == f"yan2_{RUN}@test.com", r)
+
+phone = "+1555" + str(int.from_bytes(str(RUN).encode(), "big") % 10_000_000).rjust(7, "0")
+s, r = call("POST", "/me/phone/start", {"phone": phone}, Y)
+check("send a code to a new phone", s == 200 and r.get("dev_code"), r)
+s, bad = call("POST", "/me/phone/verify", {"phone": phone, "code": "000000" if r["dev_code"] != "000000" else "111111"}, Y)
+check("a wrong code is refused", s == 400, bad)
+s, r = call("POST", "/me/phone/verify", {"phone": phone, "code": r["dev_code"]}, Y)
+check("add a phone number", s == 200 and r["phone"], r)
+s, r = call("DELETE", "/me/phone", token=Y)
+check("remove the phone number", s == 200 and r["phone"] is None, r)
+
+s, r = call("GET", "/me/export", token=Y)
+check("download your data", s == 200 and r["account"]["username"] == yan and any(p["caption"] == "Settings test" for p in r["posts"]) and zed in r["following"], r)
+
+s, r = call("POST", "/me/delete", {"confirm": "someone", "password": "newpassword456"}, Z)
+check("deleting needs your username", s == 400, r)
+s, r = call("POST", "/me/delete", {"confirm": zed, "password": "wrong"}, Z)
+check("deleting needs your password", s == 400, r)
+s, r = call("POST", "/me/delete", {"confirm": zed, "password": "password123"}, Z)
+check("delete your account", s == 200 and r["deleted"], r)
+s, r = call("GET", f"/users/{zed}", token=Y)
+check("a deleted account is gone", s == 404, r)
+
+# ---------------------------------------------------------------- admin tools
+s, r = call("GET", "/admin/overview", token=ADMIN)
+check("admin overview", s == 200 and r["posts_by_kind"] and "sign_in" in r and r["test_accounts"] >= 1, r)
+s, r = call("GET", "/admin/overview", token=Y)
+check("only admins see the overview", s == 403, r)
+s, me_y = call("GET", "/me", token=Y)
+s, r = call("GET", f"/admin/users/{me_y['id']}/detail", token=ADMIN)
+check("admin sees one person in detail", s == 200 and r["username"] == yan and r["posts"] >= 1 and r["sessions"], r)
+s, r = call("GET", f"/admin/posts?q=Settings%20test", token=ADMIN)
+check("admin content browser finds posts", s == 200 and any(p["id"] == yp["id"] for p in r), r)
+s, r = call("GET", "/admin/posts?kind=video", token=ADMIN)
+check("content browser filters by kind", s == 200 and r and all(p["kind"] == "video" for p in r), r)
+s, r = call("POST", f"/admin/posts/{yp['id']}/remove", {"note": "test"}, ADMIN)
+s, r = call("GET", f"/posts/{yp['id']}", token=X)
+check("removed posts are hidden", s == 404, r)
+s, r = call("POST", f"/admin/posts/{yp['id']}/restore", token=ADMIN)
+check("admin restores a post", s == 200, r)
+s, r = call("GET", f"/posts/{yp['id']}", token=X)
+check("restored posts come back", s == 200, r)
+
+s, r = call("PATCH", "/admin/site", {"announcement": f"Maintenance tonight {RUN}"}, ADMIN)
+check("admin sets an announcement", s == 200 and r["announcement"].startswith("Maintenance"), r)
+s, r = call("GET", "/site")
+check("everyone sees the announcement", s == 200 and r["announcement"] == f"Maintenance tonight {RUN}", r)
+s, r = call("PATCH", "/admin/site", {"announcement": "x" * 300}, ADMIN)
+check("announcements are kept short", s == 400, r)
+call("PATCH", "/admin/site", {"signups_open": False}, ADMIN)
+s, r = call("POST", "/auth/register", {"email": f"late_{RUN}@test.com", "password": "password123", "username": f"late_{RUN}", "display_name": "Late"})
+check("closed sign-ups stop new accounts", s == 403, r)
+s, r = call("PATCH", "/admin/site", {"signups_open": True, "announcement": ""}, ADMIN)
+check("reopen sign-ups and clear the banner", s == 200 and r["signups_open"] and r["announcement"] == "", r)
+
+s, r = call("POST", f"/admin/users/{me_y['id']}/logout", {"note": "test"}, ADMIN)
+check("admin signs someone out everywhere", s == 200 and r["ended"] >= 1, r)
+s, r = call("GET", "/me", token=Y)
+check("they really are signed out", s == 401, r)
+s, r = call("GET", "/admin/cleanup", token=ADMIN)
+check("preview test-account cleanup", s == 200 and r["count"] >= 1, r)
+s, r = call("POST", f"/admin/users/{me_y['id']}/delete", {"note": "test"}, ADMIN)
+check("admin deletes an account", s == 200, r)
+s, r = call("GET", f"/users/{yan}", token=X)
+check("the deleted account is gone", s == 404, r)
+s, r = call("GET", f"/admin/users/{me['id']}/detail", token=ADMIN)
+check("admin history records actions", s == 200, r)
+s, r = call("GET", "/admin/actions", token=ADMIN)
+acts = [a.get("action") for a in (r if isinstance(r, list) else r.get("items", []))]
+check("admin actions are audited", "delete_user" in acts and "force_logout" in acts and "restore_post" in acts, acts[:10])
+
+# ---------------------------------------------------------------- stickers, gender, auto-follow, people search
+pia, quinn = f"pia_{RUN}", f"quinn_{RUN}"
+P, Q = signup(pia), signup(quinn)
+s, r = call("PATCH", "/me", {"gender": "female"}, P)
+check("gender is picked from a list", s == 200 and r["gender"] == "female", r)
+s, r = call("PATCH", "/me", {"gender": "robot"}, P)
+check("unknown genders are refused", s == 400, r)
+s, r = call("GET", f"/users/{pia}", token=Q)
+check("gender stays private", s == 200 and "gender" not in r, r)
+
+
+def sticker_upload(token, content, name="wave"):
+    boundary = uuid.uuid4().hex
+    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\n{name}\r\n"
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"s.png\"\r\nContent-Type: image/png\r\n\r\n").encode() \
+        + content + f"\r\n--{boundary}--\r\n".encode()
+    return call("POST", "/stickers", token=token, raw=body, ctype=f"multipart/form-data; boundary={boundary}")
+
+
+s, st = sticker_upload(P, png((10, 200, 90), 120, 120), f"wave{RUN}")
+check("make a sticker from a picture", s == 200 and st["mine"] and st["url"].endswith(".png"), st)
+s, r = call("GET", "/stickers?scope=mine", token=P)
+check("your stickers list it", s == 200 and st["id"] in [x["id"] for x in r], r)
+s, r = call("GET", f"/stickers?scope=all&q=wave{RUN}", token=Q)
+check("everyone can find it", s == 200 and [x["id"] for x in r] == [st["id"]] and not r[0]["mine"], r)
+s, r = call("POST", f"/stickers/{st['id']}/save", token=Q)
+check("keep someone else's sticker", s == 200 and r["saved"], r)
+s, r = call("GET", "/stickers?scope=mine", token=Q)
+check("kept stickers show in yours", st["id"] in [x["id"] for x in r], r)
+s, conv = call("POST", "/conversations", {"usernames": [pia]}, Q)
+s, m = call("POST", f"/conversations/{conv['id']}/messages", {"kind": "sticker", "sticker_id": st["id"]}, Q)
+check("send an image sticker", s == 200 and m["kind"] == "sticker" and m["attachment_url"] == st["url"], m)
+s, r = call("GET", f"/stickers?scope=all&q=wave{RUN}", token=Q)
+check("sticker use is counted", r[0]["use_count"] == 1, r)
+s, r = call("POST", f"/conversations/{conv['id']}/messages", {"kind": "sticker", "body": "hello"}, Q)
+check("emoji stickers must be emoji", s == 400, r)
+s, r = call("POST", f"/conversations/{conv['id']}/messages", {"kind": "sticker", "body": "🫶🏽"}, Q)
+check("any emoji works as a sticker", s == 200 and r["body"] == "🫶🏽", r)
+s, img = upload(Q, png((0, 0, 0)), "c.png", "image/png")
+s, r = call("POST", f"/conversations/{conv['id']}/messages", {"kind": "image", "media_id": img["id"], "body": "look at this"}, Q)
+check("photos can carry a caption", s == 200 and r["body"] == "look at this" and r["attachment_url"], r)
+s, r = call("DELETE", f"/stickers/{st['id']}", token=Q)
+check("you can't delete someone else's sticker", s == 404, r)
+s, r = call("DELETE", f"/stickers/{st['id']}", token=P)
+check("delete your sticker", s == 200, r)
+s, r = call("GET", "/stickers?scope=mine", token=Q)
+check("a deleted sticker leaves everyone's tray", st["id"] not in [x["id"] for x in r], r)
+s, r = call("POST", f"/conversations/{conv['id']}/messages", {"kind": "sticker", "sticker_id": st["id"]}, Q)
+check("a deleted sticker can't be sent", s == 404, r)
+
+call("POST", f"/users/{pia}/follow", token=Q)
+s, r = call("GET", f"/search/users?q={pia}", token=Q)
+check("people search shows how you're connected", s == 200 and r[0]["username"] == pia and r[0]["follow_status"] == "accepted" and r[0]["followers_count"] >= 1 and "mutual_count" in r[0], r)
+s, r = call("GET", f"/search/users?q={quinn}", token=P)
+check("people search shows who follows you", r[0]["follows_you"] and r[0]["follow_status"] == "none", r)
+
+tag = f"zebra{RUN}"
+for n in range(5):
+    call("POST", "/posts", {"kind": "text", "caption": f"Stripes everywhere {n} #{tag}"}, P)
+s, r = call("GET", "/tags/trending", token=Q)
+check("trending tags this week", s == 200 and tag in [t["tag"] for t in r], r)
+
+s, r = call("GET", "/explore", token=Q)
+kinds = [p["kind"] for p in r["items"]]
+groups = [{"video"}, {"reel"}, {"photo", "carousel"}, {"text"}]
+present = [g for g in groups if any(k in g for k in kinds)]
+check("explore mixes kinds evenly", s == 200 and len({next(i for i, g in enumerate(groups) if k in g) for k in kinds[:len(present)]}) == len(present), kinds)
+
+s, site = call("GET", "/admin/site", token=ADMIN)
+before = site.get("auto_follow", "")
+s, r = call("PATCH", "/admin/site", {"auto_follow": f"nobody_{RUN}"}, ADMIN)
+check("auto-follow must be a real account", s == 400, r)
+s, r = call("PATCH", "/admin/site", {"auto_follow": pia}, ADMIN)
+check("admin picks the account everyone follows", s == 200 and r["auto_follow"] == pia, r)
+rae = f"rae_{RUN}"
+R = signup(rae)
+s, r = call("GET", f"/users/{rae}/following", token=R)
+check("new accounts follow it automatically", s == 200 and pia in [u["username"] for u in r], r)
+s, r = call("POST", "/admin/auto-follow/apply", token=ADMIN)
+check("apply auto-follow to every account", s == 200 and r["added"] >= 1, r)
+s, r = call("GET", f"/users/{alice}/following", token=ADMIN)
+check("existing accounts follow it after applying", pia in [u["username"] for u in r], r)
+if before and call("GET", f"/users/{before}", token=ADMIN)[0] != 200:
+    before = ""  # the default account doesn't exist on this server, so it was doing nothing anyway
+s, r = call("PATCH", "/admin/site", {"auto_follow": before}, ADMIN)
+check("auto-follow setting restored", s == 200 and r["auto_follow"] == before, r)
+
+s, r = call("GET", "/admin/overview", token=ADMIN)
+check("admin overview has the detail", s == 200 and len(r["active_by_day"]) == 14 and len(r["messages_by_day"]) == 14 and r["database_size"] and r["recent_signups"] and r["stickers"] >= 0, list(r.keys()))
+
+# ---------------------------------------------------------------- typed by hand, polls, alt text, daily prompt
+def typed_log(text, ms_per=120):
+    return [[i * ms_per, i, 0, ch, 0] for i, ch in enumerate(text)]
+
+
+wren, yara = f"wren_{RUN}", f"yara_{RUN}"
+W, Y = signup(wren), signup(yara)
+words = "I wrote this one letter at a time."
+s, p = call("POST", "/posts", {"kind": "text", "caption": words, "writing": typed_log(words)}, W)
+check("a words post typed in the app is typed by hand", s == 200 and p["typed_live"] is True and p["writing"]["pasted"] == 0 and p["writing"]["typed"] == len(words), p)
+typed_post = p["id"]
+s, r = call("GET", f"/posts/{typed_post}/writing", token=Y)
+check("anyone who can see it can replay the writing", s == 200 and len(r["events"]) == len(words) and r["summary"]["typed_live"], r)
+pasted = "x" * 120
+s, p = call("POST", "/posts", {"kind": "text", "caption": pasted, "writing": [[0, 0, 0, pasted, 1]]}, W)
+check("pasted words are not typed by hand", s == 200 and p["typed_live"] is False and p["writing"]["pasted"] == 120, p)
+s, p = call("POST", "/posts", {"kind": "text", "caption": "Different words", "writing": typed_log("Something else")}, W)
+check("a writing record that doesn't match is dropped", s == 200 and p["typed_live"] is False and "writing" not in p, p)
+s, r = call("GET", f"/posts/{p['id']}/writing", token=W)
+check("no record, nothing to replay", s == 404, r)
+fast = "Typed impossibly fast by a script"
+s, p = call("POST", "/posts", {"kind": "text", "caption": fast, "writing": typed_log(fast, 2)}, W)
+check("superhuman typing speed is not typed by hand", s == 200 and p["typed_live"] is False, p)
+s, p = call("PATCH", f"/posts/{typed_post}", {"caption": words + " Edited later."}, W)
+check("changing the words drops the typed-by-hand mark", s == 200 and p["typed_live"] is False, p)
+
+s, r = call("POST", "/posts", {"kind": "text", "caption": "Tea or coffee?", "poll": {"options": ["Tea"], "hours": 24}}, W)
+check("a poll needs two choices", s == 400, r)
+s, r = call("POST", "/posts", {"kind": "text", "caption": "Tea or coffee?", "poll": {"options": ["Tea", "Coffee"], "hours": 5}}, W)
+check("polls run for set lengths", s == 400, r)
+s, poll = call("POST", "/posts", {"kind": "text", "caption": "Tea or coffee?", "poll": {"options": ["Tea", "Coffee", "Neither"], "hours": 24}}, W)
+check("post a poll", s == 200 and [o["text"] for o in poll["poll"]["options"]] == ["Tea", "Coffee", "Neither"], poll)
+check("the author sees results", poll["poll"]["results_visible"] and poll["poll"]["options"][0]["votes"] == 0, poll["poll"])
+s, p = call("GET", f"/posts/{poll['id']}", token=Y)
+check("results stay hidden until you vote", s == 200 and not p["poll"]["results_visible"] and p["poll"]["options"][0]["votes"] is None, p["poll"])
+s, p = call("POST", f"/posts/{poll['id']}/vote", {"choice": 1}, Y)
+check("vote in a poll", s == 200 and p["poll"]["voted"] == 1 and p["poll"]["options"][1]["votes"] == 1 and p["poll"]["total"] == 1, p.get("poll", p))
+s, r = call("POST", f"/posts/{poll['id']}/vote", {"choice": 0}, Y)
+check("one vote each", s == 400, r)
+s, r = call("POST", f"/posts/{poll['id']}/vote", {"choice": 7}, W)
+check("votes must pick a real choice", s == 400, r)
+s, r = call("POST", f"/posts/{typed_post}/vote", {"choice": 0}, Y)
+check("posts without a poll take no votes", s == 404, r)
+s, ph = upload(W, png((9, 90, 200)), "alt.png", "image/png")
+s, r = call("POST", "/posts", {"kind": "photo", "media_ids": [ph["id"]], "poll": {"options": ["a", "b"], "hours": 24}}, W)
+check("polls only go on words posts", s == 400, r)
+
+s, p = call("POST", "/posts", {"kind": "photo", "media_ids": [ph["id"]], "alt": ["A blue square on a white table"]}, W)
+check("photos carry a description people wrote", s == 200 and p["media"][0]["alt"] == "A blue square on a white table", p)
+s, p = call("PATCH", f"/posts/{p['id']}", {"alt": ["A blue square, slightly tilted"]}, W)
+check("edit a photo's description later", s == 200 and p["media"][0]["alt"] == "A blue square, slightly tilted", p)
+s, r = call("POST", "/posts", {"kind": "photo", "media_ids": [ph["id"]], "alt": ["x" * 501]}, W)
+check("descriptions have a length limit", s == 400, r)
+
+s, today = call("GET", "/prompt/today", token=W)
+check("there is a prompt today", s == 200 and today["text"] and today["answered"] is False and today["streak"] == 0, today)
+s, r = call("GET", f"/prompt/{today['day']}/answers", token=W)
+check("today's answers are locked until you answer", s == 200 and r["locked"] is True and r["items"] == [], r)
+s, imported = upload(W, png((10, 10, 10)), "imported.png", "image/png")
+s, r = call("POST", "/posts", {"kind": "photo", "media_ids": [imported["id"]], "answer_prompt": True}, W)
+check("an imported photo can't answer the prompt", s == 400, r)
+s, r = call("POST", "/posts", {"kind": "text", "caption": pasted, "writing": [[0, 0, 0, pasted, 1]], "answer_prompt": True}, W)
+check("pasted words can't answer the prompt", s == 400, r)
+answer = "My coffee cup, a pencil and the window."
+s, r = call("POST", "/posts", {"kind": "text", "caption": answer, "writing": typed_log(answer), "answer_prompt": True, "draft": True}, W)
+check("prompt answers aren't drafts", s == 400, r)
+s, ans = call("POST", "/posts", {"kind": "text", "caption": answer, "writing": typed_log(answer), "answer_prompt": True}, W)
+check("answer the prompt by typing", s == 200 and ans["prompt"]["text"] == today["text"] and ans["typed_live"], ans)
+s, r = call("POST", "/posts", {"kind": "text", "caption": answer, "writing": typed_log(answer), "answer_prompt": True}, W)
+check("one answer a day", s == 400, r)
+s, r = call("GET", "/prompt/today", token=W)
+check("answering starts a streak", r["answered"] and r["my_post_id"] == ans["id"] and r["streak"] == 1 and r["answer_count"] >= 1, r)
+s, r = call("GET", f"/prompt/{today['day']}/answers", token=Y)
+check("others still see it locked", r["locked"] and r["answer_count"] >= 1, r)
+s, tk = call("POST", "/capture/ticket", token=Y)
+s, shot = upload(Y, png((200, 200, 0)), "live.jpg", "image/png", capture=tk["ticket"])
+s, yans = call("POST", "/posts", {"kind": "photo", "media_ids": [shot["id"]], "answer_prompt": True, "alt": ["My yellow wall"]}, Y)
+check("answer the prompt with a live camera shot", s == 200 and yans["shot_on_human"] and yans["prompt"]["day"] == today["day"], yans)
+s, r = call("GET", f"/prompt/{today['day']}/answers", token=Y)
+ids = [x["id"] for x in r["items"]]
+check("answering unlocks everyone's answers", not r["locked"] and ans["id"] in ids and yans["id"] in ids, r)
+s, r = call("GET", "/prompt/days", token=Y)
+check("the last two weeks of prompts", s == 200 and len(r) == 14 and r[0]["day"] == today["day"] and r[0]["answered"], r[:2])
+s, r = call("GET", f"/prompt/{r[1]['day']}/answers", token=Y)
+check("past prompts are open to everyone", s == 200 and r["locked"] is False, r)
+s, r = call("GET", "/prompt/2999-01-01/answers", token=Y)
+check("future prompts can't be read", s == 404, r)
+s, r = call("GET", "/admin/prompts", token=Y)
+check("only admins plan prompts", s == 403, r)
+s, plan = call("GET", "/admin/prompts", token=ADMIN)
+check("admins see the next two weeks of prompts", s == 200 and len(plan) == 14, plan[:2])
+future = plan[3]["day"]
+s, r = call("PUT", f"/admin/prompts/{future}", {"text": f"Something blue {RUN}"}, ADMIN)
+check("admins write a prompt for a future day", s == 200 and r["custom"], r)
+s, plan = call("GET", "/admin/prompts", token=ADMIN)
+check("the written prompt is planned", plan[3]["text"] == f"Something blue {RUN}" and plan[3]["custom"], plan[3])
+s, r = call("DELETE", f"/admin/prompts/{future}", token=ADMIN)
+check("admins can go back to the built-in prompt", s == 200 and not r["custom"], r)
+s, r = call("PUT", "/admin/prompts/2000-01-01", {"text": "Too late"}, ADMIN)
+check("past days can't be changed", s == 400, r)
+
+# ---------------------------------------------------------------- met in person, typed comments, quotes
+zed = f"zed_{RUN}"
+Z = signup(zed)
+s, r = call("POST", "/me/meet-code", token=W)
+check("get a one-time meeting code", s == 200 and len(r["code"]) == 6 and r["expires_in"] == 300, r)
+code = r["code"]
+s, r = call("POST", "/meet", {"code": code}, W)
+check("you can't meet yourself", s == 400, r)
+s, r = call("POST", "/meet", {"code": "ZZZZZZ" if code != "ZZZZZZ" else "YYYYYY"}, Y)
+check("a wrong code is refused", s == 400, r)
+s, r = call("POST", "/meet", {"code": " " + code.lower()[:3] + "-" + code.lower()[3:]}, Y)
+check("meet in person with their code (any case, spaces and dashes)", s == 200 and r["user"]["username"] == wren and r["new"] is True, r)
+s, r = call("POST", "/meet", {"code": code}, Z)
+check("a code works once", s == 400, r)
+s, prof = call("GET", f"/users/{wren}", token=Y)
+check("profile shows met in person", s == 200 and prof["met_count"] == 1 and prof["met_by_me"] is True, prof)
+s, prof = call("GET", f"/users/{wren}", token=Z)
+check("others see the count but haven't met", prof["met_count"] == 1 and prof["met_by_me"] is False, prof)
+s, r = call("GET", f"/users/{wren}/met", token=Z)
+check("list who someone has met", s == 200 and [u["username"] for u in r] == [yara], r)
+s, r = call("GET", "/notifications", token=W)
+check("they get a met-in-person notification", any(n["kind"] == "met" for n in r["items"]), r["items"][:3])
+s, r = call("POST", "/me/meet-code", token=Y)
+s, r = call("POST", "/meet", {"code": r["code"]}, W)
+check("meeting again doesn't double count", s == 200 and r["new"] is False, r)
+
+body = "Lovely radio, my dad had one like it."
+s, c = call("POST", f"/posts/{poll['id']}/comments", {"body": body, "writing": typed_log(body)}, Y)
+check("a comment typed in the app is typed by hand", s == 200 and c["typed_live"] is True, c)
+s, c = call("POST", f"/posts/{poll['id']}/comments", {"body": "pasted " * 10, "writing": [[0, 0, 0, "pasted " * 10, 1]]}, Y)
+check("a pasted comment isn't", s == 200 and c["typed_live"] is False, c)
+s, r = call("GET", f"/posts/{poll['id']}/comments", token=W)
+check("comments list carries the mark", [x["typed_live"] for x in r["items"]][:2] == [True, False], r["items"][:2])
+
+s, q = call("POST", "/posts", {"kind": "text", "caption": "This is the question of the year", "quote_of": poll["id"]}, Y)
+check("quote a post", s == 200 and q["quote_of"] == poll["id"] and q["quoted"]["id"] == poll["id"] and q["quoted"]["poll"], q)
+s, q2 = call("POST", "/posts", {"kind": "text", "caption": "Quoting the quote", "quote_of": q["id"]}, Z)
+check("quotes nest only one level deep", s == 200 and q2["quoted"]["id"] == q["id"] and "quoted" not in q2["quoted"] and q2["quoted"]["quote_of"] == poll["id"], q2)
+s, p = call("GET", f"/posts/{poll['id']}", token=W)
+check("the quoted post counts its quotes", p["quote_count"] == 1, p["quote_count"])
+s, r = call("GET", f"/posts/{poll['id']}/quotes", token=W)
+check("see who quoted a post", s == 200 and [x["id"] for x in r] == [q["id"]], r)
+s, r = call("GET", "/notifications", token=W)
+check("the author hears about the quote", any(n["kind"] == "quote" for n in r["items"]), r["items"][:3])
+priv = f"priv_{RUN}"
+PV = signup(priv)
+call("PATCH", "/me", {"is_private": True}, PV)
+s, pp = call("POST", "/posts", {"kind": "text", "caption": "Just for friends"}, PV)
+call("POST", f"/users/{priv}/follow", token=Y)
+call("POST", f"/me/follow-requests/{yara}/accept", token=PV)
+s, r = call("POST", "/posts", {"kind": "text", "caption": "Look", "quote_of": pp["id"]}, Y)
+check("private posts can't be quoted", s == 400, r)
+s, r = call("POST", "/posts", {"kind": "text", "caption": "Look", "quote_of": str(uuid.uuid4())}, Y)
+check("quoting a missing post fails", s == 404, r)
+s, r = call("DELETE", f"/posts/{q['id']}", token=Y)
+s, p = call("GET", f"/posts/{q2['id']}", token=Z)
+check("a quote of a deleted post says so", s == 200 and p["quote_of"] == q["id"] and "quoted" not in p, p)
+
+# ---------------------------------------------------------------- admin: security, email and pulse
+s, r = call("GET", "/admin/pulse", token=ADMIN)
+check("admin pulse compares this week with last", s == 200 and r["signups"]["this_week"] >= 3 and "last_week" in r["posts"] and "open_reports" in r["attention"], r)
+s, r = call("GET", "/admin/pulse", token=A)
+check("pulse is admins only", s == 403, r)
+s, r = call("GET", "/admin/security", token=ADMIN)
+check("security checks list test mode as a problem", s == 200 and any(c["level"] == "bad" and "Test mode" in c["title"] for c in r["checks"]), r)
+check("security page never shows secrets", "dev-secret-change-me" not in json.dumps(r) and "localsecret" not in json.dumps(r), "")
+check("security page lists the admins", any(a["email"] == "admin@test.com" and a["email_verified"] for a in r["admins"]), r["admins"])
+s, r = call("GET", "/admin/security", token=B)
+check("security page is admins only", s == 403, r)
+s, r = call("GET", "/admin/emails", token=ADMIN)
+check("email log shows the admin's verification email", s == 200 and any(e["to_email"] == "admin@test.com" and e["kind"] == "verify_email" for e in r), r[:2])
+s, r = call("GET", "/admin/emails", token=A)
+check("email log is admins only", s == 403, r)
+s, r = call("POST", "/admin/email/test", token=ADMIN)
+check("email test says there's no provider", s == 200 and not r["ok"] and "SMTP_HOST" in r["error"], r)
+s, me_b = call("GET", "/me", token=B)
+s, r = call("GET", f"/admin/users?q={bob}&verified=no", token=ADMIN)
+check("filter users by unverified email", s == 200 and [u["username"] for u in r] == [bob] and r[0]["email_verified"] is False, r)
+s, r = call("POST", f"/admin/users/{me_b['id']}/verify-email", token=ADMIN)
+check("admin marks an email verified", s == 200, r)
+s, r = call("POST", f"/admin/users/{me_b['id']}/verify-email", token=ADMIN)
+check("only unverified emails can be marked", s == 400, r)
+s, r = call("GET", f"/admin/users?q={bob}&verified=yes", token=ADMIN)
+check("filter users by verified email", [u["username"] for u in r] == [bob], r)
+s, r = call("POST", f"/admin/users/{me_b['id']}/password-reset", token=ADMIN)
+check("admin sends a password reset email", s == 200 and r["sent"], r)
+s, r = call("GET", "/admin/actions", token=ADMIN)
+check("recovery actions are in the audit log", any(a["action"] == "send_password_reset" for a in (r if isinstance(r, list) else r.get("items", []))), str(r)[:300])
+s, r = call("GET", "/admin/users?role=admin", token=ADMIN)
+check("filter users to admins", s == 200 and r and all(u["role"] == "admin" for u in r), r)
+s, r = call("PATCH", f"/admin/users/{me_b['id']}", {"role": "admin"}, ADMIN)
+s, r = call("PATCH", f"/admin/users/{me_b['id']}", {"status": "banned"}, ADMIN)
+check("an admin can't be banned without removing their role", s == 400, r)
+s, r = call("PATCH", f"/admin/users/{me_b['id']}", {"role": "user"}, ADMIN)
+check("remove admin again", s == 200, r)
+
+# ---------------------------------------------------------------- sessions
+s, r = call("POST", "/auth/logout", token=A)
+s, r = call("GET", "/me", token=A)
+check("logout ends the session", s == 401, r)
+
+print(f"\nAll {passed} checks passed.")

@@ -1,0 +1,132 @@
+import { useEffect, useRef, useState } from "react";
+import { useOnScreen } from "../lib/hooks";
+import { duration } from "../lib/format";
+import RichText from "./RichText";
+import Icon from "./Icon";
+import { AltBadge } from "./HumanSignals";
+import VideoPlayer from "./VideoPlayer";
+
+/** Plays when on screen, pauses when not. Tap toggles sound. */
+export function AutoVideo({ media, className, loop = true, controls = false, onEnded }) {
+  const ref = useRef(null);
+  const [muted, setMuted] = useState(true);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    const io = new IntersectionObserver(([e]) => (e.intersectionRatio > 0.6 ? v.play().catch(() => {}) : v.pause()), { threshold: [0, 0.6, 1] });
+    io.observe(v);
+    return () => io.disconnect();
+  }, []);
+  return (
+    <div className={`video-wrap ${className || ""}`}>
+      <video
+        ref={ref}
+        src={media.url}
+        poster={media.thumb_url || undefined}
+        muted={muted}
+        loop={loop}
+        playsInline
+        preload="metadata"
+        controls={controls}
+        onEnded={onEnded}
+        onClick={() => setMuted(!muted)}
+      />
+      {!controls && (
+        <button className="mute-btn" onClick={() => setMuted(!muted)} aria-label={muted ? "Unmute" : "Mute"}>
+          <Icon name={muted ? "mute" : "volume"} size={16} stroke={2} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Item({ m }) {
+  if (m.media_type === "video") return <AutoVideo media={m} />;
+  return <img src={m.url} alt={m.alt || ""} loading="lazy" draggable={false} />;
+}
+
+export default function PostMedia({ post, onDoubleTap, playerProps }) {
+  const [i, setI] = useState(0);
+  const track = useRef(null);
+  const last = useRef(0);
+  const tap = () => {
+    const now = Date.now();
+    if (now - last.current < 300) onDoubleTap?.();
+    last.current = now;
+  };
+  if (post.kind === "video") {
+    return <VideoPlayer media={post.media[0]} postId={post.id} title={post.title} {...playerProps} />;
+  }
+  if (post.kind === "text") {
+    return (
+      <div className="text-post" onClick={tap}>
+        <p><RichText text={post.caption} /></p>
+      </div>
+    );
+  }
+  const media = post.media;
+  const ratio = media[0]?.width && media[0]?.height ? Math.min(Math.max(media[0].height / media[0].width, 0.8), 1.25) : 1;
+  // Swipe (or trackpad-scroll) between photos; snap points keep each one centred.
+  const onScroll = () => {
+    const el = track.current;
+    if (el) setI(Math.round(el.scrollLeft / Math.max(1, el.clientWidth)));
+  };
+  const goTo = (k, e) => {
+    e?.stopPropagation();
+    const el = track.current;
+    if (el) el.scrollTo({ left: k * el.clientWidth, behavior: "smooth" });
+  };
+  const onKey = (e) => {
+    if (e.key === "ArrowRight" && i < media.length - 1) { e.preventDefault(); goTo(i + 1); }
+    if (e.key === "ArrowLeft" && i > 0) { e.preventDefault(); goTo(i - 1); }
+  };
+  return (
+    <div className="pm">
+      <div
+        className={post.kind === "reel" ? "post-media reel" : "post-media"}
+        style={post.kind === "reel" ? undefined : { aspectRatio: `1 / ${ratio}` }}
+        onClick={tap}
+      >
+        <div className="pm-track" ref={track} onScroll={media.length > 1 ? onScroll : undefined} tabIndex={media.length > 1 ? 0 : undefined} onKeyDown={media.length > 1 ? onKey : undefined} aria-label={media.length > 1 ? `Photo ${i + 1} of ${media.length}` : undefined}>
+          {media.map((m) => (
+            <div className="slide" key={m.id}><Item m={m} /><AltBadge m={m} /></div>
+          ))}
+        </div>
+        {media.length > 1 && (
+          <>
+            {i > 0 && <button className="nav-arrow left" onClick={(e) => goTo(i - 1, e)} aria-label="Previous"><Icon name="back" size={16} stroke={2.4} /></button>}
+            {i < media.length - 1 && <button className="nav-arrow right" onClick={(e) => goTo(i + 1, e)} aria-label="Next"><Icon name="forward" size={16} stroke={2.4} /></button>}
+            <div className="counter">{i + 1}/{media.length}</div>
+          </>
+        )}
+      </div>
+      {media.length > 1 && (
+        <div className="pm-dots" aria-hidden="true">{media.map((m, k) => <span key={m.id} className={k === i ? "dot on" : "dot"} />)}</div>
+      )}
+    </div>
+  );
+}
+
+export function Thumb({ post }) {
+  const m = post.media[0];
+  const icon = post.kind === "reel" ? "reels" : post.kind === "carousel" ? "grid" : null;
+  const len = (post.kind === "video" || post.kind === "reel") && m?.duration_ms ? duration(m.duration_ms) : null;
+  const ref = useOnScreen(() => {}, { once: true });
+  return (
+    <div className="thumb" ref={ref}>
+      {post.kind === "text" ? (
+        <div className="thumb-text">{post.caption.slice(0, 140)}</div>
+      ) : (
+        <img src={m?.thumb_url || m?.url} alt="" loading="lazy" />
+      )}
+      {post.pinned ? (
+        <span className="thumb-icon" title="Pinned"><Icon name="pinFill" size={18} stroke={2} /></span>
+      ) : (
+        icon && <span className="thumb-icon"><Icon name={icon} size={20} stroke={2} /></span>
+      )}
+      {post.draft && <span className="thumb-draft">Draft</span>}
+      {len && <span className="thumb-len">{len}</span>}
+      <div className="thumb-hover">{!post.likes_hidden && <span><Icon name="heartFill" size={20} /> {post.like_count}</span>}<span><Icon name="comment" size={20} /> {post.comment_count}</span></div>
+    </div>
+  );
+}

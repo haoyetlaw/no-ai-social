@@ -1,0 +1,96 @@
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use uuid::Uuid;
+
+/// The signed-in user's own account, including private fields.
+#[derive(Serialize, sqlx::FromRow)]
+pub struct Me {
+    pub id: Uuid,
+    pub username: String,
+    pub display_name: String,
+    pub bio: String,
+    pub avatar_url: Option<String>,
+    pub email: Option<String>,
+    pub phone: Option<String>,
+    pub is_private: bool,
+    pub role: String,
+    pub has_password: bool,
+    pub google_linked: bool,
+    pub created_at: DateTime<Utc>,
+    pub website: String,
+    pub pronouns: String,
+    pub dm_policy: String,
+    pub comment_policy: String,
+    pub tag_policy: String,
+    pub hide_like_counts: bool,
+    pub notify_off: Vec<String>,
+    pub gender: String,
+    pub email_verified: bool,
+}
+
+pub const ME_COLUMNS: &str = "id, username::text AS username, display_name, bio, avatar_url, email::text AS email, phone, \
+     is_private, role, (password_hash IS NOT NULL) AS has_password, (google_sub IS NOT NULL) AS google_linked, created_at, \
+     website, pronouns, dm_policy, comment_policy, tag_policy, hide_like_counts, notify_off, gender, \
+     (email_verified_at IS NOT NULL) AS email_verified";
+
+/// A short user card for lists (followers, search results, requests).
+#[derive(Serialize, Clone, sqlx::FromRow)]
+pub struct UserSummary {
+    pub id: Uuid,
+    pub username: String,
+    pub display_name: String,
+    pub avatar_url: Option<String>,
+    pub is_private: bool,
+    /// Carries the "Vouched human" badge.
+    #[sqlx(default)]
+    pub vouched: bool,
+}
+
+pub const SUMMARY_COLUMNS: &str =
+    "u.id, u.username::text AS username, u.display_name, u.avatar_url, u.is_private, (u.vouched_at IS NOT NULL) AS vouched";
+
+#[derive(Serialize)]
+pub struct Profile {
+    pub id: Uuid,
+    pub username: String,
+    pub display_name: String,
+    pub bio: String,
+    pub website: String,
+    pub pronouns: String,
+    pub avatar_url: Option<String>,
+    pub is_private: bool,
+    pub followers_count: i64,
+    pub following_count: i64,
+    pub posts_count: i64,
+    /// "none", "pending" or "accepted": whether the viewer follows this user.
+    pub follow_status: String,
+    pub follows_you: bool,
+    pub is_me: bool,
+    /// False when the account is private and the viewer is not an accepted follower,
+    /// or when the viewer has blocked this account.
+    pub can_view: bool,
+    /// The viewer has blocked this account.
+    pub blocked: bool,
+    /// The viewer has muted this account.
+    pub muted: bool,
+    pub vouched: bool,
+    /// How many people vouch for this account.
+    pub vouch_count: i64,
+    pub vouched_by_me: bool,
+    /// The viewer is a vouched member (or admin), so their vouch counts.
+    pub can_vouch: bool,
+    /// People who met this account in person (swapped a code face to face).
+    pub met_count: i64,
+    /// The viewer has met this person.
+    pub met_by_me: bool,
+}
+
+#[derive(Serialize)]
+pub struct AuthResponse {
+    pub token: String,
+    pub user: Me,
+    pub is_new: bool,
+    /// Dev mode without an email provider: the verification link, so the app can show it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dev_email_link: Option<String>,
+}

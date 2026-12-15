@@ -1,0 +1,135 @@
+import { useCallback, useEffect, useState } from "react";
+import { VerifyBanner } from "../pages/EmailPages";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
+import { live } from "../lib/live";
+import Avatar from "./Avatar";
+import CreatePost from "./CreatePost";
+import Icon from "./Icon";
+import Brand from "./Brand";
+import CalmTime from "./CalmTime";
+
+export default function Layout() {
+  const { user } = useAuth();
+  const location = useLocation();
+  const [creating, setCreating] = useState(false);
+  const [unread, setUnread] = useState(0);
+  const [alerts, setAlerts] = useState(0);
+
+  const loadUnread = useCallback(
+    () => api("/conversations").then((cs) => setUnread(cs.filter((c) => c.unread_count > 0 && !c.muted).length)).catch(() => {}),
+    []
+  );
+  const loadAlerts = useCallback(() => api("/notifications/unread").then((r) => setAlerts(r.count)).catch(() => {}), []);
+  useEffect(() => {
+    live.start();
+    loadUnread();
+    loadAlerts();
+    const off = live.on((ev) => {
+      if (ev.type === "message" || ev.type === "read") loadUnread();
+      if (ev.type === "notification") loadAlerts();
+    });
+    const cleared = () => setAlerts(0);
+    window.addEventListener("notifications-read", cleared);
+    return () => {
+      off();
+      window.removeEventListener("notifications-read", cleared);
+      live.stop();
+    };
+  }, [loadUnread, loadAlerts]);
+
+  const items = [
+    { to: "/", label: "Home", icon: "home", end: true },
+    { to: "/search", label: "Search", icon: "search", desktopOnly: true },
+    { to: "/explore", label: "Explore", icon: "explore" },
+    { to: "/reels", label: "Reels", icon: "reels" },
+    { to: "/messages", label: "Messages", icon: "messages", badge: unread },
+    { to: "/activity", label: "Notifications", icon: "heart", badge: alerts, desktopOnly: true },
+  ];
+  const wideContent = location.pathname.startsWith("/messages") || location.pathname.startsWith("/reels");
+  const isAdmin = user.role === "admin";
+
+  return (
+    <div className="shell">
+      <header className="topbar glass" aria-label="Top bar">
+        <Brand size={26} />
+        <span className="grow" />
+        <NavLink to="/activity" className="icon-btn plain topbar-alerts" aria-label="Notifications">
+          <Icon name="heart" />
+          {alerts > 0 && <span className="nav-badge">{alerts > 99 ? "99+" : alerts}</span>}
+        </NavLink>
+        {isAdmin && (
+          <NavLink to="/admin" className="icon-btn plain" aria-label="Admin dashboard">
+            <Icon name="admin" />
+          </NavLink>
+        )}
+        <NavLink to="/settings" className="icon-btn plain" aria-label="Settings">
+          <Icon name="settings" />
+        </NavLink>
+      </header>
+      <nav className="sidebar glass" aria-label="Main">
+        <div className="sidebar-brand"><Brand size={30} /></div>
+        {items.map((i) => (
+          <NavLink key={i.to} to={i.to} end={i.end} className={i.desktopOnly ? "nav-item hide-mobile" : "nav-item"}>
+            <span className="nav-icon">
+              <Icon name={i.icon} />
+              {i.badge > 0 && <span className="nav-badge">{i.badge > 99 ? "99+" : i.badge}</span>}
+            </span>
+            <span className="nav-label">{i.label}</span>
+          </NavLink>
+        ))}
+        <button className="nav-item" onClick={() => setCreating(true)}>
+          <span className="nav-icon"><Icon name="create" /></span>
+          <span className="nav-label">Create</span>
+        </button>
+        <NavLink to={`/${user.username}`} className="nav-item">
+          <span className="nav-icon"><Avatar user={user} size={26} /></span>
+          <span className="nav-label">Profile</span>
+        </NavLink>
+        <span className="grow hide-mobile" />
+        {isAdmin && (
+          <NavLink to="/admin" className="nav-item hide-mobile">
+            <span className="nav-icon"><Icon name="admin" /></span>
+            <span className="nav-label">Admin</span>
+          </NavLink>
+        )}
+        <NavLink to="/settings" className="nav-item hide-mobile">
+          <span className="nav-icon"><Icon name="settings" /></span>
+          <span className="nav-label">Settings</span>
+        </NavLink>
+      </nav>
+      <main className={wideContent ? "content wide" : "content"}>
+        <Announcement />
+        <VerifyBanner />
+        <div key={location.pathname.split("/")[1]} className="page-enter">
+          <Outlet />
+        </div>
+      </main>
+      {creating && <CreatePost onClose={() => setCreating(false)} />}
+      <CalmTime />
+    </div>
+  );
+}
+
+/** The admin's site-wide announcement, if there is one. Dismissed per message. */
+function Announcement() {
+  const [text, setText] = useState("");
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    const load = () => api("/site").then((r) => {
+      setText(r.announcement || "");
+      setHidden(sessionStorage.getItem("announce-hidden") === r.announcement);
+    }).catch(() => {});
+    load();
+    window.addEventListener("site-changed", load);
+    return () => window.removeEventListener("site-changed", load);
+  }, []);
+  if (!text || hidden) return null;
+  return (
+    <div className="announce-bar" role="status">
+      {text}
+      <button aria-label="Dismiss" onClick={() => { sessionStorage.setItem("announce-hidden", text); setHidden(true); }}>×</button>
+    </div>
+  );
+}

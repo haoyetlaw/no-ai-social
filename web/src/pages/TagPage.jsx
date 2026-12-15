@@ -1,0 +1,28 @@
+import { useState } from "react";
+import { useParams } from "react-router-dom";
+import { api } from "../lib/api";
+import { plural } from "../lib/format";
+import { usePaged, useOnScreen } from "../lib/hooks";
+import { Grid } from "./Explore";
+
+export default function TagPage() {
+  const { tag } = useParams();
+  const [total, setTotal] = useState(null);
+  const feed = usePaged(async (cursor) => {
+    const r = await api(`/tags/${encodeURIComponent(tag)}/posts${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`);
+    setTotal(r.post_count);
+    return { items: r.items, next: r.next_cursor };
+  }, [tag]);
+  const sentinel = useOnScreen(() => feed.hasMore && feed.more());
+  return (
+    <div className="page">
+      <header className="tag-head">
+        <span className="tag-icon big">#</span>
+        <div><h2>#{tag}</h2>{total !== null && <div className="muted">{plural(total, "post")}</div>}</div>
+      </header>
+      <Grid posts={feed.items} from={{ type: "tag", tag }} />
+      {!feed.loading && feed.items.length === 0 && <div className="card center muted">No posts with this tag yet.</div>}
+      <div ref={sentinel} />
+    </div>
+  );
+}

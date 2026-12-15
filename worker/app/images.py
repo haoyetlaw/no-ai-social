@@ -1,0 +1,53 @@
+import io
+import uuid
+
+from PIL import Image, ImageOps, UnidentifiedImageError
+
+Image.MAX_IMAGE_PIXELS = 60_000_000  # refuse decompression bombs
+
+AVATAR_SIZE = 320
+
+
+class BadImage(ValueError):
+    pass
+
+
+def open_image(data: bytes) -> Image.Image:
+    try:
+        img = Image.open(io.BytesIO(data))
+        img.load()
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as e:
+        raise BadImage("That file isn't a photo we can read") from e
+    # Respect phone camera rotation, then drop metadata such as GPS location.
+    img = ImageOps.exif_transpose(img)
+    if img.mode not in ("RGB", "L"):
+        background = Image.new("RGB", img.size, (255, 255, 255))
+        rgba = img.convert("RGBA")
+        background.paste(rgba, mask=rgba.split()[-1])
+        img = background
+    return img.convert("RGB")
+
+
+def make_avatar(data: bytes) -> tuple[str, bytes]:
+    """Center-crop to a square and shrink. Returns (key, jpeg bytes)."""
+    img = ImageOps.fit(open_image(data), (AVATAR_SIZE, AVATAR_SIZE), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=86, optimize=True, progressive=True)
+    return f"avatars/{uuid.uuid4().hex}.jpg", out.getvalue()
+
+
+STICKER_SIZE = 384
+
+
+def make_sticker(data: bytes) -> tuple[str, bytes]:
+    """Keep transparency, fit inside a square, store as PNG. Returns (key, png bytes)."""
+    try:
+        img = Image.open(io.BytesIO(data))
+        img.load()
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as e:
+        raise BadImage("That file isn't a picture we can read") from e
+    img = ImageOps.exif_transpose(img).convert("RGBA")
+    img.thumbnail((STICKER_SIZE, STICKER_SIZE), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    img.save(out, "PNG", optimize=True)  # PNG carries no location metadata
+    return f"stickers/{uuid.uuid4().hex}.png", out.getvalue()

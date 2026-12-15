@@ -1,0 +1,313 @@
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { api } from "../lib/api";
+import { duration } from "../lib/format";
+import { useDebounced } from "../lib/hooks";
+import Icon from "./Icon";
+import { ask } from "./Dialogs";
+import { toast } from "./PostCard";
+
+const EmojiPickerLib = lazy(() => import("emoji-picker-react"));
+
+/** Every emoji, searchable, with skin tones. Uses the device's own emoji font, so nothing loads from outside. */
+export function EmojiPanel({ onPick, onClose }) {
+  const dark = typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+  return (
+    <div className="chat-panel emoji-panel">
+      <div className="chat-panel-head">
+        <b>Emoji</b>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+      </div>
+      <Suspense fallback={<p className="muted small pad">Loading emoji…</p>}>
+        <EmojiPickerLib
+          onEmojiClick={(e) => onPick(e.emoji)}
+          emojiStyle="native"
+          theme={dark ? "dark" : "light"}
+          width="100%"
+          height={360}
+          lazyLoadEmojis
+          previewConfig={{ showPreview: false }}
+          searchPlaceholder="Search emoji"
+        />
+      </Suspense>
+    </div>
+  );
+}
+
+/** Stickers (yours and everyone's) and GIFs, behind one button. */
+export function MediaPanel({ onGif, onSticker, onClose }) {
+  const [tab, setTab] = useState("stickers");
+  return (
+    <div className="chat-panel media-panel">
+      <div className="chat-panel-head">
+        <div className="seg" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === "stickers"} className={tab === "stickers" ? "on" : ""} onClick={() => setTab("stickers")}>Stickers</button>
+          <button type="button" role="tab" aria-selected={tab === "gifs"} className={tab === "gifs" ? "on" : ""} onClick={() => setTab("gifs")}>GIFs</button>
+        </div>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+      </div>
+      {tab === "stickers" ? <Stickers onPick={onSticker} /> : <Gifs onPick={onGif} />}
+    </div>
+  );
+}
+
+function Gifs({ onPick }) {
+  const [q, setQ] = useState("");
+  const [items, setItems] = useState(null);
+  const [source, setSource] = useState("");
+  const term = useDebounced(q, 300);
+  useEffect(() => {
+    let live = true;
+    api(`/gifs/search?q=${encodeURIComponent(term)}`)
+      .then((r) => live && (setItems(r.items), setSource(r.source)))
+      .catch(() => live && setItems([]));
+    return () => { live = false; };
+  }, [term]);
+  return (
+    <>
+      <div className="panel-search"><Icon name="search" size={16} /><input autoFocus placeholder="Search GIFs" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      <div className="panel-grid gifs">
+        {items?.map((g) => (
+          <button type="button" key={g.url} className="panel-tile" onClick={() => onPick(g.url)} title={g.title}>
+            <img src={g.preview} alt={g.title} loading="lazy" />
+          </button>
+        ))}
+        {items?.length === 0 && <p className="muted small pad">No GIFs found.</p>}
+      </div>
+      {source === "samples" && <p className="muted tiny pad">Sample GIFs. Add a GIPHY key to search all GIFs.</p>}
+      {source === "giphy" && <p className="muted tiny pad">Powered by GIPHY</p>}
+    </>
+  );
+}
+
+function Stickers({ onPick }) {
+  const [scope, setScope] = useState("mine");
+  const [q, setQ] = useState("");
+  const [items, setItems] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef(null);
+  const term = useDebounced(q, 300);
+  const load = () => api(`/stickers?scope=${scope}&q=${encodeURIComponent(term)}`).then(setItems).catch(() => setItems([]));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { setItems(null); load(); }, [scope, term]);
+
+  const make = async (file) => {
+    if (!file) return;
+    setBusy(true);
+    const form = new FormData();
+    form.append("file", file);
+    form.append("name", file.name.replace(/\.[^.]+$/, "").slice(0, 40));
+    try {
+      const st = await api("/stickers", { method: "POST", form });
+      toast("Sticker made. Everyone can use it now.");
+      if (scope === "mine") setItems((l) => [st, ...(l || [])]);
+      else setScope("mine");
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      setBusy(false);
+      fileRef.current.value = "";
+    }
+  };
+  const keep = async (st) => {
+    try {
+      if (st.saved) await api(`/stickers/${st.id}/save`, { method: "DELETE" });
+      else await api(`/stickers/${st.id}/save`, { method: "POST" });
+      setItems((l) => (scope === "mine" && st.saved ? l.filter((x) => x.id !== st.id) : l.map((x) => (x.id === st.id ? { ...x, saved: !x.saved } : x))));
+      toast(st.saved ? "Removed from your stickers" : "Added to your stickers");
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  const remove = async (st) => {
+    if (!(await ask("Delete this sticker?", { body: "It disappears for everyone who kept it. Messages already sent keep it.", confirm: "Delete", danger: true }))) return;
+    try {
+      await api(`/stickers/${st.id}`, { method: "DELETE" });
+      setItems((l) => l.filter((x) => x.id !== st.id));
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+
+  return (
+    <>
+      <div className="panel-sub">
+        <div className="seg small">
+          <button type="button" className={scope === "mine" ? "on" : ""} onClick={() => setScope("mine")}>Yours</button>
+          <button type="button" className={scope === "all" ? "on" : ""} onClick={() => setScope("all")}>Everyone's</button>
+        </div>
+        <div className="panel-search grow"><Icon name="search" size={16} /><input placeholder="Search stickers or @maker" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      </div>
+      <input ref={fileRef} type="file" accept="image/png,image/webp,image/gif,image/jpeg" hidden onChange={(e) => make(e.target.files[0])} />
+      <div className="panel-grid stickers">
+        <button type="button" className="panel-tile make" disabled={busy} onClick={() => fileRef.current.click()}>
+          <Icon name="plus" size={22} />
+          <span>{busy ? "Making…" : "Make a sticker"}</span>
+        </button>
+        {items?.map((st) => (
+          <div key={st.id} className="panel-tile sticker-tile">
+            <button type="button" className="sticker-send" onClick={() => onPick(st)} title={`${st.name || "Sticker"} by @${st.owner}`}>
+              <img src={st.url} alt={st.name || "Sticker"} loading="lazy" />
+            </button>
+            {st.mine ? (
+              <button type="button" className="tile-corner" aria-label="Delete sticker" title="Delete" onClick={() => remove(st)}><Icon name="trash" size={13} /></button>
+            ) : (
+              <button type="button" className={st.saved ? "tile-corner on" : "tile-corner"} aria-label={st.saved ? "Remove from yours" : "Keep this sticker"} title={st.saved ? "Remove from yours" : "Keep"} onClick={() => keep(st)}>
+                <Icon name={st.saved ? "check" : "plus"} size={13} />
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+      {items?.length === 0 && (
+        <p className="muted small pad">{scope === "mine" ? "Make a sticker from any picture (PNGs with see-through backgrounds look best), or keep ones from Everyone's." : "No stickers yet. Be the first to make one."}</p>
+      )}
+    </>
+  );
+}
+
+/* ---------- voice messages ---------- */
+
+const peaksCache = new Map();
+
+/** Reads the clip once and turns it into bar heights between 0.08 and 1. */
+async function peaksFor(src, bars) {
+  const key = `${src}#${bars}`;
+  if (peaksCache.has(key)) return peaksCache.get(key);
+  const job = (async () => {
+    const buf = await (await fetch(src)).arrayBuffer();
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Ctx();
+    const audio = await ctx.decodeAudioData(buf);
+    ctx.close?.();
+    const data = audio.getChannelData(0);
+    const step = Math.max(1, Math.floor(data.length / bars));
+    const out = [];
+    for (let i = 0; i < bars; i++) {
+      let sum = 0;
+      for (let j = i * step; j < Math.min(data.length, (i + 1) * step); j += 16) sum += Math.abs(data[j]);
+      out.push(sum / (step / 16));
+    }
+    const max = Math.max(...out, 0.0001);
+    return out.map((v) => Math.max(0.08, v / max));
+  })().catch(() => Array.from({ length: bars }, (_, i) => 0.25 + 0.5 * Math.abs(Math.sin(i * 1.7))));
+  peaksCache.set(key, job);
+  return job;
+}
+
+export function Waveform({ peaks, progress = 0, onSeek }) {
+  return (
+    <div
+      className="wave"
+      role={onSeek ? "slider" : undefined}
+      aria-label={onSeek ? "Seek" : undefined}
+      aria-valuenow={onSeek ? Math.round(progress * 100) : undefined}
+      onClick={(e) => {
+        if (!onSeek) return;
+        const r = e.currentTarget.getBoundingClientRect();
+        onSeek(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)));
+      }}
+    >
+      {peaks.map((p, i) => (
+        <span key={i} className={i / peaks.length < progress ? "on" : ""} style={{ height: `${Math.round(p * 100)}%` }} />
+      ))}
+    </div>
+  );
+}
+
+const SPEEDS = [1, 1.5, 2];
+
+/** A voice message: play, a waveform you can tap to seek, time, and speed. */
+export function VoicePlayer({ src, durationMs }) {
+  const audio = useRef(null);
+  const [peaks, setPeaks] = useState(() => Array.from({ length: 36 }, () => 0.15));
+  const [playing, setPlaying] = useState(false);
+  const [t, setT] = useState(0);
+  const [speed, setSpeed] = useState(1);
+  useEffect(() => {
+    let live = true;
+    peaksFor(src, 36).then((p) => live && setPeaks(p));
+    return () => { live = false; };
+  }, [src]);
+  const total = (audio.current?.duration && isFinite(audio.current.duration) ? audio.current.duration * 1000 : durationMs) || 1;
+  const toggle = () => {
+    const a = audio.current;
+    if (a.paused) {
+      document.querySelectorAll("audio.voice-el").forEach((x) => x !== a && x.pause());
+      a.play();
+    } else a.pause();
+  };
+  return (
+    <div className="voice">
+      <audio
+        ref={audio}
+        className="voice-el"
+        src={src}
+        preload="metadata"
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => { setPlaying(false); setT(0); }}
+        onTimeUpdate={(e) => setT(e.currentTarget.currentTime * 1000)}
+      />
+      <button type="button" className="voice-play" onClick={toggle} aria-label={playing ? "Pause" : "Play voice message"}>
+        <Icon name={playing ? "pause" : "play"} size={16} />
+      </button>
+      <Waveform peaks={peaks} progress={t / total} onSeek={(f) => { audio.current.currentTime = (f * total) / 1000; setT(f * total); }} />
+      <span className="voice-time">{duration(playing || t ? t : total)}</span>
+      <button
+        type="button"
+        className="voice-speed"
+        onClick={() => {
+          const n = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+          setSpeed(n);
+          audio.current.playbackRate = n;
+        }}
+        aria-label="Playback speed"
+      >
+        {speed}×
+      </button>
+    </div>
+  );
+}
+
+/* ---------- full-screen media ---------- */
+
+export async function download(url, name) {
+  try {
+    const blob = await (await fetch(url)).blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name || url.split("/").pop().split("?")[0] || "download";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  } catch {
+    toast("Couldn't download that file");
+  }
+}
+
+/** Shows a photo, GIF or video large, with a download button. */
+export function Lightbox({ src, kind = "image", caption, onClose }) {
+  useEffect(() => {
+    const esc = (e) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", esc);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", esc);
+      document.body.style.overflow = prev;
+    };
+  }, [onClose]);
+  return createPortal(
+    <div className="lightbox" onClick={(e) => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true" aria-label="Media viewer">
+      <div className="lightbox-bar">
+        <button type="button" className="lb-btn" onClick={() => download(src)}><Icon name="download" size={18} /> Download</button>
+        <button type="button" className="lb-btn icon" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
+      </div>
+      {kind === "video" ? <video src={src} controls autoPlay className="lightbox-media" /> : <img src={src} alt="" className="lightbox-media" />}
+      {caption && <div className="lightbox-caption">{caption}</div>}
+    </div>,
+    document.body
+  );
+}

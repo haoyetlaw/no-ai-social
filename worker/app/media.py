@@ -1,0 +1,316 @@
+"""Checks and converts uploads so every browser can show them.
+
+Photos become JPEGs without location data, videos become H.264 MP4 with a cover frame,
+and audio (voice messages, audio comments) becomes AAC in an M4A file.
+"""
+
+import io
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
+
+from PIL import Image
+
+from .images import BadImage, open_image
+
+MAX_IMAGE_BYTES = 20 * 1024 * 1024
+MAX_VIDEO_BYTES = 1024 * 1024 * 1024
+MAX_AUDIO_BYTES = 25 * 1024 * 1024
+MAX_VIDEO_SECONDS = 3601
+MAX_AUDIO_SECONDS = 301
+IMAGE_MAX_SIDE = 1440
+# Videos keep up to 1080p (on their short side, so phones' vertical clips and 16:9 both work).
+VIDEO_MAX_P = 1080
+# Long videos (over 3 minutes) also get smaller versions for slow connections.
+VARIANT_PS = (720, 480)
+VARIANTS_AFTER_MS = 180_000
+THUMB_MAX_SIDE = 480
+FFMPEG_TIMEOUT = 600
+# A long video gets more time: 10 minutes plus three times its length.
+FFMPEG_SECONDS_PER_SECOND = 3
+
+Progress = Callable[[float], None]
+
+
+class BadMedia(ValueError):
+    pass
+
+
+@dataclass
+class Output:
+    """A converted file ready to store."""
+
+    media_type: str
+    key: str
+    data: bytes | None
+    content_type: str
+    thumb_key: str | None = None
+    thumb: bytes | None = None
+    width: int | None = None
+    height: int | None = None
+    duration_ms: int | None = None
+    # Big results (videos) stay on disk instead of in memory; see converted().
+    path: str | None = None
+    # Smaller versions of a long video: (p, path on disk), largest first.
+    variants: list[tuple[int, str]] | None = None
+
+    def meta(self) -> dict:
+        d = asdict(self)
+        for k in ("data", "thumb", "key", "thumb_key", "content_type", "path", "variants"):
+            d.pop(k)
+        return d
+
+
+def kind_of(content_type: str, filename: str) -> str:
+    ct = (content_type or "").lower()
+    for kind in ("image", "video", "audio"):
+        if ct.startswith(kind + "/"):
+            return kind
+    name = (filename or "").lower()
+    if name.endswith((".jpg", ".jpeg", ".png", ".webp", ".heic", ".gif")):
+        return "image"
+    if name.endswith((".mp3", ".m4a", ".ogg", ".oga", ".wav", ".aac", ".opus", ".weba")):
+        return "audio"
+    if name.endswith((".mp4", ".mov", ".webm", ".mkv", ".m4v")):
+        return "video"
+    raise BadMedia("Upload a photo, video or audio file")
+
+
+def _jpeg(img: Image.Image, max_side: int, quality: int = 85) -> tuple[bytes, int, int]:
+    img = img.copy()
+    img.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=quality, optimize=True, progressive=True)
+    return out.getvalue(), img.width, img.height
+
+
+def process_image(data: bytes) -> Output:
+    if len(data) > MAX_IMAGE_BYTES:
+        raise BadMedia("Photos can be at most 20 MB")
+    try:
+        img = open_image(data)
+    except BadImage as e:
+        raise BadMedia(str(e)) from e
+    full, w, h = _jpeg(img, IMAGE_MAX_SIDE)
+    thumb, _, _ = _jpeg(img, THUMB_MAX_SIDE, 80)
+    base = uuid.uuid4().hex
+    return Output("image", f"images/{base}.jpg", full, "image/jpeg", f"images/{base}_t.jpg", thumb, w, h)
+
+
+def _run(cmd: list[str], timeout: float = FFMPEG_TIMEOUT) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(cmd, capture_output=True, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired as e:
+        raise BadMedia("That file took too long to process") from e
+
+
+def _run_with_progress(cmd: list[str], total_ms: int, timeout: float, progress: Progress | None) -> int:
+    """Runs ffmpeg, reporting how far through the file it is (0..1). Returns the exit code."""
+    if progress is None or total_ms <= 0:
+        return _run(cmd, timeout).returncode
+    cmd = [cmd[0], "-progress", "pipe:1", "-nostats", *cmd[1:]]
+    deadline = time.monotonic() + timeout
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    try:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            if time.monotonic() > deadline:
+                proc.kill()
+                raise BadMedia("That file took too long to process")
+            key, _, value = line.strip().partition("=")
+            if key == "out_time_us" and value.isdigit():
+                progress(min(0.99, int(value) / 1000 / total_ms))
+        return proc.wait(timeout=max(1.0, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired as e:
+        raise BadMedia("That file took too long to process") from e
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+def probe(path: str) -> dict:
+    # Only local files: stops crafted playlists from making the server fetch URLs.
+    res = _run(
+        ["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-print_format", "json", "-show_format", "-show_streams", path]
+    )
+    if res.returncode != 0:
+        raise BadMedia("We couldn't read that file")
+    return json.loads(res.stdout or b"{}")
+
+
+def _duration_ms(info: dict) -> int:
+    try:
+        return int(float(info.get("format", {}).get("duration", 0)) * 1000)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _fit(p: int) -> str:
+    """A scale filter that brings the short side down to p (never up), keeping even sizes."""
+    return f"scale='if(gt(iw,ih),-2,min({p},iw))':'if(gt(iw,ih),min({p},ih),-2)':flags=lanczos"
+
+
+def process_video(path: str, progress: Progress | None = None) -> Output:
+    if os.path.getsize(path) > MAX_VIDEO_BYTES:
+        raise BadMedia("Videos can be at most 1 GB")
+    info = probe(path)
+    streams = info.get("streams", [])
+    if not any(s.get("codec_type") == "video" for s in streams):
+        raise BadMedia("That file has no video")
+    duration = _duration_ms(info)
+    if duration > MAX_VIDEO_SECONDS * 1000:
+        raise BadMedia("Videos can be at most 1 hour long")
+    has_audio = any(s.get("codec_type") == "audio" for s in streams)
+    work = os.path.dirname(path)
+    out_path = os.path.join(work, "out.mp4")
+    thumb_path = os.path.join(work, "thumb.jpg")
+    vs_in = next(s for s in streams if s.get("codec_type") == "video")
+    short_side = min(int(vs_in.get("width") or 0), int(vs_in.get("height") or 0)) or VIDEO_MAX_P
+    main_p = min(VIDEO_MAX_P, short_side)
+    sizes = [p for p in VARIANT_PS if p < main_p] if duration > VARIANTS_AFTER_MS else []
+    # One decode feeds every size.
+    graph = f"[0:v:0]{_fit(VIDEO_MAX_P)},format=yuv420p"
+    if sizes:
+        graph += f",split={len(sizes) + 1}[main]" + "".join(f"[s{p}]" for p in sizes)
+        graph += "".join(f";[s{p}]{_fit(p)}[v{p}]" for p in sizes)
+    else:
+        graph += "[main]"
+    cmd = ["ffmpeg", "-y", "-v", "error", "-protocol_whitelist", "file", "-i", path, "-filter_complex", graph]
+    variant_paths = [(p, os.path.join(work, f"out_{p}.mp4")) for p in sizes]
+    for label, target, crf in [("main", out_path, "23")] + [(f"v{p}", vp, "24") for p, vp in variant_paths]:
+        cmd += ["-map", f"[{label}]", "-c:v", "libx264", "-preset", "veryfast", "-crf", crf, "-r", "30"]
+        cmd += ["-map", "0:a:0", "-c:a", "aac", "-b:a", "128k", "-ac", "2"] if has_audio else ["-an"]
+        cmd += ["-movflags", "+faststart", "-t", str(MAX_VIDEO_SECONDS), target]
+    timeout = FFMPEG_TIMEOUT + FFMPEG_SECONDS_PER_SECOND * duration / 1000
+    if _run_with_progress(cmd, min(duration, MAX_VIDEO_SECONDS * 1000), timeout, progress) != 0:
+        raise BadMedia("We couldn't convert that video")
+    _run(
+        [
+            "ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-ss",
+            str(min(1.0, duration / 2000) if duration < 180_000 else min(30.0, duration / 10000)),
+            "-i",
+            out_path,
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale='min(720,iw)':-2",
+            "-q:v",
+            "4",
+            thumb_path,
+        ]
+    )
+    out_info = probe(out_path)
+    vs = next(s for s in out_info["streams"] if s.get("codec_type") == "video")
+    base = uuid.uuid4().hex
+    thumb = None
+    if os.path.exists(thumb_path):
+        with open(thumb_path, "rb") as f:
+            thumb = f.read()
+    return Output(
+        "video",
+        f"videos/{base}.mp4",
+        None,
+        "video/mp4",
+        f"videos/{base}.jpg" if thumb else None,
+        thumb,
+        int(vs.get("width", 0)),
+        int(vs.get("height", 0)),
+        _duration_ms(out_info),
+        path=out_path,
+        variants=[(p, vp) for p, vp in variant_paths if os.path.exists(vp)],
+    )
+
+
+def process_audio(path: str) -> Output:
+    if os.path.getsize(path) > MAX_AUDIO_BYTES:
+        raise BadMedia("Audio can be at most 25 MB")
+    info = probe(path)
+    if not any(s.get("codec_type") == "audio" for s in info.get("streams", [])):
+        raise BadMedia("That file has no audio")
+    if _duration_ms(info) > MAX_AUDIO_SECONDS * 1000:
+        raise BadMedia("Audio can be at most 5 minutes long")
+    out_path = os.path.join(os.path.dirname(path), "out.m4a")
+    res = _run(
+        [
+            "ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-i",
+            path,
+            "-vn",
+            "-map",
+            "0:a:0",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "96k",
+            "-ac",
+            "1",
+            "-movflags",
+            "+faststart",
+            "-t",
+            str(MAX_AUDIO_SECONDS),
+            out_path,
+        ]
+    )
+    if res.returncode != 0:
+        raise BadMedia("We couldn't convert that audio")
+    duration = _duration_ms(probe(out_path))
+    with open(out_path, "rb") as f:
+        data = f.read()
+    return Output("audio", f"audio/{uuid.uuid4().hex}.m4a", data, "audio/mp4", duration_ms=duration)
+
+
+@contextmanager
+def converted(src_path: str, content_type: str, filename: str, progress: Progress | None = None) -> Iterator[Output]:
+    """Converts the file at src_path in a private temp folder, removed when the block ends.
+
+    A converted video stays on disk (Output.path) so an hour-long file never has to fit in memory.
+    """
+    kind = kind_of(content_type, filename)
+    work = tempfile.mkdtemp(prefix="media-")
+    try:
+        path = os.path.join(work, "input")
+        shutil.copyfile(src_path, path)
+        if kind == "image":
+            with open(path, "rb") as f:
+                yield process_image(f.read())
+        elif kind == "video":
+            # A "video" with only sound (some recorders label voice notes that way) is audio.
+            streams = probe(path).get("streams", [])
+            kinds = {st.get("codec_type") for st in streams}
+            if "video" not in kinds and "audio" in kinds:
+                yield process_audio(path)
+            else:
+                yield process_video(path, progress)
+        else:
+            yield process_audio(path)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def process_file(src_path: str, content_type: str, filename: str) -> Output:
+    """Converts the file at src_path and returns it in memory (used for small files and tests)."""
+    with converted(src_path, content_type, filename) as out:
+        if out.path:
+            with open(out.path, "rb") as f:
+                out.data = f.read()
+            out.path = None
+        return out

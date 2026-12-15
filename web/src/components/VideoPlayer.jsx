@@ -1,0 +1,694 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { duration as fmt } from "../lib/format";
+import Icon from "./Icon";
+
+/*
+ * Human's own player for long videos.
+ * Controls: play, seek bar with buffered range and a frame preview on hover, volume, time,
+ * speed, quality, theater, picture-in-picture and fullscreen. Remembers where you stopped,
+ * your volume and your speed. Keyboard shortcuts follow the usual conventions (press ? to see them).
+ */
+
+const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+const PREFS_KEY = "human:player";
+const resumeKey = (id) => `human:resume:${id}`;
+const HIDE_AFTER = 2600;
+
+const SHORTCUTS = [
+  ["Space or K", "Play or pause"],
+  ["J / L", "Back or forward 10 seconds"],
+  ["← / →", "Back or forward 5 seconds"],
+  ["↑ / ↓", "Volume up or down"],
+  ["M", "Mute"],
+  ["F", "Fullscreen"],
+  ["T", "Theater mode"],
+  ["I", "Picture in picture"],
+  ["0 to 9", "Jump to 0% to 90%"],
+  ["Home / End", "Start or end"],
+  [", / .", "Step one frame (while paused)"],
+  ["< / >", "Slower or faster"],
+  ["?", "Show these shortcuts"],
+];
+
+function readPrefs() {
+  try {
+    return { volume: 1, muted: false, rate: 1, quality: "auto", ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") };
+  } catch {
+    return { volume: 1, muted: false, rate: 1, quality: "auto" };
+  }
+}
+function savePrefs(patch) {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ ...readPrefs(), ...patch }));
+  } catch {
+    /* private mode */
+  }
+}
+
+/** Saved position for a video, or 0. */
+export function resumeAt(id) {
+  try {
+    return Number(localStorage.getItem(resumeKey(id))) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Every version of the video we can play, best first. */
+function sourcesOf(media) {
+  // Sizes are named by the short side ("720p"), whichever way the video is turned.
+  const own = Math.min(media.width || 0, media.height || 0) || media.height || 0;
+  const list = [{ height: own, url: media.url, source: true }];
+  for (const v of media.variants || []) if (v?.url && v.height && (!own || v.height < own)) list.push({ height: v.height, url: v.url });
+  return list.sort((a, b) => b.height - a.height);
+}
+const qualityLabel = (s) => (s.height ? `${s.height}p` : "Original");
+
+function pickAuto(sources, el) {
+  if (sources.length < 2) return sources[0];
+  const need = (el?.clientHeight || 480) * (window.devicePixelRatio || 1);
+  const slow = navigator.connection?.saveData || /(^|-)2g|3g/.test(navigator.connection?.effectiveType || "");
+  const fits = [...sources].reverse().find((s) => s.height >= need * 0.9) || sources[0];
+  return slow ? sources[sources.length - 1] : fits;
+}
+
+const typing = (t) => t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+
+export default function VideoPlayer({ media, postId, title, next, onTheater, theater = false, autoPlay = true }) {
+  const wrap = useRef(null);
+  const video = useRef(null);
+  const bar = useRef(null);
+  const preview = useRef(null);
+  const canvas = useRef(null);
+  const hideTimer = useRef(0);
+  const flashTimer = useRef(0);
+  const lastSave = useRef(0);
+  const clickTimer = useRef(0);
+  const lastTap = useRef({ t: 0, x: 0 });
+  const pendingSeek = useRef(null);
+  const previewBusy = useRef(false);
+  const previewWant = useRef(null);
+
+  const sources = useMemo(() => sourcesOf(media), [media]);
+  const [prefs] = useState(readPrefs);
+  const [quality, setQuality] = useState(prefs.quality);
+  const [src, setSrc] = useState(() => sources[0]);
+  const [playing, setPlaying] = useState(false);
+  const [time, setTime] = useState(0);
+  const [dur, setDur] = useState((media.duration_ms || 0) / 1000);
+  const [buffered, setBuffered] = useState(0);
+  const [volume, setVolume] = useState(prefs.volume);
+  const [muted, setMuted] = useState(prefs.muted);
+  const [rate, setRate] = useState(prefs.rate);
+  const [waiting, setWaiting] = useState(false);
+  const [active, setActive] = useState(true);
+  const [menu, setMenu] = useState(null); // null | "main" | "speed" | "quality"
+  const [full, setFull] = useState(false);
+  const [pip, setPip] = useState(false);
+  const [hover, setHover] = useState(null); // { x, t }
+  const [dragging, setDragging] = useState(false);
+  const [flash, setFlash] = useState(null); // { icon, text, side }
+  const [resumed, setResumed] = useState(0);
+  const [ended, setEnded] = useState(false);
+  const [help, setHelp] = useState(false);
+  const [countdown, setCountdown] = useState(null);
+  const [error, setError] = useState("");
+
+  const v = () => video.current;
+
+  // Pick the starting quality once we know the player's size.
+  useEffect(() => {
+    if (quality === "auto") setSrc(pickAuto(sources, wrap.current));
+    else setSrc(sources.find((s) => s.height === quality) || sources[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sources]);
+
+  // ---------- visibility of the controls ----------
+  const poke = useCallback(() => {
+    setActive(true);
+    clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => setActive(false), HIDE_AFTER);
+  }, []);
+  useEffect(() => () => { clearTimeout(hideTimer.current); clearTimeout(flashTimer.current); clearTimeout(clickTimer.current); }, []);
+  const showControls = !playing || active || menu || dragging || hover || ended || help;
+
+  const showFlash = (icon, text, side) => {
+    setFlash({ icon, text, side, k: Date.now() });
+    clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlash(null), 650);
+  };
+
+  // ---------- actions ----------
+  const toggle = useCallback(() => {
+    const el = v();
+    if (!el) return;
+    if (el.paused || el.ended) {
+      setEnded(false);
+      setCountdown(null);
+      el.play().catch(() => {});
+      showFlash("play");
+    } else {
+      el.pause();
+      showFlash("pause");
+    }
+  }, []);
+
+  const seekTo = useCallback((t) => {
+    const el = v();
+    if (!el || !isFinite(t)) return;
+    const d = el.duration || dur;
+    el.currentTime = Math.max(0, Math.min(d ? d - 0.05 : t, t));
+    setTime(el.currentTime);
+    if (ended && t < d - 0.5) { setEnded(false); setCountdown(null); }
+  }, [dur, ended]);
+
+  const skip = useCallback((s) => {
+    const el = v();
+    if (!el) return;
+    seekTo(el.currentTime + s);
+    showFlash(s > 0 ? "fwd" : "rew", `${Math.abs(s)} seconds`, s > 0 ? "right" : "left");
+  }, [seekTo]);
+
+  const setVol = useCallback((val, quiet) => {
+    const el = v();
+    const nv = Math.max(0, Math.min(1, Math.round(val * 100) / 100));
+    setVolume(nv);
+    setMuted(nv === 0);
+    if (el) { el.volume = nv; el.muted = nv === 0; }
+    savePrefs({ volume: nv, muted: nv === 0 });
+    if (!quiet) showFlash(nv === 0 ? "mute" : "volume", `${Math.round(nv * 100)}%`);
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    const el = v();
+    const m = !muted;
+    setMuted(m);
+    if (el) el.muted = m;
+    if (!m && volume === 0) setVol(0.5, true);
+    savePrefs({ muted: m });
+    showFlash(m ? "mute" : "volume", m ? "Muted" : `${Math.round((volume || 0.5) * 100)}%`);
+  }, [muted, volume, setVol]);
+
+  const setSpeed = useCallback((r) => {
+    const el = v();
+    setRate(r);
+    if (el) el.playbackRate = r;
+    savePrefs({ rate: r });
+    showFlash(null, `${r}×`);
+  }, []);
+
+  const changeQuality = (q) => {
+    setQuality(q);
+    savePrefs({ quality: q });
+    const target = q === "auto" ? pickAuto(sources, wrap.current) : sources.find((s) => s.height === q) || sources[0];
+    setMenu(null);
+    if (target.url === src.url) return;
+    const el = v();
+    pendingSeek.current = { t: el?.currentTime || 0, play: el ? !el.paused : false };
+    setSrc(target);
+  };
+
+  const toggleFull = useCallback(() => {
+    const w = wrap.current;
+    const el = v();
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      (document.exitFullscreen || document.webkitExitFullscreen)?.call(document);
+    } else if (w?.requestFullscreen) {
+      w.requestFullscreen().catch(() => {});
+    } else if (w?.webkitRequestFullscreen) {
+      w.webkitRequestFullscreen();
+    } else if (el?.webkitEnterFullscreen) {
+      el.webkitEnterFullscreen();
+    }
+  }, []);
+
+  const togglePip = useCallback(async () => {
+    const el = v();
+    if (!el || !document.pictureInPictureEnabled) return;
+    try {
+      if (document.pictureInPictureElement) await document.exitPictureInPicture();
+      else await el.requestPictureInPicture();
+    } catch {
+      /* not allowed right now */
+    }
+  }, []);
+
+  const startOver = () => {
+    seekTo(0);
+    setResumed(0);
+    v()?.play().catch(() => {});
+  };
+
+  // ---------- media events ----------
+  const onLoaded = () => {
+    const el = v();
+    setDur(el.duration || dur);
+    el.volume = volume;
+    el.muted = muted;
+    el.playbackRate = rate;
+    setError("");
+    if (pendingSeek.current) {
+      const { t, play } = pendingSeek.current;
+      pendingSeek.current = null;
+      el.currentTime = t;
+      if (play) el.play().catch(() => {});
+      return;
+    }
+    const saved = resumeAt(postId);
+    if (saved > 5 && el.duration && saved < el.duration - 10) {
+      el.currentTime = saved;
+      setTime(saved);
+      setResumed(saved);
+      setTimeout(() => setResumed(0), 7000);
+    }
+    if (autoPlay) {
+      el.play().catch(() => {
+        // The browser wants a tap before sound plays; start muted instead.
+        el.muted = true;
+        setMuted(true);
+        el.play().catch(() => {});
+      });
+    }
+  };
+
+  const remember = (t, force) => {
+    if (!postId) return;
+    const now = Date.now();
+    if (!force && now - lastSave.current < 3000) return;
+    lastSave.current = now;
+    try {
+      const d = v()?.duration || dur;
+      if (d && (t > d - 10 || t < 5)) localStorage.removeItem(resumeKey(postId));
+      else localStorage.setItem(resumeKey(postId), String(Math.floor(t)));
+    } catch {
+      /* private mode */
+    }
+  };
+
+  const onTime = () => {
+    const el = v();
+    if (!dragging) setTime(el.currentTime);
+    remember(el.currentTime);
+  };
+  const onProgress = () => {
+    const el = v();
+    const b = el.buffered;
+    let end = 0;
+    for (let i = 0; i < b.length; i++) if (b.start(i) <= el.currentTime + 0.5) end = Math.max(end, b.end(i));
+    setBuffered(end);
+  };
+  const onEnded = () => {
+    setEnded(true);
+    setPlaying(false);
+    remember(v()?.duration || 0, true);
+    if (next) setCountdown(8);
+  };
+
+  // Save the spot when leaving the page.
+  useEffect(() => {
+    const el = video.current;
+    const save = () => el && remember(el.currentTime, true);
+    window.addEventListener("pagehide", save);
+    return () => { save(); window.removeEventListener("pagehide", save); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [postId]);
+
+  // Up-next countdown.
+  useEffect(() => {
+    if (countdown == null) return;
+    if (countdown <= 0) {
+      document.getElementById("vp-next-link")?.click();
+      return;
+    }
+    const t = setTimeout(() => setCountdown(countdown - 1), 1000);
+    return () => clearTimeout(t);
+  }, [countdown]);
+
+  // Fullscreen and picture-in-picture state.
+  useEffect(() => {
+    const onFs = () => setFull(!!(document.fullscreenElement || document.webkitFullscreenElement) && (document.fullscreenElement || document.webkitFullscreenElement) === wrap.current);
+    const el = video.current;
+    const onPipIn = () => setPip(true);
+    const onPipOut = () => setPip(false);
+    document.addEventListener("fullscreenchange", onFs);
+    document.addEventListener("webkitfullscreenchange", onFs);
+    el?.addEventListener("enterpictureinpicture", onPipIn);
+    el?.addEventListener("leavepictureinpicture", onPipOut);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFs);
+      document.removeEventListener("webkitfullscreenchange", onFs);
+      el?.removeEventListener("enterpictureinpicture", onPipIn);
+      el?.removeEventListener("leavepictureinpicture", onPipOut);
+    };
+  }, []);
+
+  // ---------- keyboard ----------
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (typing(e.target) || document.body.classList.contains("no-scroll")) return;
+      const el = v();
+      if (!el) return;
+      const k = e.key;
+      const d = el.duration || dur;
+      let handled = true;
+      if (k === " " || k === "k" || k === "K") {
+        if (k === " " && e.target?.tagName === "BUTTON" && !wrap.current?.contains(e.target)) return;
+        toggle();
+      } else if (k === "j" || k === "J") skip(-10);
+      else if (k === "l" || k === "L") skip(10);
+      else if (k === "ArrowLeft") skip(-5);
+      else if (k === "ArrowRight") skip(5);
+      else if (k === "ArrowUp") setVol(volume + 0.05);
+      else if (k === "ArrowDown") setVol(volume - 0.05);
+      else if (k === "m" || k === "M") toggleMute();
+      else if (k === "f" || k === "F") toggleFull();
+      else if ((k === "t" || k === "T") && onTheater) onTheater(!theater);
+      else if (k === "i" || k === "I") togglePip();
+      else if (k === "Home") seekTo(0);
+      else if (k === "End") seekTo(d);
+      else if (/^[0-9]$/.test(k) && d) seekTo((Number(k) / 10) * d);
+      else if (k === "," && el.paused) seekTo(el.currentTime - 1 / 30);
+      else if (k === "." && el.paused) seekTo(el.currentTime + 1 / 30);
+      else if (k === "<") setSpeed(SPEEDS[Math.max(0, SPEEDS.indexOf(rate) - 1)] ?? 1);
+      else if (k === ">") setSpeed(SPEEDS[Math.min(SPEEDS.length - 1, SPEEDS.indexOf(rate) + 1)] ?? 1);
+      else if (k === "?") setHelp((h) => !h);
+      else if (k === "Escape" && (menu || help)) { setMenu(null); setHelp(false); }
+      else handled = false;
+      if (handled) {
+        e.preventDefault();
+        poke();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toggle, skip, setVol, toggleMute, toggleFull, togglePip, seekTo, setSpeed, volume, rate, dur, theater, onTheater, menu, help, poke]);
+
+  // ---------- seek bar ----------
+  const timeAt = (clientX) => {
+    const r = bar.current.getBoundingClientRect();
+    const x = Math.max(0, Math.min(r.width, clientX - r.left));
+    return { x, t: (x / r.width) * (dur || 0), w: r.width };
+  };
+
+  const drawPreview = (t) => {
+    const pv = preview.current;
+    if (!pv || !pv.readyState) return;
+    previewWant.current = t;
+    if (previewBusy.current) return;
+    previewBusy.current = true;
+    pv.currentTime = t;
+  };
+  const onPreviewSeeked = () => {
+    const pv = preview.current;
+    const c = canvas.current;
+    if (c && pv) {
+      try {
+        c.getContext("2d").drawImage(pv, 0, 0, c.width, c.height);
+      } catch {
+        /* cross-origin source: the time label still shows */
+      }
+    }
+    previewBusy.current = false;
+    if (previewWant.current != null && Math.abs(previewWant.current - pv.currentTime) > 0.25) drawPreview(previewWant.current);
+  };
+
+  const onBarMove = (e) => {
+    const h = timeAt(e.clientX);
+    setHover(h);
+    drawPreview(h.t);
+    if (dragging) setTime(h.t);
+  };
+  const onBarDown = (e) => {
+    e.preventDefault();
+    bar.current.setPointerCapture?.(e.pointerId);
+    setDragging(true);
+    const h = timeAt(e.clientX);
+    setTime(h.t);
+    setHover(h);
+    drawPreview(h.t);
+  };
+  const onBarUp = (e) => {
+    if (!dragging) return;
+    setDragging(false);
+    seekTo(timeAt(e.clientX).t);
+    if (e.pointerType !== "mouse") setHover(null);
+  };
+  const onBarKey = (e) => {
+    // Arrow keys are handled page-wide; keep Tab focus here useful.
+    if (e.key === "PageUp") { e.preventDefault(); skip(10); }
+    if (e.key === "PageDown") { e.preventDefault(); skip(-10); }
+  };
+
+  // ---------- clicks on the picture ----------
+  const onSurfaceClick = (e) => {
+    if (e.pointerType === "touch" || e.nativeEvent?.pointerType === "touch") return;
+    if (menu) { setMenu(null); return; }
+    clearTimeout(clickTimer.current);
+    if (e.detail === 2) { toggleFull(); return; }
+    clickTimer.current = setTimeout(toggle, 200);
+  };
+  const onSurfaceTouch = (e) => {
+    // Tap shows or hides controls; double-tap on a side skips 10 seconds.
+    const touch = e.changedTouches[0];
+    const r = wrap.current.getBoundingClientRect();
+    const x = (touch.clientX - r.left) / r.width;
+    const now = Date.now();
+    if (now - lastTap.current.t < 300 && (x < 0.35 || x > 0.65)) {
+      skip(x < 0.5 ? -10 : 10);
+      lastTap.current = { t: 0, x };
+    } else {
+      lastTap.current = { t: now, x };
+      if (showControls && playing) setActive(false);
+      else poke();
+    }
+    e.preventDefault();
+  };
+
+  const pct = (n) => (dur ? `${Math.min(100, (n / dur) * 100)}%` : "0%");
+  const previewSrc = sources[sources.length - 1].url;
+  const hoverLeft = hover && bar.current ? Math.max(84, Math.min(hover.w - 84, hover.x)) : 0;
+  const volIcon = muted || volume === 0 ? "mute" : "volume";
+
+  return (
+    <div
+      ref={wrap}
+      className={`vp${showControls ? " vp-active" : ""}${full ? " vp-full" : ""}${playing ? " vp-playing" : ""}${theater ? " vp-theater" : ""}`}
+      onMouseMove={poke}
+      onMouseLeave={() => playing && setActive(false)}
+      data-testid="video-player"
+    >
+      <video
+        ref={video}
+        key={src.url}
+        className="vp-video"
+        src={src.url}
+        poster={media.thumb_url || undefined}
+        playsInline
+        preload="metadata"
+        onLoadedMetadata={onLoaded}
+        onDurationChange={(e) => setDur(e.currentTarget.duration)}
+        onTimeUpdate={onTime}
+        onProgress={onProgress}
+        onPlay={() => { setPlaying(true); setEnded(false); poke(); }}
+        onPause={() => { setPlaying(false); remember(v()?.currentTime || 0, true); }}
+        onWaiting={() => setWaiting(true)}
+        onPlaying={() => setWaiting(false)}
+        onCanPlay={() => setWaiting(false)}
+        onEnded={onEnded}
+        onVolumeChange={(e) => { setMuted(e.currentTarget.muted); }}
+        onError={() => setError("This video couldn't be played.")}
+        aria-label={title || "Video"}
+      />
+      <video ref={preview} className="vp-preview-src" src={previewSrc} muted preload="metadata" onSeeked={onPreviewSeeked} aria-hidden="true" tabIndex={-1} />
+
+      <div className="vp-surface" onClick={onSurfaceClick} onTouchEnd={onSurfaceTouch} />
+
+      {waiting && playing && <div className="vp-spinner" aria-label="Loading" />}
+      {!playing && !ended && !waiting && time < 0.1 && (
+        <button className="vp-bigplay" onClick={toggle} aria-label="Play"><Icon name="play" size={34} /></button>
+      )}
+      {flash && (
+        <div key={flash.k} className={`vp-flash ${flash.side || ""}`} aria-hidden="true">
+          {flash.icon === "fwd" || flash.icon === "rew" ? (
+            <span className="vp-flash-skip">{flash.icon === "rew" ? "«" : "»"}</span>
+          ) : flash.icon ? (
+            <Icon name={flash.icon} size={30} />
+          ) : null}
+          {flash.text && <span className="vp-flash-text">{flash.text}</span>}
+        </div>
+      )}
+
+      {resumed > 0 && (
+        <div className="vp-resume" role="status">
+          Picked up where you left off at {fmt(resumed * 1000)}
+          <button onClick={startOver}>Start over</button>
+        </div>
+      )}
+
+      {error && <div className="vp-error">{error}</div>}
+
+      {ended && (
+        <div className="vp-end">
+          {next ? (
+            <div className="vp-next">
+              <div className="vp-next-label">Up next{countdown != null ? ` in ${countdown}` : ""}</div>
+              <Link id="vp-next-link" to={`/p/${next.id}`} className="vp-next-card plain">
+                <img src={next.media[0]?.thumb_url || ""} alt="" />
+                <div>
+                  <div className="vp-next-title">{next.title || next.caption.slice(0, 80)}</div>
+                  <div className="vp-next-by">{next.author.username}</div>
+                </div>
+              </Link>
+              <div className="vp-next-actions">
+                {countdown != null && <button className="vp-pill" onClick={() => setCountdown(null)}>Cancel</button>}
+                <button className="vp-pill" onClick={startOver}><Icon name="replay" size={16} /> Watch again</button>
+              </div>
+            </div>
+          ) : (
+            <button className="vp-pill big" onClick={startOver}><Icon name="replay" size={20} /> Watch again</button>
+          )}
+        </div>
+      )}
+
+      {help && (
+        <div className="vp-help" onClick={() => setHelp(false)}>
+          <div className="vp-help-card" onClick={(e) => e.stopPropagation()}>
+            <div className="vp-help-head"><b>Keyboard shortcuts</b><button className="vp-btn" onClick={() => setHelp(false)} aria-label="Close"><Icon name="close" size={18} /></button></div>
+            <dl>{SHORTCUTS.map(([k, d]) => <div key={k}><dt>{k}</dt><dd>{d}</dd></div>)}</dl>
+          </div>
+        </div>
+      )}
+
+      {title && full && <div className="vp-top-title">{title}</div>}
+      <div className="vp-chrome" onClick={(e) => e.stopPropagation()}>
+        <div
+          ref={bar}
+          className={`vp-bar${dragging ? " drag" : ""}`}
+          onPointerMove={onBarMove}
+          onPointerDown={onBarDown}
+          onPointerUp={onBarUp}
+          onPointerLeave={() => !dragging && setHover(null)}
+          onKeyDown={onBarKey}
+          role="slider"
+          tabIndex={0}
+          aria-label="Seek"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(dur)}
+          aria-valuenow={Math.round(time)}
+          aria-valuetext={`${fmt(time * 1000)} of ${fmt(dur * 1000)}`}
+        >
+          <div className="vp-rail">
+            <div className="vp-buffered" style={{ width: pct(buffered) }} />
+            {hover && <div className="vp-hoverfill" style={{ width: `${hover.x}px` }} />}
+            <div className="vp-played" style={{ width: pct(time) }} />
+          </div>
+          <div className="vp-knob" style={{ left: pct(time) }} />
+          {hover && (
+            <div className="vp-preview" style={{ left: hoverLeft }}>
+              <canvas ref={canvas} width={160} height={90} />
+              <span>{fmt(hover.t * 1000)}</span>
+            </div>
+          )}
+        </div>
+
+        <div className="vp-row">
+          <button className="vp-btn" onClick={toggle} aria-label={playing ? "Pause (k)" : "Play (k)"} title={playing ? "Pause (k)" : "Play (k)"}>
+            <Icon name={ended ? "replay" : playing ? "pause" : "play"} size={22} />
+          </button>
+          <button className="vp-btn vp-hide-sm" onClick={() => skip(-10)} aria-label="Back 10 seconds (j)" title="Back 10 seconds (j)"><span className="vp-ten">−10</span></button>
+          <button className="vp-btn vp-hide-sm" onClick={() => skip(10)} aria-label="Forward 10 seconds (l)" title="Forward 10 seconds (l)"><span className="vp-ten">+10</span></button>
+          <div className="vp-volume">
+            <button className="vp-btn" onClick={toggleMute} aria-label={muted ? "Unmute (m)" : "Mute (m)"} title={muted ? "Unmute (m)" : "Mute (m)"}><Icon name={volIcon} size={21} /></button>
+            <input
+              type="range"
+              className="vp-vol-slider"
+              min={0}
+              max={1}
+              step={0.01}
+              value={muted ? 0 : volume}
+              onChange={(e) => setVol(Number(e.target.value), true)}
+              aria-label="Volume"
+              style={{ "--v": `${(muted ? 0 : volume) * 100}%` }}
+            />
+          </div>
+          <div className="vp-time"><span>{fmt(time * 1000)}</span><span className="vp-time-sep">/</span><span className="vp-time-dur">{fmt(dur * 1000)}</span></div>
+          <span className="grow" />
+          {rate !== 1 && <span className="vp-chip" title="Playback speed">{rate}×</span>}
+          <div className="vp-menu-wrap">
+            <button className={`vp-btn vp-gear${menu ? " on" : ""}`} onClick={() => setMenu(menu ? null : "main")} aria-label="Settings" aria-expanded={!!menu} title="Settings">
+              <SettingsGlyph />
+              {sources.length > 1 && <span className="vp-hd">{qualityLabel(src).replace("p", "")}</span>}
+            </button>
+            {menu && (
+              <div className="vp-menu" role="menu">
+                {menu === "main" && (
+                  <>
+                    <button role="menuitem" onClick={() => setMenu("speed")}><span>Playback speed</span><span className="muted-in">{rate === 1 ? "Normal" : `${rate}×`} ›</span></button>
+                    <button role="menuitem" onClick={() => setMenu("quality")}><span>Quality</span><span className="muted-in">{quality === "auto" ? `Auto (${qualityLabel(src)})` : qualityLabel(src)} ›</span></button>
+                    <button role="menuitem" onClick={() => { setMenu(null); setHelp(true); }}><span>Keyboard shortcuts</span><span className="muted-in">?</span></button>
+                  </>
+                )}
+                {menu === "speed" && (
+                  <>
+                    <button className="vp-menu-back" onClick={() => setMenu("main")}>‹ Playback speed</button>
+                    {SPEEDS.map((s) => (
+                      <button key={s} role="menuitemradio" aria-checked={rate === s} className={rate === s ? "on" : ""} onClick={() => { setSpeed(s); setMenu(null); }}>
+                        <span>{s === 1 ? "Normal" : `${s}×`}</span>{rate === s && <Icon name="check" size={16} />}
+                      </button>
+                    ))}
+                  </>
+                )}
+                {menu === "quality" && (
+                  <>
+                    <button className="vp-menu-back" onClick={() => setMenu("main")}>‹ Quality</button>
+                    {sources.map((s) => (
+                      <button key={s.url} role="menuitemradio" aria-checked={quality === s.height} className={quality === s.height ? "on" : ""} onClick={() => changeQuality(s.height)}>
+                        <span>{qualityLabel(s)}{s.height >= 720 && <sup className="vp-hd-tag">HD</sup>}</span>{quality === s.height && <Icon name="check" size={16} />}
+                      </button>
+                    ))}
+                    <button role="menuitemradio" aria-checked={quality === "auto"} className={quality === "auto" ? "on" : ""} onClick={() => changeQuality("auto")}>
+                      <span>Auto</span>{quality === "auto" && <Icon name="check" size={16} />}
+                    </button>
+                    {sources.length === 1 && <div className="vp-menu-note">This video has one quality.</div>}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+          {document.pictureInPictureEnabled && (
+            <button className={`vp-btn vp-hide-sm${pip ? " on" : ""}`} onClick={togglePip} aria-label="Picture in picture (i)" title="Picture in picture (i)"><PipGlyph /></button>
+          )}
+          {onTheater && !full && (
+            <button className="vp-btn vp-hide-sm" onClick={() => onTheater(!theater)} aria-label={theater ? "Default view (t)" : "Theater mode (t)"} title={theater ? "Default view (t)" : "Theater mode (t)"}><TheaterGlyph wide={theater} /></button>
+          )}
+          <button className="vp-btn" onClick={toggleFull} aria-label={full ? "Exit fullscreen (f)" : "Fullscreen (f)"} title={full ? "Exit fullscreen (f)" : "Fullscreen (f)"}><FullGlyph exit={full} /></button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Small glyphs drawn to match the icon set's 1.75 stroke.
+const G = ({ children }) => (
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+);
+const SettingsGlyph = () => (
+  <G><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></G>
+);
+const PipGlyph = () => (
+  <G><rect x="3" y="5" width="18" height="14" rx="2" /><rect x="12" y="11" width="7" height="6" rx="1" fill="currentColor" stroke="none" /></G>
+);
+const TheaterGlyph = ({ wide }) => (
+  <G>{wide ? <rect x="5" y="7" width="14" height="10" rx="1.5" /> : <rect x="2" y="6" width="20" height="12" rx="1.5" />}</G>
+);
+const FullGlyph = ({ exit }) => (
+  <G>
+    {exit ? (
+      <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
+    ) : (
+      <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+    )}
+  </G>
+);

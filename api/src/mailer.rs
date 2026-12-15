@@ -1,0 +1,330 @@
+//! Outgoing email: verification links and password resets.
+//!
+//! With SMTP_HOST set, emails go out through that server (any provider that speaks SMTP:
+//! Resend, Postmark, SendGrid, Mailgun, Amazon SES, Brevo, Gmail...). Without it, each email
+//! is only recorded in `email_outbox` and the server log, and in dev mode the endpoints
+//! hand the link back to the app so the flows can be tried end to end.
+//!
+//! One-time links carry a random token. Only its SHA-256 is stored (in Redis, with an
+//! expiry), so a leaked Redis dump or outbox row can't be replayed.
+use std::time::Duration;
+
+use lettre::{
+    message::{header::ContentType, Mailbox, MultiPart, SinglePart},
+    transport::smtp::authentication::Credentials,
+    AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
+};
+use rand::RngCore;
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use crate::{config::Smtp, error::AppResult, state::AppState};
+
+/// How long a link works.
+pub const VERIFY_TTL_SECS: u64 = 48 * 3600;
+pub const RESET_TTL_SECS: u64 = 3600;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Purpose {
+    Verify,
+    Reset,
+}
+
+impl Purpose {
+    fn key(self) -> &'static str {
+        match self {
+            Purpose::Verify => "verify",
+            Purpose::Reset => "reset",
+        }
+    }
+    fn ttl(self) -> u64 {
+        match self {
+            Purpose::Verify => VERIFY_TTL_SECS,
+            Purpose::Reset => RESET_TTL_SECS,
+        }
+    }
+}
+
+pub fn new_token() -> String {
+    let mut b = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut b);
+    hex(&b)
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+pub fn token_hash(token: &str) -> String {
+    hex(&Sha256::digest(token.trim().as_bytes()))
+}
+
+/// Makes a one-time token for this person and address. Any earlier token for the same
+/// purpose stops working, so only the newest email's link counts.
+pub async fn issue_token(s: &AppState, purpose: Purpose, user: Uuid, email: &str) -> AppResult<String> {
+    let token = new_token();
+    let hash = token_hash(&token);
+    let mut r = s.redis.clone();
+    let latest = format!("emailtok:latest:{}:{user}", purpose.key());
+    let old: Option<String> = redis::cmd("GETSET")
+        .arg(&latest)
+        .arg(&hash)
+        .query_async(&mut r)
+        .await?;
+    let mut pipe = redis::pipe();
+    pipe.atomic();
+    if let Some(old) = old {
+        pipe.del(format!("emailtok:{}:{old}", purpose.key())).ignore();
+    }
+    pipe.set_ex(
+        format!("emailtok:{}:{hash}", purpose.key()),
+        format!("{user}|{email}"),
+        purpose.ttl(),
+    )
+    .ignore()
+    .expire(&latest, purpose.ttl() as i64)
+    .ignore();
+    pipe.query_async::<()>(&mut r).await?;
+    Ok(token)
+}
+
+/// Uses up a token. Returns who it was for and the address it was sent to.
+pub async fn take_token(s: &AppState, purpose: Purpose, token: &str) -> AppResult<Option<(Uuid, String)>> {
+    if token.trim().len() != 64 {
+        return Ok(None);
+    }
+    let mut r = s.redis.clone();
+    let val: Option<String> = redis::cmd("GETDEL")
+        .arg(format!("emailtok:{}:{}", purpose.key(), token_hash(token)))
+        .query_async(&mut r)
+        .await?;
+    Ok(val.and_then(|v| {
+        let (id, email) = v.split_once('|')?;
+        Some((id.parse().ok()?, email.to_string()))
+    }))
+}
+
+/// The words of an email, with `{link}` where the one-time link goes.
+pub struct Template {
+    pub kind: &'static str,
+    pub subject: &'static str,
+    pub intro: &'static str,
+    pub button: &'static str,
+    pub outro: &'static str,
+}
+
+pub const VERIFY: Template = Template {
+    kind: "verify_email",
+    subject: "Confirm your email for Human",
+    intro: "Tap the button to confirm this is your email address. It keeps your account yours: we use it to help you back in if you forget your password.",
+    button: "Confirm my email",
+    outro: "The link works for 48 hours. If you didn't sign up for Human, ignore this email and nothing will happen.",
+};
+
+pub const RESET: Template = Template {
+    kind: "password_reset",
+    subject: "Reset your Human password",
+    intro: "Someone (hopefully you) asked to reset the password for your Human account. Tap the button to choose a new one.",
+    button: "Choose a new password",
+    outro: "The link works for one hour and only once. If you didn't ask for this, ignore this email: your password stays the same.",
+};
+
+pub fn render_text(t: &Template, name: &str, link: &str) -> String {
+    format!(
+        "Hi {name},\n\n{}\n\n{}: {link}\n\n{}\n\nHuman, made by hand for humans\n",
+        t.intro, t.button, t.outro
+    )
+}
+
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+pub fn render_html(t: &Template, name: &str, link: &str) -> String {
+    let (name, link) = (esc(name), esc(link));
+    format!(
+        r#"<!doctype html><html><body style="margin:0;padding:24px;background:#f5f3ee;font-family:Helvetica,Arial,sans-serif;color:#111">
+<div style="max-width:480px;margin:0 auto;background:#fff;border:1px solid #e6e2d8;border-radius:14px;padding:28px">
+<div style="font-size:22px;font-weight:700;letter-spacing:-0.5px;margin-bottom:18px">Human</div>
+<p style="margin:0 0 12px">Hi {name},</p>
+<p style="margin:0 0 22px;line-height:1.5">{intro}</p>
+<p style="margin:0 0 22px"><a href="{link}" style="display:inline-block;background:#111;color:#fff;text-decoration:none;padding:12px 20px;border-radius:999px;font-weight:600">{button}</a></p>
+<p style="margin:0 0 8px;font-size:13px;color:#555;line-height:1.5">{outro}</p>
+<p style="margin:0;font-size:12px;color:#888;word-break:break-all">Or paste this link: {link}</p>
+</div></body></html>"#,
+        intro = esc(t.intro),
+        button = esc(t.button),
+        outro = esc(t.outro),
+    )
+}
+
+/// The link printed in the stored copy of an email. Outside dev mode the real link is
+/// never stored: anyone who could read the outbox (admins, backups) could otherwise
+/// take over the account.
+fn stored_link(s: &AppState, link: &str) -> String {
+    if s.config.dev_mode {
+        link.to_string()
+    } else {
+        "(one-time link hidden)".into()
+    }
+}
+
+/// Records an email and sends it in the background. Returns the link when the app may
+/// show it itself (dev mode without an email provider), so flows can be tested locally.
+pub async fn send(
+    s: &AppState,
+    user: Option<Uuid>,
+    to: &str,
+    name: &str,
+    t: &Template,
+    link: &str,
+) -> AppResult<Option<String>> {
+    let id = Uuid::now_v7();
+    let name = if name.trim().is_empty() { "there" } else { name.trim() };
+    sqlx::query(
+        "INSERT INTO email_outbox (id, user_id, to_email, kind, subject, body) VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(id)
+    .bind(user)
+    .bind(to)
+    .bind(t.kind)
+    .bind(t.subject)
+    .bind(render_text(t, name, &stored_link(s, link)))
+    .execute(&s.db)
+    .await?;
+
+    let Some(smtp) = s.config.smtp.clone() else {
+        if s.config.dev_mode {
+            tracing::info!("[dev email] {} to {to}: {link}", t.kind);
+        } else {
+            tracing::warn!("{} to {to} not sent: no SMTP_HOST configured", t.kind);
+        }
+        mark(s, id, "logged", "").await;
+        return Ok(s.config.dev_mode.then(|| link.to_string()));
+    };
+
+    let msg = build_message(&s.config.mail_from, to, t, name, link);
+    let st = s.clone();
+    tokio::spawn(async move {
+        let res = match msg {
+            Ok(m) => deliver(&smtp, m).await,
+            Err(e) => Err(e),
+        };
+        match res {
+            Ok(()) => mark(&st, id, "sent", "").await,
+            Err(e) => {
+                tracing::warn!(email_id = %id, "email failed: {e}");
+                mark(&st, id, "failed", &e.chars().take(300).collect::<String>()).await;
+            }
+        }
+    });
+    Ok(None)
+}
+
+async fn mark(s: &AppState, id: Uuid, status: &str, error: &str) {
+    let _ = sqlx::query(
+        "UPDATE email_outbox SET status = $2, error = $3, sent_at = CASE WHEN $2 IN ('sent', 'logged') THEN now() END WHERE id = $1",
+    )
+    .bind(id)
+    .bind(status)
+    .bind(error)
+    .execute(&s.db)
+    .await;
+}
+
+pub fn build_message(from: &str, to: &str, t: &Template, name: &str, link: &str) -> Result<Message, String> {
+    let from: Mailbox = from.parse().map_err(|e| format!("MAIL_FROM is not a valid address: {e}"))?;
+    let to: Mailbox = to.parse().map_err(|e| format!("bad recipient: {e}"))?;
+    Message::builder()
+        .from(from)
+        .to(to)
+        .subject(t.subject)
+        .multipart(
+            MultiPart::alternative()
+                .singlepart(
+                    SinglePart::builder()
+                        .header(ContentType::TEXT_PLAIN)
+                        .body(render_text(t, name, link)),
+                )
+                .singlepart(
+                    SinglePart::builder()
+                        .header(ContentType::TEXT_HTML)
+                        .body(render_html(t, name, link)),
+                ),
+        )
+        .map_err(|e| e.to_string())
+}
+
+fn transport(smtp: &Smtp) -> Result<AsyncSmtpTransport<Tokio1Executor>, String> {
+    let builder = match smtp.security.as_str() {
+        "tls" => AsyncSmtpTransport::<Tokio1Executor>::relay(&smtp.host),
+        "starttls" => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&smtp.host),
+        _ => Ok(AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&smtp.host)),
+    }
+    .map_err(|e| e.to_string())?
+    .port(smtp.port)
+    .timeout(Some(Duration::from_secs(20)));
+    let builder = if smtp.username.is_empty() {
+        builder
+    } else {
+        builder.credentials(Credentials::new(smtp.username.clone(), smtp.password.clone()))
+    };
+    Ok(builder.build())
+}
+
+async fn deliver(smtp: &Smtp, msg: Message) -> Result<(), String> {
+    transport(smtp)?.send(msg).await.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Checks the SMTP settings by connecting and logging in, without sending anything.
+pub async fn test_connection(smtp: &Smtp) -> Result<(), String> {
+    match transport(smtp)?.test_connection().await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("the server didn't answer".into()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tokens_are_long_random_and_hashed() {
+        let a = new_token();
+        let b = new_token();
+        assert_eq!(a.len(), 64);
+        assert_ne!(a, b);
+        assert_eq!(token_hash(&a).len(), 64);
+        assert_ne!(token_hash(&a), a);
+        assert_eq!(token_hash(&a), token_hash(&format!(" {a} ")));
+    }
+
+    #[test]
+    fn html_email_escapes_names() {
+        let html = render_html(&VERIFY, "<script>x</script>", "https://h.example/verify-email?token=a&b");
+        assert!(!html.contains("<script>"));
+        assert!(html.contains("&lt;script&gt;"));
+        assert!(html.contains("token=a&amp;b"));
+    }
+
+    #[test]
+    fn text_email_has_link() {
+        let t = render_text(&RESET, "Ana", "https://h.example/reset-password?token=abc");
+        assert!(t.starts_with("Hi Ana,"));
+        assert!(t.contains("https://h.example/reset-password?token=abc"));
+    }
+
+    #[test]
+    fn message_builds_with_both_parts() {
+        let m = build_message("Human <no-reply@h.example>", "ana@example.com", &VERIFY, "Ana", "https://h.example/x").unwrap();
+        let raw = String::from_utf8(m.formatted()).unwrap();
+        assert!(raw.contains("Subject: Confirm your email for Human"));
+        assert!(raw.contains("text/plain"));
+        assert!(raw.contains("text/html"));
+        assert!(build_message("not an address", "ana@example.com", &VERIFY, "Ana", "x").is_err());
+    }
+}

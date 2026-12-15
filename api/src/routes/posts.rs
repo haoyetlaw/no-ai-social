@@ -1,0 +1,1316 @@
+use axum::{
+    extract::{Path, Query, State},
+    routing::{get, post},
+    Json, Router,
+};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+use crate::routes::notifications::{notify, notify_mentions, retract, Target};
+use crate::routes::{credits, polls, prompts};
+use crate::{
+    ads,
+    auth::{AuthUser, MaybeUser},
+    content::{self, decode_cursor, encode_cursor, PostView},
+    error::{AppError, AppResult},
+    models::{UserSummary, SUMMARY_COLUMNS},
+    ratelimit,
+    state::AppState,
+};
+
+const PAGE: i64 = 18;
+const MAX_CAPTION: usize = 2200;
+const MAX_CAROUSEL: usize = 10;
+const MAX_REEL_MS: i32 = 180_000;
+/// Long-form videos: up to an hour and 1 GB.
+const MAX_VIDEO_MS: i32 = 3_600_000;
+const MAX_TITLE: usize = 100;
+
+/// The `type` filter the app sends: all, videos, shorts, photos or words.
+fn kind_filter(t: Option<&str>) -> AppResult<&'static str> {
+    Ok(match t.unwrap_or("all") {
+        "all" | "" => "TRUE",
+        "videos" => "p.kind = 'video'",
+        "shorts" => "p.kind = 'reel'",
+        "photos" => "p.kind IN ('photo', 'carousel')",
+        "words" => "p.kind = 'text'",
+        _ => return Err(AppError::BadRequest("Unknown type".into())),
+    })
+}
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/search/posts", get(search_posts))
+        .route("/capture/ticket", post(capture_ticket))
+        .route("/posts", post(create_post))
+        .route(
+            "/posts/{id}",
+            get(get_post).patch(edit_post).delete(delete_post),
+        )
+        .route("/posts/{id}/like", post(like).delete(unlike))
+        .route("/posts/{id}/save", post(save).delete(unsave))
+        .route("/posts/{id}/repost", post(repost).delete(unrepost))
+        .route("/posts/{id}/likes", get(likers))
+        .route("/posts/{id}/writing", get(writing_log))
+        .route("/posts/{id}/quotes", get(quotes))
+        .route("/feed", get(home_feed))
+        .route("/posts/{id}/publish", post(publish_draft))
+        .route("/posts/{id}/pin", post(pin).delete(unpin))
+        .route("/me/drafts", get(drafts))
+        .route("/users/{username}/pinned", get(pinned_posts))
+        .route("/reels", get(reels))
+        .route("/explore", get(explore))
+        .route("/users/{username}/posts", get(user_posts))
+        .route("/me/saved", get(saved_posts))
+        .route("/tags/{tag}/posts", get(tag_posts))
+        .route("/search/tags", get(search_tags))
+        .route("/tags/trending", get(trending_tags))
+}
+
+pub use crate::routes::media::owned_media;
+
+// ---------- create, read, edit, delete ----------
+
+#[derive(Deserialize)]
+struct CreatePost {
+    kind: String,
+    #[serde(default)]
+    caption: String,
+    /// Long videos have a title, like on YouTube.
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    media_ids: Vec<Uuid>,
+    #[serde(default)]
+    tagged: Vec<String>,
+    #[serde(default)]
+    comments_disabled: bool,
+    /// Save without publishing.
+    #[serde(default)]
+    draft: bool,
+    /// The steps behind the work, oldest first.
+    #[serde(default)]
+    process: Vec<ProcessInput>,
+    /// The people who made it with you. Each one is asked to accept.
+    #[serde(default)]
+    credits: Vec<credits::CreditInput>,
+    /// Slow comments: seconds each person waits between comments.
+    #[serde(default)]
+    comment_cooldown: i32,
+    /// Words posts: the keystroke log from the composer (see `writing.rs`).
+    #[serde(default)]
+    writing: Option<Value>,
+    /// Words posts: a poll.
+    #[serde(default)]
+    poll: Option<polls::PollInput>,
+    /// A description of each photo or video, in the same order as `media_ids`.
+    #[serde(default)]
+    alt: Vec<String>,
+    /// This post answers today's prompt (made live: camera photos or typed by hand).
+    #[serde(default)]
+    answer_prompt: bool,
+    /// Quote another post: yours comments on it, and it shows inside yours.
+    #[serde(default)]
+    quote_of: Option<Uuid>,
+}
+
+const MAX_ALT: usize = 500;
+
+fn check_alt(alt: &[String], media: usize) -> AppResult<()> {
+    if alt.len() > media {
+        return Err(AppError::BadRequest(
+            "There are more descriptions than photos".into(),
+        ));
+    }
+    if alt.iter().any(|a| a.trim().chars().count() > MAX_ALT) {
+        return Err(AppError::BadRequest(format!(
+            "Keep each description under {MAX_ALT} characters"
+        )));
+    }
+    Ok(())
+}
+
+const COOLDOWNS: [i32; 5] = [0, 60, 300, 1800, 3600];
+
+#[derive(Deserialize)]
+struct ProcessInput {
+    media_id: Uuid,
+    #[serde(default)]
+    note: String,
+}
+
+const MAX_PROCESS: usize = 8;
+
+const MAX_DRAFTS: i64 = 50;
+const MAX_PINNED: i64 = 3;
+
+async fn create_post(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Json(b): Json<CreatePost>,
+) -> AppResult<Json<PostView>> {
+    ratelimit::check(&s, &format!("post:{}", user.id), 60, 3600).await?;
+    let caption = b.caption.trim().to_string();
+    if caption.chars().count() > MAX_CAPTION {
+        return Err(AppError::BadRequest(format!(
+            "Captions can be at most {MAX_CAPTION} characters"
+        )));
+    }
+    let mut ids = b.media_ids.clone();
+    ids.dedup();
+    let media = owned_media(&s, user.id, &ids).await?;
+    let images = media.iter().filter(|m| m.media_type == "image").count();
+    let videos = media.iter().filter(|m| m.media_type == "video").count();
+    let audio = media.iter().any(|m| m.media_type == "audio");
+    match b.kind.as_str() {
+        "text" if media.is_empty() && !caption.is_empty() => {}
+        "text" => {
+            return Err(AppError::BadRequest(
+                "Text posts need words and no photos".into(),
+            ))
+        }
+        "photo" if images == 1 && media.len() == 1 => {}
+        "photo" => {
+            return Err(AppError::BadRequest(
+                "A photo post has exactly one photo".into(),
+            ))
+        }
+        "carousel" if (2..=MAX_CAROUSEL).contains(&media.len()) && !audio => {
+            if media
+                .iter()
+                .any(|m| m.duration_ms.unwrap_or(0) > MAX_REEL_MS)
+            {
+                return Err(AppError::BadRequest(
+                    "Videos in a carousel can be at most 3 minutes. Post longer ones as a video"
+                        .into(),
+                ));
+            }
+        }
+        "carousel" => {
+            return Err(AppError::BadRequest(format!(
+                "A carousel has 2 to {MAX_CAROUSEL} photos or videos"
+            )))
+        }
+        "reel" if videos == 1 && media.len() == 1 => {
+            if media[0].duration_ms.unwrap_or(0) > MAX_REEL_MS {
+                return Err(AppError::BadRequest(
+                    "Reels can be at most 3 minutes long".into(),
+                ));
+            }
+        }
+        "reel" => return Err(AppError::BadRequest("A reel has exactly one video".into())),
+        "video" if videos == 1 && media.len() == 1 => {
+            if media[0].duration_ms.unwrap_or(0) > MAX_VIDEO_MS {
+                return Err(AppError::BadRequest(
+                    "Videos can be at most 1 hour long".into(),
+                ));
+            }
+            let t = b.title.trim().chars().count();
+            if t == 0 || t > MAX_TITLE {
+                return Err(AppError::BadRequest(format!(
+                    "Give your video a title of up to {MAX_TITLE} characters"
+                )));
+            }
+        }
+        "video" => {
+            return Err(AppError::BadRequest(
+                "A video post has exactly one video".into(),
+            ))
+        }
+        _ => return Err(AppError::BadRequest("Unknown post type".into())),
+    }
+
+    if b.process.len() > MAX_PROCESS {
+        return Err(AppError::BadRequest(format!(
+            "Show up to {MAX_PROCESS} process steps"
+        )));
+    }
+    if b.process
+        .iter()
+        .any(|p| p.note.trim().chars().count() > 120)
+    {
+        return Err(AppError::BadRequest(
+            "Keep each step's note under 120 characters".into(),
+        ));
+    }
+    if !COOLDOWNS.contains(&b.comment_cooldown) {
+        return Err(AppError::BadRequest(
+            "Slow comments can be off, 1, 5, 30 or 60 minutes".into(),
+        ));
+    }
+    check_alt(&b.alt, media.len())?;
+    let writing = match (&b.writing, b.kind.as_str()) {
+        (Some(log), "text") if log.to_string().len() <= 400_000 => {
+            match crate::writing::verify(log, &caption) {
+                Ok(summary) => Some((summary, log)),
+                Err(e) => {
+                    tracing::info!(error = %e, "writing record rejected");
+                    None
+                }
+            }
+        }
+        _ => None,
+    };
+    let typed_live = writing.as_ref().is_some_and(|(w, _)| w.typed_live);
+    let poll = match (&b.poll, b.kind.as_str()) {
+        (None, _) => None,
+        (Some(p), "text") => Some(polls::validate(p)?),
+        (Some(_), _) => return Err(AppError::BadRequest("Polls go on words posts".into())),
+    };
+    let prompt_day = if b.answer_prompt {
+        if b.draft {
+            return Err(AppError::BadRequest(
+                "Answers to the daily prompt are posted right away, not saved as drafts".into(),
+            ));
+        }
+        let live = if b.kind == "text" {
+            typed_live
+        } else {
+            !media.is_empty() && media.iter().all(|m| m.captured_live)
+        };
+        if !live {
+            return Err(AppError::BadRequest(if b.kind == "text" {
+                "Answers to the daily prompt are typed here by hand, not pasted".into()
+            } else {
+                "Answers to the daily prompt are shot live with the in-app camera".into()
+            }));
+        }
+        let day = prompts::today();
+        let done: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM posts WHERE author_id = $1 AND prompt_day = $2)",
+        )
+        .bind(user.id)
+        .bind(day)
+        .fetch_one(&s.db)
+        .await?;
+        if done {
+            return Err(AppError::BadRequest(
+                "You've already answered today's prompt. Come back tomorrow".into(),
+            ));
+        }
+        Some(day)
+    } else {
+        None
+    };
+    let quoted = match b.quote_of {
+        None => None,
+        Some(q) => {
+            let qp = content::one(&s, Some(user.id), q).await?;
+            if qp.author.is_private && qp.author.id != user.id {
+                return Err(AppError::BadRequest(
+                    "Posts from private accounts can't be quoted".into(),
+                ));
+            }
+            let blocked: bool = sqlx::query_scalar("SELECT is_blocked($1, $2)")
+                .bind(qp.author.id)
+                .bind(user.id)
+                .fetch_one(&s.db)
+                .await?;
+            if blocked {
+                return Err(AppError::NotFound("That post isn't available".into()));
+            }
+            Some(qp.author.id)
+        }
+    };
+    let credited = credits::resolve(&s, user.id, &b.credits).await?;
+    let step_ids: Vec<Uuid> = b.process.iter().map(|p| p.media_id).collect();
+    let steps = owned_media(&s, user.id, &step_ids).await?;
+    if steps.iter().any(|m| m.media_type == "audio") {
+        return Err(AppError::BadRequest(
+            "Process steps are photos or videos".into(),
+        ));
+    }
+    if b.draft {
+        let drafts: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM posts WHERE author_id = $1 AND status = 'draft'",
+        )
+        .bind(user.id)
+        .fetch_one(&s.db)
+        .await?;
+        if drafts >= MAX_DRAFTS {
+            return Err(AppError::BadRequest(format!(
+                "You can keep up to {MAX_DRAFTS} drafts. Publish or delete one first."
+            )));
+        }
+    }
+    let id = Uuid::now_v7();
+    let mut tx = s.db.begin().await?;
+    sqlx::query("INSERT INTO posts (id, author_id, kind, caption, comments_disabled, status, title) VALUES ($1,$2,$3,$4,$5,$6,$7)")
+        .bind(id)
+        .bind(user.id)
+        .bind(&b.kind)
+        .bind(&caption)
+        .bind(b.comments_disabled)
+        .bind(if b.draft { "draft" } else { "active" })
+        .bind(if b.kind == "video" { b.title.trim() } else { "" })
+        .execute(&mut *tx)
+        .await?;
+    for (i, m) in media.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO post_media (post_id, media_id, position, alt) VALUES ($1,$2,$3,$4)",
+        )
+        .bind(id)
+        .bind(m.id)
+        .bind(i as i16)
+        .bind(b.alt.get(i).map(|a| a.trim()).unwrap_or(""))
+        .execute(&mut *tx)
+        .await?;
+    }
+    if let Some((summary, log)) = &writing {
+        sqlx::query("UPDATE posts SET typed_live = $2, writing = $3 WHERE id = $1")
+            .bind(id)
+            .bind(summary.typed_live)
+            .bind(json!({ "summary": summary, "events": log }))
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some((options, closes_at)) = &poll {
+        sqlx::query("INSERT INTO polls (post_id, options, closes_at) VALUES ($1, $2, $3)")
+            .bind(id)
+            .bind(options)
+            .bind(closes_at)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if b.quote_of.is_some() {
+        sqlx::query("UPDATE posts SET quote_of = $2 WHERE id = $1")
+            .bind(id)
+            .bind(b.quote_of)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some(day) = prompt_day {
+        sqlx::query("UPDATE posts SET prompt_day = $2 WHERE id = $1")
+            .bind(id)
+            .bind(day)
+            .execute(&mut *tx)
+            .await?;
+    }
+    for tag in content::hashtags(&caption) {
+        sqlx::query(
+            "INSERT INTO post_hashtags (post_id, tag) VALUES ($1,$2) ON CONFLICT DO NOTHING",
+        )
+        .bind(id)
+        .bind(tag)
+        .execute(&mut *tx)
+        .await?;
+    }
+    for (i, step) in b.process.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO post_process (post_id, position, media_id, note) VALUES ($1,$2,$3,$4)",
+        )
+        .bind(id)
+        .bind(i as i16)
+        .bind(step.media_id)
+        .bind(step.note.trim())
+        .execute(&mut *tx)
+        .await?;
+    }
+    for (i, (uid, role)) in credited.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO post_credits (post_id, user_id, role, position) VALUES ($1,$2,$3,$4)",
+        )
+        .bind(id)
+        .bind(uid)
+        .bind(role)
+        .bind(i as i16)
+        .execute(&mut *tx)
+        .await?;
+    }
+    if b.comment_cooldown > 0 {
+        sqlx::query("UPDATE posts SET comment_cooldown = $2 WHERE id = $1")
+            .bind(id)
+            .bind(b.comment_cooldown)
+            .execute(&mut *tx)
+            .await?;
+    }
+    let tagged: Vec<String> = b
+        .tagged
+        .iter()
+        .map(|t| t.trim().trim_start_matches('@').to_lowercase())
+        .take(20)
+        .collect();
+    sqlx::query(
+        "INSERT INTO post_tags (post_id, user_id) SELECT $1, id FROM users WHERE username = ANY($2::citext[]) AND status = 'active' AND id <> $3 \
+           AND NOT is_blocked(id, $3) AND (tag_policy = 'everyone' OR (tag_policy = 'following' AND EXISTS ( \
+             SELECT 1 FROM follows f WHERE f.follower_id = users.id AND f.followee_id = $3 AND f.status = 'accepted'))) \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(id)
+    .bind(&tagged)
+    .bind(user.id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    if !b.draft {
+        announce(&s, user.id, id, &caption).await?;
+        if let Some(qa) = quoted {
+            notify(
+                &s,
+                qa,
+                user.id,
+                "quote",
+                Target {
+                    post: Some(id),
+                    comment: None,
+                },
+            )
+            .await;
+        }
+    }
+    Ok(Json(content::one_or_draft(&s, Some(user.id), id).await?))
+}
+
+/// Tells tagged and mentioned people about a newly published post.
+async fn announce(s: &AppState, author: Uuid, id: Uuid, caption: &str) -> AppResult<()> {
+    let target = Target {
+        post: Some(id),
+        comment: None,
+    };
+    let tagged_ids: Vec<Uuid> =
+        sqlx::query_scalar("SELECT user_id FROM post_tags WHERE post_id = $1")
+            .bind(id)
+            .fetch_all(&s.db)
+            .await?;
+    for t in &tagged_ids {
+        notify(s, *t, author, "tag", target).await;
+    }
+    notify_mentions(s, author, caption, target, &tagged_ids).await;
+    credits::request(s, author, id).await
+}
+
+/// Publishes a draft as a new post, dated now.
+async fn publish_draft(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<PostView>> {
+    ratelimit::check(&s, &format!("post:{}", user.id), 60, 3600).await?;
+    let caption: Option<String> = sqlx::query_scalar(
+        "UPDATE posts SET status = 'active', created_at = now(), updated_at = now() \
+         WHERE id = $1 AND author_id = $2 AND status = 'draft' RETURNING caption",
+    )
+    .bind(id)
+    .bind(user.id)
+    .fetch_optional(&s.db)
+    .await?;
+    let caption = caption.ok_or_else(|| AppError::NotFound("That draft is gone".into()))?;
+    announce(&s, user.id, id, &caption).await?;
+    Ok(Json(content::one(&s, Some(user.id), id).await?))
+}
+
+async fn drafts(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Vec<PostView>>> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM posts WHERE author_id = $1 AND status = 'draft' ORDER BY updated_at DESC LIMIT 50",
+    )
+    .bind(user.id)
+    .fetch_all(&s.db)
+    .await?;
+    Ok(Json(content::hydrate(&s, Some(user.id), &ids).await?))
+}
+
+async fn set_pin(s: &AppState, user: &AuthUser, id: Uuid, on: bool) -> AppResult<Json<Value>> {
+    if on {
+        let pinned: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM posts WHERE author_id = $1 AND status = 'active' AND pinned_at IS NOT NULL AND id <> $2",
+        )
+        .bind(user.id)
+        .bind(id)
+        .fetch_one(&s.db)
+        .await?;
+        if pinned >= MAX_PINNED {
+            return Err(AppError::BadRequest(format!(
+                "You can pin up to {MAX_PINNED} posts. Unpin one first."
+            )));
+        }
+    }
+    let n = sqlx::query(
+        "UPDATE posts SET pinned_at = CASE WHEN $3 THEN COALESCE(pinned_at, now()) END \
+         WHERE id = $1 AND author_id = $2 AND status = 'active'",
+    )
+    .bind(id)
+    .bind(user.id)
+    .bind(on)
+    .execute(&s.db)
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Err(AppError::NotFound(
+            "That post isn't yours or is gone".into(),
+        ));
+    }
+    Ok(Json(json!({ "pinned": on })))
+}
+
+async fn pin(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    set_pin(&s, &user, id, true).await
+}
+
+async fn unpin(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    set_pin(&s, &user, id, false).await
+}
+
+/// Pinned posts for the top of a profile, newest pin first.
+async fn pinned_posts(
+    State(s): State<AppState>,
+    MaybeUser(v): MaybeUser,
+    Path(username): Path<String>,
+) -> AppResult<Json<Vec<PostView>>> {
+    let viewer = v.map(|v| v.id);
+    let row: Option<(Uuid, bool)> = sqlx::query_as(
+        "SELECT id, can_see($2, id) FROM users WHERE username = $1 AND status = 'active'",
+    )
+    .bind(username.trim())
+    .bind(viewer)
+    .fetch_optional(&s.db)
+    .await?;
+    let (uid, visible) =
+        row.ok_or_else(|| AppError::NotFound("That account doesn't exist".into()))?;
+    if !visible {
+        return Err(AppError::Forbidden("This account is private".into()));
+    }
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM posts WHERE author_id = $1 AND status = 'active' AND pinned_at IS NOT NULL ORDER BY pinned_at DESC LIMIT 3",
+    )
+    .bind(uid)
+    .fetch_all(&s.db)
+    .await?;
+    Ok(Json(content::hydrate(&s, viewer, &ids).await?))
+}
+
+async fn get_post(
+    State(s): State<AppState>,
+    MaybeUser(v): MaybeUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<PostView>> {
+    Ok(Json(content::one_or_draft(&s, v.map(|v| v.id), id).await?))
+}
+
+#[derive(Deserialize)]
+struct EditPost {
+    caption: Option<String>,
+    title: Option<String>,
+    comments_disabled: Option<bool>,
+    comment_cooldown: Option<i32>,
+    /// New descriptions for the photos and videos, in order.
+    alt: Option<Vec<String>>,
+}
+
+async fn edit_post(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(b): Json<EditPost>,
+) -> AppResult<Json<PostView>> {
+    let caption = b.caption.map(|c| c.trim().to_string());
+    if caption
+        .as_ref()
+        .is_some_and(|c| c.chars().count() > MAX_CAPTION)
+    {
+        return Err(AppError::BadRequest(format!(
+            "Captions can be at most {MAX_CAPTION} characters"
+        )));
+    }
+    let title = b.title.map(|t| t.trim().to_string());
+    if title
+        .as_ref()
+        .is_some_and(|t| t.is_empty() || t.chars().count() > MAX_TITLE)
+    {
+        return Err(AppError::BadRequest(format!(
+            "Titles are 1 to {MAX_TITLE} characters"
+        )));
+    }
+    if b.comment_cooldown.is_some_and(|c| !COOLDOWNS.contains(&c)) {
+        return Err(AppError::BadRequest(
+            "Slow comments can be off, 1, 5, 30 or 60 minutes".into(),
+        ));
+    }
+    let mut tx = s.db.begin().await?;
+    let n = sqlx::query(
+        "UPDATE posts SET \
+           typed_live = CASE WHEN $3 IS NOT NULL AND $3 <> caption THEN false ELSE typed_live END, \
+           writing = CASE WHEN $3 IS NOT NULL AND $3 <> caption THEN NULL ELSE writing END, \
+           caption = COALESCE($3, caption), comments_disabled = COALESCE($4, comments_disabled), \
+           comment_cooldown = COALESCE($5, comment_cooldown), \
+           title = CASE WHEN kind = 'video' THEN COALESCE($6, title) ELSE title END, updated_at = now() \
+         WHERE id = $1 AND author_id = $2 AND status IN ('active', 'draft')",
+    )
+    .bind(id)
+    .bind(user.id)
+    .bind(&caption)
+    .bind(b.comments_disabled)
+    .bind(b.comment_cooldown)
+    .bind(&title)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Err(AppError::NotFound(
+            "That post isn't yours or is gone".into(),
+        ));
+    }
+    if let Some(c) = &caption {
+        sqlx::query("DELETE FROM post_hashtags WHERE post_id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        for tag in content::hashtags(c) {
+            sqlx::query(
+                "INSERT INTO post_hashtags (post_id, tag) VALUES ($1,$2) ON CONFLICT DO NOTHING",
+            )
+            .bind(id)
+            .bind(tag)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    if let Some(alt) = &b.alt {
+        if alt.len() > 10 || alt.iter().any(|a| a.trim().chars().count() > MAX_ALT) {
+            return Err(AppError::BadRequest(format!(
+                "Keep each description under {MAX_ALT} characters"
+            )));
+        }
+        for (i, a) in alt.iter().enumerate() {
+            sqlx::query("UPDATE post_media SET alt = $3 WHERE post_id = $1 AND position = $2")
+                .bind(id)
+                .bind(i as i16)
+                .bind(a.trim())
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(Json(content::one_or_draft(&s, Some(user.id), id).await?))
+}
+
+/// The full keystroke log behind a words post, for the "watch it being written" replay.
+async fn writing_log(
+    State(s): State<AppState>,
+    MaybeUser(viewer): MaybeUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    let viewer = viewer.map(|u| u.id);
+    content::one_or_draft(&s, viewer, id).await?;
+    let log: Option<Value> = sqlx::query_scalar("SELECT writing FROM posts WHERE id = $1")
+        .bind(id)
+        .fetch_one(&s.db)
+        .await?;
+    log.map(Json)
+        .ok_or_else(|| AppError::NotFound("This post has no writing record".into()))
+}
+
+async fn delete_post(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    let n = sqlx::query("UPDATE posts SET status = 'removed', updated_at = now() WHERE id = $1 AND (author_id = $2 OR $3) AND status IN ('active', 'draft')")
+        .bind(id)
+        .bind(user.id)
+        .bind(user.role == "admin")
+        .execute(&s.db)
+        .await?
+        .rows_affected();
+    if n == 0 {
+        return Err(AppError::NotFound(
+            "That post isn't yours or is gone".into(),
+        ));
+    }
+    Ok(Json(json!({ "deleted": true })))
+}
+
+// ---------- likes, saves, reposts ----------
+
+/// Adds or removes a row in likes/saves/reposts and keeps the post's counter in step.
+async fn toggle(
+    s: &AppState,
+    user: &AuthUser,
+    post_id: Uuid,
+    table: &str,
+    counter: Option<&str>,
+    on: bool,
+) -> AppResult<Json<Value>> {
+    let post = content::one(s, Some(user.id), post_id).await?; // visibility check
+    let mut tx = s.db.begin().await?;
+    let sql = if on {
+        format!("INSERT INTO {table} (user_id, post_id) VALUES ($1,$2) ON CONFLICT DO NOTHING")
+    } else {
+        format!("DELETE FROM {table} WHERE user_id = $1 AND post_id = $2")
+    };
+    let changed = sqlx::query(&sql)
+        .bind(user.id)
+        .bind(post_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    if let (Some(col), 1) = (counter, changed) {
+        let delta = if on { 1 } else { -1 };
+        sqlx::query(&format!(
+            "UPDATE posts SET {col} = GREATEST({col} + $2, 0) WHERE id = $1"
+        ))
+        .bind(post_id)
+        .bind(delta)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    let kind = match table {
+        "likes" => Some("like"),
+        "reposts" => Some("repost"),
+        _ => None,
+    };
+    if let (Some(kind), 1) = (kind, changed) {
+        let t = Target {
+            post: Some(post_id),
+            comment: None,
+        };
+        if on {
+            notify(s, post.author.id, user.id, kind, t).await;
+        } else {
+            retract(s, post.author.id, user.id, kind, t).await;
+        }
+    }
+    let p = content::one(s, Some(user.id), post_id).await?;
+    Ok(Json(json!({
+        "liked": p.liked, "saved": p.saved, "reposted": p.reposted,
+        "like_count": p.like_count, "repost_count": p.repost_count,
+    })))
+}
+
+async fn like(
+    State(s): State<AppState>,
+    u: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    ratelimit::check(&s, &format!("like:{}", u.id), 600, 3600).await?;
+    toggle(&s, &u, id, "likes", Some("like_count"), true).await
+}
+async fn unlike(
+    State(s): State<AppState>,
+    u: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    toggle(&s, &u, id, "likes", Some("like_count"), false).await
+}
+async fn save(
+    State(s): State<AppState>,
+    u: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    toggle(&s, &u, id, "saves", None, true).await
+}
+async fn unsave(
+    State(s): State<AppState>,
+    u: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    toggle(&s, &u, id, "saves", None, false).await
+}
+async fn repost(
+    State(s): State<AppState>,
+    u: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    let p = content::one(&s, Some(u.id), id).await?;
+    if p.author.id == u.id {
+        return Err(AppError::BadRequest(
+            "You can't repost your own post".into(),
+        ));
+    }
+    if p.author.is_private {
+        return Err(AppError::BadRequest(
+            "Posts from private accounts can't be reposted".into(),
+        ));
+    }
+    toggle(&s, &u, id, "reposts", Some("repost_count"), true).await
+}
+async fn unrepost(
+    State(s): State<AppState>,
+    u: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    toggle(&s, &u, id, "reposts", Some("repost_count"), false).await
+}
+
+async fn likers(
+    State(s): State<AppState>,
+    MaybeUser(v): MaybeUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Vec<UserSummary>>> {
+    content::one(&s, v.map(|v| v.id), id).await?;
+    let list = sqlx::query_as::<_, UserSummary>(&format!(
+        "SELECT {SUMMARY_COLUMNS} FROM likes l JOIN users u ON u.id = l.user_id WHERE l.post_id = $1 AND u.status = 'active' \
+         ORDER BY l.created_at DESC LIMIT 100"
+    ))
+    .bind(id)
+    .fetch_all(&s.db)
+    .await?;
+    Ok(Json(list))
+}
+
+// ---------- feeds ----------
+
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum FeedItem {
+    Post { post: Box<PostView> },
+    Ad { ad: ads::AdView },
+}
+
+#[derive(Serialize)]
+pub struct FeedPage {
+    pub items: Vec<FeedItem>,
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct CursorQuery {
+    cursor: Option<String>,
+    tab: Option<String>,
+    #[serde(rename = "type")]
+    kind: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct FeedRow {
+    post_id: Uuid,
+    at: DateTime<Utc>,
+    reposter: Option<Uuid>,
+}
+
+/// Posts and reposts from people you follow, plus your own, newest first.
+async fn home_feed(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<CursorQuery>,
+) -> AppResult<Json<FeedPage>> {
+    let (at, after_id) = decode_cursor(q.cursor.as_deref())?;
+    let kf = kind_filter(q.kind.as_deref())?;
+    let rows = sqlx::query_as::<_, FeedRow>(&format!(
+        "WITH followed AS (SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted' \
+           AND followee_id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1)), \
+         items AS ( \
+           SELECT p.id AS post_id, p.created_at AS at, NULL::uuid AS reposter FROM posts p \
+             WHERE p.status = 'active' AND {kf} AND (p.author_id = $1 OR p.author_id IN (SELECT followee_id FROM followed)) \
+           UNION ALL \
+           SELECT r.post_id, r.created_at, r.user_id FROM reposts r JOIN posts p ON p.id = r.post_id \
+             WHERE p.status = 'active' AND {kf} AND r.user_id IN (SELECT followee_id FROM followed) AND p.author_id <> $1 \
+               AND p.author_id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1) \
+         ) \
+         SELECT post_id, at, reposter FROM items WHERE (at, post_id) < ($2, $3) ORDER BY at DESC, post_id DESC LIMIT $4"
+    ))
+    .bind(user.id)
+    .bind(at)
+    .bind(after_id)
+    .bind(PAGE)
+    .fetch_all(&s.db)
+    .await?;
+    let next_cursor = (rows.len() as i64 == PAGE)
+        .then(|| rows.last().map(|r| encode_cursor(r.at, r.post_id)))
+        .flatten();
+
+    let mut seen = std::collections::HashSet::new();
+    let rows: Vec<FeedRow> = rows
+        .into_iter()
+        .filter(|r| seen.insert(r.post_id))
+        .collect();
+    let ids: Vec<Uuid> = rows.iter().map(|r| r.post_id).collect();
+    let mut posts = content::hydrate(&s, Some(user.id), &ids).await?;
+    let reposter_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.reposter).collect();
+    if !reposter_ids.is_empty() {
+        let reposters = sqlx::query_as::<_, UserSummary>(&format!(
+            "SELECT {SUMMARY_COLUMNS} FROM users u WHERE u.id = ANY($1)"
+        ))
+        .bind(&reposter_ids)
+        .fetch_all(&s.db)
+        .await?;
+        for p in posts.iter_mut() {
+            if let Some(rid) = rows
+                .iter()
+                .find(|r| r.post_id == p.id)
+                .and_then(|r| r.reposter)
+            {
+                p.reposted_by = reposters.iter().find(|u| u.id == rid).cloned();
+            }
+        }
+    }
+    let items = ads::mix(&s, &user, "feed", posts).await?;
+    Ok(Json(FeedPage { items, next_cursor }))
+}
+
+#[derive(Deserialize)]
+pub struct OffsetQuery {
+    #[serde(default)]
+    offset: i64,
+    #[serde(rename = "type")]
+    kind: Option<String>,
+}
+
+/// Popular recent posts: engagement divided by age, like a "hot" ranking.
+const HOT_SCORE: &str =
+    "(p.like_count + 2 * p.comment_count + 3 * p.repost_count + 2 * p.share_count + 1) \
+     / power(extract(epoch FROM now() - p.created_at) / 3600 + 2, 1.5)";
+
+async fn ranked(
+    s: &AppState,
+    viewer: Uuid,
+    kind_filter: &str,
+    offset: i64,
+    limit: i64,
+) -> AppResult<Vec<PostView>> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(&format!(
+        "SELECT p.id FROM posts p JOIN users u ON u.id = p.author_id \
+         WHERE p.status = 'active' AND u.status = 'active' AND {kind_filter} \
+           AND (NOT u.is_private OR u.id = $1 OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = u.id AND f.status = 'accepted')) \
+           AND NOT is_blocked($1, u.id) AND u.id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1) \
+         ORDER BY {HOT_SCORE} DESC, p.created_at DESC, p.id LIMIT $2 OFFSET $3"
+    ))
+    .bind(viewer)
+    .bind(limit)
+    .bind(offset.max(0))
+    .fetch_all(&s.db)
+    .await?;
+    content::hydrate(s, Some(viewer), &ids).await
+}
+
+/// The reels tab: reels from everyone you can see, ranked.
+async fn reels(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<OffsetQuery>,
+) -> AppResult<Json<Value>> {
+    let posts = ranked(&s, user.id, "p.kind = 'reel'", q.offset, 10).await?;
+    let n = posts.len() as i64;
+    let items = ads::mix(&s, &user, "reels", posts).await?;
+    Ok(Json(
+        json!({ "items": items, "next_offset": if n == 10 { Some(q.offset + n) } else { None::<i64> } }),
+    ))
+}
+
+/// The explore grid: popular photos, carousels and reels from accounts you don't follow yet.
+async fn explore(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<OffsetQuery>,
+) -> AppResult<Json<Value>> {
+    let kf = kind_filter(q.kind.as_deref())?;
+    let not_followed = "p.author_id <> $1 \
+         AND NOT EXISTS (SELECT 1 FROM follows f2 WHERE f2.follower_id = $1 AND f2.followee_id = p.author_id AND f2.status = 'accepted')";
+    if kf == "TRUE" {
+        return Ok(Json(balanced(&s, user.id, not_followed, q.offset).await?));
+    }
+    let filter = format!("{kf} AND {not_followed}");
+    let mut posts = ranked(&s, user.id, &filter, q.offset, 24).await?;
+    // A brand-new network has little to explore: fall back to everything visible.
+    if posts.is_empty() && q.offset == 0 {
+        posts = ranked(&s, user.id, &format!("{kf} AND p.author_id <> $1"), 0, 24).await?;
+    }
+    let n = posts.len() as i64;
+    Ok(Json(
+        json!({ "items": posts, "next_offset": if n == 24 { Some(q.offset + n) } else { None::<i64> } }),
+    ))
+}
+
+/// "All" on Explore: an even share of long videos, shorts, photos and words,
+/// interleaved, so no one kind takes over the page.
+async fn balanced(s: &AppState, viewer: Uuid, base: &str, offset: i64) -> AppResult<Value> {
+    const EACH: i64 = 6;
+    let kinds = ["videos", "shorts", "photos", "words"];
+    let page = offset / (EACH * 4);
+    let mut lanes = Vec::new();
+    let mut more = false;
+    for k in kinds {
+        let f = format!("{} AND {base}", kind_filter(Some(k))?);
+        let mut got = ranked(s, viewer, &f, page * EACH, EACH).await?;
+        // A brand-new network has little to explore: fall back to people you follow too.
+        if got.is_empty() && page == 0 {
+            got = ranked(
+                s,
+                viewer,
+                &format!("{} AND p.author_id <> $1", kind_filter(Some(k))?),
+                0,
+                EACH,
+            )
+            .await?;
+        }
+        more |= got.len() as i64 == EACH;
+        lanes.push(got.into_iter());
+    }
+    let mut items = Vec::new();
+    loop {
+        let before = items.len();
+        for lane in lanes.iter_mut() {
+            if let Some(p) = lane.next() {
+                items.push(p);
+            }
+        }
+        if items.len() == before {
+            break;
+        }
+    }
+    Ok(
+        json!({ "items": items, "next_offset": if more { Some(offset + EACH * 4) } else { None::<i64> } }),
+    )
+}
+
+async fn page_of(
+    s: &AppState,
+    viewer: Option<Uuid>,
+    sql: &str,
+    bind_id: Uuid,
+    cursor: Option<&str>,
+) -> AppResult<Json<FeedPage>> {
+    let (at, after) = decode_cursor(cursor)?;
+    let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(sql)
+        .bind(bind_id)
+        .bind(at)
+        .bind(after)
+        .bind(PAGE)
+        .fetch_all(&s.db)
+        .await?;
+    let next_cursor: Option<String> = (rows.len() as i64 == PAGE)
+        .then(|| rows.last().map(|r| encode_cursor(r.1, r.0)))
+        .flatten();
+    let ids: Vec<Uuid> = rows.iter().map(|r| r.0).collect();
+    let posts = content::hydrate(s, viewer, &ids).await?;
+    Ok(Json(FeedPage {
+        items: posts
+            .into_iter()
+            .map(|post| FeedItem::Post {
+                post: Box::new(post),
+            })
+            .collect(),
+        next_cursor,
+    }))
+}
+
+/// Profile tabs: posts, reels, reposts, tagged, commented.
+async fn user_posts(
+    State(s): State<AppState>,
+    MaybeUser(v): MaybeUser,
+    Path(username): Path<String>,
+    Query(q): Query<CursorQuery>,
+) -> AppResult<Json<FeedPage>> {
+    let viewer = v.map(|v| v.id);
+    let row: Option<(Uuid, bool)> = sqlx::query_as(
+        "SELECT id, can_see($2, id) FROM users WHERE username = $1 AND status = 'active'",
+    )
+    .bind(username.trim())
+    .bind(viewer)
+    .fetch_optional(&s.db)
+    .await?;
+    let (uid, visible) =
+        row.ok_or_else(|| AppError::NotFound("That account doesn't exist".into()))?;
+    if !visible {
+        return Err(AppError::Forbidden("This account is private".into()));
+    }
+    let tail = "ORDER BY 2 DESC, 1 DESC LIMIT $4";
+    let sql = match q.tab.as_deref().unwrap_or("posts") {
+        "posts" => format!("SELECT id, created_at FROM posts WHERE author_id = $1 AND status = 'active' AND kind <> 'reel' AND pinned_at IS NULL AND (created_at, id) < ($2, $3) {tail}"),
+        "reels" => format!("SELECT id, created_at FROM posts WHERE author_id = $1 AND status = 'active' AND kind = 'reel' AND (created_at, id) < ($2, $3) {tail}"),
+        "reposts" => format!("SELECT post_id, created_at FROM reposts WHERE user_id = $1 AND (created_at, post_id) < ($2, $3) {tail}"),
+        "tagged" => format!(
+            "SELECT p.id, p.created_at FROM post_tags t JOIN posts p ON p.id = t.post_id WHERE t.user_id = $1 AND p.status = 'active' AND (p.created_at, p.id) < ($2, $3) {tail}"
+        ),
+        "credited" => format!(
+            "SELECT p.id, p.created_at FROM post_credits c JOIN posts p ON p.id = c.post_id \
+             WHERE c.user_id = $1 AND c.accepted_at IS NOT NULL AND p.status = 'active' AND (p.created_at, p.id) < ($2, $3) {tail}"
+        ),
+        "commented" => format!(
+            "SELECT post_id, at FROM (SELECT post_id, max(created_at) AS at FROM comments WHERE author_id = $1 AND status = 'active' GROUP BY post_id) c \
+             WHERE (at, post_id) < ($2, $3) {tail}"
+        ),
+        _ => return Err(AppError::BadRequest("Unknown tab".into())),
+    };
+    page_of(&s, viewer, &sql, uid, q.cursor.as_deref()).await
+}
+
+async fn saved_posts(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<CursorQuery>,
+) -> AppResult<Json<FeedPage>> {
+    page_of(
+        &s,
+        Some(user.id),
+        "SELECT post_id, created_at FROM saves WHERE user_id = $1 AND (created_at, post_id) < ($2, $3) ORDER BY 2 DESC, 1 DESC LIMIT $4",
+        user.id,
+        q.cursor.as_deref(),
+    )
+    .await
+}
+
+async fn tag_posts(
+    State(s): State<AppState>,
+    MaybeUser(v): MaybeUser,
+    Path(tag): Path<String>,
+    Query(q): Query<CursorQuery>,
+) -> AppResult<Json<Value>> {
+    let tag = tag.trim().trim_start_matches('#').to_lowercase();
+    let viewer = v.map(|v| v.id);
+    let (at, after) = decode_cursor(q.cursor.as_deref())?;
+    let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT p.id, p.created_at FROM post_hashtags h JOIN posts p ON p.id = h.post_id \
+         WHERE h.tag = $1 AND p.status = 'active' AND can_see($5, p.author_id) AND (p.created_at, p.id) < ($2, $3) \
+         ORDER BY 2 DESC, 1 DESC LIMIT $4",
+    )
+    .bind(&tag)
+    .bind(at)
+    .bind(after)
+    .bind(PAGE)
+    .bind(viewer)
+    .fetch_all(&s.db)
+    .await?;
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM post_hashtags h JOIN posts p ON p.id = h.post_id WHERE h.tag = $1 AND p.status = 'active'")
+        .bind(&tag)
+        .fetch_one(&s.db)
+        .await?;
+    let next_cursor: Option<String> = (rows.len() as i64 == PAGE)
+        .then(|| rows.last().map(|r| encode_cursor(r.1, r.0)))
+        .flatten();
+    let ids: Vec<Uuid> = rows.iter().map(|r| r.0).collect();
+    let posts = content::hydrate(&s, viewer, &ids).await?;
+    Ok(Json(
+        json!({ "tag": tag, "post_count": count, "items": posts, "next_cursor": next_cursor }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct SearchQuery {
+    q: String,
+}
+
+/// Tags used most in the last week on posts the viewer can see.
+async fn trending_tags(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT h.tag::text, count(DISTINCT p.id) FROM post_hashtags h JOIN posts p ON p.id = h.post_id \
+         WHERE p.status = 'active' AND p.created_at > now() - interval '7 days' AND can_see($1, p.author_id) \
+         GROUP BY h.tag ORDER BY 2 DESC, 1 LIMIT 8",
+    )
+    .bind(user.id)
+    .fetch_all(&s.db)
+    .await?;
+    Ok(Json(json!(rows
+        .into_iter()
+        .map(|(t, n)| json!({ "tag": t, "post_count": n }))
+        .collect::<Vec<_>>())))
+}
+
+async fn search_tags(
+    State(s): State<AppState>,
+    Query(q): Query<SearchQuery>,
+) -> AppResult<Json<Value>> {
+    let term = q.q.trim().trim_start_matches('#').to_lowercase();
+    if term.is_empty() {
+        return Ok(Json(json!([])));
+    }
+    let like = format!(
+        "{}%",
+        term.replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_")
+    );
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT h.tag::text, count(*) FROM post_hashtags h JOIN posts p ON p.id = h.post_id \
+         WHERE h.tag::text LIKE $1 AND p.status = 'active' GROUP BY h.tag ORDER BY count(*) DESC LIMIT 20",
+    )
+    .bind(like)
+    .fetch_all(&s.db)
+    .await?;
+    Ok(Json(json!(rows
+        .into_iter()
+        .map(|(tag, n)| json!({ "tag": tag, "post_count": n }))
+        .collect::<Vec<_>>())))
+}
+
+/// A one-time ticket the in-app camera asks for right before it takes a photo.
+/// An upload that carries it within 90 seconds is marked "Shot on Human".
+async fn capture_ticket(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
+    ratelimit::check(&s, &format!("capture:{}", user.id), 120, 3600).await?;
+    let ticket = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    let mut r = s.redis.clone();
+    let _: () =
+        redis::AsyncCommands::set_ex(&mut r, format!("capture:{ticket}"), user.id.to_string(), 90)
+            .await?;
+    Ok(Json(json!({ "ticket": ticket, "expires_in": 90 })))
+}
+
+#[derive(Deserialize)]
+struct PostSearch {
+    #[serde(default)]
+    q: String,
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    #[serde(default)]
+    offset: i64,
+}
+
+/// Searches titles and captions, best matches first, filtered by type.
+async fn search_posts(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<PostSearch>,
+) -> AppResult<Json<Value>> {
+    let term = q.q.trim();
+    if term.is_empty() {
+        return Ok(Json(json!({ "items": [], "next_offset": null })));
+    }
+    let kf = kind_filter(q.kind.as_deref())?;
+    let like = format!(
+        "%{}%",
+        term.replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_")
+    );
+    let ids: Vec<Uuid> = sqlx::query_scalar(&format!(
+        "SELECT p.id FROM posts p JOIN users u ON u.id = p.author_id \
+         WHERE p.status = 'active' AND u.status = 'active' AND {kf} AND can_see($1, u.id) \
+           AND (to_tsvector('simple', p.title || ' ' || p.caption) @@ plainto_tsquery('simple', $2) \
+                OR p.title ILIKE $3 OR p.caption ILIKE $3) \
+         ORDER BY ts_rank(to_tsvector('simple', p.title || ' ' || p.caption), plainto_tsquery('simple', $2)) DESC, \
+           p.like_count DESC, p.created_at DESC \
+         LIMIT 24 OFFSET $4"
+    ))
+    .bind(user.id)
+    .bind(term)
+    .bind(like)
+    .bind(q.offset.max(0))
+    .fetch_all(&s.db)
+    .await?;
+    let n = ids.len() as i64;
+    let posts = content::hydrate(&s, Some(user.id), &ids).await?;
+    Ok(Json(
+        json!({ "items": posts, "next_offset": if n == 24 { Some(q.offset + n) } else { None::<i64> } }),
+    ))
+}
+
+/// Posts that quote this one, newest first.
+async fn quotes(
+    State(s): State<AppState>,
+    MaybeUser(viewer): MaybeUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Vec<PostView>>> {
+    let viewer = viewer.map(|u| u.id);
+    content::one(&s, viewer, id).await?;
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT p.id FROM posts p JOIN users u ON u.id = p.author_id \
+         WHERE p.quote_of = $1 AND p.status = 'active' AND u.status = 'active' \
+           AND ($2::uuid IS NULL OR NOT is_blocked(p.author_id, $2)) \
+         ORDER BY p.created_at DESC LIMIT 50",
+    )
+    .bind(id)
+    .bind(viewer)
+    .fetch_all(&s.db)
+    .await?;
+    Ok(Json(content::hydrate(&s, viewer, &ids).await?))
+}

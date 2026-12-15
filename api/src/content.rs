@@ -1,0 +1,585 @@
+//! Shared building blocks for posts: loading them with everything the app shows,
+//! hashtags, cursors and the visibility check.
+use std::collections::HashMap;
+
+use chrono::{DateTime, TimeZone, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::{
+    error::{AppError, AppResult},
+    models::UserSummary,
+    state::AppState,
+};
+
+#[derive(Serialize, Clone, sqlx::FromRow)]
+pub struct MediaView {
+    pub id: Uuid,
+    pub media_type: String,
+    pub url: String,
+    pub thumb_url: Option<String>,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+    pub duration_ms: Option<i32>,
+    /// Taken with Human's own camera, proven by a one-time capture ticket.
+    #[sqlx(default)]
+    pub captured_live: bool,
+    /// What the photo or video shows, written by the person who posted it.
+    #[sqlx(default)]
+    pub alt: String,
+    /// Smaller versions of a long video, for slow connections: 720p and 480p, largest first.
+    #[sqlx(default)]
+    pub variants: sqlx::types::Json<Vec<Variant>>,
+}
+
+/// One smaller version of a video. `height` is its size in "p" (its short side).
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+pub struct Variant {
+    pub height: i32,
+    pub url: String,
+}
+
+/// One step behind a piece of work: a sketch, a draft, a work-in-progress shot.
+#[derive(Serialize, Clone)]
+pub struct ProcessStep {
+    pub media: MediaView,
+    pub note: String,
+}
+
+/// Someone who made the post with its author.
+#[derive(Serialize, Clone)]
+pub struct Credit {
+    pub user: UserSummary,
+    pub role: String,
+    /// Not accepted yet. Only the author (and the person asked) see these.
+    pub pending: bool,
+}
+
+#[derive(sqlx::FromRow)]
+struct CreditRow {
+    post_id: Uuid,
+    role: String,
+    pending: bool,
+    #[sqlx(flatten)]
+    user: UserSummary,
+}
+
+#[derive(sqlx::FromRow)]
+struct ProcessRow {
+    post_id: Uuid,
+    note: String,
+    #[sqlx(flatten)]
+    media: MediaView,
+}
+
+#[derive(Serialize, Clone)]
+pub struct PostView {
+    pub id: Uuid,
+    pub kind: String,
+    pub caption: String,
+    /// Long videos only.
+    pub title: String,
+    pub author: UserSummary,
+    pub media: Vec<MediaView>,
+    pub tagged: Vec<UserSummary>,
+    pub like_count: i32,
+    /// The author hides like counts; only they see the real number.
+    pub likes_hidden: bool,
+    pub comment_count: i32,
+    pub repost_count: i32,
+    pub share_count: i32,
+    pub liked: bool,
+    pub saved: bool,
+    pub reposted: bool,
+    pub comments_disabled: bool,
+    pub created_at: DateTime<Utc>,
+    /// Only the author ever sees their drafts.
+    pub draft: bool,
+    pub pinned: bool,
+    /// Every photo in the post was taken with the in-app camera.
+    pub shot_on_human: bool,
+    /// The steps behind the work, oldest first.
+    pub process: Vec<ProcessStep>,
+    /// The people who made it with the author.
+    pub credits: Vec<Credit>,
+    /// The role the viewer has been asked to accept on this post, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credit_request: Option<String>,
+    /// Seconds each person must wait between comments here (0 = off).
+    pub comment_cooldown: i32,
+    /// "none", "disputed" (members think it may be AI-made) or "cleared" (checked by a moderator).
+    pub ai_status: String,
+    /// The creator's answer to a dispute.
+    pub ai_response: String,
+    pub ai_flag_count: i64,
+    /// The viewer flagged this post.
+    pub ai_flagged: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reposted_by: Option<UserSummary>,
+    /// Words posts written in the app: how they were typed. The full log is at /posts/{id}/writing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub writing: Option<serde_json::Value>,
+    /// Typed by hand: almost nothing pasted, at a human pace.
+    pub typed_live: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub poll: Option<PollView>,
+    /// The daily prompt this post answers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<PromptRef>,
+    /// A quote post: the id of the post it quotes (kept even if that post is gone).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quote_of: Option<Uuid>,
+    /// The quoted post, when the viewer may still see it. Quotes inside it aren't loaded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quoted: Option<Box<PostView>>,
+    /// How many published posts quote this one.
+    pub quote_count: i64,
+}
+
+#[derive(Serialize, Clone)]
+pub struct PromptRef {
+    pub day: chrono::NaiveDate,
+    pub text: String,
+}
+
+#[derive(Serialize, Clone)]
+pub struct PollOption {
+    pub text: String,
+    /// Hidden (null) until the viewer votes, the poll closes, or for the author.
+    pub votes: Option<i64>,
+}
+
+#[derive(Serialize, Clone)]
+pub struct PollView {
+    pub options: Vec<PollOption>,
+    pub total: i64,
+    pub closes_at: DateTime<Utc>,
+    pub closed: bool,
+    /// The option the viewer picked.
+    pub voted: Option<i16>,
+    pub results_visible: bool,
+}
+
+#[derive(sqlx::FromRow)]
+struct PollRow {
+    post_id: Uuid,
+    options: Vec<String>,
+    closes_at: DateTime<Utc>,
+    counts: Vec<i64>,
+    total: i64,
+    mine: Option<i16>,
+}
+
+#[derive(sqlx::FromRow)]
+struct PostRow {
+    id: Uuid,
+    kind: String,
+    caption: String,
+    title: String,
+    like_count: i32,
+    comment_count: i32,
+    repost_count: i32,
+    share_count: i32,
+    comments_disabled: bool,
+    created_at: DateTime<Utc>,
+    status: String,
+    pinned: bool,
+    a_id: Uuid,
+    a_username: String,
+    a_display_name: String,
+    a_avatar_url: Option<String>,
+    a_is_private: bool,
+    a_vouched: bool,
+    ai_status: String,
+    ai_response: String,
+    ai_flag_count: i64,
+    comment_cooldown: i32,
+    hide_likes: bool,
+    typed_live: bool,
+    writing_summary: Option<serde_json::Value>,
+    prompt_day: Option<chrono::NaiveDate>,
+    prompt_text: Option<String>,
+    quote_of: Option<Uuid>,
+    quote_count: i64,
+}
+
+#[derive(sqlx::FromRow)]
+struct PostMediaRow {
+    post_id: Uuid,
+    #[sqlx(flatten)]
+    media: MediaView,
+}
+
+#[derive(sqlx::FromRow)]
+struct TagRow {
+    post_id: Uuid,
+    #[sqlx(flatten)]
+    user: UserSummary,
+}
+
+/// Loads posts by id, in the given order, dropping any the viewer may not see.
+pub async fn hydrate(s: &AppState, viewer: Option<Uuid>, ids: &[Uuid]) -> AppResult<Vec<PostView>> {
+    hydrate_level(s, viewer, ids, true).await
+}
+
+async fn hydrate_level(
+    s: &AppState,
+    viewer: Option<Uuid>,
+    ids: &[Uuid],
+    with_quotes: bool,
+) -> AppResult<Vec<PostView>> {
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let rows = sqlx::query_as::<_, PostRow>(
+        "SELECT p.id, p.kind, p.caption, p.title, p.like_count, p.comment_count, p.repost_count, p.share_count, \
+           p.comments_disabled, p.created_at, p.status, p.pinned_at IS NOT NULL AS pinned, \
+           u.id AS a_id, u.username::text AS a_username, u.display_name AS a_display_name, \
+           u.avatar_url AS a_avatar_url, u.is_private AS a_is_private, (u.vouched_at IS NOT NULL) AS a_vouched, \
+           p.ai_status, p.ai_response, (SELECT count(*) FROM ai_flags f WHERE f.post_id = p.id) AS ai_flag_count, p.comment_cooldown, u.hide_like_counts AS hide_likes, \
+           p.typed_live, p.writing->'summary' AS writing_summary, p.prompt_day, dp.text AS prompt_text, p.quote_of, \
+           (SELECT count(*) FROM posts q WHERE q.quote_of = p.id AND q.status = 'active') AS quote_count \
+         FROM posts p JOIN users u ON u.id = p.author_id LEFT JOIN daily_prompts dp ON dp.day = p.prompt_day \
+         WHERE p.id = ANY($1) AND can_see($2, p.author_id) \
+           AND (p.status = 'active' OR (p.status = 'draft' AND p.author_id = $2))",
+    )
+    .bind(ids)
+    .bind(viewer)
+    .fetch_all(&s.db)
+    .await?;
+
+    let found: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
+    let media = sqlx::query_as::<_, PostMediaRow>(
+        "SELECT pm.post_id, m.id, m.media_type, m.url, m.thumb_url, m.width, m.height, m.duration_ms, m.captured_live, m.variants, pm.alt \
+         FROM post_media pm JOIN media m ON m.id = pm.media_id WHERE pm.post_id = ANY($1) ORDER BY pm.position",
+    )
+    .bind(&found)
+    .fetch_all(&s.db)
+    .await?;
+    let tags = sqlx::query_as::<_, TagRow>(
+        "SELECT t.post_id, u.id, u.username::text AS username, u.display_name, u.avatar_url, u.is_private \
+         FROM post_tags t JOIN users u ON u.id = t.user_id WHERE t.post_id = ANY($1) AND u.status = 'active'",
+    )
+    .bind(&found)
+    .fetch_all(&s.db)
+    .await?;
+
+    let (mut liked, mut saved, mut reposted, mut ai_flagged) = (vec![], vec![], vec![], vec![]);
+    if let Some(v) = viewer {
+        let q = |table: &str| {
+            format!("SELECT post_id FROM {table} WHERE user_id = $1 AND post_id = ANY($2)")
+        };
+        liked = sqlx::query_scalar(&q("likes"))
+            .bind(v)
+            .bind(&found)
+            .fetch_all(&s.db)
+            .await?;
+        saved = sqlx::query_scalar(&q("saves"))
+            .bind(v)
+            .bind(&found)
+            .fetch_all(&s.db)
+            .await?;
+        reposted = sqlx::query_scalar(&q("reposts"))
+            .bind(v)
+            .bind(&found)
+            .fetch_all(&s.db)
+            .await?;
+        ai_flagged = sqlx::query_scalar(&q("ai_flags"))
+            .bind(v)
+            .bind(&found)
+            .fetch_all(&s.db)
+            .await?;
+    }
+
+    let process = sqlx::query_as::<_, ProcessRow>(
+        "SELECT pp.post_id, pp.note, m.id, m.media_type, m.url, m.thumb_url, m.width, m.height, m.duration_ms, m.captured_live, m.variants \
+         FROM post_process pp JOIN media m ON m.id = pp.media_id WHERE pp.post_id = ANY($1) ORDER BY pp.position",
+    )
+    .bind(&found)
+    .fetch_all(&s.db)
+    .await?;
+    let credit_rows = sqlx::query_as::<_, CreditRow>(
+        "SELECT c.post_id, c.role, c.accepted_at IS NULL AS pending, u.id, u.username::text AS username, \
+           u.display_name, u.avatar_url, u.is_private, (u.vouched_at IS NOT NULL) AS vouched \
+         FROM post_credits c JOIN users u ON u.id = c.user_id JOIN posts p ON p.id = c.post_id \
+         WHERE c.post_id = ANY($1) AND u.status = 'active' \
+           AND (c.accepted_at IS NOT NULL OR p.author_id = $2 OR c.user_id = $2) \
+         ORDER BY c.position",
+    )
+    .bind(&found)
+    .bind(viewer)
+    .fetch_all(&s.db)
+    .await?;
+    let polls = sqlx::query_as::<_, PollRow>(
+        "SELECT p.post_id, p.options, p.closes_at, \
+           ARRAY(SELECT count(v.user_id) FROM generate_series(0, cardinality(p.options) - 1) AS g(i) \
+                 LEFT JOIN poll_votes v ON v.post_id = p.post_id AND v.choice = g.i GROUP BY g.i ORDER BY g.i) AS counts, \
+           (SELECT count(*) FROM poll_votes v WHERE v.post_id = p.post_id) AS total, \
+           (SELECT choice FROM poll_votes v WHERE v.post_id = p.post_id AND v.user_id = $2) AS mine \
+         FROM polls p WHERE p.post_id = ANY($1)",
+    )
+    .bind(&found)
+    .bind(viewer)
+    .fetch_all(&s.db)
+    .await?;
+    let quote_ids: Vec<Uuid> = if with_quotes {
+        rows.iter().filter_map(|r| r.quote_of).collect()
+    } else {
+        vec![]
+    };
+    let quoted_by: HashMap<Uuid, PostView> = Box::pin(hydrate_level(s, viewer, &quote_ids, false))
+        .await?
+        .into_iter()
+        .filter(|p| !p.draft)
+        .map(|p| (p.id, p))
+        .collect();
+    let mut polls_by: HashMap<Uuid, PollRow> = polls.into_iter().map(|p| (p.post_id, p)).collect();
+    let mut credits_by: HashMap<Uuid, Vec<Credit>> = HashMap::new();
+    let mut asked: HashMap<Uuid, String> = HashMap::new();
+    for c in credit_rows {
+        if c.pending && Some(c.user.id) == viewer {
+            asked.insert(c.post_id, c.role.clone());
+        }
+        credits_by.entry(c.post_id).or_default().push(Credit {
+            user: c.user,
+            role: c.role,
+            pending: c.pending,
+        });
+    }
+    let mut process_by: HashMap<Uuid, Vec<ProcessStep>> = HashMap::new();
+    for p in process {
+        process_by.entry(p.post_id).or_default().push(ProcessStep {
+            media: p.media,
+            note: p.note,
+        });
+    }
+    let mut media_by: HashMap<Uuid, Vec<MediaView>> = HashMap::new();
+    for m in media {
+        media_by.entry(m.post_id).or_default().push(m.media);
+    }
+    let mut tags_by: HashMap<Uuid, Vec<UserSummary>> = HashMap::new();
+    for t in tags {
+        tags_by.entry(t.post_id).or_default().push(t.user);
+    }
+    let mut by_id: HashMap<Uuid, PostView> = rows
+        .into_iter()
+        .map(|r| {
+            let id = r.id;
+            let media = media_by.remove(&id).unwrap_or_default();
+            let shot_on_human = !media.is_empty() && media.iter().all(|m| m.captured_live);
+            let poll = polls_by.remove(&id).map(|p| {
+                let closed = p.closes_at <= Utc::now();
+                let visible = closed || p.mine.is_some() || viewer == Some(r.a_id);
+                PollView {
+                    options: p
+                        .options
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, text)| PollOption {
+                            text,
+                            votes: visible.then(|| p.counts.get(i).copied().unwrap_or(0)),
+                        })
+                        .collect(),
+                    total: p.total,
+                    closes_at: p.closes_at,
+                    closed,
+                    voted: p.mine,
+                    results_visible: visible,
+                }
+            });
+            let prompt = r.prompt_day.map(|day| PromptRef {
+                day,
+                text: r
+                    .prompt_text
+                    .clone()
+                    .unwrap_or_else(|| crate::routes::prompts::built_in(day).to_string()),
+            });
+            (
+                id,
+                PostView {
+                    id,
+                    kind: r.kind,
+                    caption: r.caption,
+                    title: r.title,
+                    author: UserSummary {
+                        id: r.a_id,
+                        username: r.a_username,
+                        display_name: r.a_display_name,
+                        avatar_url: r.a_avatar_url,
+                        is_private: r.a_is_private,
+                        vouched: r.a_vouched,
+                    },
+                    media,
+                    shot_on_human,
+                    process: process_by.remove(&id).unwrap_or_default(),
+                    credits: credits_by.remove(&id).unwrap_or_default(),
+                    credit_request: asked.remove(&id),
+                    comment_cooldown: r.comment_cooldown,
+                    tagged: tags_by.remove(&id).unwrap_or_default(),
+                    like_count: if r.hide_likes && viewer != Some(r.a_id) {
+                        0
+                    } else {
+                        r.like_count
+                    },
+                    likes_hidden: r.hide_likes,
+                    comment_count: r.comment_count,
+                    repost_count: r.repost_count,
+                    share_count: r.share_count,
+                    liked: liked.contains(&id),
+                    saved: saved.contains(&id),
+                    reposted: reposted.contains(&id),
+                    comments_disabled: r.comments_disabled,
+                    created_at: r.created_at,
+                    draft: r.status == "draft",
+                    ai_status: r.ai_status,
+                    ai_response: r.ai_response,
+                    ai_flag_count: r.ai_flag_count,
+                    ai_flagged: ai_flagged.contains(&id),
+                    pinned: r.pinned,
+                    reposted_by: None,
+                    writing: r.writing_summary,
+                    typed_live: r.typed_live,
+                    poll,
+                    prompt,
+                    quoted: r.quote_of.and_then(|q| {
+                        if with_quotes {
+                            quoted_by.get(&q).cloned().map(Box::new)
+                        } else {
+                            None
+                        }
+                    }),
+                    quote_of: r.quote_of,
+                    quote_count: r.quote_count,
+                },
+            )
+        })
+        .collect();
+    Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
+}
+
+/// Loads one post or answers 404 (also when the viewer may not see it).
+/// A published post the viewer may see. Drafts count as not found, so nobody can
+/// like, comment on, share or save one.
+pub async fn one(s: &AppState, viewer: Option<Uuid>, id: Uuid) -> AppResult<PostView> {
+    match one_or_draft(s, viewer, id).await? {
+        p if p.draft => Err(AppError::NotFound("That post isn't available".into())),
+        p => Ok(p),
+    }
+}
+
+/// Like `one`, but the author also gets their own drafts.
+pub async fn one_or_draft(s: &AppState, viewer: Option<Uuid>, id: Uuid) -> AppResult<PostView> {
+    hydrate(s, viewer, &[id])
+        .await?
+        .pop()
+        .ok_or_else(|| AppError::NotFound("That post isn't available".into()))
+}
+
+/// Hashtags in a caption, lower-cased, without the #. At most 30.
+pub fn hashtags(caption: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    let chars: Vec<char> = caption.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let starts =
+            chars[i] == '#' && (i == 0 || !(chars[i - 1].is_alphanumeric() || chars[i - 1] == '_'));
+        if starts {
+            let mut j = i + 1;
+            while j < chars.len() && (chars[j].is_alphanumeric() || chars[j] == '_') {
+                j += 1;
+            }
+            let tag: String = chars[i + 1..j].iter().collect::<String>().to_lowercase();
+            if !tag.is_empty() && tag.chars().count() <= 50 && !out.contains(&tag) {
+                out.push(tag);
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    out.truncate(30);
+    out
+}
+
+/// @usernames mentioned in a caption or comment, lowercased, at most 20.
+pub fn mentions(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    let chars: Vec<char> = text.chars().collect();
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '.';
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '@' && (i == 0 || !word(chars[i - 1])) {
+            let mut j = i + 1;
+            while j < chars.len() && word(chars[j]) {
+                j += 1;
+            }
+            let name: String = chars[i + 1..j]
+                .iter()
+                .collect::<String>()
+                .trim_end_matches('.')
+                .to_lowercase();
+            if (3..=30).contains(&name.len()) && !out.contains(&name) {
+                out.push(name);
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    out.truncate(20);
+    out
+}
+
+/// Keyset cursor: "<microseconds>_<uuid>".
+pub fn encode_cursor(at: DateTime<Utc>, id: Uuid) -> String {
+    format!("{}_{}", at.timestamp_micros(), id)
+}
+
+pub fn decode_cursor(c: Option<&str>) -> AppResult<(DateTime<Utc>, Uuid)> {
+    match c.filter(|c| !c.is_empty()) {
+        None => Ok((
+            Utc.with_ymd_and_hms(9999, 1, 1, 0, 0, 0)
+                .single()
+                .unwrap_or_else(Utc::now),
+            Uuid::max(),
+        )),
+        Some(c) => {
+            let bad = || AppError::BadRequest("Bad cursor".into());
+            let (ts, id) = c.split_once('_').ok_or_else(bad)?;
+            let ts: i64 = ts.parse().map_err(|_| bad())?;
+            let at = Utc.timestamp_micros(ts).single().ok_or_else(bad)?;
+            Ok((at, id.parse().map_err(|_| bad())?))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_mentions() {
+        assert_eq!(
+            mentions("hi @Maya_1 and @leo.park. not email@x.com @ab @maya_1"),
+            vec!["maya_1", "leo.park"]
+        );
+    }
+
+    #[test]
+    fn finds_hashtags() {
+        assert_eq!(
+            hashtags("Sunset #Beach #beach and#not #café_2!"),
+            vec!["beach", "café_2"]
+        );
+        assert!(hashtags("no tags here # alone").is_empty());
+    }
+
+    #[test]
+    fn cursor_round_trip() {
+        let at = Utc::now();
+        let id = Uuid::now_v7();
+        let (a, b) = decode_cursor(Some(&encode_cursor(at, id))).unwrap();
+        assert_eq!((a.timestamp_micros(), b), (at.timestamp_micros(), id));
+        assert!(decode_cursor(Some("junk")).is_err());
+    }
+}
