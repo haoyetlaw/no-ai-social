@@ -124,7 +124,8 @@ async fn change_email(
     .await?;
     // ADMIN_EMAILS only grant admin once the new address is verified (see auth::promote_listed_admin).
     let dev_link = crate::routes::auth::email_verification(&s, user.id).await?;
-    let mut me = serde_json::to_value(load_me(&s, user.id).await?).map_err(|e| AppError::Internal(e.into()))?;
+    let mut me = serde_json::to_value(load_me(&s, user.id).await?)
+        .map_err(|e| AppError::Internal(e.into()))?;
     if let Some(l) = dev_link {
         me["dev_email_link"] = Value::String(l);
     }
