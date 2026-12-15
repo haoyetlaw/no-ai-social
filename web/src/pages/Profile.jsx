@@ -38,8 +38,8 @@ function Drafts() {
 function Tab({ username, tab }) {
   const [pinned, setPinned] = useState([]);
   useEffect(() => {
-    if (tab !== "posts") return;
-    api(`/users/${username}/pinned`).then(setPinned).catch(() => setPinned([]));
+    if (tab !== "posts" && tab !== "reels") return;
+    api(`/users/${username}/pinned?tab=${tab}`).then(setPinned).catch(() => setPinned([]));
   }, [username, tab]);
   const path = tab === "saved" ? "/me/saved" : `/users/${username}/posts?tab=${tab}`;
   const feed = usePaged(async (cursor) => {
@@ -50,8 +50,8 @@ function Tab({ username, tab }) {
   const sentinel = useOnScreen(() => feed.hasMore && feed.more());
   return (
     <>
-      <Grid posts={tab === "posts" ? [...pinned, ...feed.items] : feed.items} from={{ type: "profile", username, tab: tab === "saved" ? "posts" : tab }} />
-      {!feed.loading && feed.items.length === 0 && !(tab === "posts" && pinned.length) && <div className="empty">Nothing here yet.</div>}
+      <Grid posts={tab === "posts" || tab === "reels" ? [...pinned, ...feed.items] : feed.items} from={{ type: "profile", username, tab: tab === "saved" ? "posts" : tab }} />
+      {!feed.loading && feed.items.length === 0 && !((tab === "posts" || tab === "reels") && pinned.length) && <div className="empty">Nothing here yet.</div>}
       {feed.loading && <p className="muted center">Loading…</p>}
       <div ref={sentinel} />
     </>

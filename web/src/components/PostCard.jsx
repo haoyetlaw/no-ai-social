@@ -278,7 +278,16 @@ export function PostMenu({ p, onDeleted, onChanged }) {
     try {
       await api(`/posts/${p.id}/pin`, { method: on ? "POST" : "DELETE" });
       onChanged?.({ ...p, pinned: on });
-      toast(on ? "Pinned to your profile" : "Unpinned");
+      toast(on ? (p.kind === "reel" ? "Pinned to your Reels tab" : "Pinned to your profile") : "Unpinned");
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  const setOnHome = async (shown) => {
+    try {
+      await api(`/posts/${p.id}/home`, { method: shown ? "POST" : "DELETE" });
+      onChanged?.({ ...p, hidden_from_home: !shown });
+      toast(shown ? "Back on the home feed" : "Removed from the home feed. It stays on your Reels tab.");
     } catch (e) {
       toast(e.message);
     }
@@ -299,6 +308,7 @@ export function PostMenu({ p, onDeleted, onChanged }) {
           { label: "Go to post", onClick: () => navigate(`/p/${p.id}`) },
           { label: "Copy link", onClick: () => navigator.clipboard?.writeText(`${location.origin}/p/${p.id}`).then(() => toast("Link copied")) },
           own && !p.draft && { label: p.pinned ? "Unpin from profile" : "Pin to profile", onClick: () => setPinned(!p.pinned) },
+          own && p.kind === "reel" && { label: p.hidden_from_home ? "Show on home feed" : "Remove from home feed", onClick: () => setOnHome(p.hidden_from_home) },
           own && { label: "Edit", onClick: () => setEditing(true) },
           own && { label: "Delete", danger: true, onClick: remove },
           (!own && user.role === "admin") && { label: "Remove (admin)", danger: true, onClick: remove },
