@@ -6,10 +6,12 @@ import { count, duration } from "../lib/format";
 import Avatar from "./Avatar";
 import HumanBadge from "./HumanBadge";
 import Icon from "./Icon";
+import { signedIn } from "../lib/join";
 
 function FollowLink({ u }) {
   const [status, setStatus] = useState("none");
   const go = async () => {
+    if (!signedIn(`follow ${u.username}`)) return;
     const r = await api(`/users/${u.username}/follow`, { method: status === "none" ? "POST" : "DELETE" }).catch(() => null);
     if (r) setStatus(r.follow_status);
   };
@@ -33,18 +35,26 @@ export default function HomeRail() {
   }, []);
   return (
     <aside className="home-rail" aria-label="More for you">
-      <Link to={`/${user.username}`} className="rail-me plain">
-        <Avatar user={user} size={48} />
-        <span className="grow">
-          <b>{user.username}</b>
-          <span className="muted small">{user.display_name}</span>
-        </span>
-        <span className="small rail-link">Profile</span>
-      </Link>
+      {user ? (
+        <Link to={`/${user.username}`} className="rail-me plain">
+          <Avatar user={user} size={48} />
+          <span className="grow">
+            <b>{user.username}</b>
+            <span className="muted small">{user.display_name}</span>
+          </span>
+          <span className="small rail-link">Profile</span>
+        </Link>
+      ) : (
+        <section className="rail-card">
+          <b>New to Human?</b>
+          <p className="muted small">Join to follow people, like and comment, and share what you make.</p>
+          <Link to="/signup" className="btn primary small">Create an account</Link>
+        </section>
+      )}
 
       {people?.length > 0 && (
         <section className="rail-card">
-          <div className="rail-head"><b>Suggested for you</b><Link to="/explore" className="small rail-link">See all</Link></div>
+          <div className="rail-head"><b>{user ? "Suggested for you" : "Popular on Human"}</b><Link to="/explore" className="small rail-link">See all</Link></div>
           {people.map((u) => (
             <div key={u.id} className="rail-person">
               <Link to={`/${u.username}`} className="rail-person-link plain">

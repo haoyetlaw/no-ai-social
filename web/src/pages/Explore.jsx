@@ -8,6 +8,7 @@ import Avatar from "../components/Avatar";
 import HumanBadge from "../components/HumanBadge";
 import Icon from "../components/Icon";
 import { SearchField, SearchResults } from "./Search";
+import { signedIn } from "../lib/join";
 
 export const TYPES = [
   ["all", "All"],
@@ -272,6 +273,7 @@ export function Shelf({ children, className = "" }) {
 function PersonCard({ u }) {
   const [status, setStatus] = useState("none");
   const go = async () => {
+    if (!signedIn(`follow ${u.username}`)) return;
     const r = await api(`/users/${u.username}/follow`, { method: status === "none" ? "POST" : "DELETE" }).catch(() => null);
     if (r) setStatus(r.follow_status);
   };

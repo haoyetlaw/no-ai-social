@@ -4,6 +4,7 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { DialogHost } from "./components/Dialogs";
 import { AuthProvider } from "./lib/auth";
+import { JoinHost } from "./lib/join";
 import "@fontsource/ibm-plex-sans-arabic/400.css";
 import "@fontsource/ibm-plex-sans-arabic/500.css";
 import "@fontsource/ibm-plex-sans-arabic/600.css";
@@ -18,6 +19,7 @@ import "./chat.css";
 import "./explore.css";
 import "./account.css";
 import "./palette.css";
+import "./guest.css";
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
@@ -25,6 +27,7 @@ createRoot(document.getElementById("root")).render(
       <AuthProvider>
         <App />
         <DialogHost />
+        <JoinHost />
       </AuthProvider>
     </BrowserRouter>
   </StrictMode>

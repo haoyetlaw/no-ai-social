@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { toast } from "./PostCard";
+import { signedIn } from "../lib/join";
 
 // Follow state for an author, fetched once per session the first time it's needed.
 const followCache = new Map();
@@ -20,6 +21,7 @@ export function useFollow(username, enabled) {
   }, [username, enabled]);
   // Follows, or unfollows when already following (or requested).
   const follow = async () => {
+    if (!signedIn(`follow ${username}`)) return;
     const was = status || "none";
     const on = was === "none";
     setStatus(on ? "accepted" : "none");

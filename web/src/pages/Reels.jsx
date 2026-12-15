@@ -16,6 +16,7 @@ import RichText from "../components/RichText";
 import { ActionBar, toast, usePostActions } from "../components/PostCard";
 import { CreditsLine } from "../components/Credits";
 import { useFollow } from "../components/useFollow";
+import { signedIn } from "../lib/join";
 
 /*
  * Shorts: one vertical video per screen, swipe or scroll to move on.
@@ -44,7 +45,7 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
   const [comments, setComments] = useState(false);
   const [more, setMore] = useState(false);
   const [reporting, setReporting] = useState(false);
-  const own = p.author.id === user.id;
+  const own = p.author.id === user?.id;
   const [follow, doFollow] = useFollow(p.author.username, active && !own);
   const m = p.media[0];
 
@@ -210,7 +211,7 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
           items={[
             { label: "Open post", onClick: () => navigate(`/p/${p.id}`) },
             { label: "Copy link", onClick: () => navigator.clipboard?.writeText(`${location.origin}/p/${p.id}`).then(() => toast("Link copied")) },
-            !own && { label: "Report", danger: true, onClick: () => setReporting(true) },
+            !own && { label: "Report", danger: true, onClick: () => signedIn("report posts") && setReporting(true) },
           ]}
         />
       </div>

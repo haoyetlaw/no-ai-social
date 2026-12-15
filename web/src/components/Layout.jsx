@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { VerifyBanner } from "../pages/EmailPages";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { live } from "../lib/live";
@@ -9,9 +9,62 @@ import CreatePost from "./CreatePost";
 import Icon from "./Icon";
 import Brand from "./Brand";
 import CalmTime from "./CalmTime";
+import { rememberReturnPath } from "../lib/join";
 
 export default function Layout() {
   const { user } = useAuth();
+  if (!user) return <GuestLayout />;
+  return <MemberLayout user={user} />;
+}
+
+/** The frame for logged-out visitors: browse links, and a way to log in or join. */
+function GuestLayout() {
+  const location = useLocation();
+  const wideContent = location.pathname.startsWith("/reels");
+  const items = [
+    { to: "/", label: "Home", icon: "home", end: true },
+    { to: "/search", label: "Search", icon: "search", desktopOnly: true },
+    { to: "/explore", label: "Explore", icon: "explore" },
+    { to: "/reels", label: "Reels", icon: "reels" },
+  ];
+  const remember = () => rememberReturnPath(location.pathname + location.search);
+  return (
+    <div className="shell guest">
+      <header className="topbar glass" aria-label="Top bar">
+        <Brand size={26} />
+        <span className="grow" />
+        <Link to="/login" className="btn small" onClick={remember}>Log in</Link>
+        <Link to="/signup" className="btn primary small" onClick={remember}>Sign up</Link>
+      </header>
+      <nav className="sidebar glass" aria-label="Main">
+        <div className="sidebar-brand"><Brand size={30} /></div>
+        {items.map((i) => (
+          <NavLink key={i.to} to={i.to} end={i.end} className={i.desktopOnly ? "nav-item hide-mobile" : "nav-item"}>
+            <span className="nav-icon"><Icon name={i.icon} /></span>
+            <span className="nav-label">{i.label}</span>
+          </NavLink>
+        ))}
+        <NavLink to="/login" className="nav-item" onClick={remember}>
+          <span className="nav-icon"><Icon name="tag" /></span>
+          <span className="nav-label">Log in</span>
+        </NavLink>
+        <span className="grow hide-mobile" />
+        <div className="guest-join hide-mobile">
+          <p className="small">New here? Join to like, comment, follow and post.</p>
+          <Link to="/signup" className="btn primary wide" onClick={remember}>Create an account</Link>
+        </div>
+      </nav>
+      <main className={wideContent ? "content wide" : "content"}>
+        <Announcement />
+        <div key={location.pathname.split("/")[1]} className="page-enter">
+          <Outlet />
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function MemberLayout({ user }) {
   const location = useLocation();
   const [creating, setCreating] = useState(false);
   const [unread, setUnread] = useState(0);
