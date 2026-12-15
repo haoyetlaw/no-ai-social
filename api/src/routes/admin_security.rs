@@ -82,7 +82,11 @@ struct Check {
 }
 
 fn check(level: &'static str, title: &str, detail: impl Into<String>) -> Check {
-    Check { level, title: title.into(), detail: detail.into() }
+    Check {
+        level,
+        title: title.into(),
+        detail: detail.into(),
+    }
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -109,9 +113,21 @@ async fn security(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Va
         check("bad", "Sign-in secret is the default", "Anyone who knows JWT_SECRET can forge sign-ins. Set it to the output of `openssl rand -hex 32`.")
     });
     checks.push(match &c.google_client_id {
-        Some(_) => check("ok", "Google sign-in is live", "Tokens are checked against Google's keys and your client ID."),
-        None if c.dev_mode => check("warn", "Google sign-in is simulated", "Add GOOGLE_CLIENT_ID to use real Google accounts. See docs/OPERATIONS.md."),
-        None => check("warn", "Google sign-in is off", "Add GOOGLE_CLIENT_ID to offer it."),
+        Some(_) => check(
+            "ok",
+            "Google sign-in is live",
+            "Tokens are checked against Google's keys and your client ID.",
+        ),
+        None if c.dev_mode => check(
+            "warn",
+            "Google sign-in is simulated",
+            "Add GOOGLE_CLIENT_ID to use real Google accounts. See docs/OPERATIONS.md.",
+        ),
+        None => check(
+            "warn",
+            "Google sign-in is off",
+            "Add GOOGLE_CLIENT_ID to offer it.",
+        ),
     });
     checks.push(match &c.smtp {
         Some(m) => check("ok", "Email is sending", format!("Through {}:{} ({}), from {}.", m.host, m.port, m.security, c.mail_from)),
@@ -120,17 +136,40 @@ async fn security(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Va
     checks.push(if c.public_url.starts_with("https://") {
         check("ok", "Site address uses HTTPS", c.public_url.clone())
     } else {
-        check(if c.dev_mode { "warn" } else { "bad" }, "Site address isn't HTTPS", format!("PUBLIC_URL is {}. Links in emails use it.", c.public_url))
+        check(
+            if c.dev_mode { "warn" } else { "bad" },
+            "Site address isn't HTTPS",
+            format!("PUBLIC_URL is {}. Links in emails use it.", c.public_url),
+        )
     });
     checks.push(if c.admin_emails.is_empty() {
-        check("warn", "No admin emails configured", "ADMIN_EMAILS is empty. Existing admins can still promote people.")
+        check(
+            "warn",
+            "No admin emails configured",
+            "ADMIN_EMAILS is empty. Existing admins can still promote people.",
+        )
     } else {
-        check("ok", "Admin emails need verifying", format!("{} address(es) in ADMIN_EMAILS become admins only after confirming their email.", c.admin_emails.len()))
+        check(
+            "ok",
+            "Admin emails need verifying",
+            format!(
+                "{} address(es) in ADMIN_EMAILS become admins only after confirming their email.",
+                c.admin_emails.len()
+            ),
+        )
     });
     checks.push(if c.cors_origins.is_empty() {
-        check("ok", "API answers this site only", "No CORS_ORIGINS: other websites can't call the API from a browser.")
+        check(
+            "ok",
+            "API answers this site only",
+            "No CORS_ORIGINS: other websites can't call the API from a browser.",
+        )
     } else {
-        check("warn", "Other sites may call the API", format!("CORS_ORIGINS allows: {}.", c.cors_origins.join(", ")))
+        check(
+            "warn",
+            "Other sites may call the API",
+            format!("CORS_ORIGINS allows: {}.", c.cors_origins.join(", ")),
+        )
     });
 
     let admins = sqlx::query_as::<_, AdminRow>(
@@ -182,7 +221,11 @@ struct EmailQuery {
 }
 
 /// The last 100 emails, newest first.
-async fn emails(State(s): State<AppState>, _a: AdminUser, Query(q): Query<EmailQuery>) -> AppResult<Json<Vec<EmailRow>>> {
+async fn emails(
+    State(s): State<AppState>,
+    _a: AdminUser,
+    Query(q): Query<EmailQuery>,
+) -> AppResult<Json<Vec<EmailRow>>> {
     let rows = sqlx::query_as::<_, EmailRow>(
         "SELECT e.id, e.to_email, e.kind, e.subject, e.body, e.status, e.error, e.created_at, u.username::text AS username \
          FROM email_outbox e LEFT JOIN users u ON u.id = e.user_id \
@@ -197,7 +240,9 @@ async fn emails(State(s): State<AppState>, _a: AdminUser, Query(q): Query<EmailQ
 /// Connects and logs in to the SMTP server without sending anything.
 async fn test_email(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Value>> {
     let Some(smtp) = &s.config.smtp else {
-        return Ok(Json(json!({ "ok": false, "error": "No email provider set (SMTP_HOST is empty)" })));
+        return Ok(Json(
+            json!({ "ok": false, "error": "No email provider set (SMTP_HOST is empty)" }),
+        ));
     };
     Ok(Json(match mailer::test_connection(smtp).await {
         Ok(()) => json!({ "ok": true }),
@@ -206,14 +251,20 @@ async fn test_email(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<
 }
 
 /// For support: someone proved their address another way.
-async fn verify_email(State(s): State<AppState>, AdminUser(admin): AdminUser, Path(id): Path<Uuid>) -> AppResult<Json<Value>> {
+async fn verify_email(
+    State(s): State<AppState>,
+    AdminUser(admin): AdminUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
     let n = sqlx::query("UPDATE users SET email_verified_at = now() WHERE id = $1 AND email IS NOT NULL AND email_verified_at IS NULL")
         .bind(id)
         .execute(&s.db)
         .await?
         .rows_affected();
     if n == 0 {
-        return Err(AppError::BadRequest("No unverified email on this account".into()));
+        return Err(AppError::BadRequest(
+            "No unverified email on this account".into(),
+        ));
     }
     audit(&s, admin.id, "verify_email", "user", id, "").await?;
     crate::routes::auth::promote_listed_admin(&s, id).await?;
@@ -221,16 +272,25 @@ async fn verify_email(State(s): State<AppState>, AdminUser(admin): AdminUser, Pa
 }
 
 /// Emails the person a reset link. The admin never sees the link (outside test mode).
-async fn password_reset(State(s): State<AppState>, AdminUser(admin): AdminUser, Path(id): Path<Uuid>) -> AppResult<Json<Value>> {
-    let row: Option<(Option<String>, String)> = sqlx::query_as("SELECT email::text, display_name FROM users WHERE id = $1")
-        .bind(id)
-        .fetch_optional(&s.db)
-        .await?;
+async fn password_reset(
+    State(s): State<AppState>,
+    AdminUser(admin): AdminUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    let row: Option<(Option<String>, String)> =
+        sqlx::query_as("SELECT email::text, display_name FROM users WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&s.db)
+            .await?;
     let Some((Some(email), name)) = row else {
-        return Err(AppError::BadRequest("This account has no email address".into()));
+        return Err(AppError::BadRequest(
+            "This account has no email address".into(),
+        ));
     };
     if s.config.smtp.is_none() && !s.config.dev_mode {
-        return Err(AppError::BadRequest("Set up an email provider first (SMTP_HOST)".into()));
+        return Err(AppError::BadRequest(
+            "Set up an email provider first (SMTP_HOST)".into(),
+        ));
     }
     let token = mailer::issue_token(&s, Purpose::Reset, id, &email).await?;
     let link = format!("{}/reset-password?token={token}", s.config.public_url);
