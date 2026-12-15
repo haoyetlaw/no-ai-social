@@ -18,6 +18,7 @@ import "./chat.css";
 import "./explore.css";
 import "./account.css";
 import "./editor.css";
+import "./palette.css";
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>

@@ -1,0 +1,61 @@
+/* =====================================================================
+   Human: palette.
+   The colour layer over the soft monochrome theme in mono.css. The
+   tokens live there; this file only says where the one sage accent and
+   the few meaning colours (error, warning, ok) show up. It loads last so
+   it wins over the black-and-white rules in the earlier stylesheets.
+   ===================================================================== */
+
+::selection { background: var(--accent-soft); color: var(--ink); }
+
+/* the wordmark gets a thin accent underline */
+.brand-stroke path { stroke: var(--accent); }
+
+/* primary actions */
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.btn.primary:hover { background: var(--accent-press); border-color: var(--accent-press); }
+.send-round { background: var(--accent); color: var(--on-accent); }
+
+/* form controls */
+input:focus, textarea:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+input[type=checkbox], input[type=radio], input[type=range], .replay-scrub { accent-color: var(--accent); }
+.switch input:checked + span { background: var(--accent); }
+
+/* navigation and counts */
+.nav-item.active::before { background: var(--accent); }
+.nav-badge, .badge, .tab-badge:not(.soft), .unread-pill, .chip-count { background: var(--accent); color: var(--on-accent); }
+.chip.on .chip-count { background: var(--on-accent); color: var(--accent); }
+
+/* stories: a sage ring for the ones you haven't seen */
+.ring { background: var(--accent); }
+.ring.seen, .seen .ring { background: var(--line); }
+.ring.none { background: none; }
+.ring .plus, .story-add-small { background: var(--accent); color: var(--on-accent); }
+
+/* messages: your own bubbles are tinted, not black */
+.msg.mine .bubble { background: var(--accent); color: var(--on-accent); }
+.msg.mine .bubble a { color: inherit; }
+.msg.mine .voice-play { background: var(--on-accent); color: var(--accent); }
+.pending-progress span { background: var(--accent); }
+
+/* the "made by a person" marks */
+.caught-up .seal { color: var(--human); }
+.hero-points li::before { background-color: var(--accent); }
+
+/* meaning colours come back, softly */
+.error { color: var(--danger); }
+.pill.ok { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.pill.warn { background: color-mix(in srgb, var(--orange) 14%, transparent); color: var(--orange); border-color: transparent; }
+.pill.bad { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); border-color: transparent; }
+.btn.danger, .btn.danger-solid { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+.btn.danger:hover, .btn.danger-solid:hover { background: var(--danger); border-color: var(--danger); color: var(--on-accent); }
+.btn.danger-fill { background: var(--danger); color: var(--on-accent); }
+
+/* admin charts */
+.chart .bar { fill: var(--accent); }
+.bl-bar { background: var(--accent); }
+.chart .bar.hot { fill: var(--accent-press); }
+
+/* quieter edges: soft grey avatars and a hairline round the daily prompt */
+.avatar-fallback { background: var(--fill-strong); color: var(--text-2); }
+.prompt-card, .glass-card, .modal { border-color: var(--line); }
