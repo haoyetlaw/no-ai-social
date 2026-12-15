@@ -98,6 +98,7 @@ the links on screen instead.
 | `METRICS_ADDR` | api | `0.0.0.0:9100` | Prometheus metrics |
 | `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_REGION` | worker | local | Storage |
 | `PUBLIC_MEDIA_URL` | worker | `/media` | Address files are served from (a CDN URL in production) |
+| `KEEP_ORIGINALS_HOURS` | worker | `6` | How long uploaded videos are kept as sent (in `ORIGINALS_DIR`, default `/tmp/media-originals`), so trims and crops start from full quality. Up to 1 GB each; `0` turns it off |
 
 ## Scaling
 

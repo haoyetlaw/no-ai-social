@@ -191,3 +191,85 @@ def test_vertical_video_keeps_its_short_side(tmp_path, monkeypatch):
         assert [p for p, _ in out.variants] == [720, 480]
         v = next(s for s in media.probe(out.variants[0][1])["streams"] if s["codec_type"] == "video")
         assert (v["width"], v["height"]) == (720, 1280)
+
+
+def test_edit_trims_and_crops(tmp_path):
+    src = _ffmpeg(
+        tmp_path,
+        [
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=4:size=1280x720:rate=30",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=4",
+            "-shortest",
+            "-c:v",
+            "libx264",
+        ],
+        "wide.mp4",
+    )
+    # The middle two seconds, cut to a vertical 9:16 slice from the right half.
+    edit = media.Edit(1000, 3000, (0.5, 0.0, 0.28125, 1.0))
+    with media.converted(src, "video/mp4", "wide.mp4", edit=edit) as out:
+        assert 1800 <= out.duration_ms <= 2200
+        assert (out.width, out.height) == (360, 720)
+        assert out.thumb and out.thumb[:3] == b"\xff\xd8\xff"
+        streams = media.probe(out.path)["streams"]
+        assert any(s["codec_type"] == "audio" for s in streams)
+
+
+def test_edit_only_trims(tmp_path):
+    src = _ffmpeg(tmp_path, ["-f", "lavfi", "-i", "testsrc=duration=3:size=320x240:rate=10", "-c:v", "libx264"], "a.mp4")
+    with media.converted(src, "video/mp4", "a.mp4", edit=media.Edit(0, 1000)) as out:
+        assert (out.width, out.height) == (320, 240)
+        assert 800 <= out.duration_ms <= 1200
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        media.Edit(1000, 1200),  # too short
+        media.Edit(0, None, (0.5, 0, 0.8, 1)),  # past the right edge
+        media.Edit(0, None, (0, 0, 0.01, 1)),  # too thin
+    ],
+)
+def test_bad_edits_are_refused(edit):
+    with pytest.raises(media.BadMedia):
+        edit.check()
+
+
+def test_cover_is_a_jpeg_no_bigger_than_1280():
+    key, data = images.make_cover(_img_bytes(size=(3000, 2000)))
+    img = Image.open(io.BytesIO(data))
+    assert key.startswith("videos/covers/") and img.format == "JPEG" and max(img.size) == images.COVER_MAX_SIDE
+
+
+def test_edit_endpoint_checks_the_video(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from app import main
+
+    started = []
+    monkeypatch.setattr(main.jobs, "start", lambda work, on_exit: started.append(work) or "j" * 32)
+    client = TestClient(main.app)  # no lifespan: storage isn't touched
+    ok = client.post("/media/edit", json={"url": f"/media/videos/{'a' * 32}.mp4", "start_ms": 0, "end_ms": 2000})
+    assert ok.status_code == 200 and ok.json() == {"job": "j" * 32}
+    assert client.post("/media/edit", json={"url": "/media/images/x.jpg"}).status_code == 400
+    assert client.post("/media/edit", json={"url": "http://evil/videos/x.mp4"}).status_code == 400
+    bad = client.post("/media/edit", json={"url": f"/media/videos/{'a' * 32}.mp4", "start_ms": 1000, "end_ms": 1100})
+    assert bad.status_code == 400 and "half a second" in bad.json()["detail"]
+    assert len(started) == 1
+
+
+def test_edit_starts_from_the_kept_original(monkeypatch, tmp_path):
+    from app import main
+
+    monkeypatch.setattr(main, "ORIGINALS_DIR", str(tmp_path / "orig"))
+    src = _ffmpeg(tmp_path, ["-f", "lavfi", "-i", "testsrc=duration=2:size=640x480:rate=10", "-c:v", "libx264"], "o.mp4")
+    base = "b" * 32
+    main._keep_original(src, {"url": f"/media/videos/{base}.mp4"})
+    assert os.path.exists(tmp_path / "orig" / base) and not os.path.exists(src)
+    assert main._original_path("videos/../../etc.mp4") is None

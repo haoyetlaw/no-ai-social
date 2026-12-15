@@ -51,3 +51,15 @@ def make_sticker(data: bytes) -> tuple[str, bytes]:
     out = io.BytesIO()
     img.save(out, "PNG", optimize=True)  # PNG carries no location metadata
     return f"stickers/{uuid.uuid4().hex}.png", out.getvalue()
+
+
+COVER_MAX_SIDE = 1280
+
+
+def make_cover(data: bytes) -> tuple[str, bytes]:
+    """A cover picture chosen for a video: a frame from it, or a photo. Returns (key, jpeg bytes)."""
+    img = open_image(data)
+    img.thumbnail((COVER_MAX_SIDE, COVER_MAX_SIDE), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=86, optimize=True, progressive=True)
+    return f"videos/covers/{uuid.uuid4().hex}.jpg", out.getvalue()
