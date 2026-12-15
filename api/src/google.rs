@@ -44,7 +44,11 @@ fn bool_or_string<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
 }
 
 /// Checks a token against a given key set. Kept separate so tests can use their own keys.
-pub fn check_with_keys(keys: &JwkSet, client_id: &str, token: &str) -> Result<GoogleClaims, String> {
+pub fn check_with_keys(
+    keys: &JwkSet,
+    client_id: &str,
+    token: &str,
+) -> Result<GoogleClaims, String> {
     let header = decode_header(token).map_err(|e| format!("bad token: {e}"))?;
     if header.alg != Algorithm::RS256 {
         return Err("unexpected algorithm".into());
@@ -83,7 +87,10 @@ pub async fn verify(s: &AppState, client_id: &str, token: &str) -> Result<Google
         tracing::info!("google sign-in refused: {why}");
         AppError::BadRequest("Google sign-in failed. Try again".into())
     };
-    let kid = decode_header(token).ok().and_then(|h| h.kid).ok_or_else(|| fail("no key id".into()))?;
+    let kid = decode_header(token)
+        .ok()
+        .and_then(|h| h.kid)
+        .ok_or_else(|| fail("no key id".into()))?;
     {
         let cached = KEYS.read().await;
         if let Some((at, keys)) = cached.as_ref() {
