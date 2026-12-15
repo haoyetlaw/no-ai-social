@@ -133,7 +133,6 @@ a.quote-embed:hover { border-color: var(--ink); }
 .quote-text { font-size: 15px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
 .quote-row { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .actions .menu { display: inline-flex; }
-.actions .menu-list { left: 0; right: auto; bottom: calc(100% + 6px); top: auto; }
 .quote-in-card { padding: 0 20px 4px; }
 
 /* ---------- uploads ---------- */

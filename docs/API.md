@@ -132,6 +132,7 @@ A live `{"type": "notification"}` event arrives on the WebSocket when a new one 
 | GET | `/admin/posts?q=&kind=&status=&reported=&offset=` | Content browser |
 | GET / PATCH | `/admin/site` | `{announcement?, signups_open?}` |
 | GET / POST | `/admin/cleanup` | Preview, then delete accounts with @test.com emails (admins kept) |
+| GET / POST | `/admin/samples` | Progress and counts of sample content; POST starts adding a batch (sample accounts, photos, long videos, shorts, words) in the background |
 | GET | `/admin/actions` | Audit log |
 | GET / POST | `/admin/ads` · PATCH / DELETE `/admin/ads/{id}` | |
 | GET | `/health` | Database and Redis check |

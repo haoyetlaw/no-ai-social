@@ -81,17 +81,28 @@ export function ActionBar({ a, onComment, vertical, compact, pills }) {
       {counts && <span className="act-n">{n(p.comment_count)}</span>}
     </button>
   );
-  const repost = canQuote && (
-    <Menu
+  // One tap reposts, another tap undoes it. You can't repost your own posts or private ones;
+  // quoting lives in the share sheet.
+  const canRepost = !own && !p.author.is_private;
+  const repost = (
+    <button
       key="repost"
-      label="Repost or quote"
-      triggerClass={p.reposted ? "act act-repost reposted" : "act act-repost"}
-      trigger={<><span className="act-icon"><Icon name="repost" size={size} /></span>{counts && <span className="act-n">{n(p.repost_count + (p.quote_count || 0))}</span>}</>}
-      items={[
-        !own && { label: p.reposted ? "Undo repost" : "Repost", onClick: a.repost },
-        { label: "Quote", onClick: () => setQuoting(true) },
-      ]}
-    />
+      className={p.reposted ? "act act-repost reposted" : "act act-repost"}
+      onClick={() => {
+        if (canRepost || p.reposted) {
+          a.repost();
+          if (!p.reposted) toast("Reposted to your profile");
+        } else {
+          toast(own ? "You can't repost your own post" : "Posts from private accounts can't be reposted");
+        }
+      }}
+      aria-label={p.reposted ? "Undo repost" : "Repost"}
+      aria-pressed={!!p.reposted}
+      title={p.reposted ? "Undo repost" : "Repost"}
+    >
+      <span className="act-icon"><Icon name="repost" size={size} /></span>
+      {counts && <span className="act-n">{n(p.repost_count + (p.quote_count || 0))}</span>}
+    </button>
   );
   const share = (
     <button key="share" className="act act-share" onClick={() => setSharing(true)} aria-label="Share">
@@ -106,19 +117,17 @@ export function ActionBar({ a, onComment, vertical, compact, pills }) {
       {pills && <span className="act-n">{p.saved ? "Saved" : "Save"}</span>}
     </button>
   );
-  // Conversations lead with the reply; pictures lead with the heart.
-  const row = compact
-    ? [comment, repost, like, share, save]
-    : vertical || pills
-      ? [like, comment, repost, share, save]
-      : [like, comment, repost, share, <span key="grow" className="grow" />, save];
+  // Same order everywhere: like, comment, repost, share, then save.
+  const row = vertical || pills || compact
+    ? [like, comment, repost, share, save]
+    : [like, comment, repost, share, <span key="grow" className="grow" />, save];
   return (
     <>
       <div className={vertical ? "actions vertical" : compact ? "actions compact" : pills ? "actions pills" : "actions"} onClick={compact ? (e) => e.stopPropagation() : undefined}>
         {row}
       </div>
       {quoting && <CreatePost initialType="text" quote={p} onClose={() => setQuoting(false)} />}
-      {sharing && <ShareModal post={p} onClose={() => setSharing(false)} onShared={(v) => a.setP({ ...p, share_count: v })} />}
+      {sharing && <ShareModal post={p} onClose={() => setSharing(false)} onShared={(v) => a.setP({ ...a.p, share_count: v })} onQuote={canQuote ? () => setQuoting(true) : undefined} />}
     </>
   );
 }
