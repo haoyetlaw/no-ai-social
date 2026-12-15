@@ -14,6 +14,7 @@ import RichText from "./RichText";
 import { cooldownLabel } from "./Credits";
 import { ask } from "./Dialogs";
 import { useWritingLog } from "./HumanSignals";
+import { needAccount, signedIn } from "../lib/join";
 
 function Attachment({ c }) {
   if (c.attachment_type === "gif" || c.attachment_type === "image") return <img className="comment-img" src={c.attachment_url} alt="" loading="lazy" />;
@@ -42,6 +43,7 @@ function Comment({ c, post, onReply, onDeleted, isReply }) {
     [c.id, showReplies, c.reply_count]
   );
   const like = async () => {
+    if (!signedIn("like comments")) return;
     const was = liked;
     setLiked(!was);
     setLikes(likes + (was ? -1 : 1));
@@ -52,7 +54,7 @@ function Comment({ c, post, onReply, onDeleted, isReply }) {
       setLiked(was);
     }
   };
-  const canDelete = c.author.id === user.id || post.author.id === user.id || user.role === "admin";
+  const canDelete = !!user && (c.author.id === user.id || post.author.id === user.id || user.role === "admin");
   const remove = async () => {
     if (!(await ask("Delete this comment?", { body: "Replies to it are removed too.", confirm: "Delete", danger: true }))) return;
     try {
@@ -75,9 +77,9 @@ function Comment({ c, post, onReply, onDeleted, isReply }) {
         <div className="comment-meta muted tiny">
           <span>{timeAgo(c.created_at)}</span>
           {likes > 0 && <span>{likes} like{likes === 1 ? "" : "s"}</span>}
-          <button className="btn link tiny" onClick={() => onReply(isReply ? { ...c, id: c.parent_id } : c)}>Reply</button>
+          <button className="btn link tiny" onClick={() => signedIn("reply") && onReply(isReply ? { ...c, id: c.parent_id } : c)}>Reply</button>
           {canDelete && <button className="btn link tiny" onClick={remove}>Delete</button>}
-          {c.author.id !== user.id && <button className="btn link tiny" onClick={() => setReporting(true)}>Report</button>}
+          {user && c.author.id !== user.id && <button className="btn link tiny" onClick={() => setReporting(true)}>Report</button>}
         </div>
         {!isReply && c.reply_count > 0 && (
           <button className="btn link tiny muted" onClick={() => setShowReplies(!showReplies)}>
@@ -96,6 +98,7 @@ function Comment({ c, post, onReply, onDeleted, isReply }) {
 }
 
 export function CommentComposer({ post, replyTo, clearReply, onPosted }) {
+  const { user } = useAuth();
   const [body, setBody] = useState("");
   const writing = useWritingLog();
   const [gif, setGif] = useState(null);
@@ -126,6 +129,13 @@ export function CommentComposer({ post, replyTo, clearReply, onPosted }) {
   };
 
   if (post.comments_disabled) return <div className="composer muted small center">Comments are off for this post.</div>;
+  if (!user) {
+    return (
+      <div className="composer guest-composer">
+        <button className="btn wide" onClick={() => needAccount("comment")}>Log in or sign up to comment</button>
+      </div>
+    );
+  }
 
   return (
     <div className="composer">

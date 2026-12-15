@@ -15,6 +15,7 @@ pub mod notifications;
 pub mod polls;
 pub mod posts;
 pub mod prompts;
+pub mod samples;
 pub mod site;
 pub mod stickers;
 pub mod stories;

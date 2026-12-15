@@ -11,6 +11,7 @@ import HomeRail from "../components/HomeRail";
 import Icon from "../components/Icon";
 import { TypeChips } from "./Explore";
 import { PromptCard, usePrompt } from "../components/HumanSignals";
+import { useAuth } from "../lib/auth";
 
 const FRESH_DAYS = 3;
 
@@ -31,6 +32,49 @@ function CaughtUp({ count, onOlder }) {
 }
 
 export default function Home() {
+  const { user } = useAuth();
+  return user ? <MemberHome /> : <GuestHome />;
+}
+
+/** Home for logged-out visitors: the newest posts from public accounts, read-only. */
+function GuestHome() {
+  const [type, setType] = useState("all");
+  const feed = usePaged(async (cursor) => {
+    const r = await api(`/feed?type=${type}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    return { items: r.items, next: r.next_cursor };
+  }, [type]);
+  const sentinel = useOnScreen(() => feed.hasMore && feed.more());
+  return (
+    <div className="home-layout">
+    <div className="page feed-page">
+      <section className="card guest-welcome">
+        <h2>Everything here was made by a person.</h2>
+        <p className="muted">You're looking at the newest posts from public accounts. Join to follow people, like, comment and share your own work.</p>
+        <div className="row gap">
+          <Link className="btn primary" to="/signup">Create an account</Link>
+          <Link className="btn" to="/login">Log in</Link>
+          <Link className="btn link" to="/explore">Explore</Link>
+        </div>
+      </section>
+      <TypeChips value={type} onChange={setType} />
+      {feed.items.map((it) => it.type === "post" && <PostCard key={it.post.id} post={it.post} />)}
+      {feed.loading && <div className="skeleton-card" />}
+      {feed.error && <p className="error center">{feed.error} <button className="btn link" onClick={feed.reload}>Try again</button></p>}
+      {!feed.loading && !feed.error && feed.items.length === 0 && (
+        <div className="card center stack">
+          <h3>Nothing here yet</h3>
+          <p className="muted">There are no public posts of this kind yet.</p>
+        </div>
+      )}
+      {!feed.loading && !feed.hasMore && feed.items.length > 0 && <p className="muted center small">That's everything public for now.</p>}
+      <div ref={sentinel} />
+    </div>
+    <HomeRail />
+    </div>
+  );
+}
+
+function MemberHome() {
   const [creating, setCreating] = useState(null);
   const prompt = usePrompt();
   const [answering, setAnswering] = useState(null);

@@ -1,0 +1,17 @@
+/* Browsing without an account: the join prompt, the welcome card and the guest sidebar. */
+.join-prompt { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 8px 4px 4px; }
+.join-prompt h3 { margin: 4px 0 0; font-size: 20px; }
+.join-prompt p { margin: 0 0 6px; max-width: 34ch; }
+
+.guest-welcome { display: flex; flex-direction: column; gap: 8px; padding: 18px 20px; margin-bottom: 14px; }
+.guest-welcome h2 { margin: 0; font-size: 20px; }
+.guest-welcome p { margin: 0 0 4px; }
+.guest-welcome .row { flex-wrap: wrap; }
+
+.guest-join { display: flex; flex-direction: column; gap: 10px; padding: 14px 12px; margin: 0 4px 8px; border-radius: var(--r); background: var(--fill); }
+.guest-join p { margin: 0; }
+@media (max-width: 1100px) { .guest-join { display: none; } }
+
+.guest .topbar .btn.small { margin-left: 6px; }
+.guest-composer { padding: 10px 0; }
+.rail-card .btn.small { align-self: flex-start; margin-top: 4px; }
