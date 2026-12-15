@@ -363,7 +363,7 @@ async fn reports(
              WHEN 'comment' THEN (SELECT left(body, 200) FROM comments WHERE id = r.target_id) \
              WHEN 'story' THEN (SELECT left(caption, 200) FROM stories WHERE id = r.target_id) \
              WHEN 'user' THEN (SELECT username::text || ' · ' || left(bio, 150) FROM users WHERE id = r.target_id) \
-             WHEN 'message' THEN (SELECT left(body, 200) FROM messages WHERE id = r.target_id) END AS preview, \
+             WHEN 'message' THEN (SELECT CASE WHEN encrypted THEN '[End-to-end encrypted: only text the reporter shared is in the details]' ELSE left(body, 200) END FROM messages WHERE id = r.target_id) END AS preview, \
            CASE r.target_type \
              WHEN 'post' THEN (SELECT COALESCE(m.thumb_url, m.url) FROM post_media pm JOIN media m ON m.id = pm.media_id WHERE pm.post_id = r.target_id ORDER BY pm.position LIMIT 1) \
              WHEN 'story' THEN (SELECT COALESCE(m.thumb_url, m.url) FROM stories st JOIN media m ON m.id = st.media_id WHERE st.id = r.target_id) \

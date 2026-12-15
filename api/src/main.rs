@@ -138,6 +138,8 @@ fn app(state: AppState, config: &Config) -> Router {
         .merge(routes::comments::router())
         .merge(routes::stories::router())
         .merge(routes::messages::router())
+        .merge(routes::e2ee::router())
+        .merge(routes::calls::router())
         .merge(routes::notifications::router())
         .merge(routes::gifs::router())
         .merge(routes::admin::router())

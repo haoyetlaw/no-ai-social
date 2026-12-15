@@ -18,14 +18,19 @@ class Live {
 
   stop() {
     this.stopped = true;
+    this.gen = (this.gen || 0) + 1;
     this.ws?.close();
     this.ws = null;
   }
 
   async connect() {
     if (this.stopped || !getToken()) return;
+    // A stop (or another connect) while we wait for the ticket makes this attempt stale,
+    // so we never end up with two sockets delivering every event twice.
+    const gen = (this.gen = (this.gen || 0) + 1);
     try {
       const { ticket } = await api("/ws/ticket", { method: "POST" });
+      if (gen !== this.gen || this.stopped) return;
       const proto = location.protocol === "https:" ? "wss" : "ws";
       const ws = new WebSocket(`${proto}://${location.host}/api/ws?ticket=${ticket}`);
       this.ws = ws;
@@ -39,9 +44,9 @@ class Live {
         }
         this.handlers.forEach((h) => h(ev));
       };
-      ws.onclose = () => this.schedule();
+      ws.onclose = () => gen === this.gen && this.schedule();
     } catch {
-      this.schedule();
+      if (gen === this.gen) this.schedule();
     }
   }
 
