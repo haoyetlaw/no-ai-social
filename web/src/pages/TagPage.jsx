@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { plural } from "../lib/format";
 import { usePaged, useOnScreen } from "../lib/hooks";
 import { Grid } from "./Explore";
+import { GridSkeleton } from "../components/Skeleton";
 
 export default function TagPage() {
   const { tag } = useParams();
@@ -21,6 +22,7 @@ export default function TagPage() {
         <div><h2>#{tag}</h2>{total !== null && <div className="muted">{plural(total, "post")}</div>}</div>
       </header>
       <Grid posts={feed.items} from={{ type: "tag", tag }} />
+      {feed.loading && <GridSkeleton count={feed.items.length ? 3 : 9} />}
       {!feed.loading && feed.items.length === 0 && <div className="card center muted">No posts with this tag yet.</div>}
       <div ref={sentinel} />
     </div>

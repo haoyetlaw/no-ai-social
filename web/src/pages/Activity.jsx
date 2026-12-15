@@ -5,6 +5,7 @@ import { timeAgo } from "../lib/format";
 import { usePaged, useOnScreen } from "../lib/hooks";
 import Avatar from "../components/Avatar";
 import Icon from "../components/Icon";
+import { RowsSkeleton } from "../components/Skeleton";
 
 const TEXT = {
   like: "liked your post.",
@@ -123,7 +124,7 @@ export default function Activity() {
           </div>
         );
       })}
-      {feed.loading && Array.from({ length: 4 }, (_, i) => <div key={i} className="notif skeleton-row"><span className="skeleton sk-avatar" /><span className="skeleton sk-line" /></div>)}
+      {feed.loading && <RowsSkeleton count={feed.items.length ? 2 : 7} thumb />}
       {!feed.loading && !feed.error && feed.items.length === 0 && (
         <div className="empty">
           <div className="empty-icon"><Icon name="heart" size={40} stroke={1.4} /></div>

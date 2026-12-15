@@ -1,42 +1,40 @@
-// One consistent icon set (Lucide): 24px grid, even strokes, round joins.
+// One consistent icon set (Phosphor): 24px grid, soft even strokes, and a matching filled
+// version of every icon, used for the active tab and for "on" states like a liked heart.
 import {
-  AtSign, BadgeCheck, Bell, Bookmark, Camera, Check, ChevronLeft, ChevronRight, CirclePlay, Compass, Download,
-  Ellipsis, Film, Flag, Grid3x3, Hash, Heart, House, Image, Info, LayoutDashboard, Lock, LogOut, MessageCircle,
-  Mic, Pause, Pin, Play, Plus, Repeat2, Reply, Search, Send, Settings, ShieldCheck, Smile, SquarePen, SquarePlus,
-  Sticker, Trash2, UserRound, UsersRound, Volume2, VolumeX, X, Paperclip, MessagesSquare,
-  Keyboard, ChartBar, Sun, Flame, RotateCcw, Handshake, Quote, BellOff, PinOff, ArrowDown, Sparkles, TrendingUp, PenLine, Hammer, Music, UtensilsCrossed, Mountain, Palette, Shuffle,
-  Mail, TriangleAlert, KeyRound, ShieldAlert, ArrowUpRight, ArrowDownRight, RefreshCw, CircleCheck,
-} from "lucide-react";
+  ArrowBendUpLeft, ArrowCounterClockwise, ArrowDown, ArrowDownRight, ArrowsClockwise, ArrowUpRight, At, Bell, BellSlash,
+  BookmarkSimple, Camera, CaretLeft, CaretRight, ChartBar, ChatCircle, ChatsCircle, Check, CheckCircle, Compass,
+  DotsThree, DownloadSimple, Envelope, FilmSlate, Flag, Flame, ForkKnife, GearSix, GridFour, Hammer, Handshake, Hash,
+  Heart, House, Image, Info, Key, Keyboard, Lock, MagnifyingGlass, Microphone, Mountains, MusicNote, NotePencil,
+  Palette, PaperPlaneTilt, Paperclip, Pause, PenNib, Play, PlayCircle, Plus, PlusSquare, PushPin, PushPinSlash, Quotes,
+  Repeat, SealCheck, ShieldCheck, ShieldWarning, Shuffle, SignOut, Smiley, Sparkle, SpeakerHigh, SpeakerSlash,
+  SquaresFour, Sticker, Sun, Trash, TrendUp, UserSquare, Users, Warning, X,
+} from "@phosphor-icons/react";
 
+// name -> [component, always filled?]
 const MAP = {
-  home: [House], homeFill: [House, true], search: [Search], explore: [Compass], reels: [Film],
-  messages: [MessagesSquare], create: [SquarePlus], settings: [Settings], admin: [LayoutDashboard],
-  heart: [Heart], heartFill: [Heart, true], comment: [MessageCircle], repost: [Repeat2], send: [Send],
-  bookmark: [Bookmark], bookmarkFill: [Bookmark, true], more: [Ellipsis], close: [X], back: [ChevronLeft],
-  seal: [BadgeCheck, "seal"], pin: [Pin], pinFill: [Pin, true], reply: [Reply], forward: [ChevronRight],
-  play: [Play, true], pause: [Pause, true], camera: [Camera], smile: [Smile], compose: [SquarePen], info: [Info],
-  lock: [Lock], volume: [Volume2], mute: [VolumeX], grid: [Grid3x3], tag: [UserRound], check: [Check], mic: [Mic],
-  image: [Image], plus: [Plus], logout: [LogOut], hash: [Hash], shield: [ShieldCheck], flag: [Flag], trash: [Trash2],
-  download: [Download], sticker: [Sticker], users: [UsersRound], at: [AtSign], bell: [Bell], clip: [Paperclip],
-  video: [CirclePlay], keyboard: [Keyboard], poll: [ChartBar], sun: [Sun], flame: [Flame], replay: [RotateCcw], handshake: [Handshake], quote: [Quote], bellOff: [BellOff], pinOff: [PinOff], down: [ArrowDown], sparkles: [Sparkles], trending: [TrendingUp], pen: [PenLine], hammer: [Hammer], music: [Music], food: [UtensilsCrossed], mountain: [Mountain], palette: [Palette], shuffle: [Shuffle],
-  mail: [Mail], alert: [TriangleAlert], key: [KeyRound], shieldAlert: [ShieldAlert], up: [ArrowUpRight], downRight: [ArrowDownRight], refresh: [RefreshCw], ok: [CircleCheck],
+  home: [House], homeFill: [House, true], search: [MagnifyingGlass], explore: [Compass], reels: [FilmSlate],
+  messages: [ChatsCircle], create: [PlusSquare], settings: [GearSix], admin: [SquaresFour],
+  heart: [Heart], heartFill: [Heart, true], comment: [ChatCircle], repost: [Repeat], send: [PaperPlaneTilt],
+  bookmark: [BookmarkSimple], bookmarkFill: [BookmarkSimple, true], more: [DotsThree], close: [X], back: [CaretLeft],
+  seal: [SealCheck, true], pin: [PushPin], pinFill: [PushPin, true], reply: [ArrowBendUpLeft], forward: [CaretRight],
+  play: [Play, true], pause: [Pause, true], camera: [Camera], smile: [Smiley], compose: [NotePencil], info: [Info],
+  lock: [Lock], volume: [SpeakerHigh], mute: [SpeakerSlash], grid: [GridFour], tag: [UserSquare], check: [Check], mic: [Microphone],
+  image: [Image], plus: [Plus], logout: [SignOut], hash: [Hash], shield: [ShieldCheck], flag: [Flag], trash: [Trash],
+  download: [DownloadSimple], sticker: [Sticker], users: [Users], at: [At], bell: [Bell], clip: [Paperclip],
+  video: [PlayCircle], keyboard: [Keyboard], poll: [ChartBar], sun: [Sun], flame: [Flame], replay: [ArrowCounterClockwise],
+  handshake: [Handshake], quote: [Quotes], bellOff: [BellSlash], pinOff: [PushPinSlash], down: [ArrowDown], sparkles: [Sparkle],
+  trending: [TrendUp], pen: [PenNib], hammer: [Hammer], music: [MusicNote], food: [ForkKnife], mountain: [Mountains],
+  palette: [Palette], shuffle: [Shuffle], mail: [Envelope], alert: [Warning], key: [Key], shieldAlert: [ShieldWarning],
+  up: [ArrowUpRight], downRight: [ArrowDownRight], refresh: [ArrowsClockwise], ok: [CheckCircle],
 };
 
-export default function Icon({ name, size = 24, stroke = 1.75, className = "", label }) {
+/**
+ * `stroke` is kept from the old icon set: 2.2 and up draws the bold weight.
+ * `filled` draws the solid version, e.g. for the tab you're on.
+ */
+export default function Icon({ name, size = 24, stroke = 1.75, filled = false, className = "", label }) {
   const [C, fill] = MAP[name] || [Info];
   const a11y = label ? { role: "img", "aria-label": label } : { "aria-hidden": true };
-  if (fill === "seal") {
-    // Solid badge with a paper-coloured tick, for "Vouched human".
-    return <C className={`icon ${className}`} size={size} strokeWidth={stroke} fill="currentColor" color="currentColor" {...a11y} />;
-  }
-  return (
-    <C
-      className={`icon ${className}`}
-      size={size}
-      strokeWidth={stroke === 0 ? 1.75 : stroke}
-      fill={fill ? "currentColor" : "none"}
-      absoluteStrokeWidth={false}
-      {...a11y}
-    />
-  );
+  const weight = fill || filled ? "fill" : stroke >= 2.2 ? "bold" : "regular";
+  return <C className={`icon ${className}`} size={size} weight={weight} {...a11y} />;
 }

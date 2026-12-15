@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
@@ -9,6 +9,7 @@ import { duration } from "../lib/format";
 import Avatar from "./Avatar";
 import Camera from "./Camera";
 import Icon from "./Icon";
+import { ask } from "./Dialogs";
 import { CooldownPicker, CreditsEditor } from "./Credits";
 import { AltEditor, PollEditor, pollReady, QuoteEmbed, TypingMeter, useWritingLog } from "./HumanSignals";
 
@@ -101,15 +102,30 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const input = useRef(null);
   const stepInput = useRef(null);
 
+  // Closing by accident (a stray click outside, or Esc) shouldn't throw away a half-made post.
+  const unsaved = useRef(false);
+  unsaved.current = !busy && (files.length > 0 || caption.trim() !== "" || title.trim() !== "" || steps.length > 0 || !!poll);
+  const asking = useRef(false);
+  const requestClose = useCallback(async () => {
+    if (asking.current) return;
+    if (unsaved.current) {
+      asking.current = true;
+      const discard = await ask("Discard this post?", { body: "What you've added so far will be lost. You can save it as a draft instead.", confirm: "Discard", cancel: "Keep editing", danger: true });
+      asking.current = false;
+      if (!discard) return;
+    }
+    onClose();
+  }, [onClose]);
+
   useEffect(() => {
-    const onKey = (e) => e.key === "Escape" && !camera && onClose();
+    const onKey = (e) => e.key === "Escape" && !camera && !asking.current && requestClose();
     window.addEventListener("keydown", onKey);
     document.body.classList.add("no-scroll");
     return () => {
       window.removeEventListener("keydown", onKey);
       document.body.classList.remove("no-scroll");
     };
-  }, [onClose, camera]);
+  }, [requestClose, camera]);
 
   const switchMode = (k) => {
     if (k === type) return;
@@ -503,10 +519,10 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   }
 
   return createPortal(
-    <div className="cr-backdrop" onMouseDown={onClose}>
+    <div className="cr-backdrop" onMouseDown={requestClose}>
       <div className="creator" role="dialog" aria-label="Create" onMouseDown={(e) => e.stopPropagation()}>
         <header className="cr-head">
-          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
+          <button className="icon-btn" onClick={requestClose} aria-label="Close"><Icon name="close" size={20} /></button>
           <b className="cr-title">{quote ? "Quote" : prompt ? "Answer today's prompt" : type === "video" && files.length ? "Upload video" : `New ${mode.label.toLowerCase()}`}</b>
           <span className="grow" />
           {error && (type === "text" || files.length > 0) && <span className="error small cr-err">{error}</span>}

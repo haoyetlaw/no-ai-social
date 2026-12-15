@@ -15,6 +15,7 @@ import { cooldownLabel } from "./Credits";
 import { ask } from "./Dialogs";
 import { useWritingLog } from "./HumanSignals";
 import { needAccount, signedIn } from "../lib/join";
+import { RowsSkeleton } from "./Skeleton";
 
 function Attachment({ c }) {
   if (c.attachment_type === "gif" || c.attachment_type === "image") return <img className="comment-img" src={c.attachment_url} alt="" loading="lazy" />;
@@ -176,7 +177,7 @@ export default function Comments({ post, onCountChange }) {
         {list.items.map((c) => (
           <Comment key={c.id} c={c} post={post} onReply={setReplyTo} onDeleted={(x) => { list.setItems(list.items.filter((y) => y.id !== x.id)); onCountChange?.(-1 - x.reply_count); }} />
         ))}
-        {list.loading && <p className="muted small">Loading…</p>}
+        {list.loading && <RowsSkeleton count={list.items.length ? 1 : 3} avatar={32} />}
         {!list.loading && list.items.length === 0 && <p className="muted small center">No comments yet. Start the conversation.</p>}
         {list.hasMore && !list.loading && <button className="btn link small" onClick={list.more}>Load more comments</button>}
         {list.error && <p className="error small">{list.error}</p>}

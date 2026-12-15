@@ -98,7 +98,6 @@ input[type=checkbox], input[type=radio], input[type=range] { accent-color: var(-
 img { filter: none; }
 
 /* the Vouched badge: solid ink with a paper tick */
-.icon.lucide-badge-check path:last-child { fill: none; stroke: var(--paper); stroke-width: 2.4; }
 .icon { flex: none; }
 
 /* in-app dialogs */
