@@ -3,49 +3,100 @@ import { api } from "../lib/api";
 import { useDebounced } from "../lib/hooks";
 import { useAuth } from "../lib/auth";
 import Avatar from "./Avatar";
+import Icon from "./Icon";
 import Modal from "./Modal";
 
-export default function ShareModal({ post, onClose, onShared }) {
+/** What the post looks like in the share sheet: a small picture (if any) and its first words. */
+function Preview({ post }) {
+  const m = post.media?.[0];
+  const words = post.title || post.caption || "";
+  return (
+    <div className="share-preview">
+      {m && <img src={m.thumb_url || m.url} alt="" />}
+      <div className="grow">
+        <div className="strong small">@{post.author.username}</div>
+        {words && <div className="muted small share-preview-text">{words}</div>}
+      </div>
+    </div>
+  );
+}
+
+const OUT = [
+  { key: "whatsapp", label: "WhatsApp", url: (l, t) => `https://wa.me/?text=${encodeURIComponent(`${t} ${l}`.trim())}` },
+  { key: "telegram", label: "Telegram", url: (l, t) => `https://t.me/share/url?url=${encodeURIComponent(l)}&text=${encodeURIComponent(t)}` },
+  { key: "x", label: "X", url: (l, t) => `https://x.com/intent/post?url=${encodeURIComponent(l)}&text=${encodeURIComponent(t)}` },
+  { key: "email", label: "Email", url: (l, t) => `mailto:?subject=${encodeURIComponent(t || "A post on Human")}&body=${encodeURIComponent(l)}` },
+];
+
+/**
+ * The share sheet: send to people you chat with, or take the link elsewhere.
+ * onQuote: when set, offers "Quote" (write your own post around this one).
+ */
+export default function ShareModal({ post, onClose, onShared, onQuote }) {
   const { user: me } = useAuth();
   const [q, setQ] = useState("");
   const [people, setPeople] = useState([]);
-  const [chats, setChats] = useState([]);
+  const [chats, setChats] = useState(null);
   const [picked, setPicked] = useState([]);
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
   const term = useDebounced(q);
 
   useEffect(() => {
-    api("/conversations").then((c) => setChats(c.slice(0, 12))).catch(() => {});
+    api("/conversations").then((c) => setChats(c.slice(0, 16))).catch(() => setChats([]));
   }, []);
   useEffect(() => {
     if (!term.trim()) return setPeople([]);
     api(`/search/users?q=${encodeURIComponent(term)}`).then(setPeople).catch(() => {});
   }, [term]);
 
-  const toggle = (key) => setPicked((p) => (p.includes(key) ? p.filter((x) => x !== key) : [...p, key]));
+  const toggle = (row) => setPicked((p) => (p.some((x) => x.key === row.key) ? p.filter((x) => x.key !== row.key) : [...p, row]));
+  const isPicked = (key) => picked.some((x) => x.key === key);
   const link = `${location.origin}/p/${post.id}`;
+  const blurb = (post.title || post.caption || "").split("\n")[0].slice(0, 100);
+
+  const counted = async () => {
+    const r = await api(`/posts/${post.id}/share`, { method: "POST", body: { method: "link" } }).catch(() => null);
+    r && onShared?.(r.share_count);
+  };
+  const flash = (text) => {
+    setMsg(text);
+    setTimeout(() => setMsg((m) => (m === text ? "" : m)), 2500);
+  };
 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(link);
-      setMsg("Link copied");
+      flash("Link copied");
     } catch {
       setMsg(link);
     }
-    const r = await api(`/posts/${post.id}/share`, { method: "POST", body: { method: "link" } }).catch(() => null);
-    r && onShared?.(r.share_count);
+    counted();
+  };
+  const native = async () => {
+    try {
+      await navigator.share({ title: blurb || "A post on Human", url: link });
+      counted();
+    } catch {
+      // They closed the system sheet; nothing to do.
+    }
+  };
+  const out = (o) => {
+    window.open(o.url(link, blurb), "_blank", "noopener");
+    counted();
   };
 
   const send = async () => {
     setBusy(true);
     try {
-      const usernames = picked.filter((k) => k.startsWith("@")).map((k) => k.slice(1));
-      const conversation_ids = picked.filter((k) => !k.startsWith("@"));
+      const usernames = picked.filter((x) => x.key.startsWith("@")).map((x) => x.key.slice(1));
+      const conversation_ids = picked.filter((x) => !x.key.startsWith("@")).map((x) => x.key);
       const r = await api(`/posts/${post.id}/share`, { method: "POST", body: { method: "dm", usernames, conversation_ids, note } });
       onShared?.(r.share_count);
-      onClose();
+      setSent(true);
+      setTimeout(onClose, 900);
     } catch (e) {
       setMsg(e.message);
     } finally {
@@ -55,39 +106,66 @@ export default function ShareModal({ post, onClose, onShared }) {
 
   const others = (c) => c.members.filter((m) => m.id !== me.id);
   const rows = term
-    ? people.filter((u) => u.id !== me.id).map((u) => ({ key: `@${u.username}`, label: u.username, sub: u.display_name, user: u }))
-    : chats.map((c) => ({
+    ? people.filter((u) => u.id !== me.id).map((u) => ({ key: `@${u.username}`, label: u.display_name || u.username, sub: `@${u.username}`, user: u }))
+    : (chats || []).map((c) => ({
         key: c.id,
-        label: c.title || others(c).map((m) => m.username).join(", "),
-        sub: c.is_group ? `${c.members.length} people` : others(c)[0]?.display_name,
+        label: c.title || others(c).map((m) => m.display_name || m.username).join(", "),
+        sub: c.is_group ? `${c.members.length} people` : `@${others(c)[0]?.username || ""}`,
         user: c.is_group ? { display_name: c.title || "Group" } : others(c)[0],
       }));
+  // Keep people you've already ticked visible while you search for more.
+  const grid = [...picked.filter((x) => !rows.some((r) => r.key === x.key)), ...rows];
+  const canNative = typeof navigator !== "undefined" && !!navigator.share;
 
   return (
     <Modal
       title="Share"
       onClose={onClose}
       footer={
-        <div className="stack">
-          {picked.length > 0 && <input placeholder="Write a message…" value={note} onChange={(e) => setNote(e.target.value)} />}
-          <div className="row gap">
-            <button className="btn" onClick={copy}>🔗 Copy link</button>
-            <button className="btn primary grow" disabled={!picked.length || busy} onClick={send}>Send{picked.length > 1 ? ` to ${picked.length}` : ""}</button>
+        picked.length > 0 ? (
+          <div className="stack">
+            <input placeholder="Add a message…" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} autoFocus />
+            <button className="btn primary share-send" disabled={busy || sent} onClick={send}>
+              {sent ? <><Icon name="check" size={18} /> Sent</> : `Send${picked.length > 1 ? ` separately to ${picked.length}` : ""}`}
+            </button>
+            {msg && <p className="error small">{msg}</p>}
           </div>
-          {msg && <p className="muted small">{msg}</p>}
-        </div>
+        ) : (
+          <div className="stack">
+            <div className="share-out" role="group" aria-label="Share elsewhere">
+              <button className="share-out-btn" onClick={copy}><span className="share-out-icon"><Icon name="clip" size={20} /></span>Copy link</button>
+              {canNative && <button className="share-out-btn" onClick={native}><span className="share-out-icon"><Icon name="up" size={20} /></span>More apps</button>}
+              {onQuote && <button className="share-out-btn" onClick={() => { onClose(); onQuote(); }}><span className="share-out-icon"><Icon name="quote" size={20} /></span>Quote</button>}
+              {OUT.map((o) => (
+                <button key={o.key} className="share-out-btn" onClick={() => out(o)}>
+                  <span className={`share-out-icon brand-${o.key}`}>{o.key === "email" ? <Icon name="mail" size={20} /> : o.label[0]}</span>
+                  {o.label}
+                </button>
+              ))}
+            </div>
+            {msg && <p className="muted small center">{msg}</p>}
+          </div>
+        )
       }
     >
-      <input placeholder="Search people" value={q} onChange={(e) => setQ(e.target.value)} />
-      <div className="share-list">
-        {rows.map((x) => (
-          <label key={x.key} className="share-row">
-            <Avatar user={x.user} size={40} />
-            <div className="grow"><div className="strong">{x.label}</div><div className="muted small">{x.sub}</div></div>
-            <input type="checkbox" checked={picked.includes(x.key)} onChange={() => toggle(x.key)} />
-          </label>
+      <Preview post={post} />
+      <div className="share-search">
+        <Icon name="search" size={17} />
+        <input placeholder="Search people" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search people" />
+      </div>
+      <div className="share-grid">
+        {grid.map((x) => (
+          <button key={x.key} className={isPicked(x.key) ? "share-person on" : "share-person"} onClick={() => toggle(x)} aria-pressed={isPicked(x.key)}>
+            <span className="share-person-pic">
+              <Avatar user={x.user} size={56} />
+              {isPicked(x.key) && <span className="share-tick"><Icon name="check" size={14} stroke={3} /></span>}
+            </span>
+            <span className="share-person-name">{x.label}</span>
+          </button>
         ))}
-        {!term && chats.length === 0 && <p className="muted small">Search for someone to send this to.</p>}
+        {chats === null && !term && <p className="muted small">Loading…</p>}
+        {chats !== null && !term && grid.length === 0 && <p className="muted small share-empty">No chats yet. Search for someone to send this to.</p>}
+        {term && term === q && rows.length === 0 && <p className="muted small share-empty">Nobody found for "{term}".</p>}
       </div>
     </Modal>
   );
