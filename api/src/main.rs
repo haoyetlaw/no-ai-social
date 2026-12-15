@@ -147,6 +147,7 @@ fn app(state: AppState, config: &Config) -> Router {
         .merge(routes::site::router())
         .merge(routes::stickers::router())
         .merge(routes::human::router())
+        .merge(routes::badges::router())
         .merge(routes::credits::router())
         .merge(routes::prompts::router())
         .merge(routes::polls::router())

@@ -188,6 +188,27 @@ Posts now carry `draft`, `pinned` and `hidden_from_home`.
 
 User summaries now carry `vouched`. Profiles also carry `vouch_count`, `vouched_by_me` and `can_vouch`. A `vouch` notification tells people when someone vouches for them.
 
+## Badges
+
+Badges show beside names. User summaries and profiles carry `badges`, a list in display order:
+`creator` (Verified creator: creators, celebrities and public figures), `brand` (Verified brand: companies and
+organizations), `vouched` (Vouched human), `human` (clicked "Verify I'm human"; hidden once vouched) and `beta`.
+An account holds at most one of `creator` and `brand`.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/badges/me` | `{badges, human, verified_kind, request}`: your badges and your latest creator or brand request. |
+| POST | `/badges/human` | One click to the Human badge. |
+| POST | `/badges/requests` | `{kind: "creator" \| "brand", legal_name, category?, links: [1-5], note?}`. One open request at a time; reviewed by hand. |
+| DELETE | `/badges/requests/mine` | Withdraw your open request. |
+| GET | `/admin/badges` | Counts per badge, requests waiting, and `beta_on`. |
+| GET | `/admin/badges/requests?status=pending\|approved\|rejected\|all` | The review queue, oldest first, with the applicant and their followers, posts and email. |
+| POST | `/admin/badges/requests/{id}/review` | `{approve, note?}`. The note is shown to the applicant when declined. |
+| GET | `/admin/badges/holders?badge=&q=` | Who has a badge. |
+| POST / DELETE | `/admin/users/{id}/badges/{creator\|brand\|human\|beta}` | Give or take away a badge directly. |
+| POST | `/admin/badges/beta` | `{enabled}`. While on, new accounts get the Beta badge and Beta badges show; off hides them all and stops new ones. |
+| POST | `/admin/badges/beta/everyone` | Give the Beta badge to every account that doesn't have it. |
+
 ## Community AI flags
 
 | Method | Path | Notes |

@@ -48,13 +48,14 @@ async fn pulse(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Value
         let (now, prev): (i64, i64) = sqlx::query_as(&week(table, extra)).fetch_one(&s.db).await?;
         out.insert(name.into(), json!({ "this_week": now, "last_week": prev }));
     }
-    let attention: (i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+    let attention: (i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM reports WHERE status = 'open'), \
                 (SELECT count(*) FROM posts WHERE ai_status = 'disputed' AND status = 'active'), \
                 (SELECT count(*) FROM media WHERE status = 'failed' AND created_at > now() - interval '1 day'), \
                 (SELECT count(*) FROM media WHERE status = 'processing' AND created_at < now() - interval '1 hour'), \
                 (SELECT count(*) FROM email_outbox WHERE status = 'failed' AND created_at > now() - interval '7 days'), \
                 (SELECT count(*) FROM users WHERE email IS NOT NULL AND email_verified_at IS NULL AND created_at > now() - interval '7 days'), \
+                (SELECT count(*) FROM badge_requests WHERE status = 'pending'), \
                 (SELECT count(*) FROM support_tickets WHERE status = 'open'), \
                 (SELECT count(*) FROM support_tickets WHERE status = 'open' AND priority IN ('high', 'urgent'))",
     )
@@ -69,8 +70,9 @@ async fn pulse(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Value
             "stuck_uploads": attention.3,
             "failed_emails_7d": attention.4,
             "unverified_new_7d": attention.5,
-            "open_tickets": attention.6,
-            "urgent_tickets": attention.7,
+            "badge_requests": attention.6,
+            "open_tickets": attention.7,
+            "urgent_tickets": attention.8,
             "config_warnings": s.config.warnings().len(),
         }),
     );

@@ -3,6 +3,7 @@ pub mod admin;
 pub mod admin_security;
 pub mod admin_tools;
 pub mod auth;
+pub mod badges;
 pub mod comments;
 pub mod credits;
 pub mod gifs;

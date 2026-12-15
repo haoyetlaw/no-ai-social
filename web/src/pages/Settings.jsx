@@ -9,10 +9,12 @@ import AvatarEditor from "../components/AvatarEditor";
 import UserRow from "../components/UserRow";
 import { getLimit, minutesToday, setLimit } from "../components/CalmTime";
 import { ask } from "../components/Dialogs";
+import { BadgeSettings } from "../components/Badges";
 
 const SECTIONS = [
   ["profile", "Edit profile"],
   ["account", "Sign-in details"],
+  ["badges", "Badges"],
   ["privacy", "Privacy"],
   ["notifications", "Notifications"],
   ["time", "Your time"],
@@ -46,6 +48,7 @@ export default function Settings() {
         <section className="settings-panel" key={section}>
           {section === "profile" && <ProfileSection />}
           {section === "account" && <AccountSection />}
+          {section === "badges" && <BadgeSettings />}
           {section === "privacy" && <PrivacySection />}
           {section === "notifications" && <NotificationSection />}
           {section === "time" && <TimeSettings />}
