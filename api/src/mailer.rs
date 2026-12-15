@@ -61,7 +61,12 @@ pub fn token_hash(token: &str) -> String {
 
 /// Makes a one-time token for this person and address. Any earlier token for the same
 /// purpose stops working, so only the newest email's link counts.
-pub async fn issue_token(s: &AppState, purpose: Purpose, user: Uuid, email: &str) -> AppResult<String> {
+pub async fn issue_token(
+    s: &AppState,
+    purpose: Purpose,
+    user: Uuid,
+    email: &str,
+) -> AppResult<String> {
     let token = new_token();
     let hash = token_hash(&token);
     let mut r = s.redis.clone();
@@ -74,7 +79,8 @@ pub async fn issue_token(s: &AppState, purpose: Purpose, user: Uuid, email: &str
     let mut pipe = redis::pipe();
     pipe.atomic();
     if let Some(old) = old {
-        pipe.del(format!("emailtok:{}:{old}", purpose.key())).ignore();
+        pipe.del(format!("emailtok:{}:{old}", purpose.key()))
+            .ignore();
     }
     pipe.set_ex(
         format!("emailtok:{}:{hash}", purpose.key()),
@@ -89,7 +95,11 @@ pub async fn issue_token(s: &AppState, purpose: Purpose, user: Uuid, email: &str
 }
 
 /// Uses up a token. Returns who it was for and the address it was sent to.
-pub async fn take_token(s: &AppState, purpose: Purpose, token: &str) -> AppResult<Option<(Uuid, String)>> {
+pub async fn take_token(
+    s: &AppState,
+    purpose: Purpose,
+    token: &str,
+) -> AppResult<Option<(Uuid, String)>> {
     if token.trim().len() != 64 {
         return Ok(None);
     }
@@ -183,7 +193,11 @@ pub async fn send(
     link: &str,
 ) -> AppResult<Option<String>> {
     let id = Uuid::now_v7();
-    let name = if name.trim().is_empty() { "there" } else { name.trim() };
+    let name = if name.trim().is_empty() {
+        "there"
+    } else {
+        name.trim()
+    };
     sqlx::query(
         "INSERT INTO email_outbox (id, user_id, to_email, kind, subject, body) VALUES ($1, $2, $3, $4, $5, $6)",
     )
@@ -235,8 +249,16 @@ async fn mark(s: &AppState, id: Uuid, status: &str, error: &str) {
     .await;
 }
 
-pub fn build_message(from: &str, to: &str, t: &Template, name: &str, link: &str) -> Result<Message, String> {
-    let from: Mailbox = from.parse().map_err(|e| format!("MAIL_FROM is not a valid address: {e}"))?;
+pub fn build_message(
+    from: &str,
+    to: &str,
+    t: &Template,
+    name: &str,
+    link: &str,
+) -> Result<Message, String> {
+    let from: Mailbox = from
+        .parse()
+        .map_err(|e| format!("MAIL_FROM is not a valid address: {e}"))?;
     let to: Mailbox = to.parse().map_err(|e| format!("bad recipient: {e}"))?;
     Message::builder()
         .from(from)
@@ -262,7 +284,9 @@ fn transport(smtp: &Smtp) -> Result<AsyncSmtpTransport<Tokio1Executor>, String> 
     let builder = match smtp.security.as_str() {
         "tls" => AsyncSmtpTransport::<Tokio1Executor>::relay(&smtp.host),
         "starttls" => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&smtp.host),
-        _ => Ok(AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&smtp.host)),
+        _ => Ok(AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(
+            &smtp.host,
+        )),
     }
     .map_err(|e| e.to_string())?
     .port(smtp.port)
@@ -270,13 +294,20 @@ fn transport(smtp: &Smtp) -> Result<AsyncSmtpTransport<Tokio1Executor>, String> 
     let builder = if smtp.username.is_empty() {
         builder
     } else {
-        builder.credentials(Credentials::new(smtp.username.clone(), smtp.password.clone()))
+        builder.credentials(Credentials::new(
+            smtp.username.clone(),
+            smtp.password.clone(),
+        ))
     };
     Ok(builder.build())
 }
 
 async fn deliver(smtp: &Smtp, msg: Message) -> Result<(), String> {
-    transport(smtp)?.send(msg).await.map(|_| ()).map_err(|e| e.to_string())
+    transport(smtp)?
+        .send(msg)
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// Checks the SMTP settings by connecting and logging in, without sending anything.
@@ -305,7 +336,11 @@ mod tests {
 
     #[test]
     fn html_email_escapes_names() {
-        let html = render_html(&VERIFY, "<script>x</script>", "https://h.example/verify-email?token=a&b");
+        let html = render_html(
+            &VERIFY,
+            "<script>x</script>",
+            "https://h.example/verify-email?token=a&b",
+        );
         assert!(!html.contains("<script>"));
         assert!(html.contains("&lt;script&gt;"));
         assert!(html.contains("token=a&amp;b"));
@@ -320,7 +355,14 @@ mod tests {
 
     #[test]
     fn message_builds_with_both_parts() {
-        let m = build_message("Human <no-reply@h.example>", "ana@example.com", &VERIFY, "Ana", "https://h.example/x").unwrap();
+        let m = build_message(
+            "Human <no-reply@h.example>",
+            "ana@example.com",
+            &VERIFY,
+            "Ana",
+            "https://h.example/x",
+        )
+        .unwrap();
         let raw = String::from_utf8(m.formatted()).unwrap();
         assert!(raw.contains("Subject: Confirm your email for Human"));
         assert!(raw.contains("text/plain"));
