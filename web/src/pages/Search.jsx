@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useDebounced, usePaged, useOnScreen } from "../lib/hooks";
-import { MixedGrid } from "./Explore";
+import { FORMATS, FormatHead, MixedGrid, PhotoTile, Shelf, ShortCard, VideoRow, WordsCard } from "./Explore";
 import { plural } from "../lib/format";
 import Icon from "../components/Icon";
 import PersonRow from "../components/PersonRow";
@@ -23,14 +23,86 @@ export function SearchField({ value, onChange, autoFocus, placeholder = "Search 
 }
 
 const TABS = [
-  ["top", "Top"],
-  ["people", "Accounts"],
-  ["videos", "Videos"],
-  ["shorts", "Shorts"],
-  ["photos", "Photos"],
-  ["words", "Words"],
-  ["tags", "Tags"],
+  ["top", "Top", "sparkles"],
+  ["people", "Accounts", "users"],
+  ["videos", "Videos", "video"],
+  ["shorts", "Shorts", "reels"],
+  ["photos", "Photos", "camera"],
+  ["words", "Words", "pen"],
+  ["tags", "Tags", "hash"],
 ];
+
+/**
+ * "Top" results, grouped by format so a video never looks like a note:
+ * video rows, a shelf of shorts, a wall of photos, then words on paper.
+ */
+function TopResults({ term, people, tags, onTab }) {
+  const [found, setFound] = useState(null);
+  useEffect(() => {
+    let live = true;
+    const q = encodeURIComponent(term);
+    const kinds = ["videos", "shorts", "photos", "words"];
+    Promise.all(kinds.map((t) => api(`/search/posts?q=${q}&type=${t}`).then((r) => r.items).catch(() => [])))
+      .then((lists) => live && setFound(Object.fromEntries(kinds.map((k, i) => [k, lists[i]]))));
+    return () => (live = false);
+  }, [term]);
+  const from = (kind) => ({ type: "search", q: term, kind });
+  const more = (k, shown) => (found[k].length > shown ? () => onTab(k) : null);
+  const none = found && Object.values(found).every((l) => !l.length);
+  return (
+    <div className="top-results">
+      {people?.length > 0 && (
+        <section className="ex-section">
+          <div className="ex-head">
+            <h2><Icon name="users" size={18} /> Accounts</h2>
+            {people.length > 3 && <button type="button" className="see-all-btn" onClick={() => onTab("people")}>All accounts <Icon name="forward" size={16} /></button>}
+          </div>
+          <div className="card list-card top-people">{people.slice(0, 3).map((u) => <PersonRow key={u.id} user={u} />)}</div>
+        </section>
+      )}
+      {tags?.length > 0 && !term.startsWith("#") && (
+        <div className="tag-cloud top-tags">
+          {tags.slice(0, 6).map((t) => (
+            <Link key={t.tag} to={`/tags/${encodeURIComponent(t.tag)}`} className="tag-pill plain">#{t.tag} <span className="muted tiny">{t.post_count}</span></Link>
+          ))}
+        </div>
+      )}
+      {found === null && <div className="room-skeleton skeleton" />}
+      {found?.videos.length > 0 && (
+        <section className="ex-section fmt-room room-videos">
+          <FormatHead fmt="videos" title={`Videos about “${term}”`} onAll={more("videos", 4)} />
+          <div className="video-rows">{found.videos.slice(0, 4).map((p) => <VideoRow key={p.id} p={p} from={from("videos")} />)}</div>
+        </section>
+      )}
+      {found?.shorts.length > 0 && (
+        <section className="ex-section fmt-room room-shorts">
+          <FormatHead fmt="shorts" title="Shorts" onAll={more("shorts", 10)} />
+          <Shelf className="shorts-shelf">{found.shorts.slice(0, 10).map((p) => <ShortCard key={p.id} p={p} from={from("shorts")} />)}</Shelf>
+        </section>
+      )}
+      {found?.photos.length > 0 && (
+        <section className="ex-section fmt-room room-photos">
+          <FormatHead fmt="photos" title="Photos" onAll={more("photos", 10)} />
+          <div className="photo-wall">{found.photos.slice(0, 10).map((p) => <PhotoTile key={p.id} p={p} from={from("photos")} />)}</div>
+        </section>
+      )}
+      {found?.words.length > 0 && (
+        <section className="ex-section fmt-room room-words">
+          <FormatHead fmt="words" title="Words" onAll={more("words", 3)} />
+          <div className="reading-grid">{found.words.slice(0, 3).map((p) => <WordsCard key={p.id} p={p} from={from("words")} />)}</div>
+        </section>
+      )}
+      {none && !people?.length && (
+        <div className="empty">
+          <div className="empty-icon"><Icon name="search" size={40} stroke={1.4} /></div>
+          <p className="strong">Nothing matches “{term}”</p>
+          <p className="muted">Try fewer words, a name, or a #tag.</p>
+        </div>
+      )}
+      {none && people?.length > 0 && <p className="muted center">No posts match “{term}”.</p>}
+    </div>
+  );
+}
 
 function PostResults({ term, type, limit }) {
   const feed = usePaged(async (offset) => {
@@ -42,7 +114,7 @@ function PostResults({ term, type, limit }) {
   return (
     <>
       <MixedGrid posts={items} type={type} from={{ type: "search", q: term, kind: type }} />
-      {feed.loading && <p className="muted center">Searching…</p>}
+      {feed.loading && <div className="room-skeleton skeleton" />}
       {!feed.loading && feed.items.length === 0 && <p className="muted center">No posts match “{term}”.</p>}
       <div ref={sentinel} />
     </>
@@ -69,22 +141,13 @@ export function SearchResults({ term }) {
   return (
     <div className="search-results">
       <div className="type-chips search-tabs" role="tablist">
-        {TABS.map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "chip on" : "chip"} onClick={() => setTab(k)}>{label}</button>
+        {TABS.map(([k, label, icon]) => (
+          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "chip on" : "chip"} onClick={() => setTab(k)}>
+            <Icon name={icon} size={15} stroke={2} /> {label}
+          </button>
         ))}
       </div>
-      {tab === "top" && (
-        <>
-          {people?.length > 0 && (
-            <div className="card list-card top-people">
-              <div className="section-label">Accounts</div>
-              {people.slice(0, 3).map((u) => <PersonRow key={u.id} user={u} />)}
-              {people.length > 3 && <button className="btn link small" onClick={() => setTab("people")}>See all accounts</button>}
-            </div>
-          )}
-          <PostResults term={term.replace(/^#/, "")} type="all" />
-        </>
-      )}
+      {tab === "top" && <TopResults term={term.replace(/^#/, "")} people={people} tags={tags} onTab={setTab} />}
       {tab === "people" && <div className="card list-card">{peopleList(people)}</div>}
       {["videos", "shorts", "photos", "words"].includes(tab) && <PostResults key={tab} term={term.replace(/^#/, "")} type={tab} />}
       {tab === "tags" && (
@@ -143,6 +206,18 @@ function SearchStart({ onPick }) {
           </div>
         </section>
       )}
+      <section>
+        <div className="ex-head"><h2>Browse by format</h2></div>
+        <div className="format-doors">
+          {Object.entries(FORMATS).map(([k, f]) => (
+            <Link key={k} to={`/explore?type=${k}`} className={`format-door door-${k} plain`}>
+              <span className="door-art" aria-hidden="true"><span /><span /><span /></span>
+              <span className="door-label"><Icon name={f.icon} size={16} stroke={2.2} /> {f.label}</span>
+              <span className="door-note">{f.note}</span>
+            </Link>
+          ))}
+        </div>
+      </section>
       {tags?.length > 0 && (
         <section>
           <div className="ex-head"><h2><Icon name="trending" size={18} /> Talked about this week</h2></div>
@@ -156,10 +231,7 @@ function SearchStart({ onPick }) {
         </section>
       )}
       {!recent.length && tags?.length === 0 && (
-        <div className="empty">
-          <div className="empty-icon"><Icon name="search" size={40} stroke={1.4} /></div>
-          <p className="muted">Find videos, shorts, photos and posts by their words, people by name, or anything by #tag.</p>
-        </div>
+        <p className="muted center small">Find videos, shorts, photos and words by what they say, people by name, or anything by #tag.</p>
       )}
     </div>
   );

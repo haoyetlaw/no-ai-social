@@ -141,7 +141,10 @@ impl Config {
     pub fn warnings(&self) -> Vec<String> {
         let mut w = vec![];
         if self.dev_mode {
-            w.push("DEV_MODE is on: anyone can sign in as anyone. Turn it off on a real server.".into());
+            w.push(
+                "DEV_MODE is on: anyone can sign in as anyone. Turn it off on a real server."
+                    .into(),
+            );
         }
         if self.smtp.is_none() {
             w.push("No email provider (SMTP_HOST): verification and password reset emails are recorded but not sent.".into());
@@ -154,7 +157,10 @@ impl Config {
             });
         }
         if !self.public_url.starts_with("https://") && !self.dev_mode {
-            w.push("PUBLIC_URL isn't https: links in emails and sign-in cookies travel unencrypted.".into());
+            w.push(
+                "PUBLIC_URL isn't https: links in emails and sign-in cookies travel unencrypted."
+                    .into(),
+            );
         }
         if self.admin_emails.is_empty() {
             w.push("ADMIN_EMAILS is empty: nobody new can become an admin from the config.".into());
