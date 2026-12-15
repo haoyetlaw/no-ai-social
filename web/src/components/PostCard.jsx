@@ -18,6 +18,7 @@ import CreatePost from "./CreatePost";
 import { resumeAt } from "./VideoPlayer";
 import { CooldownPicker, CreditRequest, CreditsLine } from "./Credits";
 import { ask } from "./Dialogs";
+import { signedIn } from "../lib/join";
 
 /** Like, repost and save with instant feedback; rolls back if the server says no. */
 export function usePostActions(initial, onChange) {
@@ -27,6 +28,7 @@ export function usePostActions(initial, onChange) {
     onChange?.(next);
   };
   const toggle = async (field, path, countField) => {
+    if (!signedIn(field === "liked" ? "like posts" : field === "saved" ? "save posts" : "repost")) return;
     const was = p[field];
     const optimistic = { ...p, [field]: !was };
     if (countField) optimistic[countField] = p[countField] + (was ? -1 : 1);
@@ -58,12 +60,17 @@ function alertOnce(msg) {
 }
 export const toast = alertOnce;
 
+/** Logged-out visitors can still pass a post on: Share copies its link. */
+function copyLink(p) {
+  navigator.clipboard?.writeText(`${location.origin}/p/${p.id}`).then(() => toast("Link copied"));
+}
+
 export function ActionBar({ a, onComment, vertical, compact, pills }) {
   const { p } = a;
   const { user } = useAuth();
   const [sharing, setSharing] = useState(false);
   const [quoting, setQuoting] = useState(false);
-  const own = p.author.id === user.id;
+  const own = p.author.id === user?.id;
   const canQuote = !p.author.is_private || own;
   const counts = vertical || compact || pills;
   const size = compact ? 19 : pills ? 20 : 26;
@@ -89,12 +96,12 @@ export function ActionBar({ a, onComment, vertical, compact, pills }) {
       trigger={<><span className="act-icon"><Icon name="repost" size={size} /></span>{counts && <span className="act-n">{n(p.repost_count + (p.quote_count || 0))}</span>}</>}
       items={[
         !own && { label: p.reposted ? "Undo repost" : "Repost", onClick: a.repost },
-        { label: "Quote", onClick: () => setQuoting(true) },
+        { label: "Quote", onClick: () => signedIn("quote posts") && setQuoting(true) },
       ]}
     />
   );
   const share = (
-    <button key="share" className="act act-share" onClick={() => setSharing(true)} aria-label="Share">
+    <button key="share" className="act act-share" onClick={() => (user ? setSharing(true) : copyLink(p))} aria-label="Share">
       <span className="act-icon"><Icon name="send" size={size} /></span>
       {vertical && <span className="act-n">{count(p.share_count)}</span>}
       {pills && <span className="act-n">Share</span>}
@@ -227,7 +234,7 @@ export function AiNotice({ p, onChanged }) {
     return <div className="ai-cleared"><Icon name="seal" size={15} /> Checked by a moderator: made by a person</div>;
   }
   if (p.ai_status !== "disputed") return null;
-  const own = p.author.id === user.id;
+  const own = p.author.id === user?.id;
   const save = async () => {
     try {
       onChanged?.(await api(`/posts/${p.id}/ai-response`, { method: "POST", body: { note } }));
@@ -265,7 +272,7 @@ export function PostMenu({ p, onDeleted, onChanged }) {
   const [reporting, setReporting] = useState(false);
   const [editing, setEditing] = useState(false);
   const [flagging, setFlagging] = useState(false);
-  const own = p.author.id === user.id;
+  const own = p.author.id === user?.id;
   const unflag = async () => {
     try {
       onChanged?.(await api(`/posts/${p.id}/ai-flag`, { method: "DELETE" }));
@@ -278,7 +285,16 @@ export function PostMenu({ p, onDeleted, onChanged }) {
     try {
       await api(`/posts/${p.id}/pin`, { method: on ? "POST" : "DELETE" });
       onChanged?.({ ...p, pinned: on });
-      toast(on ? "Pinned to your profile" : "Unpinned");
+      toast(on ? (p.kind === "reel" ? "Pinned to your Reels tab" : "Pinned to your profile") : "Unpinned");
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  const setOnHome = async (shown) => {
+    try {
+      await api(`/posts/${p.id}/home`, { method: shown ? "POST" : "DELETE" });
+      onChanged?.({ ...p, hidden_from_home: !shown });
+      toast(shown ? "Back on the home feed" : "Removed from the home feed. It stays on your Reels tab.");
     } catch (e) {
       toast(e.message);
     }
@@ -297,13 +313,14 @@ export function PostMenu({ p, onDeleted, onChanged }) {
       <Menu
         items={[
           { label: "Go to post", onClick: () => navigate(`/p/${p.id}`) },
-          { label: "Copy link", onClick: () => navigator.clipboard?.writeText(`${location.origin}/p/${p.id}`).then(() => toast("Link copied")) },
+          { label: "Copy link", onClick: () => copyLink(p) },
           own && !p.draft && { label: p.pinned ? "Unpin from profile" : "Pin to profile", onClick: () => setPinned(!p.pinned) },
+          own && p.kind === "reel" && { label: p.hidden_from_home ? "Show on home feed" : "Remove from home feed", onClick: () => setOnHome(p.hidden_from_home) },
           own && { label: "Edit", onClick: () => setEditing(true) },
           own && { label: "Delete", danger: true, onClick: remove },
-          (!own && user.role === "admin") && { label: "Remove (admin)", danger: true, onClick: remove },
-          !own && !p.draft && (p.ai_flagged ? { label: "Withdraw AI flag", onClick: unflag } : { label: "Looks AI-made…", onClick: () => setFlagging(true) }),
-          !own && { label: "Report", danger: true, onClick: () => setReporting(true) },
+          (!own && user?.role === "admin") && { label: "Remove (admin)", danger: true, onClick: remove },
+          !own && !p.draft && (p.ai_flagged ? { label: "Withdraw AI flag", onClick: unflag } : { label: "Looks AI-made…", onClick: () => signedIn("flag posts") && setFlagging(true) }),
+          !own && { label: "Report", danger: true, onClick: () => signedIn("report posts") && setReporting(true) },
         ]}
       />
       {reporting && <ReportModal targetType="post" targetId={p.id} onClose={() => setReporting(false)} />}
@@ -464,7 +481,7 @@ function MediaCard({ a, onDeleted }) {
       </div>
       <ActionBar a={a} onComment={() => navigate(`/p/${p.id}`)} />
       <div className="post-body">
-        {p.likes_hidden && p.author.id !== user.id ? (p.liked && <div className="muted small">You liked this</div>) : p.like_count > 0 && <div className="pc-likes">{plural(p.like_count, "like")}</div>}
+        {p.likes_hidden && p.author.id !== user?.id ? (p.liked && <div className="muted small">You liked this</div>) : p.like_count > 0 && <div className="pc-likes">{plural(p.like_count, "like")}</div>}
         {p.caption && (
           <div className={expanded || !long ? "caption" : "caption clamp"}>
             <Link to={`/${p.author.username}`} className="strong plain">{p.author.username}</Link> <RichText text={p.caption} />

@@ -117,7 +117,7 @@ function UpNext({ list }) {
 /** The channel line under a video: who made it, how many follow them, and a follow button. */
 function Channel({ p }) {
   const { user } = useAuth();
-  const own = p.author.id === user.id;
+  const own = p.author.id === user?.id;
   const [status, follow, profile] = useFollow(p.author.username, true);
   return (
     <div className="watch-channel">

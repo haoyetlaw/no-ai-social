@@ -58,6 +58,10 @@ pub fn router() -> Router<AppState> {
         .route("/feed", get(home_feed))
         .route("/posts/{id}/publish", post(publish_draft))
         .route("/posts/{id}/pin", post(pin).delete(unpin))
+        .route(
+            "/posts/{id}/home",
+            post(show_on_home).delete(hide_from_home),
+        )
         .route("/me/drafts", get(drafts))
         .route("/users/{username}/pinned", get(pinned_posts))
         .route("/reels", get(reels))
@@ -511,22 +515,41 @@ async fn drafts(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Vec
     Ok(Json(content::hydrate(&s, Some(user.id), &ids).await?))
 }
 
+/// Which pin group a post belongs to: reels are pinned on the Reels tab, everything
+/// else on the Posts tab, and each group has its own limit.
+fn pin_group(kind: &str) -> (&'static str, &'static str) {
+    if kind == "reel" {
+        ("kind = 'reel'", "reels")
+    } else {
+        ("kind <> 'reel'", "posts")
+    }
+}
+
 async fn set_pin(s: &AppState, user: &AuthUser, id: Uuid, on: bool) -> AppResult<Json<Value>> {
+    let kind: Option<String> = sqlx::query_scalar(
+        "SELECT kind FROM posts WHERE id = $1 AND author_id = $2 AND status = 'active'",
+    )
+    .bind(id)
+    .bind(user.id)
+    .fetch_optional(&s.db)
+    .await?;
+    let kind = kind.ok_or_else(|| AppError::NotFound("That post isn't yours or is gone".into()))?;
     if on {
-        let pinned: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM posts WHERE author_id = $1 AND status = 'active' AND pinned_at IS NOT NULL AND id <> $2",
-        )
+        let (group, noun) = pin_group(&kind);
+        let pinned: i64 = sqlx::query_scalar(&format!(
+            "SELECT count(*) FROM posts WHERE author_id = $1 AND status = 'active' AND pinned_at IS NOT NULL AND id <> $2 AND {group}"
+        ))
         .bind(user.id)
         .bind(id)
         .fetch_one(&s.db)
         .await?;
         if pinned >= MAX_PINNED {
             return Err(AppError::BadRequest(format!(
-                "You can pin up to {MAX_PINNED} posts. Unpin one first."
+                "You can pin up to {MAX_PINNED} {noun}. Unpin one first."
             )));
         }
     }
-    let n = sqlx::query(
+    sqlx::query(
         "UPDATE posts SET pinned_at = CASE WHEN $3 THEN COALESCE(pinned_at, now()) END \
          WHERE id = $1 AND author_id = $2 AND status = 'active'",
     )
@@ -534,13 +557,7 @@ async fn set_pin(s: &AppState, user: &AuthUser, id: Uuid, on: bool) -> AppResult
     .bind(user.id)
     .bind(on)
     .execute(&s.db)
-    .await?
-    .rows_affected();
-    if n == 0 {
-        return Err(AppError::NotFound(
-            "That post isn't yours or is gone".into(),
-        ));
-    }
+    .await?;
     Ok(Json(json!({ "pinned": on })))
 }
 
@@ -560,12 +577,72 @@ async fn unpin(
     set_pin(&s, &user, id, false).await
 }
 
-/// Pinned posts for the top of a profile, newest pin first.
+/// Keeps one of your reels off the home feed (or puts it back). The reel stays on your
+/// Reels tab and in Reels either way.
+async fn set_home(s: &AppState, user: &AuthUser, id: Uuid, hidden: bool) -> AppResult<Json<Value>> {
+    let kind: Option<String> = sqlx::query_scalar(
+        "SELECT kind FROM posts WHERE id = $1 AND author_id = $2 AND status IN ('active', 'draft')",
+    )
+    .bind(id)
+    .bind(user.id)
+    .fetch_optional(&s.db)
+    .await?;
+    match kind.as_deref() {
+        None => {
+            return Err(AppError::NotFound(
+                "That post isn't yours or is gone".into(),
+            ))
+        }
+        Some("reel") => {}
+        Some(_) => {
+            return Err(AppError::BadRequest(
+                "Only reels can be kept off the home feed".into(),
+            ))
+        }
+    }
+    sqlx::query("UPDATE posts SET hidden_from_home = $3 WHERE id = $1 AND author_id = $2")
+        .bind(id)
+        .bind(user.id)
+        .bind(hidden)
+        .execute(&s.db)
+        .await?;
+    Ok(Json(json!({ "hidden_from_home": hidden })))
+}
+
+async fn hide_from_home(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    set_home(&s, &user, id, true).await
+}
+
+async fn show_on_home(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    set_home(&s, &user, id, false).await
+}
+
+#[derive(Deserialize)]
+struct PinnedQuery {
+    tab: Option<String>,
+}
+
+/// Pinned posts for the top of a profile tab, newest pin first: `?tab=posts` (the
+/// default) or `?tab=reels`.
 async fn pinned_posts(
     State(s): State<AppState>,
     MaybeUser(v): MaybeUser,
     Path(username): Path<String>,
+    Query(q): Query<PinnedQuery>,
 ) -> AppResult<Json<Vec<PostView>>> {
+    let group = match q.tab.as_deref().unwrap_or("posts") {
+        "posts" => pin_group("post").0,
+        "reels" => pin_group("reel").0,
+        _ => return Err(AppError::BadRequest("Unknown tab".into())),
+    };
     let viewer = v.map(|v| v.id);
     let row: Option<(Uuid, bool)> = sqlx::query_as(
         "SELECT id, can_see($2, id) FROM users WHERE username = $1 AND status = 'active'",
@@ -579,10 +656,12 @@ async fn pinned_posts(
     if !visible {
         return Err(AppError::Forbidden("This account is private".into()));
     }
-    let ids: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM posts WHERE author_id = $1 AND status = 'active' AND pinned_at IS NOT NULL ORDER BY pinned_at DESC LIMIT 3",
-    )
+    let ids: Vec<Uuid> = sqlx::query_scalar(&format!(
+        "SELECT id FROM posts WHERE author_id = $1 AND status = 'active' AND pinned_at IS NOT NULL AND {group} \
+         ORDER BY pinned_at DESC LIMIT $2"
+    ))
     .bind(uid)
+    .bind(MAX_PINNED)
     .fetch_all(&s.db)
     .await?;
     Ok(Json(content::hydrate(&s, viewer, &ids).await?))
@@ -889,11 +968,15 @@ struct FeedRow {
 }
 
 /// Posts and reposts from people you follow, plus your own, newest first.
+/// Logged-out visitors get the public feed instead.
 async fn home_feed(
     State(s): State<AppState>,
-    user: AuthUser,
+    MaybeUser(user): MaybeUser,
     Query(q): Query<CursorQuery>,
 ) -> AppResult<Json<FeedPage>> {
+    let Some(user) = user else {
+        return public_feed(&s, &q).await;
+    };
     let (at, after_id) = decode_cursor(q.cursor.as_deref())?;
     let kf = kind_filter(q.kind.as_deref())?;
     let rows = sqlx::query_as::<_, FeedRow>(&format!(
@@ -901,10 +984,10 @@ async fn home_feed(
            AND followee_id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1)), \
          items AS ( \
            SELECT p.id AS post_id, p.created_at AS at, NULL::uuid AS reposter FROM posts p \
-             WHERE p.status = 'active' AND {kf} AND (p.author_id = $1 OR p.author_id IN (SELECT followee_id FROM followed)) \
+             WHERE p.status = 'active' AND {kf} AND NOT p.hidden_from_home AND (p.author_id = $1 OR p.author_id IN (SELECT followee_id FROM followed)) \
            UNION ALL \
            SELECT r.post_id, r.created_at, r.user_id FROM reposts r JOIN posts p ON p.id = r.post_id \
-             WHERE p.status = 'active' AND {kf} AND r.user_id IN (SELECT followee_id FROM followed) AND p.author_id <> $1 \
+             WHERE p.status = 'active' AND {kf} AND NOT p.hidden_from_home AND r.user_id IN (SELECT followee_id FROM followed) AND p.author_id <> $1 \
                AND p.author_id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1) \
          ) \
          SELECT post_id, at, reposter FROM items WHERE (at, post_id) < ($2, $3) ORDER BY at DESC, post_id DESC LIMIT $4"
@@ -948,6 +1031,19 @@ async fn home_feed(
     Ok(Json(FeedPage { items, next_cursor }))
 }
 
+/// What logged-out visitors see on Home: the newest posts from public accounts.
+/// No reposts, no ads, and nothing from private accounts.
+async fn public_feed(s: &AppState, q: &CursorQuery) -> AppResult<Json<FeedPage>> {
+    let kf = kind_filter(q.kind.as_deref())?;
+    let sql = format!(
+        "SELECT p.id, p.created_at FROM posts p JOIN users u ON u.id = p.author_id \
+         WHERE p.status = 'active' AND u.status = 'active' AND NOT u.is_private AND {kf} \
+           AND (p.created_at, p.id) < ($2, $3) \
+         ORDER BY 2 DESC, 1 DESC LIMIT $4"
+    );
+    page_of(s, None, &sql, None, q.cursor.as_deref()).await
+}
+
 #[derive(Deserialize)]
 pub struct OffsetQuery {
     #[serde(default)]
@@ -963,7 +1059,7 @@ const HOT_SCORE: &str =
 
 async fn ranked(
     s: &AppState,
-    viewer: Uuid,
+    viewer: Option<Uuid>,
     kind_filter: &str,
     offset: i64,
     limit: i64,
@@ -980,18 +1076,34 @@ async fn ranked(
     .bind(offset.max(0))
     .fetch_all(&s.db)
     .await?;
-    content::hydrate(s, Some(viewer), &ids).await
+    content::hydrate(s, viewer, &ids).await
 }
 
 /// The reels tab: reels from everyone you can see, ranked.
 async fn reels(
     State(s): State<AppState>,
-    user: AuthUser,
+    MaybeUser(user): MaybeUser,
     Query(q): Query<OffsetQuery>,
 ) -> AppResult<Json<Value>> {
-    let posts = ranked(&s, user.id, "p.kind = 'reel'", q.offset, 10).await?;
+    let posts = ranked(
+        &s,
+        user.as_ref().map(|u| u.id),
+        "p.kind = 'reel'",
+        q.offset,
+        10,
+    )
+    .await?;
     let n = posts.len() as i64;
-    let items = ads::mix(&s, &user, "reels", posts).await?;
+    // Ads are paced per login session, so logged-out visitors see none.
+    let items = match &user {
+        Some(user) => ads::mix(&s, user, "reels", posts).await?,
+        None => posts
+            .into_iter()
+            .map(|post| FeedItem::Post {
+                post: Box::new(post),
+            })
+            .collect(),
+    };
     Ok(Json(
         json!({ "items": items, "next_offset": if n == 10 { Some(q.offset + n) } else { None::<i64> } }),
     ))
@@ -1000,20 +1112,29 @@ async fn reels(
 /// The explore grid: popular photos, carousels and reels from accounts you don't follow yet.
 async fn explore(
     State(s): State<AppState>,
-    user: AuthUser,
+    MaybeUser(user): MaybeUser,
     Query(q): Query<OffsetQuery>,
 ) -> AppResult<Json<Value>> {
+    let viewer = user.map(|u| u.id);
     let kf = kind_filter(q.kind.as_deref())?;
-    let not_followed = "p.author_id <> $1 \
+    // IS DISTINCT FROM keeps everything when there is no viewer (logged out).
+    let not_followed = "p.author_id IS DISTINCT FROM $1 \
          AND NOT EXISTS (SELECT 1 FROM follows f2 WHERE f2.follower_id = $1 AND f2.followee_id = p.author_id AND f2.status = 'accepted')";
     if kf == "TRUE" {
-        return Ok(Json(balanced(&s, user.id, not_followed, q.offset).await?));
+        return Ok(Json(balanced(&s, viewer, not_followed, q.offset).await?));
     }
     let filter = format!("{kf} AND {not_followed}");
-    let mut posts = ranked(&s, user.id, &filter, q.offset, 24).await?;
+    let mut posts = ranked(&s, viewer, &filter, q.offset, 24).await?;
     // A brand-new network has little to explore: fall back to everything visible.
     if posts.is_empty() && q.offset == 0 {
-        posts = ranked(&s, user.id, &format!("{kf} AND p.author_id <> $1"), 0, 24).await?;
+        posts = ranked(
+            &s,
+            viewer,
+            &format!("{kf} AND p.author_id IS DISTINCT FROM $1"),
+            0,
+            24,
+        )
+        .await?;
     }
     let n = posts.len() as i64;
     Ok(Json(
@@ -1023,7 +1144,7 @@ async fn explore(
 
 /// "All" on Explore: an even share of long videos, shorts, photos and words,
 /// interleaved, so no one kind takes over the page.
-async fn balanced(s: &AppState, viewer: Uuid, base: &str, offset: i64) -> AppResult<Value> {
+async fn balanced(s: &AppState, viewer: Option<Uuid>, base: &str, offset: i64) -> AppResult<Value> {
     const EACH: i64 = 6;
     let kinds = ["videos", "shorts", "photos", "words"];
     let page = offset / (EACH * 4);
@@ -1037,7 +1158,10 @@ async fn balanced(s: &AppState, viewer: Uuid, base: &str, offset: i64) -> AppRes
             got = ranked(
                 s,
                 viewer,
-                &format!("{} AND p.author_id <> $1", kind_filter(Some(k))?),
+                &format!(
+                    "{} AND p.author_id IS DISTINCT FROM $1",
+                    kind_filter(Some(k))?
+                ),
                 0,
                 EACH,
             )
@@ -1067,7 +1191,7 @@ async fn page_of(
     s: &AppState,
     viewer: Option<Uuid>,
     sql: &str,
-    bind_id: Uuid,
+    bind_id: Option<Uuid>,
     cursor: Option<&str>,
 ) -> AppResult<Json<FeedPage>> {
     let (at, after) = decode_cursor(cursor)?;
@@ -1117,7 +1241,7 @@ async fn user_posts(
     let tail = "ORDER BY 2 DESC, 1 DESC LIMIT $4";
     let sql = match q.tab.as_deref().unwrap_or("posts") {
         "posts" => format!("SELECT id, created_at FROM posts WHERE author_id = $1 AND status = 'active' AND kind <> 'reel' AND pinned_at IS NULL AND (created_at, id) < ($2, $3) {tail}"),
-        "reels" => format!("SELECT id, created_at FROM posts WHERE author_id = $1 AND status = 'active' AND kind = 'reel' AND (created_at, id) < ($2, $3) {tail}"),
+        "reels" => format!("SELECT id, created_at FROM posts WHERE author_id = $1 AND status = 'active' AND kind = 'reel' AND pinned_at IS NULL AND (created_at, id) < ($2, $3) {tail}"),
         "reposts" => format!("SELECT post_id, created_at FROM reposts WHERE user_id = $1 AND (created_at, post_id) < ($2, $3) {tail}"),
         "tagged" => format!(
             "SELECT p.id, p.created_at FROM post_tags t JOIN posts p ON p.id = t.post_id WHERE t.user_id = $1 AND p.status = 'active' AND (p.created_at, p.id) < ($2, $3) {tail}"
@@ -1132,7 +1256,7 @@ async fn user_posts(
         ),
         _ => return Err(AppError::BadRequest("Unknown tab".into())),
     };
-    page_of(&s, viewer, &sql, uid, q.cursor.as_deref()).await
+    page_of(&s, viewer, &sql, Some(uid), q.cursor.as_deref()).await
 }
 
 async fn saved_posts(
@@ -1144,7 +1268,7 @@ async fn saved_posts(
         &s,
         Some(user.id),
         "SELECT post_id, created_at FROM saves WHERE user_id = $1 AND (created_at, post_id) < ($2, $3) ORDER BY 2 DESC, 1 DESC LIMIT $4",
-        user.id,
+        Some(user.id),
         q.cursor.as_deref(),
     )
     .await
@@ -1191,13 +1315,16 @@ struct SearchQuery {
 }
 
 /// Tags used most in the last week on posts the viewer can see.
-async fn trending_tags(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
+async fn trending_tags(
+    State(s): State<AppState>,
+    MaybeUser(user): MaybeUser,
+) -> AppResult<Json<Value>> {
     let rows: Vec<(String, i64)> = sqlx::query_as(
         "SELECT h.tag::text, count(DISTINCT p.id) FROM post_hashtags h JOIN posts p ON p.id = h.post_id \
          WHERE p.status = 'active' AND p.created_at > now() - interval '7 days' AND can_see($1, p.author_id) \
          GROUP BY h.tag ORDER BY 2 DESC, 1 LIMIT 8",
     )
-    .bind(user.id)
+    .bind(user.map(|u| u.id))
     .fetch_all(&s.db)
     .await?;
     Ok(Json(json!(rows
@@ -1258,9 +1385,10 @@ struct PostSearch {
 /// Searches titles and captions, best matches first, filtered by type.
 async fn search_posts(
     State(s): State<AppState>,
-    user: AuthUser,
+    MaybeUser(user): MaybeUser,
     Query(q): Query<PostSearch>,
 ) -> AppResult<Json<Value>> {
+    let viewer = user.map(|u| u.id);
     let term = q.q.trim();
     if term.is_empty() {
         return Ok(Json(json!({ "items": [], "next_offset": null })));
@@ -1281,14 +1409,14 @@ async fn search_posts(
            p.like_count DESC, p.created_at DESC \
          LIMIT 24 OFFSET $4"
     ))
-    .bind(user.id)
+    .bind(viewer)
     .bind(term)
     .bind(like)
     .bind(q.offset.max(0))
     .fetch_all(&s.db)
     .await?;
     let n = ids.len() as i64;
-    let posts = content::hydrate(&s, Some(user.id), &ids).await?;
+    let posts = content::hydrate(&s, viewer, &ids).await?;
     Ok(Json(
         json!({ "items": posts, "next_offset": if n == 24 { Some(q.offset + n) } else { None::<i64> } }),
     ))
@@ -1313,4 +1441,17 @@ async fn quotes(
     .fetch_all(&s.db)
     .await?;
     Ok(Json(content::hydrate(&s, viewer, &ids).await?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pin_group;
+
+    #[test]
+    fn reels_and_posts_are_pinned_separately() {
+        assert_eq!(pin_group("reel"), ("kind = 'reel'", "reels"));
+        for kind in ["photo", "carousel", "video", "text"] {
+            assert_eq!(pin_group(kind), ("kind <> 'reel'", "posts"));
+        }
+    }
 }

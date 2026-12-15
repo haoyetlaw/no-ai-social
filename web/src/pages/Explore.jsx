@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { count, duration, plural, timeAgo } from "../lib/format";
 import { useDebounced, usePaged, useOnScreen } from "../lib/hooks";
@@ -8,6 +8,7 @@ import Avatar from "../components/Avatar";
 import HumanBadge from "../components/HumanBadge";
 import Icon from "../components/Icon";
 import { SearchField, SearchResults } from "./Search";
+import { signedIn } from "../lib/join";
 
 export const TYPES = [
   ["all", "All"],
@@ -17,12 +18,58 @@ export const TYPES = [
   ["words", "Words"],
 ];
 
+/**
+ * The four formats people make, each with its own look across Explore and
+ * Search: videos sit in a dark screening room, shorts stand tall like a
+ * phone, photos are framed like prints, and words are set on ruled paper.
+ */
+export const FORMATS = {
+  videos: { label: "Videos", icon: "video", kind: "video", note: "Longer films and how-tos, start to finish" },
+  shorts: { label: "Shorts", icon: "reels", kind: "reel", note: "Under a minute, filmed upright" },
+  photos: { label: "Photos", icon: "camera", kind: "photo", note: "Pictures people took themselves" },
+  words: { label: "Words", icon: "pen", kind: "text", note: "Thoughts and stories, written by hand" },
+};
+export const formatOf = (p) => (p.kind === "video" ? "videos" : p.kind === "reel" ? "shorts" : p.kind === "text" ? "words" : "photos");
+
 export function TypeChips({ value, onChange }) {
   return (
     <div className="type-chips" role="tablist">
       {TYPES.map(([k, label]) => (
-        <button key={k} role="tab" aria-selected={value === k} className={value === k ? "chip on" : "chip"} onClick={() => onChange(k)}>{label}</button>
+        <button key={k} role="tab" aria-selected={value === k} className={value === k ? "chip on" : "chip"} onClick={() => onChange(k)}>
+          {FORMATS[k] && <Icon name={FORMATS[k].icon} size={15} stroke={2} />}
+          {label}
+        </button>
       ))}
+    </div>
+  );
+}
+
+/** A small label naming a post's format, so a tile never leaves you guessing. */
+export function FormatBadge({ fmt, extra }) {
+  const f = FORMATS[fmt];
+  return (
+    <span className={`fmt-badge fmt-badge-${fmt}`}>
+      <Icon name={f.icon} size={12} stroke={2.2} /> {f.label.replace(/s$/, "")}
+      {extra && <span className="fmt-badge-extra">{extra}</span>}
+    </span>
+  );
+}
+
+/** A section heading that says which format it holds and leads to all of it. */
+export function FormatHead({ fmt, title, onAll, allLabel }) {
+  const f = FORMATS[fmt];
+  return (
+    <div className="ex-head fmt-head">
+      <div className="fmt-head-text">
+        <span className="fmt-kicker"><Icon name={f.icon} size={14} stroke={2.2} /> {f.label}</span>
+        <h2>{title}</h2>
+        <span className="fmt-note">{f.note}</span>
+      </div>
+      {onAll && (
+        <button type="button" className="see-all-btn" onClick={onAll}>
+          {allLabel || `All ${f.label.toLowerCase()}`} <Icon name="forward" size={16} />
+        </button>
+      )}
     </div>
   );
 }
@@ -43,6 +90,35 @@ export function Grid({ posts, mosaic, from }) {
         </Link>
       ))}
     </div>
+  );
+}
+
+/** A compact video row: thumbnail on the left, title and channel on the right. */
+export function VideoRow({ p, from }) {
+  const m = p.media[0];
+  return (
+    <Link to={`/p/${p.id}`} state={{ from }} className="video-row plain">
+      <span className="video-row-thumb">
+        <img src={m?.thumb_url || m?.url} alt="" loading="lazy" />
+        <span className="video-row-play" aria-hidden="true"><Icon name="play" size={14} /></span>
+        {m?.duration_ms ? <span className="thumb-len">{duration(m.duration_ms)}</span> : null}
+      </span>
+      <span className="video-row-meta">
+        <span className="video-row-title">{p.title || p.caption.slice(0, 80)}</span>
+        <span className="video-row-by">{p.author.username} <HumanBadge user={p.author} size={11} /></span>
+        <span className="video-row-stats">{!p.likes_hidden && `${count(p.like_count)} likes · `}{timeAgo(p.created_at)}</span>
+      </span>
+    </Link>
+  );
+}
+
+/** A photo set in a white mat, like a print pinned to the wall. */
+export function PhotoTile({ p, from, big }) {
+  return (
+    <Link to={`/p/${p.id}`} state={{ from }} className={`photo-tile plain${big ? " big" : ""}`}>
+      <Thumb post={p} />
+      <span className="photo-by"><Avatar user={p.author} size={18} /> {p.author.username}</span>
+    </Link>
   );
 }
 
@@ -73,6 +149,7 @@ export function ShortCard({ p, from }) {
   return (
     <Link to={`/p/${p.id}`} state={{ from }} className="short-card plain">
       <img src={m?.thumb_url || m?.url} alt="" loading="lazy" />
+      <span className="short-mark" aria-hidden="true"><Icon name="reels" size={14} stroke={2.2} />{m?.duration_ms ? ` ${duration(m.duration_ms)}` : ""}</span>
       <div className="short-cap">{p.caption.slice(0, 60)}</div>
       {!p.likes_hidden && <div className="short-likes">♥ {count(p.like_count)}</div>}
     </Link>
@@ -83,6 +160,7 @@ export function ShortCard({ p, from }) {
 export function WordsCard({ p, from }) {
   return (
     <Link to={`/p/${p.id}`} state={{ from }} className="words-card plain">
+      <span className="words-mark" aria-hidden="true">“</span>
       <div className="words-author"><Avatar user={p.author} size={24} /> <b>{p.author.username}</b> <HumanBadge user={p.author} size={11} /></div>
       <p>{p.caption.length > 280 ? p.caption.slice(0, 280) + "…" : p.caption}</p>
       <div className="muted tiny">♥ {count(p.like_count)} · {count(p.comment_count)} replies · {timeAgo(p.created_at)}</div>
@@ -95,18 +173,18 @@ export function MixedGrid({ posts, type, from }) {
   if (type === "videos") return <div className="video-grid">{posts.map((p) => <VideoCard key={p.id} p={p} from={from} />)}</div>;
   if (type === "shorts") return <div className="short-grid">{posts.map((p) => <ShortCard key={p.id} p={p} from={from} />)}</div>;
   if (type === "words") return <div className="words-grid">{posts.map((p) => <WordsCard key={p.id} p={p} from={from} />)}</div>;
-  if (type === "photos") return <Grid posts={posts} from={from} />;
+  if (type === "photos") return <div className="photo-wall">{posts.map((p) => <PhotoTile key={p.id} p={p} from={from} />)}</div>;
   return (
     <div className="mixed-grid">
       {posts.map((p, k) => {
         const style = { animationDelay: `${Math.min(k % 12, 11) * 30}ms` };
-        if (p.kind === "video") return <div key={p.id} className="mix wide" style={style}><VideoCard p={p} from={from} /></div>;
-        if (p.kind === "reel") return <div key={p.id} className="mix tall" style={style}><ShortCard p={p} from={from} /></div>;
-        if (p.kind === "text") return <div key={p.id} className="mix" style={style}><WordsCard p={p} from={from} /></div>;
+        const fmt = formatOf(p);
+        const shape = fmt === "videos" ? " wide" : fmt === "shorts" ? " tall" : "";
         return (
-          <Link key={p.id} to={`/p/${p.id}`} state={{ from }} className="mix plain grid-item" style={style}>
-            <Thumb post={p} />
-          </Link>
+          <div key={p.id} className={`mix mix-${fmt}${shape}`} style={style}>
+            {fmt === "videos" ? <VideoCard p={p} from={from} /> : fmt === "shorts" ? <ShortCard p={p} from={from} /> : fmt === "words" ? <WordsCard p={p} from={from} /> : <PhotoTile p={p} from={from} />}
+            <FormatBadge fmt={fmt} />
+          </div>
         );
       })}
     </div>
@@ -179,27 +257,23 @@ function Trending({ tags }) {
   );
 }
 
-function Shelf({ title, icon, to, children }) {
+/** A row that scrolls sideways, with arrows on wide screens. */
+export function Shelf({ children, className = "" }) {
   const row = useRef(null);
   const nudge = (dir) => row.current?.scrollBy({ left: dir * row.current.clientWidth * 0.8, behavior: "smooth" });
   return (
-    <section className="ex-section">
-      <div className="ex-head">
-        <h2>{icon && <Icon name={icon} size={18} />} {title}</h2>
-        <span className="row gap-s">
-          {to && <Link to={to} className="small strong plain see-all">See all</Link>}
-          <button type="button" className="icon-btn shelf-btn" onClick={() => nudge(-1)} aria-label="Scroll back"><Icon name="back" size={18} /></button>
-          <button type="button" className="icon-btn shelf-btn" onClick={() => nudge(1)} aria-label="Scroll on"><Icon name="forward" size={18} /></button>
-        </span>
-      </div>
-      <div className="shelf" ref={row}>{children}</div>
-    </section>
+    <div className="shelf-wrap">
+      <div className={`shelf ${className}`} ref={row}>{children}</div>
+      <button type="button" className="icon-btn shelf-btn prev" onClick={() => nudge(-1)} aria-label="Scroll back"><Icon name="back" size={18} /></button>
+      <button type="button" className="icon-btn shelf-btn next" onClick={() => nudge(1)} aria-label="Scroll on"><Icon name="forward" size={18} /></button>
+    </div>
   );
 }
 
 function PersonCard({ u }) {
   const [status, setStatus] = useState("none");
   const go = async () => {
+    if (!signedIn(`follow ${u.username}`)) return;
     const r = await api(`/users/${u.username}/follow`, { method: status === "none" ? "POST" : "DELETE" }).catch(() => null);
     if (r) setStatus(r.follow_status);
   };
@@ -218,49 +292,131 @@ function PersonCard({ u }) {
   );
 }
 
-/** The top of Explore on "All": crafts, a spotlight, what's trending, shorts and people. */
-function Discover({ onShown }) {
-  const [videos, setVideos] = useState(null);
-  const [shorts, setShorts] = useState(null);
-  const [tags, setTags] = useState(null);
-  const [people, setPeople] = useState(null);
+/** Videos: a dark screening room with one big film and what to watch next. */
+function WatchRoom({ videos, onAll }) {
+  const [spot, ...rest] = videos;
+  const from = { type: "explore", kind: "videos" };
+  return (
+    <section className="ex-section fmt-room room-videos">
+      <FormatHead fmt="videos" title="Now showing" onAll={onAll} />
+      <div className={rest.length ? "watch-room" : "watch-room one"}>
+        <Spotlight p={spot} />
+        {rest.length > 0 && (
+          <div className="watch-next">
+            <span className="watch-next-label">Up next</span>
+            {rest.slice(0, 3).map((p) => <VideoRow key={p.id} p={p} from={from} />)}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** Shorts: a row of upright phone-shaped cards. */
+function ShortsRow({ shorts, onAll }) {
+  return (
+    <section className="ex-section fmt-room room-shorts">
+      <FormatHead fmt="shorts" title="Quick watches" onAll={onAll} />
+      <Shelf className="shorts-shelf">
+        {shorts.map((p) => <ShortCard key={p.id} p={p} from={{ type: "explore", kind: "shorts" }} />)}
+      </Shelf>
+    </section>
+  );
+}
+
+/** Photos: a gallery wall of framed prints, one hung large. */
+function Gallery({ photos, onAll }) {
+  return (
+    <section className="ex-section fmt-room room-photos">
+      <FormatHead fmt="photos" title="On the wall" onAll={onAll} />
+      <div className="gallery">
+        {photos.map((p, i) => <PhotoTile key={p.id} p={p} big={i === 0} from={{ type: "explore", kind: "photos" }} />)}
+      </div>
+    </section>
+  );
+}
+
+/** Words: a reading room of ruled notes, beside what people are talking about. */
+function ReadingRoom({ words, tags, onAll }) {
+  return (
+    <section className={tags?.length ? "ex-section fmt-room room-words with-side" : "ex-section fmt-room room-words"}>
+      <div className="reading">
+        <FormatHead fmt="words" title="Worth reading" onAll={onAll} />
+        <div className="reading-grid">
+          {words.map((p) => <WordsCard key={p.id} p={p} from={{ type: "explore", kind: "words" }} />)}
+        </div>
+      </div>
+      {tags?.length > 0 && <Trending tags={tags.slice(0, 6)} />}
+    </section>
+  );
+}
+
+/**
+ * The top of Explore on "All": one room per format, each with its own look,
+ * then people to know. Reports what it shows so the grid below skips it.
+ */
+function Discover({ onShown, onType }) {
+  const [data, setData] = useState({});
   useEffect(() => {
-    api("/explore?type=videos").then((r) => setVideos(r.items)).catch(() => setVideos([]));
-    api("/explore?type=shorts").then((r) => setShorts(r.items)).catch(() => setShorts([]));
-    api("/tags/trending").then(setTags).catch(() => setTags([]));
-    api("/me/suggestions").then((r) => setPeople(r.slice(0, 12))).catch(() => setPeople([]));
+    const put = (k) => (v) => setData((d) => ({ ...d, [k]: v }));
+    for (const t of ["videos", "shorts", "photos", "words"]) {
+      api(`/explore?type=${t}`).then((r) => put(t)(r.items)).catch(() => put(t)([]));
+    }
+    api("/tags/trending").then(put("tags")).catch(() => put("tags")([]));
+    api("/me/suggestions").then((r) => put("people")(r.slice(0, 12))).catch(() => put("people")([]));
   }, []);
-  const spot = videos?.[0];
+  const videos = data.videos?.slice(0, 4) || [];
+  const shorts = data.shorts?.slice(0, 12) || [];
+  const photos = data.photos?.slice(0, 5) || [];
+  const words = data.words?.slice(0, 4) || [];
   useEffect(() => {
-    onShown([spot?.id, ...(shorts || []).slice(0, 12).map((p) => p.id)].filter(Boolean));
-  }, [spot, shorts, onShown]);
+    onShown([...videos, ...shorts, ...photos, ...words].map((p) => p.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, onShown]);
+  const loading = data.videos === undefined && data.photos === undefined;
   return (
     <>
       <Crafts />
-      {(spot || tags?.length > 0) && (
-        <div className={spot && tags?.length ? "ex-split" : "ex-split one"}>
-          {spot && <Spotlight p={spot} />}
-          {tags?.length > 0 && <Trending tags={tags.slice(0, 6)} />}
-        </div>
+      {loading && <div className="room-skeleton skeleton" />}
+      {videos.length > 0 && <WatchRoom videos={videos} onAll={() => onType("videos")} />}
+      {shorts.length > 0 && <ShortsRow shorts={shorts} onAll={() => onType("shorts")} />}
+      {photos.length > 0 && <Gallery photos={photos} onAll={() => onType("photos")} />}
+      {(words.length > 0 || data.tags?.length > 0) && (
+        words.length > 0 ? <ReadingRoom words={words} tags={data.tags} onAll={() => onType("words")} /> : <div className="ex-section"><Trending tags={data.tags.slice(0, 6)} /></div>
       )}
-      {shorts?.length > 0 && (
-        <Shelf title="Shorts" icon="reels" to="/reels">
-          {shorts.slice(0, 12).map((p) => <ShortCard key={p.id} p={p} from={{ type: "explore", kind: "shorts" }} />)}
-        </Shelf>
+      {data.people?.length > 0 && (
+        <section className="ex-section">
+          <div className="ex-head"><h2><Icon name="users" size={18} /> People to know</h2></div>
+          <Shelf>{data.people.map((u) => <PersonCard key={u.id} u={u} />)}</Shelf>
+        </section>
       )}
-      {people?.length > 0 && (
-        <Shelf title="People to know" icon="users">
-          {people.map((u) => <PersonCard key={u.id} u={u} />)}
-        </Shelf>
-      )}
-      <div className="ex-head fresh-head"><h2><Icon name="sparkles" size={18} /> Fresh from people</h2></div>
+      <div className="ex-head fresh-head"><h2><Icon name="sparkles" size={18} /> Everything new</h2></div>
     </>
+  );
+}
+
+/** The heading over a single format on Explore, so each tab feels like its own place. */
+function FormatBanner({ fmt }) {
+  const f = FORMATS[fmt];
+  return (
+    <div className={`fmt-banner fmt-banner-${fmt}`}>
+      <span className="fmt-banner-icon"><Icon name={f.icon} size={22} stroke={2} /></span>
+      <div>
+        <h2>{f.label}</h2>
+        <p>{f.note}</p>
+      </div>
+    </div>
   );
 }
 
 export default function Explore() {
   const [q, setQ] = useState("");
-  const [type, setType] = useState("all");
+  const [params, setParams] = useSearchParams();
+  const type = TYPES.some(([k]) => k === params.get("type")) ? params.get("type") : "all";
+  const setType = (t) => {
+    setParams(t === "all" ? {} : { type: t }, { replace: true });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
   const term = useDebounced(q.trim());
   const feed = usePaged(async (offset) => {
     const r = await api(`/explore?offset=${offset || 0}&type=${type}`);
@@ -287,7 +443,7 @@ export default function Explore() {
         <SearchResults key={term} term={term} />
       ) : (
         <>
-          {type === "all" && <Discover onShown={setShown} />}
+          {type === "all" ? <Discover onShown={setShown} onType={setType} /> : <FormatBanner fmt={type} />}
           <MixedGrid posts={posts} type={type} from={from} />
           {feed.loading && <div className="grid">{Array.from({ length: 6 }, (_, i) => <div key={i} className="thumb skeleton" />)}</div>}
           {!feed.loading && feed.items.length === 0 && <div className="empty"><p className="strong">Nothing here yet</p><p>Posts from public accounts show up here.</p></div>}
