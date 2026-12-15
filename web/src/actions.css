@@ -1,0 +1,62 @@
+/* Post actions: red likes, the floating "…" menu and the share sheet.
+   Loaded last so it wins over the monochrome theme. */
+
+:root { --heart: #ff3040; }
+
+/* ---------- a liked heart is red everywhere ---------- */
+.act.liked,
+.actions.compact .act.liked,
+.short-rail .act.liked { color: var(--heart); }
+.actions.pills .act.liked { background: var(--heart); color: #fff; }
+.short-rail .act.liked .act-icon { background: var(--heart); color: #fff; }
+.act-like:hover { color: var(--heart); }
+.big-heart { color: var(--heart); }
+@media (max-width: 760px) {
+  .short-rail .act.liked .act-icon { background: none; color: var(--heart); }
+}
+
+/* ---------- a repost you made shows green ---------- */
+.act.reposted, .actions.compact .act.reposted, .short-rail .act.reposted { color: #00a36c; }
+.actions.pills .act.reposted, .short-rail .act.reposted .act-icon { background: #00a36c; color: #fff; }
+
+/* ---------- floating menus (drawn on top of the page, never cut off) ---------- */
+.menu-list.floating {
+  position: fixed; right: auto; bottom: auto; z-index: 95; overflow-y: auto;
+  min-width: 210px; max-width: calc(100vw - 16px);
+}
+.menu-list.floating.up { transform-origin: bottom right; }
+.menu-item .icon { flex: none; }
+
+/* ---------- share sheet ---------- */
+.share-preview { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 12px; background: var(--fill); }
+.share-preview img { width: 48px; height: 48px; flex: none; border-radius: 8px; object-fit: cover; }
+.share-preview .grow { min-width: 0; }
+.share-preview-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-search { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 999px; background: var(--fill); color: var(--text-2); }
+.share-search input { flex: 1; min-width: 0; border: none !important; background: none !important; box-shadow: none !important; padding: 10px 0; outline: none; }
+.share-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 14px 6px; max-height: 300px; overflow-y: auto; padding: 4px 0; }
+.share-grid > p { grid-column: 1 / -1; margin: 6px 0; }
+.share-person { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 4px 2px; border: none; background: none; color: var(--text); font: inherit; cursor: pointer; border-radius: 12px; }
+.share-person:hover { background: var(--fill); }
+.share-person-pic { position: relative; display: block; border-radius: 50%; transition: transform .2s var(--spring); }
+.share-person.on .share-person-pic { transform: scale(.92); box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink); }
+.share-tick { position: absolute; right: -2px; bottom: -2px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--paper); border: 2px solid var(--surface); }
+.share-person-name { width: 100%; font-size: 12px; line-height: 1.25; text-align: center; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+.share-out { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none; }
+.share-out::-webkit-scrollbar { display: none; }
+.share-out-btn { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 68px; padding: 4px 2px; border: none; background: none; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; border-radius: 12px; }
+.share-out-btn:hover .share-out-icon { background: var(--fill-strong); }
+.share-out-icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--fill); color: var(--ink); font-weight: 700; font-size: 19px; transition: background .15s; }
+.share-out-icon.brand-whatsapp { background: #25d366; color: #fff; }
+.share-out-icon.brand-telegram { background: #229ed9; color: #fff; }
+.share-out-icon.brand-x { background: #000; color: #fff; }
+.share-out-btn:hover .share-out-icon[class*="brand-"]:not(.brand-email) { filter: brightness(.92); }
+.share-send { width: 100%; display: inline-flex; justify-content: center; align-items: center; gap: 6px; }
+
+/* ---------- admin: sample content progress ---------- */
+.sample-progress { height: 8px; border-radius: 999px; background: var(--fill); overflow: hidden; }
+.sample-progress span { display: block; height: 100%; background: var(--ink); transition: width .4s var(--ease); }
+
+@media (max-width: 760px) {
+  .short-rail .act.reposted .act-icon { background: none; color: #2fd38f; }
+}

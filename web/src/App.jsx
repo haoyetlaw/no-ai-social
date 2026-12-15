@@ -18,6 +18,7 @@ import Prompt from "./pages/Prompt";
 import { ResetPasswordPage, VerifyEmailPage } from "./pages/EmailPages";
 import { HelpArticle, HelpHome } from "./pages/Help";
 import { GuestTicketPage, NewTicket, SupportList, TicketPage } from "./pages/Support";
+import { FEATURES } from "./lib/features";
 import { rememberReturnPath, takeReturnPath } from "./lib/join";
 
 export default function App() {
@@ -70,8 +71,8 @@ export default function App() {
         <Route path="messages/:id" element={<Messages />} />
         <Route path="p/:id" element={<PostPage />} />
         <Route path="tags/:tag" element={<TagPage />} />
-        <Route path="prompt" element={<Prompt />} />
-        <Route path="prompt/:day" element={<Prompt />} />
+        <Route path="prompt" element={FEATURES.dailyPrompt ? <Prompt /> : <Navigate to="/" replace />} />
+        <Route path="prompt/:day" element={FEATURES.dailyPrompt ? <Prompt /> : <Navigate to="/" replace />} />
         <Route path="settings" element={<Settings />} />
         <Route path="help" element={<HelpHome />} />
         <Route path="help/:slug" element={<HelpArticle />} />

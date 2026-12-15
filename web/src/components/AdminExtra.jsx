@@ -5,6 +5,7 @@ import { count, timeAgo } from "../lib/format";
 import Avatar from "./Avatar";
 import { toast } from "./PostCard";
 import { ask } from "./Dialogs";
+import { FEATURES } from "../lib/features";
 
 const KIND_LABEL = { photo: "Photos", carousel: "Carousels", reel: "Shorts", video: "Long videos", text: "Words" };
 
@@ -381,7 +382,7 @@ export function Site() {
   if (!s) return <p className="muted">Loading…</p>;
   return (
     <div className="site-settings">
-      <PromptPlanner />
+      {FEATURES.dailyPrompt && <PromptPlanner />}
       <section className="card stack">
         <div>
           <b>Announcement banner</b>
@@ -405,6 +406,7 @@ export function Site() {
           <span />
         </label>
       </section>
+      <SampleContent onChanged={load} />
       <AutoFollow current={s.auto_follow} onSave={(v) => save({ auto_follow: v }, v ? `New accounts now follow @${v}` : "Auto-follow is off")} />
       <section className="card stack danger-zone">
         <b>Remove test accounts</b>
@@ -417,6 +419,56 @@ export function Site() {
         )}
       </section>
     </div>
+  );
+}
+
+/** Adds a batch of sample photo posts, long videos, shorts and words posts for trying the app. */
+function SampleContent({ onChanged }) {
+  const [st, setSt] = useState(null);
+  const load = useCallback(() => api("/admin/samples").then(setSt).catch(() => {}), []);
+  useEffect(() => { load(); }, [load]);
+  const running = st?.progress?.running;
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(load, 3000);
+    return () => clearInterval(t);
+  }, [running, load]);
+  const [wasRunning, setWasRunning] = useState(false);
+  useEffect(() => {
+    if (running) setWasRunning(true);
+    else if (wasRunning) {
+      setWasRunning(false);
+      onChanged?.();
+      toast(st?.progress?.failed ? `Sample content added, ${st.progress.failed} failed` : "Sample content added");
+    }
+  }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
+  const start = async () => {
+    try {
+      setSt({ ...st, ...(await api("/admin/samples", { method: "POST" })) });
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  const p = st?.progress;
+  return (
+    <section className="card stack">
+      <div>
+        <b>Sample content</b>
+        <p className="muted small">
+          Adds 8 sample accounts (you follow them) and a batch of 48 posts: 20 photo posts, 8 long videos, 12 shorts and 8 words posts,
+          with likes and comments. Each tap adds another batch. Videos take a few minutes to make. Remove them all with "Delete test accounts" below.
+        </p>
+      </div>
+      {st && <p className="small">{st.posts ? <>Right now: <b>{st.posts}</b> sample posts from {st.accounts} accounts.</> : "No sample content yet."}</p>}
+      {running && (
+        <div className="stack">
+          <div className="sample-progress"><span style={{ width: `${p.total ? (100 * (p.done + p.failed)) / p.total : 3}%` }} /></div>
+          <p className="muted small">Making post {Math.min(p.done + p.failed + 1, p.total || 1)} of {p.total || "…"}. You can leave this page; it keeps going.</p>
+        </div>
+      )}
+      {!running && p?.error && <p className="error small">Last run: {p.error}</p>}
+      <div><button className="btn primary" disabled={!st || running} onClick={start}>{running ? "Adding…" : "Add sample content"}</button></div>
+    </section>
   );
 }
 
