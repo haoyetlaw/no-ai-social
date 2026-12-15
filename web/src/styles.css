@@ -258,7 +258,7 @@ body.no-scroll { overflow: hidden; }
   transform-origin: top right; animation: menu-in .3s var(--spring);
 }
 @keyframes menu-in { from { opacity: 0; transform: scale(.85); } }
-.menu-item { display: block; width: 100%; text-align: left; padding: 10px 12px; background: none; border: none; border-radius: 10px; font: inherit; color: var(--text); cursor: pointer; }
+.menu-item { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 10px 12px; background: none; border: none; border-radius: 10px; font: inherit; color: var(--text); cursor: pointer; }
 .menu-item:hover { background: var(--fill); }
 .menu-item.danger { color: var(--danger); }
 
@@ -672,7 +672,6 @@ body.no-scroll { overflow: hidden; }
 .story-reply-row input::placeholder { color: rgba(255, 255, 255, .75); }
 .story-reply-row input:focus { background: rgba(0, 0, 0, .35); border-color: #fff; box-shadow: none; }
 .story-reply .menu .icon-btn { color: #fff; }
-.story-reply .menu-list { top: auto; bottom: calc(100% + 6px); transform-origin: bottom right; }
 .reaction-row { display: flex; justify-content: space-between; padding: 0 6px 12px; animation: sheet-up .35s var(--spring); }
 .reaction-row button { font-size: 30px; background: none; border: none; cursor: pointer; padding: 4px; border-radius: 50%; transition: transform .3s var(--bounce); }
 .reaction-row button:hover { transform: scale(1.25) translateY(-4px); }

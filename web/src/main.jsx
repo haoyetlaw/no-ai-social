@@ -20,6 +20,7 @@ import "./explore.css";
 import "./account.css";
 import "./palette.css";
 import "./guest.css";
+import "./actions.css";
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>

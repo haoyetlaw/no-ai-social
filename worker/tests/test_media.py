@@ -191,3 +191,27 @@ def test_vertical_video_keeps_its_short_side(tmp_path, monkeypatch):
         assert [p for p, _ in out.variants] == [720, 480]
         v = next(s for s in media.probe(out.variants[0][1])["streams"] if s["codec_type"] == "video")
         assert (v["width"], v["height"]) == (720, 1280)
+
+
+def test_sample_photos_and_avatar_are_real_images():
+    from app import sample_content
+
+    for seed in range(len(sample_content.SCENES)):
+        img = Image.open(io.BytesIO(sample_content.photo(seed)))
+        assert img.format == "JPEG" and min(img.size) >= 1080
+    assert Image.open(io.BytesIO(sample_content.avatar(1, "MO"))).size == (400, 400)
+
+
+@pytest.mark.parametrize("kind,size", [("short", (720, 1280)), ("video", (1280, 720))])
+def test_sample_videos_convert_like_uploads(kind, size):
+    from app import sample_content
+
+    path = sample_content.video(7, kind, "A sample title that is long enough to wrap", "@someone", 4)
+    try:
+        out = media.process_file(path, "video/mp4", "sample.mp4")
+    finally:
+        import shutil
+
+        shutil.rmtree(os.path.dirname(path), ignore_errors=True)
+    assert out.media_type == "video" and (out.width, out.height) == size
+    assert 3500 <= out.duration_ms <= 4500 and out.thumb
