@@ -18,6 +18,7 @@ import "./formats.css";
 import "./chat.css";
 import "./explore.css";
 import "./account.css";
+import "./editor.css";
 import "./palette.css";
 import "./guest.css";
 import "./actions.css";

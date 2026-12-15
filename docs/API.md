@@ -59,6 +59,8 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | --- | --- | --- |
 | POST | `/media` | Multipart `file`; returns the media with `status`. Photos (up to 20 MB), videos (up to 1 hour and 1 GB), audio (up to 5 min). `?wait=0..20` sets how many seconds a video upload waits for its conversion (default 20) |
 | GET | `/media/{id}` | Your own upload: `status` (`processing`, `ready` or `failed`), `progress` (0 to 1) and `error` |
+| POST | `/media/{id}/edit` | Trim and crop one of your ready videos: `{start_ms?, end_ms?, crop?: {x, y, w, h}}` (times in ms of the upload; crop as shares 0 to 1 of the picture as shown). Answers a **new** media item that converts like an upload (`?wait=0..20`, default 3); the original stays as it was |
+| POST | `/media/{id}/cover` | Multipart `file` (a picture, up to 8 MB): sets your ready video's cover (`thumb_url`) |
 | POST | `/posts` | `{kind: photo/carousel/reel/video/text, title (videos, 1 to 100 characters), caption, media_ids, tagged, comments_disabled}`. Reels and carousel videos are up to 3 min; `video` is one long video |
 | GET / PATCH / DELETE | `/posts/{id}` | PATCH `{caption?, title?, comments_disabled?}` |
 | POST / DELETE | `/posts/{id}/like`, `/save`, `/repost` | |
@@ -109,7 +111,45 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | GET | `/conversations/{id}/media` | Photos, videos and GIFs sent in the chat, newest first (up to 60) |
 | DELETE | `/messages/{id}` | Unsend your own message |
 | POST | `/ws/ticket` | One-time ticket, valid 60 seconds |
-| GET | `/ws?ticket=` | WebSocket. Events (`type`): `hello`, `message`, `unsend`, `read`, `typing` |
+| GET | `/ws?ticket=` | WebSocket. Events (`type`): `hello`, `message`, `unsend`, `read`, `typing`, `reaction`, `call` |
+
+## End-to-end encryption
+
+One-to-one text and emoji messages are sealed in the browser with libsodium `crypto_box`
+(X25519 + XSalsa20-Poly1305), once for every current device of both people. See
+[SECURITY.md](SECURITY.md#end-to-end-encrypted-messages) for what is and isn't protected.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET / POST | `/e2ee/devices` | Your devices' public keys. POST `{public_key (base64, 32 bytes), label?}` registers this browser and returns `{id}`. Up to 10; past that, the longest-quiet one is removed |
+| POST | `/e2ee/devices/{id}/seen` | Keeps a device active (devices quiet for 90 days stop getting messages). 404 means the key was removed; make a new one |
+| DELETE | `/e2ee/devices/{id}` | Remove one of your device keys |
+| GET | `/conversations/{id}/keys` | `{end_to_end, is_group, members: [{user_id, devices, past_devices}]}`. `end_to_end` is true for a one-to-one chat where both people have a device |
+| POST | `/conversations/{id}/messages` | Sealed: `{kind: text or sticker, body: "", sender_device, envelopes: [{device_id, nonce, ciphertext}]}`, one envelope per current device of both people. 409 `keys_changed` means the device list changed; fetch keys and seal again |
+
+Encrypted messages come back with `encrypted: true`, an empty `body`, `sender_device`,
+`sender_key` and only the `envelopes` for the viewer's own devices. The sealed payload is
+JSON `{v: 1, c: conversation_id, body}`.
+
+## Calls
+
+One-to-one voice and video calls over WebRTC. The API rings, relays signaling and hands out
+TURN logins; audio and video go between the browsers, or through the TURN server.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/calls/ice-servers` | `{ice_servers, ttl}` for `RTCPeerConnection`: STUN, plus TURN with a login valid 12 hours (coturn REST-API format) |
+| POST | `/conversations/{id}/calls` | `{kind: audio or video, client_id}` starts ringing. 409 if either side is already in a call ("busy" is logged as missed) |
+| GET | `/calls/active` | The call ringing or going on for you, if any |
+| GET | `/calls/{id}` | One call |
+| POST | `/calls/{id}/accept` | `{client_id}`, the person being called. Other tabs stop ringing |
+| POST | `/calls/{id}/decline`, `/calls/{id}/end` | Decline (callee) or hang up (either side). Unanswered calls end as missed after 45 seconds |
+| POST | `/calls/{id}/signal` | `{client_id, data}` relayed to the other side's tab. The web app sends `{kind: sealed, sender_device, envelopes}` for offers and answers (sealed like messages), `{kind: ice, candidate}` and `{kind: media, mic, cam}` |
+
+Live events have `type: "call"` and `event`: `ring` (with `call`), `accepted` (with `call`),
+`signal` (`call_id`, `to_client`, `data`) and `ended` (`call_id`, `status`: ended, missed or
+declined, `seconds`). Each finished call adds a `kind: "call"` message to the chat whose
+`body` is JSON `{kind, status, seconds}`.
 
 ## Notifications
 
@@ -187,6 +227,27 @@ Posts now carry `draft`, `pinned` and `hidden_from_home`.
 | POST / DELETE | `/admin/users/{id}/vouched` | Admins grant or remove a badge (to seed the first vouched members). |
 
 User summaries now carry `vouched`. Profiles also carry `vouch_count`, `vouched_by_me` and `can_vouch`. A `vouch` notification tells people when someone vouches for them.
+
+## Badges
+
+Badges show beside names. User summaries and profiles carry `badges`, a list in display order:
+`creator` (Verified creator: creators, celebrities and public figures), `brand` (Verified brand: companies and
+organizations), `vouched` (Vouched human), `human` (clicked "Verify I'm human"; hidden once vouched) and `beta`.
+An account holds at most one of `creator` and `brand`.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/badges/me` | `{badges, human, verified_kind, request}`: your badges and your latest creator or brand request. |
+| POST | `/badges/human` | One click to the Human badge. |
+| POST | `/badges/requests` | `{kind: "creator" \| "brand", legal_name, category?, links: [1-5], note?}`. One open request at a time; reviewed by hand. |
+| DELETE | `/badges/requests/mine` | Withdraw your open request. |
+| GET | `/admin/badges` | Counts per badge, requests waiting, and `beta_on`. |
+| GET | `/admin/badges/requests?status=pending\|approved\|rejected\|all` | The review queue, oldest first, with the applicant and their followers, posts and email. |
+| POST | `/admin/badges/requests/{id}/review` | `{approve, note?}`. The note is shown to the applicant when declined. |
+| GET | `/admin/badges/holders?badge=&q=` | Who has a badge. |
+| POST / DELETE | `/admin/users/{id}/badges/{creator\|brand\|human\|beta}` | Give or take away a badge directly. |
+| POST | `/admin/badges/beta` | `{enabled}`. While on, new accounts get the Beta badge and Beta badges show; off hides them all and stops new ones. |
+| POST | `/admin/badges/beta/everyone` | Give the Beta badge to every account that doesn't have it. |
 
 ## Community AI flags
 
@@ -331,4 +392,9 @@ Profiles return `met_count` and `met_by_me`.
   `[{"height": 720, "url": ...}, {"height": 480, "url": ...}]`, largest first (only sizes below the
   original's). `height` is the "p" size, the video's short side. Empty for everything else.
 - Videos are kept at up to 1080p on their short side.
-
+- **Editing before posting.** The composer's photo editor (crop, turn, straighten, flip, filters, light) works in
+  the browser and uploads the result as a normal photo. The video editor trims and crops on the server with
+  `POST /media/{id}/edit`, which starts from the full-quality file as it was uploaded when the worker still has
+  it (kept `KEEP_ORIGINALS_HOURS`, default 6) and from the converted copy otherwise. The cover is a frame the
+  app takes from the video, or the person's own picture, sent to `POST /media/{id}/cover`. Without one, the
+  worker picks a frame as before.

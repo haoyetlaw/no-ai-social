@@ -323,6 +323,7 @@ async fn profile(
         following_count: i64,
         posts_count: i64,
         vouched: bool,
+        badges: Vec<String>,
         vouch_count: i64,
         met_count: i64,
     }
@@ -331,7 +332,7 @@ async fn profile(
            follower_count::bigint AS followers_count, \
            following_count::bigint AS following_count, \
            (SELECT count(*) FROM posts WHERE author_id = users.id AND status = 'active') AS posts_count, \
-           (vouched_at IS NOT NULL) AS vouched, \
+           (vouched_at IS NOT NULL) AS vouched, user_badges(users) AS badges, \
            (SELECT count(*) FROM vouches v JOIN users x ON x.id = v.voucher_id WHERE v.vouchee_id = users.id AND x.status = 'active') AS vouch_count, \
            (SELECT count(*) FROM meetings m WHERE m.user_a = users.id OR m.user_b = users.id) AS met_count \
          FROM users WHERE username = $1 AND status = 'active'",
@@ -411,6 +412,7 @@ async fn profile(
         blocked,
         muted,
         vouched: row.vouched,
+        badges: row.badges,
         vouch_count: row.vouch_count,
         vouched_by_me,
         can_vouch,

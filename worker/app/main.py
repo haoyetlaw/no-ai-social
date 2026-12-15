@@ -5,13 +5,15 @@ It only listens on the private Docker network; the API is the only caller.
 
 import logging
 import os
+import re
 import shutil
 import tempfile
+import time
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import images, jobs, media, sample_content, samples, storage
 
@@ -20,6 +22,11 @@ log = logging.getLogger("worker")
 
 MAX_AVATAR_BYTES = 8 * 1024 * 1024
 CHUNK = 1024 * 1024
+# Uploaded videos are kept as sent for a while, so an edit (trim, crop) starts from the full-quality
+# original instead of converting the converted file again. 0 turns this off.
+ORIGINALS_DIR = os.getenv("ORIGINALS_DIR", "/tmp/media-originals")
+KEEP_ORIGINALS_HOURS = float(os.getenv("KEEP_ORIGINALS_HOURS", "6"))
+_VIDEO_KEY = re.compile(r"^videos/([0-9a-f]{32})\.mp4$")
 
 
 @asynccontextmanager
@@ -80,9 +87,39 @@ def _store(result: media.Output, size: int) -> dict:
     return {**result.meta(), "url": url, "thumb_url": thumb_url, "variants": variants}
 
 
-def _convert_and_store(path: str, content_type: str, filename: str, size: int, progress=None) -> dict:
-    with media.converted(path, content_type, filename, progress) as result:
+def _convert_and_store(path: str, content_type: str, filename: str, size: int, progress=None, edit=None) -> dict:
+    with media.converted(path, content_type, filename, progress, edit) as result:
         return _store(result, size)
+
+
+def _original_path(key: str) -> str | None:
+    m = _VIDEO_KEY.match(key)
+    return os.path.join(ORIGINALS_DIR, m.group(1)) if m else None
+
+
+def _keep_original(src: str, stored: dict) -> None:
+    """Moves an uploaded video's original next to the others, and forgets old ones."""
+    if KEEP_ORIGINALS_HOURS <= 0:
+        return
+    target = _original_path(storage.key_of(stored.get("url") or ""))
+    if not target:
+        return
+    os.makedirs(ORIGINALS_DIR, exist_ok=True)
+    with suppress(OSError):
+        shutil.move(src, target)
+    with suppress(OSError):
+        for name in os.listdir(ORIGINALS_DIR):
+            path = os.path.join(ORIGINALS_DIR, name)
+            with suppress(OSError):
+                if time.time() - os.path.getmtime(path) > KEEP_ORIGINALS_HOURS * 3600:
+                    os.remove(path)
+
+
+def _convert_upload(path: str, content_type: str, filename: str, size: int, progress) -> dict:
+    stored = _convert_and_store(path, content_type, filename, size, progress)
+    if stored.get("media_type") == "video":
+        _keep_original(path, stored)
+    return stored
 
 
 @app.post("/media/process")
@@ -111,7 +148,7 @@ async def process(file: UploadFile = File(...)):
             raise HTTPException(400, str(e)) from e
         if kind == "video":
             job_id = jobs.start(
-                lambda progress: _convert_and_store(tmp, content_type, filename, size, progress),
+                lambda progress: _convert_upload(tmp, content_type, filename, size, progress),
                 lambda: os.path.exists(tmp) and os.remove(tmp),
             )
             handed_off = True
@@ -133,6 +170,62 @@ def job(job_id: str):
     if state is None:
         raise HTTPException(404, "No such job")
     return state
+
+
+class Crop(BaseModel):
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    w: float = Field(gt=0, le=1)
+    h: float = Field(gt=0, le=1)
+
+
+class EditRequest(BaseModel):
+    """Trim and crop one of our own stored videos. Times are in ms of the original."""
+
+    url: str
+    start_ms: int = Field(default=0, ge=0)
+    end_ms: int | None = Field(default=None, ge=0)
+    crop: Crop | None = None
+
+
+@app.post("/media/edit")
+def edit(req: EditRequest):
+    """Makes a new video from a stored one, trimmed and cropped. Answers {"job": id} like an upload."""
+    key = storage.key_of(req.url)
+    if not _VIDEO_KEY.match(key):
+        raise HTTPException(400, "Only uploaded videos can be edited")
+    change = media.Edit(req.start_ms, req.end_ms, (req.crop.x, req.crop.y, req.crop.w, req.crop.h) if req.crop else None)
+    try:
+        change.check()
+    except media.BadMedia as e:
+        raise HTTPException(400, str(e)) from e
+    original = _original_path(key)
+    fd, tmp = tempfile.mkstemp(prefix="edit-")
+    os.close(fd)
+
+    def work(progress) -> dict:
+        if original and os.path.exists(original):
+            source = original
+        else:
+            storage.get_file(key, tmp)
+            source = tmp
+        return _convert_and_store(source, "video/mp4", "edit.mp4", os.path.getsize(source), progress, change)
+
+    return {"job": jobs.start(work, lambda: os.path.exists(tmp) and os.remove(tmp))}
+
+
+@app.post("/images/cover")
+async def cover(file: UploadFile = File(...)):
+    """A video's cover: a frame the person picked, or a picture of their own."""
+    data = await file.read(MAX_AVATAR_BYTES + 1)
+    if len(data) > MAX_AVATAR_BYTES:
+        raise HTTPException(400, "Covers can be at most 8 MB")
+    try:
+        key, jpeg = await run_in_threadpool(images.make_cover, data)
+    except images.BadImage as e:
+        raise HTTPException(400, str(e)) from e
+    url = await run_in_threadpool(storage.put, key, jpeg, "image/jpeg")
+    return {"url": url}
 
 
 class SampleRequest(BaseModel):

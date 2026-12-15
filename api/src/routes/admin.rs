@@ -187,6 +187,7 @@ struct AdminUserRow {
     report_count: i64,
     last_seen: Option<DateTime<Utc>>,
     vouched: bool,
+    badges: Vec<String>,
     email_verified: bool,
     google_linked: bool,
 }
@@ -222,7 +223,7 @@ async fn users(
            (SELECT count(*) FROM posts p WHERE p.author_id = u.id AND p.status = 'active') AS post_count, \
            (SELECT count(*) FROM reports r WHERE r.target_type = 'user' AND r.target_id = u.id) AS report_count, \
            (SELECT max(last_seen) FROM sessions se WHERE se.user_id = u.id) AS last_seen, \
-           (u.vouched_at IS NOT NULL) AS vouched, (u.email_verified_at IS NOT NULL) AS email_verified, \
+           (u.vouched_at IS NOT NULL) AS vouched, user_badges(u) AS badges, (u.email_verified_at IS NOT NULL) AS email_verified, \
            (u.google_sub IS NOT NULL) AS google_linked \
          FROM users u \
          WHERE (u.username::text ILIKE $1 OR u.display_name ILIKE $1 OR COALESCE(u.email::text, '') ILIKE $1 OR COALESCE(u.phone, '') ILIKE $1) \
@@ -370,7 +371,7 @@ async fn reports(
              WHEN 'comment' THEN (SELECT left(body, 200) FROM comments WHERE id = r.target_id) \
              WHEN 'story' THEN (SELECT left(caption, 200) FROM stories WHERE id = r.target_id) \
              WHEN 'user' THEN (SELECT username::text || ' · ' || left(bio, 150) FROM users WHERE id = r.target_id) \
-             WHEN 'message' THEN (SELECT left(body, 200) FROM messages WHERE id = r.target_id) END AS preview, \
+             WHEN 'message' THEN (SELECT CASE WHEN encrypted THEN '[End-to-end encrypted: only text the reporter shared is in the details]' ELSE left(body, 200) END FROM messages WHERE id = r.target_id) END AS preview, \
            CASE r.target_type \
              WHEN 'post' THEN (SELECT COALESCE(m.thumb_url, m.url) FROM post_media pm JOIN media m ON m.id = pm.media_id WHERE pm.post_id = r.target_id ORDER BY pm.position LIMIT 1) \
              WHEN 'story' THEN (SELECT COALESCE(m.thumb_url, m.url) FROM stories st JOIN media m ON m.id = st.media_id WHERE st.id = r.target_id) \

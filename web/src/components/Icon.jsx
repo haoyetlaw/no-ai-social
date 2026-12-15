@@ -6,7 +6,9 @@ import {
   Sticker, Trash2, UserRound, UsersRound, Volume2, VolumeX, X, Paperclip, MessagesSquare,
   Keyboard, ChartBar, Sun, Flame, RotateCcw, Handshake, Quote, BellOff, PinOff, ArrowDown, Sparkles, TrendingUp, PenLine, Hammer, Music, UtensilsCrossed, Mountain, Palette, Shuffle,
   Mail, TriangleAlert, KeyRound, ShieldAlert, ArrowUpRight, ArrowDownRight, RefreshCw, CircleCheck,
+  Phone, PhoneOff, Video, VideoOff, MicOff, SwitchCamera, PhoneMissed, PhoneIncoming, PhoneOutgoing, Maximize2, Minimize2, LockKeyhole, LockOpen, Fingerprint,
 } from "lucide-react";
+import { Crop, RotateCcwSquare, FlipHorizontal2, SlidersHorizontal, Scissors, ImagePlus, Contrast } from "lucide-react";
 
 const MAP = {
   home: [House], homeFill: [House, true], search: [Search], explore: [Compass], reels: [Film],
@@ -20,7 +22,16 @@ const MAP = {
   download: [Download], sticker: [Sticker], users: [UsersRound], at: [AtSign], bell: [Bell], clip: [Paperclip],
   video: [CirclePlay], keyboard: [Keyboard], poll: [ChartBar], sun: [Sun], flame: [Flame], replay: [RotateCcw], handshake: [Handshake], quote: [Quote], bellOff: [BellOff], pinOff: [PinOff], down: [ArrowDown], sparkles: [Sparkles], trending: [TrendingUp], pen: [PenLine], hammer: [Hammer], music: [Music], food: [UtensilsCrossed], mountain: [Mountain], palette: [Palette], shuffle: [Shuffle],
   mail: [Mail], alert: [TriangleAlert], key: [KeyRound], shieldAlert: [ShieldAlert], up: [ArrowUpRight], downRight: [ArrowDownRight], refresh: [RefreshCw], ok: [CircleCheck],
+  phone: [Phone], phoneOff: [PhoneOff], videoCam: [Video], videoOff: [VideoOff], micOff: [MicOff], flipCam: [SwitchCamera],
+  phoneMissed: [PhoneMissed], phoneIn: [PhoneIncoming], phoneOut: [PhoneOutgoing], expand: [Maximize2], shrink: [Minimize2],
+  e2ee: [LockKeyhole], unlocked: [LockOpen], fingerprint: [Fingerprint],
 };
+
+// The photo and video editors.
+Object.assign(MAP, {
+  crop: [Crop], rotate: [RotateCcwSquare], flip: [FlipHorizontal2], adjust: [SlidersHorizontal], trim: [Scissors],
+  coverImage: [ImagePlus], filters: [Contrast],
+});
 
 export default function Icon({ name, size = 24, stroke = 1.75, className = "", label }) {
   const [C, fill] = MAP[name] || [Info];

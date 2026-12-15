@@ -11,6 +11,7 @@ import ReportModal from "../components/ReportModal";
 import { Highlights } from "../components/Stories";
 import UserRow from "../components/UserRow";
 import HumanBadge from "../components/HumanBadge";
+import { ProfileBadges, VerifyHumanCard } from "../components/Badges";
 import Icon from "../components/Icon";
 import { Grid } from "./Explore";
 import { tell } from "../components/Dialogs";
@@ -142,7 +143,7 @@ export default function Profile() {
         <Avatar user={p} size={150} />
         <div className="profile-info">
           <div className="row gap">
-            <h2 className="username">{p.username}<HumanBadge user={p} size={20} /></h2>
+            <h2 className="username">{p.username}<HumanBadge user={p} size={20} beta={false} /></h2>
             {p.is_me ? (
               <>
                 <Link className="btn" to="/settings">Edit profile</Link>
@@ -172,6 +173,7 @@ export default function Profile() {
             )}
           </div>
           {p.muted && !p.blocked && <span className="pill">Muted</span>}
+          <ProfileBadges user={p} isMe={p.is_me} />
           {(p.vouched || p.vouch_count > 0) && (
             <button className="vouch-line btn link" onClick={() => setList("vouches")}>
               <HumanBadge user={{ vouched: true }} size={14} />
@@ -196,6 +198,7 @@ export default function Profile() {
         </div>
       </header>
 
+      {p.is_me && !p.vouched && !p.badges?.includes("human") && <VerifyHumanCard onDone={load} />}
       {p.is_me && !p.vouched && <GetVouched count={p.vouch_count} />}
       {p.can_view && <Highlights username={p.username} isMe={p.is_me} />}
 

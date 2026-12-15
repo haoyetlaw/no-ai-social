@@ -9,10 +9,13 @@ import AvatarEditor from "../components/AvatarEditor";
 import UserRow from "../components/UserRow";
 import { getLimit, minutesToday, setLimit } from "../components/CalmTime";
 import { ask } from "../components/Dialogs";
+import { BadgeSettings } from "../components/Badges";
+import E2eeDevices from "../components/E2eeDevices";
 
 const SECTIONS = [
   ["profile", "Edit profile"],
   ["account", "Sign-in details"],
+  ["badges", "Badges"],
   ["privacy", "Privacy"],
   ["notifications", "Notifications"],
   ["time", "Your time"],
@@ -45,6 +48,7 @@ export default function Settings() {
         <section className="settings-panel" key={section}>
           {section === "profile" && <ProfileSection />}
           {section === "account" && <AccountSection />}
+          {section === "badges" && <BadgeSettings />}
           {section === "privacy" && <PrivacySection />}
           {section === "notifications" && <NotificationSection />}
           {section === "time" && <TimeSettings />}
@@ -580,6 +584,7 @@ function SessionSection() {
         <button className="btn" disabled={!others} onClick={async () => { await api("/me/sessions", { method: "DELETE" }); load(); }}>Sign out all other devices</button>
         <button className="btn danger" onClick={async () => (await ask("Log out on every device?", { body: "Including this one.", confirm: "Log out everywhere", danger: true })) && signOut(true)}>Log out everywhere</button>
       </div>
+      <E2eeDevices />
     </>
   );
 }

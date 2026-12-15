@@ -84,3 +84,14 @@ def put_file(key: str, path: str, content_type: str) -> str:
         ExtraArgs={"ContentType": content_type, "CacheControl": "public, max-age=31536000, immutable"},
     )
     return f"{PUBLIC_MEDIA_URL}/{key}"
+
+
+def key_of(url: str) -> str:
+    """The storage key behind one of our own media URLs."""
+    prefix = f"{PUBLIC_MEDIA_URL}/"
+    return url[len(prefix) :] if url.startswith(prefix) else ""
+
+
+def get_file(key: str, path: str) -> None:
+    """Downloads a stored file to disk in parts."""
+    _client.download_file(BUCKET, key, path)

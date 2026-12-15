@@ -72,7 +72,7 @@ same tab removes all of it.
 
 - **Accounts:** sign up with email, Google or phone. Public or private accounts with follow requests. Email addresses are confirmed by a link, and **Forgot password?** emails a one-time reset link. Setting up real Google sign-in and email takes about 20 minutes: see [Operations](docs/OPERATIONS.md#set-up-google-sign-in).
 - **Settings:** edit profile (website, pronouns), change username, email, phone and password, choose who can message, comment on and tag you, hide like counts, turn notification kinds off, see and sign out devices, download your data, and delete your account.
-- **Posts:** photo, carousel (up to 10 photos or videos), short (video up to 3 minutes), long video (up to 1 hour, with a title, YouTube-style watch page and Up next), or just words. Captions with #tags, tag people, turn comments off, edit, delete.
+- **Posts:** photo, carousel (up to 10 photos or videos), short (video up to 3 minutes), long video (up to 1 hour, with a title, YouTube-style watch page and Up next), or just words. Captions with #tags, tag people, turn comments off, edit, delete. Before posting, a photo editor (crop and shape, rotate, straighten, flip, filters, brightness, contrast, warmth and more) and a video editor (trim, crop to 16:9, 9:16, square or 4:5, and a cover from any frame or your own picture). No AI effects.
 - **Stories:** photos or videos for 24 hours, with viewers. Tap to move, hold to pause, reply or react and it lands in your chat. **Highlights** keep up to 150 stories each.
 - **Feeds:** home (people you follow, plus their reposts, with "Suggested for you"), reels tab, explore, tag pages. Home, Explore and Search mix videos, shorts, photos and words, with chips to pick one kind. Every post page keeps going below: more from the same person (or tag, or search), then everyone else.
 - **Create:** one studio for Post, Video, Short, Words and Story, with drag-and-drop, a live preview, and a Threads-style composer for words.
@@ -81,6 +81,7 @@ same tab removes all of it.
 - **Profile:** photo (with a crop and zoom editor), name, username, bio, highlights, and tabs for posts, reels, reposts, tagged, credited, commented and (your own) saved and drafts.
 - **Notifications:** likes, comments, replies, follows and follow requests, mentions, tags and reposts, with a live badge, Follow back and Confirm buttons.
 - **Vouched humans:** three vouched members who know you vouch for you and you get a badge; admins seed the first ones. No ID upload needed.
+- **Badges:** Verified creator (creators, celebrities and public figures) and Verified brand (companies), both applied for in Settings > Badges and reviewed by hand in Admin > Badges; a Human badge from one "Verify I'm human" click; and a Beta badge every new account gets while the beta switch is on. Admins can give or take away any badge.
 - **Shot on Human:** photos taken with the in-app camera get a stamp. The server issues a one-time ticket right before the shutter, so an imported or edited file can't claim it.
 - **Process posts:** add the sketches, drafts and work in progress behind a piece, and viewers step through how it was made.
 - **Credits:** name the people who made a post with you, each with a role like "photography". They accept before their name shows, and accepted credits collect in a Credited tab on their profile.
@@ -97,6 +98,8 @@ same tab removes all of it.
 - **Drafts and pinned posts:** save a post as a draft and publish it later; pin up to 3 posts to the top of your profile and up to 3 reels to the top of your Reels tab; take a reel off the home feed while keeping it on your Reels tab; edit a caption or turn comments off after posting.
 - **Messages:** search your chats, filter to Unread or Groups, pin up to 5 chats and mute any. Messages from one person group together with time breaks between conversations, and you see Seen receipts, a live typing bubble, jumbo emoji, tappable links, a jump-to-latest button, and each chat's shared photos in Details. An empty chat offers a one-tap wave.
 - **Explore:** a front page with crafts to browse by, a spotlight video, what's being talked about this week, shelves of shorts and people to know, then everything fresh.
+- **End-to-end encrypted chats:** one-to-one text and emoji messages are sealed in your browser for your devices and theirs, so the server only stores ciphertext. Each chat shows what is and isn't encrypted, a safety number you can compare to rule out a swapped key, and a notice when someone adds a device. Settings lists your device keys so you can remove ones you don't recognise. Details and limits in [SECURITY.md](docs/SECURITY.md#end-to-end-encrypted-messages).
+- **Voice and video calls:** call from any one-to-one chat. Ringing follows you around the app and stops on your other tabs once you pick up, with mute, camera off, front/back camera on phones, a small floating window on desktop, reconnecting after a network blip, and missed and finished calls logged in the chat with a Call back button. Calls go browser to browser, through a TURN relay (coturn, included) when needed, and their setup is sealed with the same keys as messages.
 - **Chat reactions and replies:** react to any message with any emoji (double-click for ❤️), reply to a specific message with a quote that jumps back to it, and see reactions arrive live.
 - **Blocking and muting:** block someone to cut contact both ways (profile, posts, stories, comments, search, follows and chats); mute someone to hide their posts and stories without unfollowing. Both lists live in Settings.
 - **Messages:** one-to-one and group chats (start a group from New group, pick people with a To: field). Text, the full emoji keyboard, stickers (make your own from any photo, or keep other people's) and GIFs behind one button, photos and videos that wait in a tray with a caption until you press send, a full-screen viewer with download, and voice messages with a live waveform, listen-back before sending and 1×/1.5×/2× playback. Live delivery, typing and read state, unsend.
@@ -138,7 +141,8 @@ On Windows PowerShell, set variables with `$env:DEV_MODE="true"` on the line bef
 - Real SMS sending for phone sign-up (needs a provider such as Twilio).
 - Push notifications (in-app notifications exist; phone push does not).
 - Native mobile apps (the web app works on phones).
-- Voice and video calls (left out on purpose for now).
+- End-to-end encryption for group chats, photos, videos, voice messages and GIFs (only
+  one-to-one text and emoji are end-to-end encrypted so far), and group calls.
 - "Shot on Human" raises the bar but is not proof: someone could photograph a screen. Signed camera
   metadata (C2PA) from native apps would make it much stronger.
 - Community AI flags and vouching need real moderators and a first set of trusted members to seed badges.
