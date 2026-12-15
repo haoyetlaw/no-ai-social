@@ -44,10 +44,13 @@ pub struct UserSummary {
     /// Carries the "Vouched human" badge.
     #[sqlx(default)]
     pub vouched: bool,
+    /// Badges to show beside the name, in order: "creator", "brand", "vouched", "human", "beta".
+    #[sqlx(default)]
+    pub badges: Vec<String>,
 }
 
 pub const SUMMARY_COLUMNS: &str =
-    "u.id, u.username::text AS username, u.display_name, u.avatar_url, u.is_private, (u.vouched_at IS NOT NULL) AS vouched";
+    "u.id, u.username::text AS username, u.display_name, u.avatar_url, u.is_private, (u.vouched_at IS NOT NULL) AS vouched, user_badges(u) AS badges";
 
 #[derive(Serialize)]
 pub struct Profile {
@@ -74,6 +77,8 @@ pub struct Profile {
     /// The viewer has muted this account.
     pub muted: bool,
     pub vouched: bool,
+    /// Badges to show, as in UserSummary.
+    pub badges: Vec<String>,
     /// How many people vouch for this account.
     pub vouch_count: i64,
     pub vouched_by_me: bool,
