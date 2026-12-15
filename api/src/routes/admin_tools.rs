@@ -178,10 +178,11 @@ async fn user_detail(
     let Some(u) = u else {
         return Err(AppError::NotFound("That account is gone".into()));
     };
-    let email_verified: bool = sqlx::query_scalar("SELECT email_verified_at IS NOT NULL FROM users WHERE id = $1")
-        .bind(id)
-        .fetch_one(&s.db)
-        .await?;
+    let email_verified: bool =
+        sqlx::query_scalar("SELECT email_verified_at IS NOT NULL FROM users WHERE id = $1")
+            .bind(id)
+            .fetch_one(&s.db)
+            .await?;
     let emails: Vec<(String, String, DateTime<Utc>)> = sqlx::query_as(
         "SELECT kind, status, created_at FROM email_outbox WHERE user_id = $1 ORDER BY created_at DESC LIMIT 5",
     )

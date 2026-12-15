@@ -268,7 +268,9 @@ async fn update_user(
         // One admin can't lock out another in a single click; remove their admin role first,
         // which is logged.
         if st == "banned" && target_role == "admin" && b.role.as_deref() != Some("user") {
-            return Err(AppError::BadRequest("Remove their admin role before banning them".into()));
+            return Err(AppError::BadRequest(
+                "Remove their admin role before banning them".into(),
+            ));
         }
         sqlx::query("UPDATE users SET status = $2, updated_at = now() WHERE id = $1")
             .bind(id)
@@ -307,7 +309,9 @@ async fn update_user(
                 .fetch_one(&s.db)
                 .await?;
             if !ok {
-                return Err(AppError::BadRequest("Unban them before making them an admin".into()));
+                return Err(AppError::BadRequest(
+                    "Unban them before making them an admin".into(),
+                ));
             }
         }
         sqlx::query("UPDATE users SET role = $2, updated_at = now() WHERE id = $1")

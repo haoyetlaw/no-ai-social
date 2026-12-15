@@ -11,9 +11,9 @@ use uuid::Uuid;
 
 use crate::{
     auth::{hash_password, start_session, verify_password, AuthUser, ClientInfo},
+    error::{AppError, AppResult},
     google::GoogleClaims,
     mailer::{self, Purpose},
-    error::{AppError, AppResult},
     models::{AuthResponse, Me, ME_COLUMNS},
     ratelimit,
     state::AppState,
@@ -120,7 +120,9 @@ async fn respond_with(
 /// anyone could sign up with an admin's email (before the admin does) and take over the site.
 fn role_for(s: &AppState, email: Option<&str>, verified: bool) -> &'static str {
     match email {
-        Some(e) if verified && s.config.admin_emails.iter().any(|a| a == &e.to_lowercase()) => "admin",
+        Some(e) if verified && s.config.admin_emails.iter().any(|a| a == &e.to_lowercase()) => {
+            "admin"
+        }
         _ => "user",
     }
 }
@@ -433,12 +435,11 @@ async fn google(
     // owns the address. If the account never proved it, whoever made it may not be this
     // person (someone can sign up with another's email and wait), so their password, phone
     // and sessions are dropped and the account becomes the Google user's alone.
-    let existing: Option<(Uuid, bool)> = sqlx::query_as(
-        "SELECT id, email_verified_at IS NOT NULL FROM users WHERE email = $1",
-    )
-    .bind(&email)
-    .fetch_optional(&s.db)
-    .await?;
+    let existing: Option<(Uuid, bool)> =
+        sqlx::query_as("SELECT id, email_verified_at IS NOT NULL FROM users WHERE email = $1")
+            .bind(&email)
+            .fetch_optional(&s.db)
+            .await?;
     if let Some((id, verified)) = existing {
         let mut tx = s.db.begin().await?;
         if !verified {
@@ -446,10 +447,12 @@ async fn google(
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
-            sqlx::query("UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL")
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
+            sqlx::query(
+                "UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+            )
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
             tracing::info!(user = %id, "google claimed an unverified account: password, phone and sessions cleared");
         }
         sqlx::query(
@@ -493,17 +496,20 @@ async fn google(
 /// Sends (again) the link that confirms the signed-in person's email.
 async fn send_verification(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
     ratelimit::check(&s, &format!("verifymail:{}", user.id), 5, 3600).await?;
-    let state: Option<(Option<String>, bool)> =
-        sqlx::query_as("SELECT email::text, email_verified_at IS NOT NULL FROM users WHERE id = $1")
-            .bind(user.id)
-            .fetch_optional(&s.db)
-            .await?;
+    let state: Option<(Option<String>, bool)> = sqlx::query_as(
+        "SELECT email::text, email_verified_at IS NOT NULL FROM users WHERE id = $1",
+    )
+    .bind(user.id)
+    .fetch_optional(&s.db)
+    .await?;
     match state {
         Some((None, _)) | None => Err(AppError::BadRequest("Add an email address first".into())),
         Some((_, true)) => Ok(Json(json!({ "sent": false, "already_verified": true }))),
         Some((Some(email), false)) => {
             let link = email_verification(&s, user.id).await?;
-            Ok(Json(json!({ "sent": true, "email": email, "dev_link": link })))
+            Ok(Json(
+                json!({ "sent": true, "email": email, "dev_link": link }),
+            ))
         }
     }
 }
@@ -520,8 +526,14 @@ async fn confirm_email(
     Json(b): Json<TokenBody>,
 ) -> AppResult<Json<Value>> {
     ratelimit::check(&s, &format!("verifytok:{}", client.ip), 30, 900).await?;
-    let bad = || AppError::BadRequest("This link has expired or was already used. Ask for a new one in Settings".into());
-    let (id, email) = mailer::take_token(&s, Purpose::Verify, &b.token).await?.ok_or_else(bad)?;
+    let bad = || {
+        AppError::BadRequest(
+            "This link has expired or was already used. Ask for a new one in Settings".into(),
+        )
+    };
+    let (id, email) = mailer::take_token(&s, Purpose::Verify, &b.token)
+        .await?
+        .ok_or_else(bad)?;
     // The address must still be the account's: a link to an old address proves nothing now.
     let done: Option<String> = sqlx::query_scalar(
         "UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() \
@@ -559,13 +571,15 @@ async fn forgot_password(
     }
     let mut dev_link = None;
     // Quietly capped per address, so nobody can flood someone's inbox.
-    if ratelimit::check(&s, &format!("forgot:email:{email}"), 3, 3600).await.is_ok() {
-        let row: Option<(Uuid, String, String)> = sqlx::query_as(
-            "SELECT id, display_name, status FROM users WHERE email = $1",
-        )
-        .bind(&email)
-        .fetch_optional(&s.db)
-        .await?;
+    if ratelimit::check(&s, &format!("forgot:email:{email}"), 3, 3600)
+        .await
+        .is_ok()
+    {
+        let row: Option<(Uuid, String, String)> =
+            sqlx::query_as("SELECT id, display_name, status FROM users WHERE email = $1")
+                .bind(&email)
+                .fetch_optional(&s.db)
+                .await?;
         if let Some((id, name, status)) = row {
             if status == "active" {
                 let token = mailer::issue_token(&s, Purpose::Reset, id, &email).await?;
@@ -591,8 +605,14 @@ async fn reset_password(
 ) -> AppResult<Json<AuthResponse>> {
     ratelimit::check(&s, &format!("resettok:{}", client.ip), 30, 900).await?;
     validate::password(&b.new_password)?;
-    let bad = || AppError::BadRequest("This reset link has expired or was already used. Ask for a new one".into());
-    let (id, email) = mailer::take_token(&s, Purpose::Reset, &b.token).await?.ok_or_else(bad)?;
+    let bad = || {
+        AppError::BadRequest(
+            "This reset link has expired or was already used. Ask for a new one".into(),
+        )
+    };
+    let (id, email) = mailer::take_token(&s, Purpose::Reset, &b.token)
+        .await?
+        .ok_or_else(bad)?;
     let hash = hash_password(&b.new_password)?;
     let mut tx = s.db.begin().await?;
     // Opening the link proves they own the address, so it counts as verified too.
