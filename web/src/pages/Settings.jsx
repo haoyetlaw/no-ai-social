@@ -9,6 +9,7 @@ import AvatarEditor from "../components/AvatarEditor";
 import UserRow from "../components/UserRow";
 import { getLimit, minutesToday, setLimit } from "../components/CalmTime";
 import { ask } from "../components/Dialogs";
+import { RowsSkeleton } from "../components/Skeleton";
 import { BadgeSettings } from "../components/Badges";
 import E2eeDevices from "../components/E2eeDevices";
 
@@ -418,7 +419,7 @@ function FollowRequests() {
     <>
       <h3 className="settings-sub">Follow requests</h3>
       <div className="card">
-        {!list && <p className="muted">Loading…</p>}
+        {!list && <RowsSkeleton count={3} avatar={40} />}
         {list?.length === 0 && <p className="muted">No requests right now.</p>}
         {list?.map((u) => (
           <UserRow key={u.id} user={u}>
@@ -537,7 +538,7 @@ function PeopleList({ title, path, empty, hint, action, undo }) {
       <h3 className="settings-sub">{title}</h3>
       <div className="card">
         <p className="muted small">{hint}</p>
-        {!list && <p className="muted">Loading…</p>}
+        {!list && <RowsSkeleton count={3} avatar={40} />}
         {list?.length === 0 && <p className="muted">{empty}</p>}
         {list?.map((u) => (
           <UserRow key={u.id} user={u}>
@@ -569,7 +570,7 @@ function SessionSection() {
     <>
       <Head title="Where you're signed in">If you don't recognise a device, sign it out and change your password.</Head>
       <div className="card list-card">
-        {!list && <p className="muted">Loading…</p>}
+        {!list && <RowsSkeleton count={3} avatar={40} />}
         {list?.map((x) => (
           <div key={x.id} className="setting-row">
             <div className="session-icon" aria-hidden="true">{/iPhone|Android/.test(x.user_agent) ? "▯" : "▭"}</div>

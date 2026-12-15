@@ -1,7 +1,7 @@
 import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
-import { usePaged, useOnScreen } from "../lib/hooks";
+import { usePaged, useOnScreen, useScrollMemory } from "../lib/hooks";
 import AdCard from "../components/AdCard";
 import CreatePost from "../components/CreatePost";
 import PostCard from "../components/PostCard";
@@ -12,6 +12,7 @@ import Icon from "../components/Icon";
 import { TypeChips } from "./Explore";
 import { PromptCard, usePrompt } from "../components/HumanSignals";
 import { useAuth } from "../lib/auth";
+import { FeedSkeleton } from "../components/Skeleton";
 
 const FRESH_DAYS = 3;
 
@@ -79,12 +80,13 @@ function MemberHome() {
   const prompt = usePrompt();
   const [answering, setAnswering] = useState(null);
   const [older, setOlder] = useState(false);
-  const [type, setType] = useState("all");
+  const [type, setType] = useState(() => sessionStorage.getItem("home:type") || "all");
   const [cutoff] = useState(() => Date.now() - FRESH_DAYS * 86400000);
   const feed = usePaged(async (cursor) => {
     const r = await api(`/feed?type=${type}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
     return { items: r.items, next: r.next_cursor };
-  }, [type]);
+  }, [type], { keep: `home:${type}` });
+  useScrollMemory(`home:${type}`, feed.items.length > 0);
   const boundary = feed.items.findIndex((i) => i.type === "post" && new Date(i.post.created_at).getTime() < cutoff);
   const paused = !older && boundary >= 0;
   const shown = paused ? feed.items.slice(0, boundary) : feed.items;
@@ -97,7 +99,7 @@ function MemberHome() {
     <div className="page feed-page">
       <StoryTray onCreate={() => setCreating("story")} />
       <PromptCard prompt={prompt} onAnswer={setAnswering} />
-      <TypeChips value={type} onChange={(t) => { setType(t); setOlder(false); }} />
+      <TypeChips value={type} onChange={(t) => { setType(t); setOlder(false); sessionStorage.setItem("home:type", t); }} />
       {!feed.loading && feed.items.length < 4 && <Suggested />}
       {shown.map((it, k) => (
         <Fragment key={it.type === "ad" ? `ad-${k}-${it.ad.id}` : `${it.post.id}-${it.post.reposted_by?.id || ""}`}>
@@ -107,7 +109,7 @@ function MemberHome() {
         </Fragment>
       ))}
       {paused && <CaughtUp count={freshCount} onOlder={() => setOlder(true)} />}
-      {feed.loading && <div className="skeleton-card" />}
+      {feed.loading && <FeedSkeleton count={feed.items.length ? 1 : 3} />}
       {feed.error && <p className="error center">{feed.error} <button className="btn link" onClick={feed.reload}>Try again</button></p>}
       {!feed.loading && !feed.error && feed.items.length === 0 && (
         <div className="card center stack">

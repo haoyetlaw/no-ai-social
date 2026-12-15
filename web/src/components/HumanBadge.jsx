@@ -1,4 +1,4 @@
-import { BadgeCheck, Fingerprint } from "lucide-react";
+import { Fingerprint, SealCheck } from "@phosphor-icons/react";
 import "../badges.css";
 
 /** Every badge a person can show, in the order they appear. */
@@ -24,9 +24,9 @@ export function BadgeMark({ badge, size = 15, pill = false }) {
     badge === "beta" ? (
       <span className="beta-tag" style={{ fontSize: Math.max(9, Math.round(size * 0.62)) }}>Beta</span>
     ) : badge === "human" ? (
-      <Fingerprint size={size} strokeWidth={2} className="icon" aria-hidden />
+      <Fingerprint size={size} weight="bold" className="icon" aria-hidden />
     ) : (
-      <BadgeCheck size={size} strokeWidth={2} fill="currentColor" className="icon" aria-hidden />
+      <SealCheck size={size} weight="fill" className="icon" aria-hidden />
     );
   if (pill) {
     return (

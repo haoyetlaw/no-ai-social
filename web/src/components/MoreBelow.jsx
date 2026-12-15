@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { pagesFor } from "../lib/sources";
 import { useOnScreen } from "../lib/hooks";
 import PostCard from "./PostCard";
+import { FeedSkeleton } from "./Skeleton";
 
 /**
  * The feed that keeps going under an open post. It works through the sources
@@ -66,7 +67,7 @@ export default function MoreBelow({ from, exclude }) {
           </div>
         </div>
       ))}
-      {busy && <div className="skeleton-card" />}
+      {busy && <FeedSkeleton count={1} />}
       {done && groups.length > 0 && <p className="muted center small more-end">That's everything for now.</p>}
       <div ref={sentinel} />
     </section>

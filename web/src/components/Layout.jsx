@@ -25,10 +25,10 @@ function GuestLayout() {
   const location = useLocation();
   const wideContent = location.pathname.startsWith("/reels");
   const items = [
-    { to: "/", label: "Home", icon: "home", end: true },
+    { to: "/", label: "Home", icon: "home", end: true, cls: "nav-home" },
     { to: "/search", label: "Search", icon: "search", desktopOnly: true },
-    { to: "/explore", label: "Explore", icon: "explore" },
-    { to: "/reels", label: "Reels", icon: "reels" },
+    { to: "/explore", label: "Explore", icon: "explore", cls: "nav-explore" },
+    { to: "/reels", label: "Reels", icon: "reels", cls: "nav-reels" },
   ];
   const remember = () => rememberReturnPath(location.pathname + location.search);
   return (
@@ -42,12 +42,16 @@ function GuestLayout() {
       <nav className="sidebar glass" aria-label="Main">
         <div className="sidebar-brand"><Brand size={30} /></div>
         {items.map((i) => (
-          <NavLink key={i.to} to={i.to} end={i.end} className={i.desktopOnly ? "nav-item hide-mobile" : "nav-item"}>
-            <span className="nav-icon"><Icon name={i.icon} /></span>
-            <span className="nav-label">{i.label}</span>
+          <NavLink key={i.to} to={i.to} end={i.end} aria-label={i.label} className={["nav-item", i.cls, i.desktopOnly && "hide-mobile"].filter(Boolean).join(" ")}>
+            {({ isActive }) => (
+              <>
+                <span className="nav-icon"><Icon name={i.icon} filled={isActive} /></span>
+                <span className="nav-label">{i.label}</span>
+              </>
+            )}
           </NavLink>
         ))}
-        <NavLink to="/login" className="nav-item" onClick={remember}>
+        <NavLink to="/login" className="nav-item nav-profile" onClick={remember}>
           <span className="nav-icon"><Icon name="tag" /></span>
           <span className="nav-label">Log in</span>
         </NavLink>
@@ -106,11 +110,11 @@ function MemberLayout({ user }) {
   }, [loadUnread, loadAlerts]);
 
   const items = [
-    { to: "/", label: "Home", icon: "home", end: true },
+    { to: "/", label: "Home", icon: "home", end: true, cls: "nav-home" },
     { to: "/search", label: "Search", icon: "search", desktopOnly: true },
-    { to: "/explore", label: "Explore", icon: "explore" },
-    { to: "/reels", label: "Reels", icon: "reels" },
-    { to: "/messages", label: "Messages", icon: "messages", badge: unread },
+    { to: "/explore", label: "Explore", icon: "explore", cls: "nav-explore" },
+    { to: "/reels", label: "Reels", icon: "reels", cls: "nav-reels" },
+    { to: "/messages", label: "Messages", icon: "messages", badge: unread, cls: "nav-messages" },
     { to: "/activity", label: "Notifications", icon: "heart", badge: alerts, desktopOnly: true },
   ];
   const wideContent = location.pathname.startsWith("/messages") || location.pathname.startsWith("/reels");
@@ -122,8 +126,20 @@ function MemberLayout({ user }) {
         <Brand size={26} />
         <span className="grow" />
         <NavLink to="/activity" className="icon-btn plain topbar-alerts" aria-label="Notifications">
-          <Icon name="heart" />
-          {alerts > 0 && <span className="nav-badge">{alerts > 99 ? "99+" : alerts}</span>}
+          {({ isActive }) => (
+            <>
+              <Icon name="heart" filled={isActive} />
+              {alerts > 0 && <span className="nav-badge">{alerts > 99 ? "99+" : alerts}</span>}
+            </>
+          )}
+        </NavLink>
+        <NavLink to="/messages" className="icon-btn plain" aria-label="Messages">
+          {({ isActive }) => (
+            <>
+              <Icon name="messages" filled={isActive} />
+              {unread > 0 && <span className="nav-badge">{unread > 99 ? "99+" : unread}</span>}
+            </>
+          )}
         </NavLink>
         {isAdmin && (
           <NavLink to="/admin" className="icon-btn plain" aria-label="Admin dashboard">
@@ -137,19 +153,23 @@ function MemberLayout({ user }) {
       <nav className="sidebar glass" aria-label="Main">
         <div className="sidebar-brand"><Brand size={30} /></div>
         {items.map((i) => (
-          <NavLink key={i.to} to={i.to} end={i.end} className={i.desktopOnly ? "nav-item hide-mobile" : "nav-item"}>
-            <span className="nav-icon">
-              <Icon name={i.icon} />
-              {i.badge > 0 && <span className="nav-badge">{i.badge > 99 ? "99+" : i.badge}</span>}
-            </span>
-            <span className="nav-label">{i.label}</span>
+          <NavLink key={i.to} to={i.to} end={i.end} aria-label={i.label} className={["nav-item", i.cls, i.desktopOnly && "hide-mobile"].filter(Boolean).join(" ")}>
+            {({ isActive }) => (
+              <>
+                <span className="nav-icon">
+                  <Icon name={i.icon} filled={isActive} />
+                  {i.badge > 0 && <span className="nav-badge">{i.badge > 99 ? "99+" : i.badge}</span>}
+                </span>
+                <span className="nav-label">{i.label}</span>
+              </>
+            )}
           </NavLink>
         ))}
-        <button className="nav-item" onClick={() => setCreating(true)}>
+        <button className="nav-item nav-create" onClick={() => setCreating(true)} aria-label="Create">
           <span className="nav-icon"><Icon name="create" /></span>
           <span className="nav-label">Create</span>
         </button>
-        <NavLink to={`/${user.username}`} className="nav-item">
+        <NavLink to={`/${user.username}`} className="nav-item nav-profile" aria-label="Profile">
           <span className="nav-icon"><Avatar user={user} size={26} /></span>
           <span className="nav-label">Profile</span>
         </NavLink>

@@ -1,0 +1,213 @@
+/* =====================================================================
+   Human: design layer.
+   Loads last. It sets the type, spacing and motion tokens that every
+   screen shares, and tidies the pieces people touch most: navigation,
+   chips, tabs, buttons, banners and loading placeholders. Colours stay
+   as defined in mono.css and palette.css (warm off-white, charcoal, sage).
+
+   Breakpoints used across the app:
+     ≤ 380px   small phones       ≤ 760px  phones (bottom bar)
+     ≤ 1100px  tablets (icon rail) > 1600px large screens
+   ===================================================================== */
+
+:root {
+  --font: "Inter Variable", "Inter", "IBM Plex Sans Arabic", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --serif: var(--font);
+  --hand: var(--font);
+
+  /* type scale */
+  --fs-2xs: 11px;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-base: 15px;
+  --fs-md: 17px;
+  --fs-lg: 20px;
+  --fs-xl: 24px;
+  --fs-2xl: 30px;
+
+  /* spacing scale (4px grid) */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-10: 40px;
+
+  /* motion: quick and calm, no overshoot */
+  --ease: cubic-bezier(.2, 0, 0, 1);
+  --spring: cubic-bezier(.2, 0, 0, 1);
+  --bounce: cubic-bezier(.2, 0, 0, 1);
+  --t-fast: .12s;
+  --t: .2s;
+
+  --tap: 44px;               /* smallest comfortable touch target */
+  --nav-h: 64px;             /* phone bottom bar */
+  --focus: 0 0 0 3px var(--accent-soft), 0 0 0 1px var(--accent);
+
+  font-family: var(--font);
+  font-size: var(--fs-base);
+  line-height: 1.5;
+  letter-spacing: -.006em;
+  font-feature-settings: "cv11", "ss03";   /* Inter: single-storey a, rounder quotes */
+  font-optical-sizing: auto;
+}
+
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+@media (min-width: 761px) { html { scrollbar-gutter: stable; } }
+body { overflow-x: hidden; }
+body, button, input, textarea, select { font-family: var(--font); }
+h1, h2, h3, .large-title, .auth-title, .username, .brand { font-family: var(--font); letter-spacing: -.022em; }
+h1, .large-title { font-weight: 700; line-height: 1.15; }
+h2, h3 { font-weight: 650; line-height: 1.25; }
+.large-title { font-size: var(--fs-2xl); }
+.muted, .small { line-height: 1.45; }
+
+/* counts line up and don't jiggle when they change */
+.act-n, .stats, .nav-badge, .badge, .chip-count, .media-len, .vp-time, .count { font-variant-numeric: tabular-nums; }
+
+/* the wordmark stays a confident sans */
+.brand { font-weight: 750; letter-spacing: -.04em; font-style: normal; }
+
+/* ---------- focus and touch ---------- */
+:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 8px; }
+button, a, [role="button"], [role="tab"] { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.icon-btn { min-width: 40px; min-height: 40px; display: inline-grid; place-items: center; border-radius: 999px; }
+
+/* ---------- buttons ---------- */
+.btn { border-radius: 10px; font-weight: 600; letter-spacing: -.005em; transition: background var(--t) var(--ease), color var(--t) var(--ease), border-color var(--t) var(--ease), transform var(--t-fast) var(--ease); }
+.btn:active:not(:disabled) { transform: scale(.98); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+
+/* ---------- navigation ---------- */
+.sidebar { box-shadow: none; }
+.nav-item { min-height: var(--tap); border-radius: 12px; gap: 16px; font-size: var(--fs-base); color: var(--text-2); transition: background var(--t) var(--ease), color var(--t) var(--ease); }
+.nav-item:hover { color: var(--ink); }
+.nav-item.active { color: var(--ink); font-weight: 650; }
+.nav-item:active { transform: none; }
+.nav-icon .icon, .nav-item:hover .nav-icon .icon { transform: none; transition: none; }
+.nav-create .nav-icon { color: var(--ink); }
+
+.topbar { min-height: 56px; padding-top: max(8px, env(safe-area-inset-top)); }
+.topbar .icon-btn { position: relative; }
+.topbar .nav-badge { top: 2px; right: 0; }
+
+/* ---------- chips, tabs and segmented controls: one row that scrolls ---------- */
+.type-chips, .tabs, .profile-tabs, .settings-nav, .search-tabs, .explore-cats {
+  scrollbar-width: none; overscroll-behavior-x: contain; scroll-snap-type: x proximity;
+}
+.type-chips::-webkit-scrollbar, .tabs::-webkit-scrollbar, .profile-tabs::-webkit-scrollbar, .settings-nav::-webkit-scrollbar { display: none; }
+.type-chips > *, .tabs > *, .profile-tabs > * { scroll-snap-align: start; flex: 0 0 auto; }
+.type-chips { gap: 6px; padding: 2px 0 12px; }
+.type-chips .chip { min-height: 36px; padding: 6px 14px; border-width: 1px; border-color: var(--line); background: var(--surface); color: var(--text-2); font-weight: 600; transition: background var(--t) var(--ease), color var(--t) var(--ease), border-color var(--t) var(--ease); }
+.type-chips .chip:hover { color: var(--ink); border-color: var(--fill-strong); }
+.type-chips .chip.on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+
+.profile-info > .row.stats > .btn, .stats > * { flex: 0 0 auto; min-width: auto; padding-left: 0; padding-right: 0; }
+
+/* ---------- surfaces ---------- */
+.card, .post-card, .prompt-card, .settings-card { border-radius: var(--r-lg); }
+.post-card { content-visibility: auto; contain-intrinsic-size: auto 640px; }
+img { image-rendering: auto; }
+
+/* ---------- page motion: a quick fade, nothing bouncy ---------- */
+.page-enter { animation: page-fade var(--t) var(--ease) backwards; }
+@keyframes page-fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* ---------- banners: one quiet line ---------- */
+.verify-bar, .announce-bar { font-size: var(--fs-sm); gap: 8px; padding: 8px 44px 8px 16px; flex-wrap: nowrap; }
+.verify-bar > span { min-width: 0; }
+.verify-bar .short { display: none; }
+.verify-bar .btn.small { flex: none; }
+
+/* ---------- loading placeholders ---------- */
+.sk {
+  display: block; border-radius: 8px; background: var(--fill);
+  background-image: linear-gradient(90deg, transparent 0, color-mix(in srgb, var(--surface) 55%, transparent) 50%, transparent 100%);
+  background-size: 200% 100%; background-repeat: no-repeat; animation: sk-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes sk-shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+.sk-circle { border-radius: 50%; flex: none; }
+.sk-line { height: 12px; flex: none; max-width: none; }
+.sk-line.lg { height: 18px; }
+.sk-block { width: 100%; }
+.sk-row { display: flex; align-items: center; gap: 12px; }
+.sk-stack { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; }
+.sk-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; margin-bottom: 20px; }
+.sk-card-head { padding: 12px 14px; }
+.sk-card-foot { padding: 12px 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.sk-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.sk-grid .sk { aspect-ratio: 1; border-radius: 4px; }
+.sk-list { display: flex; flex-direction: column; gap: 18px; padding: 8px 0; }
+.sk-profile { display: flex; gap: 28px; align-items: center; padding: 8px 4px 28px; }
+.sk-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.sk-tiles .sk { aspect-ratio: 4 / 5; border-radius: var(--r); }
+.sk-chat { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
+.sk-chat .sk { height: 34px; border-radius: 18px; }
+.sk-chat .sk:nth-child(odd) { align-self: flex-start; width: 46%; }
+.sk-chat .sk:nth-child(even) { align-self: flex-end; width: 38%; }
+.sk-splash { min-height: 100vh; display: grid; place-items: center; }
+.sk-splash .brand { animation: splash-breathe 1.6s ease-in-out infinite; }
+@keyframes splash-breathe { 50% { opacity: .55; } }
+[aria-busy="true"] { cursor: progress; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sk, .sk-splash .brand { animation: none; }
+  .page-enter { animation: none; }
+}
+
+/* ---------- tablets: icon rail ---------- */
+@media (max-width: 1100px) and (min-width: 761px) {
+  .sidebar { width: 72px; }
+  .nav-item { justify-content: center; padding: 10px; }
+}
+
+/* ---------- phones ---------- */
+@media (max-width: 760px) {
+  :root { --fs-2xl: 26px; }
+
+  /* A full-width bottom bar with five even targets and Create in the middle,
+     where thumbs expect it. Search, Notifications and Messages live up top. */
+  .sidebar {
+    left: 0; right: 0; bottom: 0; transform: none; width: 100%; max-width: none;
+    height: calc(var(--nav-h) + env(safe-area-inset-bottom)); padding: 0 8px env(safe-area-inset-bottom);
+    border-radius: 0; border-width: 1px 0 0; border-style: solid; border-color: var(--line);
+    justify-content: space-around; align-items: center; background: var(--glass);
+    -webkit-backdrop-filter: saturate(1.4) blur(16px); backdrop-filter: saturate(1.4) blur(16px);
+  }
+  .sidebar .nav-item { flex: 1 1 0; justify-content: center; padding: 0; height: 48px; max-width: 72px; border-radius: 14px; background: none; }
+  .sidebar .nav-item.active::before { display: none; }
+  .sidebar .nav-home { order: 1; }
+  .sidebar .nav-explore { order: 2; }
+  .sidebar .nav-create { order: 3; }
+  .sidebar .nav-reels { order: 4; }
+  .sidebar .nav-profile { order: 5; }
+  .sidebar .nav-messages { display: none; }
+  .nav-create .nav-icon { width: 44px; height: 36px; border-radius: 12px; background: var(--ink); color: var(--paper); }
+  .content { padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 16px); }
+
+  .topbar { gap: 2px; padding-left: 16px; padding-right: 6px; }
+
+  .verify-bar { padding: 6px 40px 6px 12px; justify-content: flex-start; }
+  .verify-bar > .icon { display: none; }
+  .verify-bar .long { display: none; }
+  .verify-bar .short { display: inline; }
+
+  .page { padding-left: 12px; padding-right: 12px; }
+  .feed-page > .type-chips { margin: 0 -12px; padding-left: 12px; padding-right: 12px; scroll-padding-inline: 12px; }
+  .settings-nav { margin: 0 -12px; border-radius: 0; border-width: 1px 0; }
+
+  .modal { max-height: calc(100dvh - 24px); }
+}
+
+/* ---------- small phones ---------- */
+@media (max-width: 380px) {
+  .profile-head { gap: 14px; }
+  .profile-head > .avatar { width: 72px !important; height: 72px !important; }
+  .profile-head .stats { gap: 6px 12px; font-size: var(--fs-sm); flex-wrap: wrap; }
+  :root { --fs-base: 14.5px; }
+  .topbar .brand { font-size: 22px !important; }
+}
+
+/* ---------- large screens ---------- */
+@media (min-width: 1600px) {
+  .page { max-width: 1080px; }
+  .page.narrow { max-width: 680px; }
+}
+
+/* text for screen readers only */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

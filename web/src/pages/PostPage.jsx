@@ -19,6 +19,7 @@ import Icon from "../components/Icon";
 import MoreBelow from "../components/MoreBelow";
 import { VideoCard } from "./Explore";
 import { Poll, PromptLine, QuoteEmbed, QuotesLink, TypedStamp } from "../components/HumanSignals";
+import { PostSkeleton } from "../components/Skeleton";
 
 function DraftBar({ p, onPublished }) {
   const [busy, setBusy] = useState(false);
@@ -258,7 +259,7 @@ export default function PostPage() {
     api(`/posts/${id}`).then(setPost).catch((e) => setError(e.message));
   }, [id]);
   if (error) return <div className="page narrow"><div className="card center"><h3>{error}</h3><p className="muted">The link may be broken, or the post may have been removed.</p><Link to="/">Go home</Link></div></div>;
-  if (!post) return <div className="page"><div className="skeleton-card" /></div>;
+  if (!post) return <div className="page narrow"><PostSkeleton /></div>;
   if (post.kind === "reel" && !post.draft) return <ShortsFeed key={post.id} first={post} />;
   return (
     <div className={post.kind === "video" ? "page wide-page" : post.kind === "text" ? "page narrow-page" : "page"}>
