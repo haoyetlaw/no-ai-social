@@ -1,0 +1,24 @@
+{
+  "appId": "app.human.social",
+  "appName": "Human",
+  "webDir": "android-shell",
+  "server": {
+    "androidScheme": "https",
+    "errorPath": "index.html"
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#f6f5f2"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1500,
+      "launchAutoHide": true,
+      "backgroundColor": "#f6f5f2",
+      "showSpinner": false
+    },
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
+  }
+}

@@ -97,7 +97,11 @@ pub async fn notify(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target
                 "post_id": t.post,
                 "push": push,
             });
-            hub::publish(s, &[user], &event).await
+            hub::publish(s, &[user], &event).await;
+            // Phone pushes follow the same per-kind choice and pause switch.
+            if push {
+                crate::push::activity(s, user, actor, kind, t);
+            }
         }
         Ok(None) => {}
         Err(e) => tracing::warn!("notification not saved: {e}"),

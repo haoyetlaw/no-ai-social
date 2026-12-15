@@ -7,6 +7,7 @@ mod google;
 mod hub;
 mod mailer;
 mod models;
+mod push;
 mod ratelimit;
 mod routes;
 mod state;
@@ -106,6 +107,7 @@ async fn main() -> anyhow::Result<()> {
         hub: Arc::new(Hub::default()),
     };
 
+    push::init();
     hub::spawn_listener(state.clone());
     spawn_housekeeping(state.clone());
     routes::notifications::spawn_digest(state.clone());
@@ -141,6 +143,7 @@ fn app(state: AppState, config: &Config) -> Router {
         .merge(routes::messages::router())
         .merge(routes::e2ee::router())
         .merge(routes::calls::router())
+        .merge(push::router())
         .merge(routes::notifications::router())
         .merge(routes::gifs::router())
         .merge(routes::admin::router())

@@ -11,6 +11,7 @@ feed with a paper-and-ink look.
 | API: accounts, posts, feeds, chat, admin | Rust, Axum, Postgres, Redis | `api/` |
 | Media worker: photo, video and audio conversion | Python, FastAPI, Pillow, ffmpeg | `worker/` |
 | Web app | React, Vite | `web/` |
+| Android app | Capacitor shell around the web app | `web/android/` |
 | File storage (S3-compatible) | SeaweedFS | `storage/` |
 | Web server and security headers | nginx | `web/nginx.conf` |
 
@@ -38,6 +39,15 @@ Stop with `Ctrl+C` or `docker compose down`. Data stays in Docker volumes; `dock
 - **setup.bat** the first time: checks Docker, starts Docker Desktop if needed, creates `.env`, builds and starts everything, then opens the app.
 - **start.bat** to start it (opens http://localhost:8080 when it's ready).
 - **stop.bat** to stop it. Your data is kept.
+- **phone.bat** shows the address to type in the Android app.
+
+### On your Android phone
+
+There's an Android app with phone notifications, the phone's camera and Android's share sheet.
+Every change on `main` publishes a fresh APK at
+[Releases > android-latest](https://github.com/haoyetlaw/no-ai-social/releases/tag/android-latest):
+open that page on your phone, tap **Human.apk**, and install. Step-by-step help, push notification
+setup and build instructions: [docs/ANDROID.md](docs/ANDROID.md).
 
 ### Make yourself an admin
 
@@ -117,6 +127,7 @@ same tab removes all of it.
 | API unit tests | `cd api && cargo test` |
 | Worker tests (needs ffmpeg) | `cd worker && pip install -r requirements-dev.txt && pytest` |
 | Web lint and build | `cd web && npm ci && npm run lint && npm run build` |
+| Android APK (Node 24, Java 21, Android SDK) | `cd web && npx cap sync android && cd android && ./gradlew assembleDebug` |
 | Accounts end-to-end (stack running) | `python scripts/smoke_test.py` |
 | Everything else end-to-end (stack running, `DEV_MODE=true`, `ADMIN_EMAILS=admin@test.com`; it waits and retries if nginx rate-limits it) | `pip install websockets && python scripts/e2e_test.py` |
 
@@ -139,8 +150,7 @@ On Windows PowerShell, set variables with `$env:DEV_MODE="true"` on the line bef
 ## Not done yet
 
 - Real SMS sending for phone sign-up (needs a provider such as Twilio).
-- Push notifications (in-app notifications exist; phone push does not).
-- Native mobile apps (the web app works on phones).
+- An iPhone app (the Android app is in `web/android`; the web app works on iPhones).
 - End-to-end encryption for group chats, photos, videos, voice messages and GIFs (only
   one-to-one text and emoji are end-to-end encrypted so far), and group calls.
 - "Shot on Human" raises the bar but is not proof: someone could photograph a screen. Signed camera

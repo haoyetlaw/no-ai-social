@@ -1,13 +1,62 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import Icon from "./Icon";
+import { takeNativePhoto, prefersPhoneCamera } from "../lib/native";
 
 /**
  * Human's own camera. Right before the shutter fires it asks the server for a
  * one-time capture ticket; the photo is uploaded with that ticket and earns the
  * "Shot on Human" stamp. Files picked from the device never get one.
  */
-export default function Camera({ onShot, onClose }) {
+export default function Camera(props) {
+  const { onClose } = props;
+  // Escape (and Android's back button) closes the camera.
+  useEffect(() => {
+    const esc = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+  return prefersPhoneCamera() ? <PhoneCamera {...props} /> : <LiveCamera {...props} />;
+}
+
+/**
+ * In the Android app on a plain-http server, Android won't give the page the camera, so the
+ * phone's own camera app takes the shot. It still can't import or edit, so it earns the stamp.
+ */
+function PhoneCamera({ onShot, onClose }) {
+  const [error, setError] = useState("");
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    (async () => {
+      try {
+        const file = await takeNativePhoto();
+        if (!file) return onClose();
+        const { ticket } = await api("/capture/ticket", { method: "POST" });
+        onShot(file, ticket);
+      } catch (e) {
+        setError(e.message || "Couldn't open the camera");
+      }
+    })();
+  }, [onShot, onClose]);
+
+  return (
+    <div className="camera" role="dialog" aria-label="Camera">
+      <div className="camera-top">
+        <button className="camera-x" onClick={onClose} aria-label="Close camera">✕</button>
+        <span className="camera-title">Shot on Human</span>
+        <span />
+      </div>
+      <div className="camera-view">
+        <p className="camera-error">{error || "Opening the camera…"}</p>
+      </div>
+    </div>
+  );
+}
+
+function LiveCamera({ onShot, onClose }) {
   const video = useRef(null);
   const [stream, setStream] = useState(null);
   const [facing, setFacing] = useState("environment");
