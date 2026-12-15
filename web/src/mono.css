@@ -1,58 +1,59 @@
 /* =====================================================================
-   Human: black and white.
-   Pure white paper, black ink, one typeface (IBM Plex Sans Arabic) for
-   everything. Colour is kept only where it carries meaning that must
-   survive (a removed post, an error), and even there it is ink-dark.
-   Loaded last, after styles.css and theme.css.
+   Human: soft monochrome.
+   Off-white paper, charcoal ink, one typeface (IBM Plex Sans Arabic) for
+   everything, and a single quiet sage accent. The accent colours are
+   applied in palette.css, which loads after every other stylesheet.
    ===================================================================== */
 :root {
   --font: "IBM Plex Sans Arabic", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --serif: var(--font);
   --hand: var(--font);
 
-  --paper: #ffffff;
-  --bg: #ffffff;
-  --surface: #ffffff;
-  --surface-2: #f5f5f5;
-  --ink: #000000;
-  --text: #000000;
-  --text-2: #5c5c5c;
-  --text-3: #9a9a9a;
-  --muted: #5c5c5c;
-  --line: #e4e4e4;
-  --fill: #f2f2f2;
-  --fill-strong: #e6e6e6;
-  --accent: #000000;
-  --accent-press: #222222;
-  --accent-soft: rgba(0, 0, 0, .08);
-  --human: #000000;
-  --like: #000000;
-  --danger: #000000;
-  --green: #000000;
-  --orange: #000000;
-  --glass: rgba(255, 255, 255, .96);
+  /* soft neutrals: warm off-white paper, charcoal ink, one quiet sage accent */
+  --paper: #f6f5f2;
+  --bg: #f6f5f2;
+  --surface: #fcfbf9;
+  --surface-2: #f0eee9;
+  --ink: #26282c;
+  --text: #26282c;
+  --text-2: #686b70;
+  --text-3: #9c9fa4;
+  --muted: #686b70;
+  --line: #e4e1db;
+  --fill: #eeece7;
+  --fill-strong: #e4e1da;
+  --accent: #4b7a6d;
+  --accent-press: #3f6a5e;
+  --accent-soft: rgba(75, 122, 109, .13);
+  --on-accent: #ffffff;
+  --human: #4b7a6d;
+  --like: #d9534f;
+  --danger: #c0453a;
+  --green: #4b7a6d;
+  --orange: #c98a2e;
+  --glass: rgba(252, 251, 249, .94);
   --card-shadow: 0 0 0 1px var(--line);
-  --lift-shadow: 0 8px 30px rgba(0, 0, 0, .10);
+  --lift-shadow: 0 8px 30px rgba(38, 40, 44, .08);
   --press-shadow: none;
-  --bubble-in: #f0f0f0;
+  --bubble-in: #ebe9e4;
   --r-sm: 6px;
   --r: 10px;
   --r-lg: 14px;
   --r-xl: 18px;
-  background: #fff;
-  color: #000;
+  background: var(--bg);
+  color: var(--ink);
   font-family: var(--font);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #000000; --bg: #000000; --surface: #0b0b0b; --surface-2: #161616;
-    --ink: #ffffff; --text: #ffffff; --text-2: #a6a6a6; --text-3: #6b6b6b; --muted: #a6a6a6;
-    --line: #262626; --fill: #141414; --fill-strong: #222222;
-    --accent: #ffffff; --accent-press: #e5e5e5; --accent-soft: rgba(255, 255, 255, .12);
-    --human: #fff; --like: #fff; --danger: #fff; --green: #fff; --orange: #fff;
-    --glass: rgba(0, 0, 0, .94); --bubble-in: #1c1c1c;
-    --lift-shadow: 0 8px 30px rgba(0, 0, 0, .6);
-    background: #000; color: #fff;
+    --paper: #16181b; --bg: #16181b; --surface: #1c1f22; --surface-2: #24272b;
+    --ink: #e9e7e2; --text: #e9e7e2; --text-2: #a3a6ab; --text-3: #6d7177; --muted: #a3a6ab;
+    --line: #2d3135; --fill: #212428; --fill-strong: #2b2f33;
+    --accent: #82b5a6; --accent-press: #97c4b6; --accent-soft: rgba(130, 181, 166, .16); --on-accent: #16181b;
+    --human: #82b5a6; --like: #f07470; --danger: #ef6f64; --green: #82b5a6; --orange: #e0a95a;
+    --glass: rgba(28, 31, 34, .94); --bubble-in: #26292d;
+    --lift-shadow: 0 8px 30px rgba(0, 0, 0, .45);
+    background: var(--bg); color: var(--ink);
   }
 }
 body, button, input, textarea, select { font-family: var(--font); }
