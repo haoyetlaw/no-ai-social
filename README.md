@@ -98,6 +98,8 @@ same tab removes all of it.
 - **Drafts and pinned posts:** save a post as a draft and publish it later; pin up to 3 posts to the top of your profile and up to 3 reels to the top of your Reels tab; take a reel off the home feed while keeping it on your Reels tab; edit a caption or turn comments off after posting.
 - **Messages:** search your chats, filter to Unread or Groups, pin up to 5 chats and mute any. Messages from one person group together with time breaks between conversations, and you see Seen receipts, a live typing bubble, jumbo emoji, tappable links, a jump-to-latest button, and each chat's shared photos in Details. An empty chat offers a one-tap wave.
 - **Explore:** a front page with crafts to browse by, a spotlight video, what's being talked about this week, shelves of shorts and people to know, then everything fresh.
+- **End-to-end encrypted chats:** one-to-one text and emoji messages are sealed in your browser for your devices and theirs, so the server only stores ciphertext. Each chat shows what is and isn't encrypted, a safety number you can compare to rule out a swapped key, and a notice when someone adds a device. Settings lists your device keys so you can remove ones you don't recognise. Details and limits in [SECURITY.md](docs/SECURITY.md#end-to-end-encrypted-messages).
+- **Voice and video calls:** call from any one-to-one chat. Ringing follows you around the app and stops on your other tabs once you pick up, with mute, camera off, front/back camera on phones, a small floating window on desktop, reconnecting after a network blip, and missed and finished calls logged in the chat with a Call back button. Calls go browser to browser, through a TURN relay (coturn, included) when needed, and their setup is sealed with the same keys as messages.
 - **Chat reactions and replies:** react to any message with any emoji (double-click for ❤️), reply to a specific message with a quote that jumps back to it, and see reactions arrive live.
 - **Blocking and muting:** block someone to cut contact both ways (profile, posts, stories, comments, search, follows and chats); mute someone to hide their posts and stories without unfollowing. Both lists live in Settings.
 - **Messages:** one-to-one and group chats (start a group from New group, pick people with a To: field). Text, the full emoji keyboard, stickers (make your own from any photo, or keep other people's) and GIFs behind one button, photos and videos that wait in a tray with a caption until you press send, a full-screen viewer with download, and voice messages with a live waveform, listen-back before sending and 1×/1.5×/2× playback. Live delivery, typing and read state, unsend.
@@ -139,7 +141,8 @@ On Windows PowerShell, set variables with `$env:DEV_MODE="true"` on the line bef
 - Real SMS sending for phone sign-up (needs a provider such as Twilio).
 - Push notifications (in-app notifications exist; phone push does not).
 - Native mobile apps (the web app works on phones).
-- Voice and video calls (left out on purpose for now).
+- End-to-end encryption for group chats, photos, videos, voice messages and GIFs (only
+  one-to-one text and emoji are end-to-end encrypted so far), and group calls.
 - "Shot on Human" raises the bar but is not proof: someone could photograph a screen. Signed camera
   metadata (C2PA) from native apps would make it much stronger.
 - Community AI flags and vouching need real moderators and a first set of trusted members to seed badges.

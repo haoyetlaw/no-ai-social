@@ -27,6 +27,14 @@ pub struct Config {
     pub smtp: Option<Smtp>,
     /// Who emails come from, such as "Human <no-reply@human.example>".
     pub mail_from: String,
+    /// Shared with the TURN server (coturn `static-auth-secret`). The API signs short-lived
+    /// TURN logins with it, so calls can be relayed when two people can't connect directly.
+    pub turn_secret: Option<String>,
+    /// TURN addresses handed to the browser, such as "turn:turn.human.example:3478".
+    /// Defaults to port 3478 on the PUBLIC_URL host.
+    pub turn_urls: Vec<String>,
+    /// STUN addresses for finding your public address. Defaults like TURN_URLS.
+    pub stun_urls: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -68,7 +76,7 @@ impl std::fmt::Debug for Smtp {
 impl Config {
     pub fn from_env() -> Self {
         let get = |k: &str, d: &str| env::var(k).unwrap_or_else(|_| d.to_string());
-        Config {
+        let mut c = Config {
             database_url: get(
                 "DATABASE_URL",
                 "postgres://social:social@localhost:5432/social",
@@ -113,7 +121,50 @@ impl Config {
                     }
                 }),
             mail_from: get("MAIL_FROM", "Human <no-reply@localhost>"),
+            turn_secret: env::var("TURN_SECRET")
+                .ok()
+                .filter(|s| !s.trim().is_empty()),
+            turn_urls: list(&get("TURN_URLS", "")),
+            stun_urls: list(&get("STUN_URLS", "")),
+        };
+        let host = host_of(&c.public_url);
+        if c.turn_urls.is_empty() {
+            c.turn_urls = vec![
+                format!("turn:{host}:3478?transport=udp"),
+                format!("turn:{host}:3478?transport=tcp"),
+            ];
         }
+        if c.stun_urls.is_empty() {
+            c.stun_urls = vec![format!("stun:{host}:3478")];
+        }
+        c
+    }
+}
+
+fn list(v: &str) -> Vec<String> {
+    v.split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// "https://human.example:8443/x" -> "human.example".
+fn host_of(url: &str) -> String {
+    let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
+    let authority = rest.split('/').next().unwrap_or(rest);
+    let host = if authority.starts_with('[') {
+        authority
+            .split(']')
+            .next()
+            .map(|h| format!("{h}]"))
+            .unwrap_or_default()
+    } else {
+        authority.split(':').next().unwrap_or(authority).to_string()
+    };
+    if host.is_empty() {
+        "localhost".into()
+    } else {
+        host
     }
 }
 
@@ -165,6 +216,13 @@ impl Config {
         if self.admin_emails.is_empty() {
             w.push("ADMIN_EMAILS is empty: nobody new can become an admin from the config.".into());
         }
+        match &self.turn_secret {
+            None => w.push("TURN_SECRET is empty: calls only connect when both people can reach each other directly, which fails on many mobile and office networks.".into()),
+            Some(t) if !self.dev_mode && (t.len() < 32 || t.contains("change-me")) => w.push(
+                "TURN_SECRET is weak: anyone who guesses it can relay traffic through your TURN server. Use a random string of at least 32 characters.".into(),
+            ),
+            _ => {}
+        }
         w
     }
 }
@@ -195,7 +253,26 @@ mod tests {
                 security: "starttls".into(),
             }),
             mail_from: "Human <no-reply@human.example>".into(),
+            turn_secret: Some("t".repeat(40)),
+            turn_urls: vec!["turn:human.example:3478".into()],
+            stun_urls: vec!["stun:human.example:3478".into()],
         }
+    }
+
+    #[test]
+    fn host_is_taken_from_public_url() {
+        assert_eq!(host_of("https://human.example:8443/x"), "human.example");
+        assert_eq!(host_of("http://localhost:8080"), "localhost");
+        assert_eq!(host_of("http://[::1]:8080"), "[::1]");
+    }
+
+    #[test]
+    fn weak_turn_secret_is_warned() {
+        let mut c = base();
+        c.turn_secret = Some("dev-turn-secret-change-me".into());
+        assert!(c.warnings().join(" ").contains("TURN_SECRET"));
+        c.turn_secret = None;
+        assert!(c.warnings().join(" ").contains("TURN_SECRET"));
     }
 
     #[test]
