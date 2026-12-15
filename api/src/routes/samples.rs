@@ -497,14 +497,16 @@ async fn post_one(
             .await?;
     }
     let commenters = rng.gen_range(0..=3usize.min(others.len()));
-    for who in others.choose_multiple(rng, commenters) {
+    let who_list: Vec<Uuid> = others.choose_multiple(rng, commenters).copied().collect();
+    let lines: Vec<&str> = COMMENTS.choose_multiple(rng, commenters).copied().collect();
+    for (who, line) in who_list.iter().zip(lines) {
         sqlx::query(
             "INSERT INTO comments (id, post_id, author_id, body, created_at) VALUES ($1,$2,$3,$4,$5)",
         )
         .bind(Uuid::now_v7())
         .bind(id)
         .bind(who)
-        .bind(pick(rng, COMMENTS))
+        .bind(line)
         .bind((at + Span::minutes(rng.gen_range(1..180))).min(Utc::now()))
         .execute(&mut *tx)
         .await?;

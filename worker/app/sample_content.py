@@ -187,13 +187,13 @@ def avatar(seed: int, initials: str) -> bytes:
     return out.getvalue()
 
 
-def _card(size: tuple[int, int], title: str, sub: str, bottom: bool) -> Image.Image:
-    """The title drawn over a video: big words on a soft dark band."""
+def _card(size: tuple[int, int], title: str, sub: str, short: bool) -> Image.Image:
+    """The title drawn over a video: big words on a dark band (higher up on shorts, clear of the caption)."""
     w, h = size
     img = Image.new("RGBA", size, (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    big = _font(int(min(w, h) * (0.075 if not bottom else 0.09)))
-    small = _font(int(min(w, h) * (0.038 if not bottom else 0.05)))
+    big = _font(int(min(w, h) * (0.075 if not short else 0.09)))
+    small = _font(int(min(w, h) * (0.038 if not short else 0.05)))
     lines, line = [], ""
     for word in title.split():
         test = f"{line} {word}".strip()
@@ -205,7 +205,7 @@ def _card(size: tuple[int, int], title: str, sub: str, bottom: bool) -> Image.Im
     lines.append(line)
     lh = big.size * 1.2
     block = lh * len(lines) + (small.size * 1.8 if sub else 0)
-    top = h * 0.74 - block / 2 if bottom else (h - block) / 2
+    top = h * 0.36 - block / 2 if short else (h - block) / 2
     d.rectangle((0, top - lh * 0.6, w, top + block + lh * 0.4), fill=(0, 0, 0, 120))
     for i, text in enumerate(lines):
         d.text((w / 2, top + i * lh + lh / 2), text, font=big, fill=(255, 255, 255, 255), anchor="mm")
@@ -262,7 +262,7 @@ def video(seed: int, kind: str, title: str, sub: str, seconds: int) -> str:
     w, h = (1280, 720) if kind == "video" else (720, 1280)
     work = tempfile.mkdtemp(prefix="sample-")
     card = os.path.join(work, "card.png")
-    _card((w, h), title, sub, bottom=kind != "video").save(card)
+    _card((w, h), title, sub, short=kind != "video").save(card)
     out = os.path.join(work, "sample.mp4")
     # Long videos show the title for the first seconds; shorts keep it on screen.
     show = "between(t,0,6)" if kind == "video" else "1"
