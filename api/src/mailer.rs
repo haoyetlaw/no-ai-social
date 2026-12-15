@@ -1,4 +1,4 @@
-//! Outgoing email: verification links and password resets.
+//! Outgoing email: verification links, password resets and notification summaries.
 //!
 //! With SMTP_HOST set, emails go out through that server (any provider that speaks SMTP:
 //! Resend, Postmark, SendGrid, Mailgun, Amazon SES, Brevo, Gmail...). Without it, each email
@@ -7,7 +7,7 @@
 //!
 //! One-time links carry a random token. Only its SHA-256 is stored (in Redis, with an
 //! expiry), so a leaked Redis dump or outbox row can't be replayed.
-use std::time::Duration;
+use std::{borrow::Cow, time::Duration};
 
 use lettre::{
     message::{header::ContentType, Mailbox, MultiPart, SinglePart},
@@ -115,28 +115,29 @@ pub async fn take_token(
 }
 
 /// The words of an email, with `{link}` where the one-time link goes.
+/// Fixed emails use borrowed text; the notification summary builds its own.
 pub struct Template {
     pub kind: &'static str,
-    pub subject: &'static str,
-    pub intro: &'static str,
-    pub button: &'static str,
-    pub outro: &'static str,
+    pub subject: Cow<'static, str>,
+    pub intro: Cow<'static, str>,
+    pub button: Cow<'static, str>,
+    pub outro: Cow<'static, str>,
 }
 
 pub const VERIFY: Template = Template {
     kind: "verify_email",
-    subject: "Confirm your email for Human",
-    intro: "Tap the button to confirm this is your email address. It keeps your account yours: we use it to help you back in if you forget your password.",
-    button: "Confirm my email",
-    outro: "The link works for 48 hours. If you didn't sign up for Human, ignore this email and nothing will happen.",
+    subject: Cow::Borrowed("Confirm your email for Human"),
+    intro: Cow::Borrowed("Tap the button to confirm this is your email address. It keeps your account yours: we use it to help you back in if you forget your password."),
+    button: Cow::Borrowed("Confirm my email"),
+    outro: Cow::Borrowed("The link works for 48 hours. If you didn't sign up for Human, ignore this email and nothing will happen."),
 };
 
 pub const RESET: Template = Template {
     kind: "password_reset",
-    subject: "Reset your Human password",
-    intro: "Someone (hopefully you) asked to reset the password for your Human account. Tap the button to choose a new one.",
-    button: "Choose a new password",
-    outro: "The link works for one hour and only once. If you didn't ask for this, ignore this email: your password stays the same.",
+    subject: Cow::Borrowed("Reset your Human password"),
+    intro: Cow::Borrowed("Someone (hopefully you) asked to reset the password for your Human account. Tap the button to choose a new one."),
+    button: Cow::Borrowed("Choose a new password"),
+    outro: Cow::Borrowed("The link works for one hour and only once. If you didn't ask for this, ignore this email: your password stays the same."),
 };
 
 pub fn render_text(t: &Template, name: &str, link: &str) -> String {
@@ -165,9 +166,9 @@ pub fn render_html(t: &Template, name: &str, link: &str) -> String {
 <p style="margin:0 0 8px;font-size:13px;color:#555;line-height:1.5">{outro}</p>
 <p style="margin:0;font-size:12px;color:#888;word-break:break-all">Or paste this link: {link}</p>
 </div></body></html>"#,
-        intro = esc(t.intro),
-        button = esc(t.button),
-        outro = esc(t.outro),
+        intro = esc(&t.intro),
+        button = esc(&t.button),
+        outro = esc(&t.outro),
     )
 }
 
@@ -205,7 +206,7 @@ pub async fn send(
     .bind(user)
     .bind(to)
     .bind(t.kind)
-    .bind(t.subject)
+    .bind(t.subject.as_ref())
     .bind(render_text(t, name, &stored_link(s, link)))
     .execute(&s.db)
     .await?;
@@ -263,7 +264,7 @@ pub fn build_message(
     Message::builder()
         .from(from)
         .to(to)
-        .subject(t.subject)
+        .subject(t.subject.as_ref())
         .multipart(
             MultiPart::alternative()
                 .singlepart(

@@ -8,6 +8,7 @@ import {
   Mail, TriangleAlert, KeyRound, ShieldAlert, ArrowUpRight, ArrowDownRight, RefreshCw, CircleCheck,
 } from "lucide-react";
 import { Crop, RotateCcwSquare, FlipHorizontal2, SlidersHorizontal, Scissors, ImagePlus, Contrast } from "lucide-react";
+import { Clock, MonitorSmartphone } from "lucide-react";
 
 const MAP = {
   home: [House], homeFill: [House, true], search: [Search], explore: [Compass], reels: [Film],
@@ -28,6 +29,9 @@ Object.assign(MAP, {
   crop: [Crop], rotate: [RotateCcwSquare], flip: [FlipHorizontal2], adjust: [SlidersHorizontal], trim: [Scissors],
   coverImage: [ImagePlus], filters: [Contrast],
 });
+
+// Settings.
+Object.assign(MAP, { clock: [Clock], devices: [MonitorSmartphone] });
 
 export default function Icon({ name, size = 24, stroke = 1.75, className = "", label }) {
   const [C, fill] = MAP[name] || [Info];

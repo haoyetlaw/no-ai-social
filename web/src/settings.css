@@ -1,0 +1,96 @@
+/* ---------- Settings: grouped sections, search, phone list view ---------- */
+.settings-nav { gap: 0; padding: 10px 8px; }
+.settings-search { display: flex; align-items: center; gap: 8px; margin: 0 2px 10px; padding: 0 12px; height: 40px; border-radius: 12px; background: var(--fill); color: var(--muted); }
+.settings-search input { flex: 1; min-width: 0; border: none; background: none; padding: 0; font: inherit; font-size: 15px; color: var(--ink); outline: none; box-shadow: none; }
+.settings-search:focus-within { box-shadow: 0 0 0 2px var(--accent); }
+.settings-group + .settings-group { margin-top: 10px; }
+.settings-group-title { font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); padding: 6px 14px 4px; }
+.settings-nav .settings-group button { display: flex; align-items: center; gap: 10px; width: 100%; }
+.settings-nav .settings-group button .icon { flex-shrink: 0; opacity: .85; }
+.settings-chevron { display: none; }
+.settings-results { display: flex; flex-direction: column; gap: 2px; }
+.settings-nav .settings-results button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+.settings-noresult { padding: 6px 14px; margin: 0; }
+.settings-back { display: none; }
+.settings-note { margin: -2px 0 10px; }
+.block { display: block; }
+
+/* A row found through search lights up for a moment. */
+.setting-flash { animation: setting-flash 1.6s ease; }
+@keyframes setting-flash { 0%, 40% { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); } 100% { background: transparent; box-shadow: 0 0 0 0 transparent; } }
+label.setting-flash, .cred-row.setting-flash { border-radius: 10px; }
+
+.setting-link { width: 100%; background: none; border: none; border-bottom: 1px solid var(--line); font: inherit; color: var(--ink); text-align: left; cursor: pointer; transition: background .2s; }
+.setting-link:hover { background: var(--fill); }
+
+/* The notification table: one row per kind, a column for each place it can reach you. */
+.ntable { padding: 0; overflow: hidden; margin-bottom: 14px; }
+.ntable-row { display: flex; align-items: center; gap: 6px; padding: 10px 18px; border-bottom: 1px solid var(--line); }
+.ntable-row > span:not(.grow) { width: 64px; display: flex; justify-content: center; flex-shrink: 0; }
+.ntable-head { padding-top: 14px; padding-bottom: 8px; font-size: 13px; color: var(--muted); }
+.ntable-head .strong { color: var(--ink); font-size: 15px; }
+.ntable-row.is-off > .grow { color: var(--muted); }
+.ntable-foot { padding: 10px 18px; }
+.ncell { width: 28px; height: 28px; border-radius: 8px; border: 1.5px solid var(--line-strong, var(--fill-strong)); background: var(--surface); color: var(--paper); display: grid; place-items: center; cursor: pointer; padding: 0; transition: background .15s, border-color .15s, transform .15s; }
+.ncell:hover:not(:disabled) { border-color: var(--ink); }
+.ncell:active:not(:disabled) { transform: scale(.92); }
+.ncell.on { background: var(--ink); border-color: var(--ink); }
+.ncell:disabled { opacity: .35; cursor: default; }
+.ncell:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- Notifications page ---------- */
+.notif-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.notif-head .large-title { margin-bottom: 0; }
+.notif-head .btn { display: inline-flex; align-items: center; gap: 6px; }
+.notif-filters { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 14px -2px 18px; padding: 2px; }
+.notif-filters::-webkit-scrollbar { display: none; }
+.notif-filters .chip { white-space: nowrap; flex-shrink: 0; padding: 7px 14px; font-size: 14px; }
+.notif-paused { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px; background: var(--fill); margin-bottom: 14px; font-size: 14px; }
+.notif-fresh { position: sticky; top: 12px; z-index: 5; display: flex; align-items: center; gap: 6px; margin: 0 auto 10px; padding: 8px 16px; border: none; border-radius: 999px; background: var(--ink); color: var(--paper); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); animation: settings-in .25s ease; }
+.notif-avatar.stacked { width: 44px; height: 44px; }
+.notif-avatar.stacked > :nth-child(1) { position: absolute; top: 0; right: 0; }
+.notif-avatar.stacked > :nth-child(2) { position: absolute; bottom: 0; left: 0; box-shadow: 0 0 0 2px var(--bg); border-radius: 50%; }
+.notif .notif-text > a { display: block; }
+.notif-more { margin-top: 4px; padding: 0; border: none; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.notif-more:hover { color: var(--ink); text-decoration: underline; }
+.notif-page .notif { margin-bottom: 3px; }
+.notif-people { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.notif-person { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border-radius: 999px; background: var(--fill); font-size: 13px; font-weight: 600; }
+.notif-end { align-items: center; }
+.notif-menu { opacity: 0; transition: opacity .15s; }
+.notif:hover .notif-menu, .notif-menu:focus-visible, .notif-menu[aria-expanded="true"] { opacity: 1; }
+@media (hover: none) { .notif-menu { opacity: .7; } }
+.notif.unread { position: relative; }
+.notif.unread::after { content: ""; position: absolute; left: 2px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--accent); }
+.sk-lines { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.sk-lines .sk-line { max-width: 70%; }
+.sk-lines .sk-line.short { max-width: 35%; height: 10px; }
+
+/* ---------- Phones: a list of sections first, then one section with a back button ---------- */
+@media (max-width: 760px) {
+  .settings-nav { position: static; flex-direction: column; overflow: visible; padding: 8px; }
+  .settings-nav button { white-space: normal; }
+  .settings-layout:not(.at-index) .settings-nav { display: none; }
+  .settings-layout.at-index .settings-panel { display: none; }
+  .settings-layout.at-index .settings-admin, .settings-layout.at-index .settings-nav-foot { display: block; }
+  .settings-nav .settings-group button { padding: 13px 12px; }
+  .settings-nav .settings-group button.on { background: none; color: var(--ink); font-weight: 400; }
+  .settings-chevron { display: block; opacity: .4; }
+  .settings-page:has(.settings-layout:not(.at-index)) .settings-title { display: none; }
+  .settings-back { display: inline-flex; align-items: center; gap: 4px; margin: 0 0 10px -6px; padding: 6px; border: none; background: none; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; }
+  .ntable-row { padding: 10px 12px; gap: 2px; }
+  .ntable-row > span:not(.grow) { width: 52px; }
+  .ntable-head { font-size: 12px; }
+  .notif-head .btn { padding: 6px 10px; }
+}
+
+/* A plain text button (for actions inside rows and hints). */
+.text-btn { border: none; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.text-btn:disabled { opacity: .5; cursor: default; }
+.text-btn.small { font-size: 13px; }
+.setting-row.column .segmented button { white-space: nowrap; padding-left: 14px; padding-right: 14px; }
+@media (max-width: 760px) {
+  .setting-row.column .segmented { display: flex; flex-wrap: nowrap; align-self: stretch; }
+  .setting-row.column .segmented button { padding: 8px 4px; font-size: 13px; min-width: 0; }
+  .notif-page .notif { margin: 0 -6px 3px; padding: 10px 8px 10px 14px; }
+}

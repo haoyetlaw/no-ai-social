@@ -9,47 +9,152 @@ import AvatarEditor from "../components/AvatarEditor";
 import UserRow from "../components/UserRow";
 import { getLimit, minutesToday, setLimit } from "../components/CalmTime";
 import { ask } from "../components/Dialogs";
+import Icon from "../components/Icon";
+import { KINDS, deviceState, deviceSupported, setDevice } from "../lib/notifications";
 import { BadgeSettings } from "../components/Badges";
 
-const SECTIONS = [
-  ["profile", "Edit profile"],
-  ["account", "Sign-in details"],
-  ["badges", "Badges"],
-  ["privacy", "Privacy"],
-  ["notifications", "Notifications"],
-  ["time", "Your time"],
-  ["people", "Blocked and muted"],
-  ["sessions", "Where you're signed in"],
-  ["data", "Your data"],
+const GROUPS = [
+  ["Your account", [["profile", "Edit profile", "tag"], ["account", "Sign-in details", "key"], ["badges", "Badges", "seal"]]],
+  ["Privacy and safety", [["privacy", "Privacy", "lock"], ["people", "Blocked and muted", "shieldAlert"], ["sessions", "Where you're signed in", "devices"]]],
+  ["Preferences", [["notifications", "Notifications", "bell"], ["time", "Your time", "clock"]]],
+  ["Your data", [["data", "Download or delete", "download"]]],
 ];
+const SECTIONS = GROUPS.flatMap(([, items]) => items);
+const TITLE = Object.fromEntries(SECTIONS.map(([k, label]) => [k, label]));
+
+/**
+ * Everything the search box can find: [section, row id, label, extra words].
+ * Row ids match the `id`s of the rows below (prefixed with "set-"), so a result scrolls to it.
+ */
+const INDEX = [
+  ["profile", "photo", "Profile photo", "avatar picture image"],
+  ["profile", "name", "Name", "display name"],
+  ["profile", "bio", "Bio", "about description"],
+  ["profile", "pronouns", "Pronouns", "she he they"],
+  ["profile", "website", "Website", "link url"],
+  ["profile", "gender", "Gender", ""],
+  ["account", "username", "Username", "handle rename"],
+  ["account", "email", "Email address", "verify mail"],
+  ["account", "phone", "Phone number", "mobile sms"],
+  ["account", "password", "Password", "change reset security"],
+  ["account", "google", "Google sign-in", "linked account"],
+  ["badges", "badges", "Badges", "verified creator brand human vouched beta checkmark"],
+  ["privacy", "private", "Private account", "public followers approve"],
+  ["privacy", "suggestions", "Suggest my account to others", "discover recommended find"],
+  ["privacy", "dm", "Who can message you", "messages dm chat inbox"],
+  ["privacy", "comments", "Who can comment on your posts", "replies"],
+  ["privacy", "tags", "Who can tag and credit you", "tagging credits"],
+  ["privacy", "mentions", "Who can @mention you", "mentions at"],
+  ["privacy", "likes", "Hide like counts", "likes number"],
+  ["privacy", "requests", "Follow requests", "approve pending"],
+  ["people", "blocked", "Blocked accounts", "block unblock"],
+  ["people", "muted", "Muted accounts", "mute unmute hide"],
+  ["sessions", "sessions", "Devices you're signed in on", "log out sign out everywhere security"],
+  ["notifications", "pause", "Pause all notifications", "quiet do not disturb snooze"],
+  ["notifications", "device", "Notifications on this device", "push browser pop up alerts"],
+  ["notifications", "email", "Email summary", "digest weekly daily newsletter"],
+  ["notifications", "kinds", "Choose which notifications you get", "likes comments followers mentions tags reposts vouches credits"],
+  ["time", "limit", "Daily time reminder", "screen time limit minutes"],
+  ["data", "download", "Download your data", "export backup"],
+  ["data", "delete", "Delete your account", "remove close deactivate"],
+];
+
+function searchSettings(q) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  return INDEX.filter(([sec, , label, extra]) => {
+    const hay = `${label} ${extra} ${TITLE[sec]}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+}
 
 export default function Settings() {
   const { user, signOut } = useAuth();
   const [params, setParams] = useSearchParams();
-  const section = SECTIONS.some(([k]) => k === params.get("s")) ? params.get("s") : "profile";
-  const go = (k) => setParams({ s: k }, { replace: true });
+  const chosen = SECTIONS.some(([k]) => k === params.get("s")) ? params.get("s") : null;
+  const section = chosen || "profile";
+  const focus = params.get("focus");
+  const [q, setQ] = useState("");
+  const results = searchSettings(q);
+  const go = (k, row) => {
+    setQ("");
+    setParams(row ? { s: k, focus: row } : { s: k }, { replace: !!chosen });
+  };
+
+  // A search result scrolls to its row and lights it up for a moment.
+  useEffect(() => {
+    if (!focus) return;
+    let tries = 0;
+    const t = setInterval(() => {
+      const el = document.getElementById(`set-${focus}`);
+      if (el || ++tries > 20) clearInterval(t);
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.classList.remove("setting-flash");
+      void el.offsetWidth;
+      el.classList.add("setting-flash");
+      el.querySelector("input, select, textarea, button")?.focus({ preventScroll: true });
+    }, 100);
+    return () => clearInterval(t);
+  }, [focus, section]);
 
   return (
     <div className="page settings-page">
-      <h1 className="large-title">Settings</h1>
-      <div className="settings-layout">
+      <h1 className="large-title settings-title">Settings</h1>
+      <div className={chosen ? "settings-layout" : "settings-layout at-index"}>
         <nav className="settings-nav" aria-label="Settings sections">
-          {SECTIONS.map(([k, label]) => (
-            <button key={k} className={section === k ? "on" : ""} aria-current={section === k ? "page" : undefined} onClick={() => go(k)}>
-              {label}
-            </button>
-          ))}
+          <div className="settings-search">
+            <Icon name="search" size={16} />
+            <input
+              type="search"
+              placeholder="Search settings"
+              aria-label="Search settings"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && results[0]) go(results[0][0], results[0][1]);
+                if (e.key === "Escape") setQ("");
+              }}
+            />
+          </div>
+          {q.trim() ? (
+            <div className="settings-results" role="list" aria-label="Matching settings">
+              {results.length === 0 && <p className="muted small settings-noresult">Nothing matches “{q.trim()}”.</p>}
+              {results.map(([k, row, label]) => (
+                <button key={`${k}-${row}`} role="listitem" onClick={() => go(k, row)}>
+                  <span className="strong">{label}</span>
+                  <span className="muted small">{TITLE[k]}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            GROUPS.map(([group, items]) => (
+              <div key={group} className="settings-group">
+                <div className="settings-group-title">{group}</div>
+                {items.map(([k, label, icon]) => (
+                  <button key={k} className={section === k ? "on" : ""} aria-current={section === k ? "page" : undefined} onClick={() => go(k)}>
+                    <Icon name={icon} size={18} />
+                    <span className="grow">{label}</span>
+                    <Icon name="forward" size={16} className="settings-chevron" />
+                  </button>
+                ))}
+              </div>
+            ))
+          )}
           {user.role === "admin" && <Link className="settings-admin" to="/admin">Admin dashboard →</Link>}
           <div className="settings-nav-foot">
             <button className="link danger-text" onClick={() => signOut(false)}>Log out</button>
           </div>
         </nav>
         <section className="settings-panel" key={section}>
+          <button className="settings-back" onClick={() => setParams({}, { replace: false })}>
+            <Icon name="back" size={18} /> Settings
+          </button>
           {section === "profile" && <ProfileSection />}
           {section === "account" && <AccountSection />}
-          {section === "badges" && <BadgeSettings />}
-          {section === "privacy" && <PrivacySection />}
-          {section === "notifications" && <NotificationSection />}
+          {section === "badges" && <div id="set-badges"><BadgeSettings /></div>}
+          {section === "privacy" && <PrivacySection go={go} />}
+          {section === "notifications" && <NotificationSection go={go} />}
           {section === "time" && <TimeSettings />}
           {section === "people" && <PeopleSection />}
           {section === "sessions" && <SessionSection />}
@@ -98,24 +203,24 @@ function Head({ title, children }) {
   );
 }
 
-function Toggle({ title, hint, checked, onChange, disabled }) {
+function Toggle({ id, title, hint, checked, onChange, disabled }) {
   return (
-    <div className="setting-row">
+    <div className="setting-row" id={id && `set-${id}`}>
       <div className="grow">
         <div className="strong">{title}</div>
         {hint && <div className="muted small">{hint}</div>}
       </div>
       <label className="switch">
-        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+        <input type="checkbox" aria-label={title} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
         <span />
       </label>
     </div>
   );
 }
 
-function Choice({ title, hint, value, options, onChange, disabled }) {
+function Choice({ id, title, hint, value, options, onChange, disabled }) {
   return (
-    <div className="setting-row column">
+    <div className="setting-row column" id={id && `set-${id}`}>
       <div>
         <div className="strong">{title}</div>
         {hint && <div className="muted small">{hint}</div>}
@@ -155,7 +260,7 @@ function ProfileSection() {
   return (
     <>
       <Head title="Edit profile">This is what people see on your profile.</Head>
-      <div className="card setting-photo">
+      <div className="card setting-photo" id="set-photo">
         <Avatar user={user} size={72} />
         <div className="grow">
           <div className="strong">@{user.username}</div>
@@ -168,12 +273,12 @@ function ProfileSection() {
       {picked && <AvatarEditor file={picked} onCancel={() => setPicked(null)} onSave={upload} />}
 
       <form className="card stack" onSubmit={(e) => { e.preventDefault(); run(() => api("/me", { method: "PATCH", body: f })); }}>
-        <label>Name<input value={f.display_name} maxLength={50} onChange={set("display_name")} /></label>
+        <label id="set-name">Name<input value={f.display_name} maxLength={50} onChange={set("display_name")} /></label>
         <div className="two-col">
-          <label>Pronouns<input value={f.pronouns} maxLength={30} placeholder="e.g. she/her" onChange={set("pronouns")} /></label>
-          <label>Website<input value={f.website} maxLength={100} placeholder="yoursite.com" onChange={set("website")} /></label>
+          <label id="set-pronouns">Pronouns<input value={f.pronouns} maxLength={30} placeholder="e.g. she/her" onChange={set("pronouns")} /></label>
+          <label id="set-website">Website<input value={f.website} maxLength={100} placeholder="yoursite.com" onChange={set("website")} /></label>
         </div>
-        <label>
+        <label id="set-gender">
           Gender <span className="muted small">Only you can see this</span>
           <select value={f.gender} onChange={set("gender")}>
             <option value="">Not set</option>
@@ -184,7 +289,7 @@ function ProfileSection() {
             <option value="prefer_not">Prefer not to say</option>
           </select>
         </label>
-        <label>
+        <label id="set-bio">
           Bio <span className="muted small">{f.bio.length}/150</span>
           <textarea rows={3} maxLength={150} value={f.bio} onChange={set("bio")} />
         </label>
@@ -214,7 +319,7 @@ function AccountSection() {
       <Head title="Sign-in details">Change how you sign in. We'll ask for your password before changing anything important.</Head>
       <div className="card list-card">
         {rows.map(([k, label, value]) => (
-          <div key={k} className={`cred-row ${open === k ? "open" : ""}`}>
+          <div key={k} id={`set-${k}`} className={`cred-row ${open === k ? "open" : ""}`}>
             <button className="cred-summary" aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)}>
               <span className="cred-label">{label}</span>
               <span className="cred-value">{value}{k === "email" && <> <EmailStatus /></>}</span>
@@ -230,7 +335,7 @@ function AccountSection() {
             )}
           </div>
         ))}
-        <div className="cred-row">
+        <div className="cred-row" id="set-google">
           <div className="cred-summary static">
             <span className="cred-label">Google</span>
             <span className="cred-value">{user.google_linked ? "Linked" : "Not linked"}</span>
@@ -353,22 +458,46 @@ function PasswordForm({ done }) {
 
 /* ---------- Privacy ---------- */
 
-function PrivacySection() {
+function PrivacySection({ go }) {
   const { user } = useAuth();
   const [state, run] = useSaver();
   const save = (patch) => run(() => api("/me", { method: "PATCH", body: patch }));
   return (
     <>
-      <Head title="Privacy">Decide who can see you and reach you.</Head>
+      <Head title="Privacy">Decide who can see you and who can reach you. Changes save as soon as you make them.</Head>
+
+      <h3 className="settings-sub">Who can see you</h3>
       <div className="card list-card">
         <Toggle
+          id="private"
           title="Private account"
           hint="Only people you approve see your posts, followers and following. Switching to public approves everyone waiting."
           checked={user.is_private}
           disabled={state.busy}
           onChange={(v) => save({ is_private: v })}
         />
+        <Toggle
+          id="suggestions"
+          title="Suggest my account to others"
+          hint="Lets Human show you in “People to follow”. People can still find you by searching."
+          checked={user.show_in_suggestions ?? true}
+          disabled={state.busy}
+          onChange={(v) => save({ show_in_suggestions: v })}
+        />
+        <Toggle
+          id="likes"
+          title="Hide like counts"
+          hint="Others won't see how many likes your posts get. You still will."
+          checked={user.hide_like_counts}
+          disabled={state.busy}
+          onChange={(v) => save({ hide_like_counts: v })}
+        />
+      </div>
+
+      <h3 className="settings-sub">Who can reach you</h3>
+      <div className="card list-card">
         <Choice
+          id="dm"
           title="Who can message you"
           hint="People you already chat with can always reply."
           value={user.dm_policy}
@@ -377,6 +506,7 @@ function PrivacySection() {
           onChange={(v) => save({ dm_policy: v })}
         />
         <Choice
+          id="comments"
           title="Who can comment on your posts"
           value={user.comment_policy}
           disabled={state.busy}
@@ -384,21 +514,38 @@ function PrivacySection() {
           onChange={(v) => save({ comment_policy: v })}
         />
         <Choice
+          id="tags"
           title="Who can tag and credit you"
           value={user.tag_policy}
           disabled={state.busy}
           options={[["everyone", "Everyone"], ["following", "People I follow"], ["none", "No one"]]}
           onChange={(v) => save({ tag_policy: v })}
         />
-        <Toggle
-          title="Hide like counts"
-          hint="Others won't see how many likes your posts get. You still will."
-          checked={user.hide_like_counts}
+        <Choice
+          id="mentions"
+          title="Who can @mention you"
+          hint="Anyone can still type your name. This decides whose mentions notify you."
+          value={user.mention_policy || "everyone"}
           disabled={state.busy}
-          onChange={(v) => save({ hide_like_counts: v })}
+          options={[["everyone", "Everyone"], ["following", "People I follow"], ["none", "No one"]]}
+          onChange={(v) => save({ mention_policy: v })}
         />
       </div>
       <Status state={state} />
+
+      <h3 className="settings-sub">Safety</h3>
+      <div className="card list-card">
+        <button className="setting-row setting-link" onClick={() => go("people")}>
+          <Icon name="shieldAlert" size={20} />
+          <span className="grow"><span className="strong">Blocked and muted</span><span className="muted small block">See and undo who you've blocked or muted.</span></span>
+          <Icon name="forward" size={16} />
+        </button>
+        <button className="setting-row setting-link" onClick={() => go("sessions")}>
+          <Icon name="devices" size={20} />
+          <span className="grow"><span className="strong">Where you're signed in</span><span className="muted small block">Sign out a phone or computer you don't recognise.</span></span>
+          <Icon name="forward" size={16} />
+        </button>
+      </div>
       {user.is_private && <FollowRequests />}
     </>
   );
@@ -415,7 +562,7 @@ function FollowRequests() {
   return (
     <>
       <h3 className="settings-sub">Follow requests</h3>
-      <div className="card">
+      <div className="card" id="set-requests">
         {!list && <p className="muted">Loading…</p>}
         {list?.length === 0 && <p className="muted">No requests right now.</p>}
         {list?.map((u) => (
@@ -431,34 +578,148 @@ function FollowRequests() {
 
 /* ---------- Notifications ---------- */
 
-const NOTIFY = [
-  ["Your posts", [["like", "Likes"], ["comment", "Comments"], ["reply", "Replies to your comments"], ["comment_like", "Likes on your comments"], ["repost", "Reposts"]]],
-  ["People", [["follow", "New followers"], ["follow_request", "Follow requests"], ["follow_accept", "Accepted requests"], ["vouch", "Vouches"]]],
-  ["Mentions and credits", [["mention", "Mentions"], ["tag", "Tags in posts"], ["credit", "Credit requests"], ["credit_accept", "Accepted credits"]]],
-];
+const PAUSES = [[0, "Off"], [60, "1 hour"], [480, "8 hours"], [1440, "1 day"], [10080, "1 week"]];
 
-function NotificationSection() {
+/** A small on/off button for one cell of the notification table. */
+function Cell({ on, label, disabled, onChange }) {
+  return (
+    <button
+      type="button"
+      className={on ? "ncell on" : "ncell"}
+      aria-pressed={on}
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+    >
+      {on ? <Icon name="check" size={15} stroke={2.6} /> : null}
+    </button>
+  );
+}
+
+function NotificationSection({ go }) {
   const { user } = useAuth();
   const [state, run] = useSaver();
-  const off = new Set(user.notify_off || []);
-  const flip = (k, on) => {
-    const next = new Set(off);
-    if (on) next.delete(k); else next.add(k);
-    run(() => api("/me", { method: "PATCH", body: { notify_off: [...next] } }));
+  const [device, setDeviceState] = useState(deviceState);
+  const save = (patch, done) => run(() => api("/me", { method: "PATCH", body: patch }), done);
+  const lists = {
+    app: new Set(user.notify_off || []),
+    push: new Set(user.notify_push_off || []),
+    email: new Set(user.notify_email_off || []),
   };
+  const field = { app: "notify_off", push: "notify_push_off", email: "notify_email_off" };
+  const flip = (where, kinds, on) => {
+    const next = new Set(lists[where]);
+    kinds.forEach((k) => (on ? next.delete(k) : next.add(k)));
+    save({ [field[where]]: [...next] });
+  };
+  const paused = user.notify_paused_until && new Date(user.notify_paused_until) > new Date();
+  const digest = user.email_digest || "off";
+
   return (
     <>
-      <Head title="Notifications">Pick what's worth interrupting you for. Turned-off kinds never arrive.</Head>
-      {NOTIFY.map(([group, kinds]) => (
-        <div key={group}>
-          <h3 className="settings-sub">{group}</h3>
-          <div className="card list-card">
-            {kinds.map(([k, label]) => (
-              <Toggle key={k} title={label} checked={!off.has(k)} disabled={state.busy} onChange={(v) => flip(k, v)} />
+      <Head title="Notifications">Pick what's worth interrupting you for, and where. Changes save as soon as you make them.</Head>
+
+      <div className="card list-card">
+        <div className="setting-row column" id="set-pause">
+          <div>
+            <div className="strong">Pause all</div>
+            <div className="muted small">
+              {paused
+                ? `Paused until ${new Date(user.notify_paused_until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}. Nothing pops up or gets emailed; your list still fills up.`
+                : "Take a break. Nothing pops up or gets emailed until the time's up; your list still fills up."}
+            </div>
+          </div>
+          <div className="segmented" role="radiogroup" aria-label="Pause all">
+            {PAUSES.map(([m, label]) => {
+              const on = m === 0 ? !paused : false;
+              return (
+                <button key={m} role="radio" aria-checked={on} className={on ? "on" : ""} disabled={state.busy} onClick={() => save({ pause_minutes: m }, m ? `Paused for ${label}` : "Notifications back on")}>
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="setting-row" id="set-device">
+          <Icon name="devices" size={22} />
+          <div className="grow">
+            <div className="strong">Pop-ups on this device</div>
+            <div className="muted small">
+              {device === "unsupported"
+                ? "This browser can't show notifications."
+                : device === "blocked"
+                  ? "Your browser is blocking notifications from Human. Allow them in the browser's site settings, then come back."
+                  : "Shows a notification while Human is open in a tab you're not looking at. Pick which kinds below, under Device."}
+            </div>
+          </div>
+          {deviceSupported() && device !== "blocked" && (
+            <label className="switch">
+              <input type="checkbox" aria-label="Pop-ups on this device" checked={device === "on"} onChange={async (e) => setDeviceState(await setDevice(e.target.checked))} />
+              <span />
+            </label>
+          )}
+        </div>
+
+        <div className="setting-row column" id="set-email">
+          <div>
+            <div className="strong">Email summary</div>
+            <div className="muted small">
+              {user.email && user.email_verified
+                ? `A short round-up of what you haven't seen, sent to ${user.email}. Only sent when there's something new.`
+                : user.email
+                  ? "Confirm your email address first, then we can send you a summary."
+                  : "Add an email address first, then we can send you a summary."}
+              {(!user.email || !user.email_verified) && (
+                <> <button className="text-btn" onClick={() => go("account", "email")}>Go to sign-in details</button></>
+              )}
+            </div>
+          </div>
+          <div className="segmented" role="radiogroup" aria-label="Email summary">
+            {[["off", "Off"], ["daily", "Daily"], ["weekly", "Weekly"]].map(([v, label]) => (
+              <button key={v} role="radio" aria-checked={digest === v} className={digest === v ? "on" : ""} disabled={state.busy} onClick={() => save({ email_digest: v })}>
+                {label}
+              </button>
             ))}
           </div>
         </div>
-      ))}
+      </div>
+
+      <h3 className="settings-sub" id="set-kinds">What you hear about</h3>
+      <p className="muted small settings-note">
+        <b>In app</b> puts it in your notifications list; turning it off stops that kind everywhere. <b>Device</b> pops up on this device. <b>Email</b> includes it in your summary.
+      </p>
+      {KINDS.map(([group, kinds]) => {
+        const keys = kinds.map(([k]) => k);
+        const allOn = keys.every((k) => !lists.app.has(k));
+        return (
+          <div key={group} className="card ntable" role="table" aria-label={group}>
+            <div className="ntable-row ntable-head" role="row">
+              <span className="grow strong" role="columnheader">{group}</span>
+              <span role="columnheader">In app</span>
+              <span role="columnheader">Device</span>
+              <span role="columnheader">Email</span>
+            </div>
+            {kinds.map(([k, label]) => {
+              const inApp = !lists.app.has(k);
+              return (
+                <div key={k} className={inApp ? "ntable-row" : "ntable-row is-off"} role="row">
+                  <span className="grow" role="cell">{label}</span>
+                  <span role="cell"><Cell on={inApp} label={`${label}: in app`} disabled={state.busy} onChange={(v) => flip("app", [k], v)} /></span>
+                  <span role="cell"><Cell on={inApp && !lists.push.has(k)} label={`${label}: device`} disabled={state.busy || !inApp} onChange={(v) => flip("push", [k], v)} /></span>
+                  <span role="cell"><Cell on={inApp && !lists.email.has(k)} label={`${label}: email`} disabled={state.busy || !inApp} onChange={(v) => flip("email", [k], v)} /></span>
+                </div>
+              );
+            })}
+            <div className="ntable-foot">
+              <button className="text-btn small" disabled={state.busy} onClick={() => flip("app", keys, !allOn)}>
+                {allOn ? `Turn off all ${group.toLowerCase()}` : `Turn on all ${group.toLowerCase()}`}
+              </button>
+            </div>
+          </div>
+        );
+      })}
       <Status state={state} />
     </>
   );
@@ -478,7 +739,7 @@ function TimeSettings() {
       <Head title="Your time">
         Human has no algorithm trying to keep you here. If you'd like a nudge, pick a daily limit and we'll tell you when you pass it.
       </Head>
-      <div className="card stack">
+      <div className="card stack" id="set-limit">
         <div className="time-today">
           <span className="time-big">{used < 1 ? "<1" : used}</span>
           <span className="muted">{used === 1 ? "minute" : "minutes"} here today on this device</span>
@@ -502,6 +763,7 @@ function PeopleSection() {
     <>
       <Head title="Blocked and muted" />
       <PeopleList
+        id="blocked"
         title="Blocked"
         path="/me/blocked"
         empty="You haven't blocked anyone."
@@ -510,6 +772,7 @@ function PeopleSection() {
         undo={(u) => api(`/users/${u.username}/block`, { method: "DELETE" })}
       />
       <PeopleList
+        id="muted"
         title="Muted"
         path="/me/muted"
         empty="You haven't muted anyone."
@@ -521,7 +784,7 @@ function PeopleSection() {
   );
 }
 
-function PeopleList({ title, path, empty, hint, action, undo }) {
+function PeopleList({ id, title, path, empty, hint, action, undo }) {
   const [list, setList] = useState(null);
   useEffect(() => {
     api(path).then(setList).catch(() => setList([]));
@@ -533,7 +796,7 @@ function PeopleList({ title, path, empty, hint, action, undo }) {
   return (
     <>
       <h3 className="settings-sub">{title}</h3>
-      <div className="card">
+      <div className="card" id={`set-${id}`}>
         <p className="muted small">{hint}</p>
         {!list && <p className="muted">Loading…</p>}
         {list?.length === 0 && <p className="muted">{empty}</p>}
@@ -566,7 +829,7 @@ function SessionSection() {
   return (
     <>
       <Head title="Where you're signed in">If you don't recognise a device, sign it out and change your password.</Head>
-      <div className="card list-card">
+      <div className="card list-card" id="set-sessions">
         {!list && <p className="muted">Loading…</p>}
         {list?.map((x) => (
           <div key={x.id} className="setting-row">
@@ -610,14 +873,14 @@ function DataSection() {
   return (
     <>
       <Head title="Your data">It's yours. Take it with you, or take it away.</Head>
-      <div className="card setting-row">
+      <div className="card setting-row" id="set-download">
         <div className="grow">
           <div className="strong">Download your data</div>
           <div className="muted small">Your profile, posts with their media links, comments, and who you follow, as one file.</div>
         </div>
         <button className="btn primary" disabled={state.busy} onClick={download}>Download</button>
       </div>
-      <div className="card danger-zone stack">
+      <div className="card danger-zone stack" id="set-delete">
         <div className="strong">Delete your account</div>
         <p className="muted small">This removes your profile, posts, comments, messages and stories for good. It can't be undone.</p>
         {!asking ? (

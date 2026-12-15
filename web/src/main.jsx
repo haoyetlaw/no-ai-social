@@ -22,6 +22,7 @@ import "./editor.css";
 import "./palette.css";
 import "./guest.css";
 import "./actions.css";
+import "./settings.css";
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
