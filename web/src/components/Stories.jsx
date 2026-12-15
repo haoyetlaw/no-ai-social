@@ -12,6 +12,7 @@ import ReportModal from "./ReportModal";
 import UserRow from "./UserRow";
 import Icon from "./Icon";
 import { ask } from "./Dialogs";
+import { needAccount, signedIn } from "../lib/join";
 
 const PHOTO_MS = 5000;
 
@@ -53,12 +54,13 @@ export function StoryViewer({ groups, startGroup = 0, onClose, onSeen }) {
 
   useEffect(() => {
     if (!story) return;
-    if (!story.seen && group.user.id !== me.id) {
+    // Logged-out visitors watch without being counted as viewers.
+    if (me && !story.seen && group.user.id !== me.id) {
       api(`/stories/${story.id}/view`, { method: "POST" }).catch(() => {});
       story.seen = true;
       onSeen?.(group.user.id, story.id);
     }
-  }, [story, group, me.id, onSeen]);
+  }, [story, group, me, onSeen]);
 
   // Photos advance on a timer; videos advance when they end.
   useEffect(() => {
@@ -149,12 +151,12 @@ export function StoryViewer({ groups, startGroup = 0, onClose, onSeen }) {
 
   useEffect(() => {
     setSeenBy(null);
-    if (!story || group?.user.id !== me.id) return;
+    if (!story || !me || group?.user.id !== me.id) return;
     api(`/stories/${story.id}/viewers`).then(setSeenBy).catch(() => setSeenBy([]));
-  }, [story, group, me.id]);
+  }, [story, group, me]);
 
   if (!story) return null;
-  const mine = group.user.id === me.id;
+  const mine = !!me && group.user.id === me.id;
   const peek = (k) => {
     const pg = groups[k];
     if (!pg) return null;
@@ -198,7 +200,7 @@ export function StoryViewer({ groups, startGroup = 0, onClose, onSeen }) {
             <button className="icon-btn light" onClick={() => setMuted(!muted)} aria-label={muted ? "Unmute" : "Mute"}><Icon name={muted ? "mute" : "volume"} size={20} /></button>
           )}
           <button className="icon-btn light" onClick={() => setPaused(!paused)} aria-label={paused ? "Play" : "Pause"}><Icon name={paused ? "play" : "pause"} size={20} /></button>
-          {!mine && <Menu items={[{ label: "Report", danger: true, onClick: () => setPanel("report") }]} label="Story options" />}
+          {!mine && <Menu items={[{ label: "Report", danger: true, onClick: () => signedIn("report stories") && setPanel("report") }]} label="Story options" />}
           <button className="icon-btn light story-x" onClick={onClose} aria-label="Close"><Icon name="close" size={22} /></button>
         </div>
         <div
@@ -238,8 +240,12 @@ export function StoryViewer({ groups, startGroup = 0, onClose, onSeen }) {
               <button type="button" className="story-tool" onClick={() => setPanel("highlight")}><Icon name="heart" size={20} /><span>Highlight</span></button>
               <button type="button" className="story-tool" onClick={remove}><Icon name="trash" size={20} /><span>Delete</span></button>
             </div>
-          ) : (
+          ) : me ? (
             <StoryReply key={story.id} story={story} owner={group.user} onPause={setPaused} />
+          ) : (
+            <div className="story-reply">
+              <button type="button" className="btn wide" onClick={() => { setPaused(true); needAccount(`reply to ${group.user.username}`); }}>Log in to reply</button>
+            </div>
           )}
         </div>
       </div>

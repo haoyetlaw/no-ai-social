@@ -10,10 +10,11 @@ export class ApiError extends Error {
   }
 }
 
-function expired(status, path) {
-  if (status === 401 && getToken() && !path.startsWith("/auth/")) {
-    window.dispatchEvent(new Event("session-expired"));
-  }
+function expired(status, path, method) {
+  if (status !== 401 || path.startsWith("/auth/")) return;
+  if (getToken()) window.dispatchEvent(new Event("session-expired"));
+  // A logged-out visitor tried to do something that needs an account.
+  else if (method !== "GET") window.dispatchEvent(new CustomEvent("account-needed"));
 }
 
 export async function api(path, { method = "GET", body, form, signal } = {}) {
@@ -35,8 +36,9 @@ export async function api(path, { method = "GET", body, form, signal } = {}) {
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    expired(res.status, path);
-    throw new ApiError(data.error || "Something went wrong", res.status);
+    expired(res.status, path, method);
+    const message = res.status === 401 && !token ? "Log in to do that" : data.error || "Something went wrong";
+    throw new ApiError(message, res.status);
   }
   return data;
 }

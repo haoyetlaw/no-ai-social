@@ -51,6 +51,7 @@ export default function AuthPage({ mode }) {
             <>New to Human? <Link to="/signup">Create an account</Link></>
           )}
         </p>
+        <p className="auth-switch small"><Link to="/">Look around first</Link></p>
       </section>
     </div>
   );

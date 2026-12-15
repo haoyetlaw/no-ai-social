@@ -6,6 +6,7 @@ import Avatar from "./Avatar";
 import Icon from "./Icon";
 import Modal from "./Modal";
 import { FEATURES } from "../lib/features";
+import { signedIn } from "../lib/join";
 
 // ---------------------------------------------------------------------------------------
 // Typed by hand
@@ -239,6 +240,7 @@ export function Poll({ p, onChanged }) {
   const poll = p.poll;
   if (!poll) return null;
   const vote = async (k) => {
+    if (!signedIn("vote in polls")) return;
     setBusy(true);
     setError("");
     try {
