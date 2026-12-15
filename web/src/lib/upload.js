@@ -222,22 +222,44 @@ export async function upload(file, { capture, signal, onUpdate } = {}) {
       }
     }
     // Long videos convert in the background: follow along until they're ready.
-    let misses = 0;
-    while (media.status === "processing") {
-      update({ phase: "processing", progress: media.progress || 0 });
-      await sleep(1500, signal);
-      try {
-        media = await api(`/media/${media.id}`, { signal });
-        misses = 0;
-      } catch (e) {
-        if (e.name === "AbortError" || !retryable(e) || ++misses > 20) throw e;
-      }
-    }
-    if (media.status === "failed") throw new ApiError(media.error || "We couldn't process that file", 400);
-    return media;
+    return await follow(media, { signal, onUpdate });
   } finally {
     active--;
   }
+}
+
+/** Follows a video converting on the server until it's ready. onUpdate gets { phase: "processing", progress }. */
+export async function follow(media, { signal, onUpdate } = {}) {
+  let misses = 0;
+  while (media.status === "processing") {
+    onUpdate?.({ phase: "processing", progress: media.progress || 0 });
+    await sleep(1500, signal);
+    try {
+      media = await api(`/media/${media.id}`, { signal });
+      misses = 0;
+    } catch (e) {
+      if (e.name === "AbortError" || !retryable(e) || ++misses > 20) throw e;
+    }
+  }
+  if (media.status === "failed") throw new ApiError(media.error || "We couldn't process that file", 400);
+  return media;
+}
+
+/**
+ * Trims and crops an uploaded video on the server: { start_ms, end_ms, crop: {x, y, w, h} }.
+ * Resolves with the new video once it's converted. The original upload stays as it was.
+ */
+export async function editVideo(id, edit, { signal, onUpdate } = {}) {
+  onUpdate?.({ phase: "editing", progress: 0 });
+  const media = await api(`/media/${id}/edit?wait=3`, { method: "POST", body: edit, signal });
+  return follow(media, { signal, onUpdate: (u) => onUpdate?.({ ...u, phase: "editing" }) });
+}
+
+/** Sets a video's cover to a picture (a JPEG blob). Resolves with the updated media. */
+export async function setCover(id, blob, { signal } = {}) {
+  const form = new FormData();
+  form.append("file", blob, "cover.jpg");
+  return api(`/media/${id}/cover`, { method: "POST", form, signal });
 }
 
 /** What to show under an upload in progress. */
@@ -253,6 +275,10 @@ export function describe(u) {
       return u.detail;
     case "processing":
       return u.progress > 0 ? `Processing ${pct}` : "Waiting to process…";
+    case "editing":
+      return u.progress > 0 ? `Applying your edits ${pct}` : "Applying your edits…";
+    case "cover":
+      return "Saving the cover…";
     default:
       return "";
   }
@@ -260,7 +286,7 @@ export function describe(u) {
 
 /** How full a progress bar is: the upload, then (for videos) the conversion, each 0 to 1. */
 export function barValue(u) {
-  return u && (u.phase === "uploading" || u.phase === "processing") ? u.progress || 0 : 0;
+  return u && (u.phase === "uploading" || u.phase === "processing" || u.phase === "editing") ? u.progress || 0 : 0;
 }
 
 /** Simple form: uploads and reports upload progress (0..1) only. */
