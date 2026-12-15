@@ -182,7 +182,7 @@ export function VerifyBanner() {
     <div className="verify-bar" role="status">
       <Icon name="mail" size={16} />
       <span>
-        {sent ? <>We sent a new link to <b>{user.email}</b>.</> : <>Confirm your email, <b>{user.email}</b>, so you can get back in if you forget your password.</>}
+        {sent ? <>We sent a new link to <b>{user.email}</b>.</> : <><span className="long">Confirm your email, <b>{user.email}</b>, so you can get back in if you forget your password.</span><span className="short">Confirm your email address.</span></>}
         {sent?.dev_link && <> Test mode: <Link to={localPath(sent.dev_link)}>open the link</Link>.</>}
         {error && <> {error}</>}
       </span>
