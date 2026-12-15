@@ -59,6 +59,8 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | --- | --- | --- |
 | POST | `/media` | Multipart `file`; returns the media with `status`. Photos (up to 20 MB), videos (up to 1 hour and 1 GB), audio (up to 5 min). `?wait=0..20` sets how many seconds a video upload waits for its conversion (default 20) |
 | GET | `/media/{id}` | Your own upload: `status` (`processing`, `ready` or `failed`), `progress` (0 to 1) and `error` |
+| POST | `/media/{id}/edit` | Trim and crop one of your ready videos: `{start_ms?, end_ms?, crop?: {x, y, w, h}}` (times in ms of the upload; crop as shares 0 to 1 of the picture as shown). Answers a **new** media item that converts like an upload (`?wait=0..20`, default 3); the original stays as it was |
+| POST | `/media/{id}/cover` | Multipart `file` (a picture, up to 8 MB): sets your ready video's cover (`thumb_url`) |
 | POST | `/posts` | `{kind: photo/carousel/reel/video/text, title (videos, 1 to 100 characters), caption, media_ids, tagged, comments_disabled}`. Reels and carousel videos are up to 3 min; `video` is one long video |
 | GET / PATCH / DELETE | `/posts/{id}` | PATCH `{caption?, title?, comments_disabled?}` |
 | POST / DELETE | `/posts/{id}/like`, `/save`, `/repost` | |
@@ -352,4 +354,9 @@ Profiles return `met_count` and `met_by_me`.
   `[{"height": 720, "url": ...}, {"height": 480, "url": ...}]`, largest first (only sizes below the
   original's). `height` is the "p" size, the video's short side. Empty for everything else.
 - Videos are kept at up to 1080p on their short side.
-
+- **Editing before posting.** The composer's photo editor (crop, turn, straighten, flip, filters, light) works in
+  the browser and uploads the result as a normal photo. The video editor trims and crops on the server with
+  `POST /media/{id}/edit`, which starts from the full-quality file as it was uploaded when the worker still has
+  it (kept `KEEP_ORIGINALS_HOURS`, default 6) and from the converted copy otherwise. The cover is a frame the
+  app takes from the video, or the person's own picture, sent to `POST /media/{id}/cover`. Without one, the
+  worker picks a frame as before.
