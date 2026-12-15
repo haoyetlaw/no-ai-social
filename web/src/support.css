@@ -95,7 +95,7 @@ a.ticket-row:hover { border-color: var(--accent); }
 .ticket-head .large-title { margin: 10px 0 0; overflow-wrap: anywhere; }
 .ticket-thread { list-style: none; margin: 16px 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .ticket-msg { padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--surface); max-width: 100%; }
-.ticket-msg.staff { background: var(--accent-soft); border-color: transparent; }
+.ticket-msg.from-staff { background: var(--accent-soft); border-color: transparent; }
 .ticket-msg.internal { background: color-mix(in srgb, var(--orange) 10%, var(--surface)); border: 1px dashed color-mix(in srgb, var(--orange) 50%, transparent); }
 .ticket-msg-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
 .ticket-msg-head b { display: inline-flex; align-items: center; gap: 5px; }
@@ -119,6 +119,11 @@ a.ticket-row:hover { border-color: var(--accent); }
 .guest-main { padding-bottom: 40px; }
 
 /* ---------- Admin: support desk ---------- */
+.support-filters { row-gap: 10px; }
+.support-filters .seg button { white-space: nowrap; }
+.support-filters .seg { flex-basis: 100%; width: fit-content; max-width: 100%; overflow-x: auto; }
+.admin .support-filters select { min-width: 0; width: auto; flex: 0 1 auto; }
+.admin .support-filters input[type=search] { flex: 1 1 220px; min-width: 200px; max-width: none !important; }
 .support-tiles { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
 .desk { display: grid; grid-template-columns: 1fr; gap: 14px; margin-top: 12px; align-items: start; }
 .desk.has-open { grid-template-columns: minmax(260px, 360px) minmax(0, 1fr); }

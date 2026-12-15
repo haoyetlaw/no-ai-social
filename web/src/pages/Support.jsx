@@ -270,7 +270,7 @@ export function Thread({ messages, staffView }) {
   return (
     <ol className="ticket-thread">
       {messages.map((m) => (
-        <li key={m.id} className={`ticket-msg ${m.from_staff ? "staff" : "person"}${m.internal ? " internal" : ""}`}>
+        <li key={m.id} className={`ticket-msg ${m.from_staff ? "from-staff" : "from-person"}${m.internal ? " internal" : ""}`}>
           <div className="ticket-msg-head small">
             <b>
               {m.internal ? <><Icon name="note" size={14} /> Internal note</> : m.from_staff ? <><Icon name="support" size={14} /> Human support</> : staffView ? "Them" : "You"}

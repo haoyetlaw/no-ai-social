@@ -58,13 +58,13 @@ export function SupportDesk() {
           <Tile label="Said it helped" text={stats.rated ? `${Math.round((stats.helpful / stats.rated) * 100)}%` : "–"} sub={stats.rated ? `${stats.rated} ratings, last 30 days` : "No ratings yet"} />
         </div>
       )}
-      <div className="row gap admin-filters">
+      <div className="row gap admin-filters support-filters">
         <div className="seg small" role="tablist" aria-label="Ticket status">
           {VIEWS.map(([k, label]) => (
             <button key={k} role="tab" aria-selected={view === k} className={view === k ? "on" : ""} onClick={() => setView(k)}>{label}</button>
           ))}
         </div>
-        <input className="grow" type="search" placeholder="Search #number, subject, username or email" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 320 }} aria-label="Search tickets" />
+        <input className="grow" type="search" placeholder="Search #number, subject, username or email" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search tickets" />
         <select value={assignee} onChange={(e) => setAssignee(e.target.value)} aria-label="Assigned to">
           <option value="">Anyone</option>
           <option value="me">Assigned to me</option>
@@ -104,7 +104,7 @@ export function SupportDesk() {
                 <span>{t.requester ? `@${t.requester}` : `${t.guest_email} (guest)`}</span>
                 <span>{CATEGORY_LABEL[t.category]}</span>
                 <span className="grow" />
-                {t.assignee ? <span><Icon name="tag" size={12} /> {t.assignee}</span> : <span>Unassigned</span>}
+                <span>{t.assignee ? `→ ${t.assignee}` : "Unassigned"}</span>
                 <StatusPill status={t.status} staff />
               </div>
             </button>
