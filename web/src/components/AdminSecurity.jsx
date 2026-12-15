@@ -22,6 +22,8 @@ export function Attention({ pulse }) {
   if (!pulse) return null;
   const a = pulse.attention;
   const items = [
+    [a.urgent_tickets, "urgent ticket", "urgent tickets", "support", "support"],
+    [a.open_tickets - (a.urgent_tickets || 0), "ticket waiting for a reply", "tickets waiting for a reply", "support", "ticket"],
     [a.open_reports, "open report", "open reports", "reports", "flag"],
     [a.ai_disputes, "AI dispute to settle", "AI disputes to settle", "ai", "sparkles"],
     [a.failed_uploads_24h, "upload failed today", "uploads failed today", "content", "alert"],
@@ -32,7 +34,7 @@ export function Attention({ pulse }) {
   if (!items.length) {
     return (
       <div className="attention clear" role="status">
-        <Icon name="ok" size={18} /> <span>Nothing needs you right now. Reports, disputes, uploads and email are all clear.</span>
+        <Icon name="ok" size={18} /> <span>Nothing needs you right now. Tickets, reports, disputes, uploads and email are all clear.</span>
       </div>
     );
   }

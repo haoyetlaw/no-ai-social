@@ -8,6 +8,8 @@ import Explore from "./pages/Explore";
 import Home from "./pages/Home";
 import Search from "./pages/Search";
 import { ResetPasswordPage, VerifyEmailPage } from "./pages/EmailPages";
+import { HelpArticle, HelpHome } from "./pages/Help";
+import { GuestTicketPage, NewTicket, SupportList, TicketPage } from "./pages/Support";
 import { FEATURES } from "./lib/features";
 import { rememberReturnPath, takeReturnPath } from "./lib/join";
 import { SplashSkeleton } from "./components/Skeleton";
@@ -36,7 +38,7 @@ export default function App() {
         <Route path="/signup" element={<AuthPage mode="signup" />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
-        {["/activity", "/messages/*", "/settings", "/prompt/*", "/admin"].map((path) => (
+        {["/activity", "/messages/*", "/settings", "/prompt/*", "/admin", "/support", "/support/:id"].map((path) => (
           <Route key={path} path={path} element={<LoginFirst />} />
         ))}
         <Route element={<Layout />}>
@@ -46,6 +48,10 @@ export default function App() {
           <Route path="reels" element={<Reels />} />
           <Route path="p/:id" element={<PostPage />} />
           <Route path="tags/:tag" element={<TagPage />} />
+          <Route path="help" element={<HelpHome />} />
+          <Route path="help/:slug" element={<HelpArticle />} />
+          <Route path="support/new" element={<NewTicket />} />
+          <Route path="support/guest/:id" element={<GuestTicketPage />} />
           <Route path=":username" element={<Profile />} />
         </Route>
       </Routes>
@@ -72,6 +78,12 @@ export default function App() {
         <Route path="prompt" element={FEATURES.dailyPrompt ? <Prompt /> : <Navigate to="/" replace />} />
         <Route path="prompt/:day" element={FEATURES.dailyPrompt ? <Prompt /> : <Navigate to="/" replace />} />
         <Route path="settings" element={<Settings />} />
+        <Route path="help" element={<HelpHome />} />
+        <Route path="help/:slug" element={<HelpArticle />} />
+        <Route path="support" element={<SupportList />} />
+        <Route path="support/new" element={<NewTicket />} />
+        <Route path="support/guest/:id" element={<GuestTicketPage />} />
+        <Route path="support/:id" element={<TicketPage />} />
         <Route path="admin" element={user.role === "admin" ? <Admin /> : <Navigate to="/" replace />} />
         <Route path=":username" element={<Profile />} />
       </Route>

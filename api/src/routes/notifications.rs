@@ -170,6 +170,10 @@ struct Row {
     post_thumb: Option<String>,
     comment_id: Option<Uuid>,
     comment_body: Option<String>,
+    ticket_id: Option<Uuid>,
+    ticket_number: Option<i64>,
+    ticket_subject: Option<String>,
+    ticket_status: Option<String>,
     i_follow_actor: Option<String>,
     #[sqlx(flatten)]
     actor: UserSummary,
@@ -184,6 +188,8 @@ struct NotificationView {
     read: bool,
     post: Option<Value>,
     comment: Option<Value>,
+    /// For support notifications: the ticket they're about.
+    ticket: Option<Value>,
     /// "none", "pending" or "accepted": lets the list show a Follow back button.
     follow_status: String,
 }
@@ -204,12 +210,14 @@ async fn list(
                 (SELECT coalesce(m.thumb_url, m.url) FROM post_media pm JOIN media m ON m.id = pm.media_id \
                   WHERE pm.post_id = p.id ORDER BY pm.position LIMIT 1) AS post_thumb, \
                 c.id AS comment_id, left(c.body, 120) AS comment_body, \
+                t.id AS ticket_id, t.number AS ticket_number, t.subject AS ticket_subject, t.status AS ticket_status, \
                 (SELECT f.status FROM follows f WHERE f.follower_id = $1 AND f.followee_id = n.actor_id) AS i_follow_actor, \
                 {SUMMARY_COLUMNS} \
          FROM notifications n \
          JOIN users u ON u.id = n.actor_id AND u.status = 'active' \
          LEFT JOIN posts p ON p.id = n.post_id AND p.status = 'active' \
          LEFT JOIN comments c ON c.id = n.comment_id AND c.status = 'active' \
+         LEFT JOIN support_tickets t ON t.id = n.ticket_id \
          WHERE n.user_id = $1 AND (n.created_at, n.id) < ($2, $3) \
            AND ($5::text[] IS NULL OR n.kind = ANY($5)) AND (NOT $6 OR n.read_at IS NULL) \
            AND (n.post_id IS NULL OR p.id IS NOT NULL) \
@@ -243,6 +251,9 @@ async fn list(
             comment: r
                 .comment_id
                 .map(|id| json!({ "id": id, "body": r.comment_body })),
+            ticket: r.ticket_id.map(|id| {
+                json!({ "id": id, "number": r.ticket_number, "subject": r.ticket_subject, "status": r.ticket_status })
+            }),
             follow_status: r.i_follow_actor.unwrap_or_else(|| "none".into()),
             actor: r.actor,
         })
@@ -437,7 +448,7 @@ async fn send_due_digests(s: &AppState) -> AppResult<()> {
               AND coalesce(u.email_digest_sent_at, u.created_at) < now() - CASE u.email_digest WHEN 'daily' THEN interval '1 day' ELSE interval '7 days' END \
               AND (u.notify_paused_until IS NULL OR u.notify_paused_until < now()) \
               AND EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = u.id AND n.read_at IS NULL \
-                          AND NOT (n.kind = ANY(u.notify_email_off)) \
+                          AND NOT (n.kind = ANY(u.notify_email_off)) AND n.ticket_id IS NULL \
                           AND n.created_at > greatest(coalesce(u.email_digest_sent_at, u.created_at), coalesce(u.notifications_seen_at, '-infinity'))) \
             ORDER BY u.email_digest_sent_at NULLS FIRST LIMIT 200 FOR UPDATE SKIP LOCKED) \
          UPDATE users u SET email_digest_sent_at = now() FROM due WHERE u.id = due.id \
@@ -448,7 +459,7 @@ async fn send_due_digests(s: &AppState) -> AppResult<()> {
     for d in due {
         let (total,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM notifications n JOIN users u ON u.id = n.user_id \
-             WHERE n.user_id = $1 AND n.read_at IS NULL AND n.created_at > $2 AND NOT (n.kind = ANY(u.notify_email_off))",
+             WHERE n.user_id = $1 AND n.read_at IS NULL AND n.created_at > $2 AND NOT (n.kind = ANY(u.notify_email_off)) AND n.ticket_id IS NULL",
         )
         .bind(d.id)
         .bind(d.since)
@@ -457,7 +468,7 @@ async fn send_due_digests(s: &AppState) -> AppResult<()> {
         let lines: Vec<(String, String)> = sqlx::query_as(
             "SELECT a.username::text, n.kind FROM notifications n \
              JOIN users u ON u.id = n.user_id JOIN users a ON a.id = n.actor_id AND a.status = 'active' \
-             WHERE n.user_id = $1 AND n.read_at IS NULL AND n.created_at > $2 AND NOT (n.kind = ANY(u.notify_email_off)) \
+             WHERE n.user_id = $1 AND n.read_at IS NULL AND n.created_at > $2 AND NOT (n.kind = ANY(u.notify_email_off)) AND n.ticket_id IS NULL \
              ORDER BY n.created_at DESC LIMIT 6",
         )
         .bind(d.id)

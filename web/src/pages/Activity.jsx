@@ -12,7 +12,7 @@ import Menu from "../components/Menu";
 import { toast } from "../components/PostCard";
 import { RowsSkeleton } from "../components/Skeleton";
 
-const BADGE = { like: "heartFill", comment_like: "heartFill", comment: "comment", reply: "comment", mention: "at", follow: "tag", follow_request: "tag", follow_accept: "check", tag: "tag", repost: "repost", vouch: "seal", credit: "seal", credit_accept: "check", met: "handshake", quote: "quote" };
+const BADGE = { like: "heartFill", comment_like: "heartFill", comment: "comment", reply: "comment", mention: "at", follow: "tag", follow_request: "tag", follow_accept: "check", tag: "tag", repost: "repost", vouch: "seal", credit: "seal", credit_accept: "check", met: "handshake", quote: "quote", support_reply: "support", support_status: "support" };
 
 /** The words after the names in a grouped row: "liked your post." */
 const GROUP_TEXT = {
@@ -65,10 +65,39 @@ function RequestButtons({ n, onDone }) {
   );
 }
 
+/** Support news comes from the team, not from one admin's personal account. */
+function SupportRow({ n, onRead, onRemove }) {
+  const t = n.ticket;
+  const solved = n.kind === "support_status" && (t.status === "resolved" || t.status === "closed");
+  const read = () => !n.read && onRead([n.id], true);
+  return (
+    <div className={n.read ? "notif" : "notif unread"}>
+      <Link to={`/support/${t.id}`} className="notif-avatar support-avatar plain" aria-hidden tabIndex={-1} onClick={read}><Icon name="support" size={22} /></Link>
+      <div className="notif-text">
+        <Link to={`/support/${t.id}`} className="plain" onClick={read}>
+          <b>Human support</b> {solved ? (t.status === "closed" ? "closed your ticket:" : "marked your ticket solved:") : TEXT[n.kind]}{" "}
+          <span className="notif-snippet">#{t.number} {t.subject}</span> <span className="muted">{timeAgo(n.created_at)}</span>
+        </Link>
+      </div>
+      <div className="notif-end">
+        <Menu
+          label="Notification options"
+          triggerClass="icon-btn notif-menu"
+          items={[
+            { label: n.read ? "Mark as unread" : "Mark as read", icon: "check", onClick: () => onRead([n.id], !n.read) },
+            { label: "Remove", icon: "trash", onClick: () => onRemove([n.id]) },
+          ]}
+        />
+      </div>
+    </div>
+  );
+}
+
 /** One row: a single notification, or several people doing the same thing. */
 function Row({ row, onRead, onRemove, onMuteKind }) {
   const [open, setOpen] = useState(false);
   const n = row.items[0];
+  if (n.ticket) return <SupportRow n={n} onRead={onRead} onRemove={onRemove} />;
   const many = row.items.length > 1;
   const unread = row.items.some((x) => !x.read);
   const raw = n.comment?.body || (["mention", "quote"].includes(n.kind) && n.post?.caption) || "";

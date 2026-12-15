@@ -158,6 +158,8 @@ fn app(state: AppState, config: &Config) -> Router {
         .merge(routes::prompts::router())
         .merge(routes::polls::router())
         .merge(routes::meet::router())
+        .merge(routes::support::router())
+        .merge(routes::help::router())
         .merge(ads::router())
         .fallback(|| async { (StatusCode::NOT_FOUND, Json(json!({ "error": "Not found" }))) });
 
@@ -272,10 +274,14 @@ fn spawn_housekeeping(s: AppState) {
                  AND NOT EXISTS (SELECT 1 FROM post_media WHERE media_id = m.id) \
                  AND NOT EXISTS (SELECT 1 FROM stories WHERE media_id = m.id) \
                  AND NOT EXISTS (SELECT 1 FROM comments WHERE media_id = m.id) \
-                 AND NOT EXISTS (SELECT 1 FROM messages WHERE media_id = m.id)",
+                 AND NOT EXISTS (SELECT 1 FROM messages WHERE media_id = m.id) \
+                 AND NOT EXISTS (SELECT 1 FROM support_messages WHERE media_id = m.id)",
             )
             .execute(&s.db)
             .await;
+            if let Err(e) = routes::support::close_stale(&s).await {
+                tracing::warn!("closing old support tickets failed: {e}");
+            }
             match (sessions, orphans) {
                 (Ok(a), Ok(b)) => tracing::info!(
                     sessions = a.rows_affected(),

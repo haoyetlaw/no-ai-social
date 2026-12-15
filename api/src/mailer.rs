@@ -140,6 +140,23 @@ pub const RESET: Template = Template {
     outro: Cow::Borrowed("The link works for one hour and only once. If you didn't ask for this, ignore this email: your password stays the same."),
 };
 
+/// To someone who wrote to support without signing in. The link is their private way back.
+pub const SUPPORT_RECEIVED: Template = Template {
+    kind: "support_received",
+    subject: Cow::Borrowed("We got your message to Human support"),
+    intro: Cow::Borrowed("Thanks for writing to us. A person on the Human team will read your message and reply, usually within a day. You can add details or read our reply any time from your ticket."),
+    button: Cow::Borrowed("Open my ticket"),
+    outro: Cow::Borrowed("Keep this email: the link is private to you. If you didn't write to us, you can ignore it."),
+};
+
+pub const SUPPORT_REPLY: Template = Template {
+    kind: "support_reply",
+    subject: Cow::Borrowed("Human support replied to your ticket"),
+    intro: Cow::Borrowed("There's news on your support ticket. Open it to read the latest from the team and answer if you need to."),
+    button: Cow::Borrowed("Read the reply"),
+    outro: Cow::Borrowed("This link replaces the ones in earlier emails about this ticket. Keep it private."),
+};
+
 pub fn render_text(t: &Template, name: &str, link: &str) -> String {
     format!(
         "Hi {name},\n\n{}\n\n{}: {link}\n\n{}\n\nHuman, made by hand for humans\n",

@@ -24,6 +24,7 @@ import "./palette.css";
 import "./guest.css";
 import "./actions.css";
 import "./design.css";
+import "./support.css";
 import "./settings.css";
 
 createRoot(document.getElementById("root")).render(

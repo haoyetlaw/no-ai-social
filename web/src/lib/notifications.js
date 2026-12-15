@@ -16,6 +16,8 @@ export const TEXT = {
   credit_accept: "accepted your credit.",
   met: "confirmed you met in person.",
   quote: "quoted your post.",
+  support_reply: "replied to your ticket:",
+  support_status: "updated your ticket:",
 };
 
 /** Settings labels, in the groups the settings page shows. */
