@@ -121,6 +121,10 @@ struct Row {
     post_thumb: Option<String>,
     comment_id: Option<Uuid>,
     comment_body: Option<String>,
+    ticket_id: Option<Uuid>,
+    ticket_number: Option<i64>,
+    ticket_subject: Option<String>,
+    ticket_status: Option<String>,
     i_follow_actor: Option<String>,
     #[sqlx(flatten)]
     actor: UserSummary,
@@ -135,6 +139,8 @@ struct NotificationView {
     read: bool,
     post: Option<Value>,
     comment: Option<Value>,
+    /// For support notifications: the ticket they're about.
+    ticket: Option<Value>,
     /// "none", "pending" or "accepted": lets the list show a Follow back button.
     follow_status: String,
 }
@@ -151,12 +157,14 @@ async fn list(
                 (SELECT coalesce(m.thumb_url, m.url) FROM post_media pm JOIN media m ON m.id = pm.media_id \
                   WHERE pm.post_id = p.id ORDER BY pm.position LIMIT 1) AS post_thumb, \
                 c.id AS comment_id, left(c.body, 120) AS comment_body, \
+                t.id AS ticket_id, t.number AS ticket_number, t.subject AS ticket_subject, t.status AS ticket_status, \
                 (SELECT f.status FROM follows f WHERE f.follower_id = $1 AND f.followee_id = n.actor_id) AS i_follow_actor, \
                 {SUMMARY_COLUMNS} \
          FROM notifications n \
          JOIN users u ON u.id = n.actor_id AND u.status = 'active' \
          LEFT JOIN posts p ON p.id = n.post_id AND p.status = 'active' \
          LEFT JOIN comments c ON c.id = n.comment_id AND c.status = 'active' \
+         LEFT JOIN support_tickets t ON t.id = n.ticket_id \
          WHERE n.user_id = $1 AND (n.created_at, n.id) < ($2, $3) \
            AND (n.post_id IS NULL OR p.id IS NOT NULL) \
            AND (n.comment_id IS NULL OR c.id IS NOT NULL) \
@@ -187,6 +195,9 @@ async fn list(
             comment: r
                 .comment_id
                 .map(|id| json!({ "id": id, "body": r.comment_body })),
+            ticket: r.ticket_id.map(|id| {
+                json!({ "id": id, "number": r.ticket_number, "subject": r.ticket_subject, "status": r.ticket_status })
+            }),
             follow_status: r.i_follow_actor.unwrap_or_else(|| "none".into()),
             actor: r.actor,
         })
