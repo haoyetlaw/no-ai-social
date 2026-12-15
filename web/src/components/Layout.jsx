@@ -94,6 +94,10 @@ export default function Layout() {
             <span className="nav-label">Admin</span>
           </NavLink>
         )}
+        <NavLink to="/help" className={({ isActive }) => (isActive || location.pathname.startsWith("/support") ? "nav-item hide-mobile active" : "nav-item hide-mobile")}>
+          <span className="nav-icon"><Icon name="help" /></span>
+          <span className="nav-label">Help</span>
+        </NavLink>
         <NavLink to="/settings" className="nav-item hide-mobile">
           <span className="nav-icon"><Icon name="settings" /></span>
           <span className="nav-label">Settings</span>

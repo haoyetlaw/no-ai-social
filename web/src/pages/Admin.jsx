@@ -9,9 +9,11 @@ import { toast } from "../components/PostCard";
 import { Content, OverviewMore, Site, UserDetail } from "../components/AdminExtra";
 import { ask } from "../components/Dialogs";
 import { Attention, EmailLog, Security, WeekRow, usePulse } from "../components/AdminSecurity";
+import { HelpEditor, SupportDesk } from "../components/AdminSupport";
 
 const TABS = [
   ["overview", "Overview"],
+  ["support", "Support"],
   ["reports", "Reports"],
   ["ai", "AI disputes"],
   ["users", "Users"],
@@ -20,6 +22,7 @@ const TABS = [
   ["security", "Security"],
   ["email", "Email"],
   ["log", "Audit log"],
+  ["help", "Help articles"],
   ["site", "Site"],
 ];
 
@@ -27,12 +30,12 @@ const TABS = [
 function badgeFor(tab, pulse) {
   const a = pulse?.attention;
   if (!a) return 0;
-  return { reports: a.open_reports, ai: a.ai_disputes, email: a.failed_emails_7d, security: a.config_warnings }[tab] || 0;
+  return { support: a.open_tickets, reports: a.open_reports, ai: a.ai_disputes, email: a.failed_emails_7d, security: a.config_warnings }[tab] || 0;
 }
 
 export default function Admin() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") || (params.get("user") ? "users" : "overview");
+  const tab = params.get("tab") || (params.get("user") ? "users" : params.get("ticket") ? "support" : "overview");
   const [pulse, reloadPulse] = usePulse();
   useEffect(() => {
     reloadPulse();
@@ -61,6 +64,8 @@ export default function Admin() {
       {tab === "content" && <Content />}
       {tab === "log" && <Log />}
       {tab === "site" && <Site />}
+      {tab === "support" && <SupportDesk />}
+      {tab === "help" && <HelpEditor />}
     </div>
   );
 }
@@ -160,6 +165,7 @@ function Overview({ pulse }) {
         <Tile label="Live stories" value={s.stories_live} />
         <Tile label="Messages today" value={s.messages_24h} sub={`${s.live_connections} connected now`} />
         <Tile label="Open reports" value={s.open_reports} sub={s.open_reports ? <Link to="/admin?tab=reports">Review</Link> : "All clear"} />
+        <Tile label="Support tickets" value={pulse?.attention?.open_tickets ?? 0} sub={pulse?.attention?.open_tickets ? <Link to="/admin?tab=support">Answer</Link> : "Nobody waiting"} />
         <Tile label="Banned users" value={s.banned_users} />
         <Tile label="Ad impressions" value={s.ad_impressions} sub={ctr} />
       </div>

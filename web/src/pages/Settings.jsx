@@ -37,6 +37,7 @@ export default function Settings() {
               {label}
             </button>
           ))}
+          <Link className="settings-admin settings-help" to="/help">Help and support →</Link>
           {user.role === "admin" && <Link className="settings-admin" to="/admin">Admin dashboard →</Link>}
           <div className="settings-nav-foot">
             <button className="link danger-text" onClick={() => signOut(false)}>Log out</button>

@@ -22,8 +22,10 @@ const TEXT = {
   credit_accept: "accepted your credit.",
   met: "confirmed you met in person.",
   quote: "quoted your post.",
+  support_reply: "replied to your ticket:",
+  support_status: "updated your ticket:",
 };
-const BADGE = { like: "heartFill", comment_like: "heartFill", comment: "comment", reply: "comment", mention: "comment", follow: "tag", follow_request: "tag", follow_accept: "check", tag: "tag", repost: "repost", vouch: "seal", credit: "seal", credit_accept: "check", met: "handshake", quote: "quote" };
+const BADGE = { like: "heartFill", comment_like: "heartFill", comment: "comment", reply: "comment", mention: "comment", follow: "tag", follow_request: "tag", follow_accept: "check", tag: "tag", repost: "repost", vouch: "seal", credit: "seal", credit_accept: "check", met: "handshake", quote: "quote", support_reply: "support", support_status: "support" };
 
 function section(iso) {
   const days = (Date.now() - new Date(iso).getTime()) / 86400000;
@@ -67,7 +69,23 @@ function RequestButtons({ n }) {
   );
 }
 
+/** Support news comes from the team, not from one admin's personal account. */
+function SupportItem({ n }) {
+  const t = n.ticket;
+  const solved = n.kind === "support_status" && (t.status === "resolved" || t.status === "closed");
+  return (
+    <Link to={`/support/${t.id}`} className={n.read ? "notif plain" : "notif plain unread"}>
+      <span className="notif-avatar support-avatar" aria-hidden><Icon name="support" size={22} /></span>
+      <span className="notif-text">
+        <b>Human support</b> {solved ? (t.status === "closed" ? "closed your ticket:" : "marked your ticket solved:") : TEXT[n.kind]}{" "}
+        <span className="notif-snippet">#{t.number} {t.subject}</span> <span className="muted">{timeAgo(n.created_at)}</span>
+      </span>
+    </Link>
+  );
+}
+
 function Item({ n }) {
+  if (n.ticket) return <SupportItem n={n} />;
   const raw = n.comment?.body || (n.kind === "mention" && n.post?.caption) || "";
   // The server sends the first 120 characters; show that it was cut.
   const snippet = raw.length >= 120 ? `${raw.trimEnd()}…` : raw;

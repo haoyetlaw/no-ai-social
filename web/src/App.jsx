@@ -15,6 +15,9 @@ import Settings from "./pages/Settings";
 import TagPage from "./pages/TagPage";
 import Prompt from "./pages/Prompt";
 import { ResetPasswordPage, VerifyEmailPage } from "./pages/EmailPages";
+import { HelpArticle, HelpHome } from "./pages/Help";
+import { GuestTicketPage, NewTicket, SupportList, TicketPage } from "./pages/Support";
+import GuestShell from "./components/GuestShell";
 
 export default function App() {
   const { user, loading } = useAuth();
@@ -26,6 +29,13 @@ export default function App() {
         <Route path="/signup" element={<AuthPage mode="signup" />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route element={<GuestShell />}>
+          <Route path="/help" element={<HelpHome />} />
+          <Route path="/help/:slug" element={<HelpArticle />} />
+          <Route path="/support/new" element={<NewTicket />} />
+          <Route path="/support/guest/:id" element={<GuestTicketPage />} />
+          <Route path="/support/*" element={<Navigate to="/login" replace />} />
+        </Route>
         <Route path="*" element={<AuthPage mode="login" />} />
       </Routes>
     );
@@ -51,6 +61,12 @@ export default function App() {
         <Route path="prompt" element={<Prompt />} />
         <Route path="prompt/:day" element={<Prompt />} />
         <Route path="settings" element={<Settings />} />
+        <Route path="help" element={<HelpHome />} />
+        <Route path="help/:slug" element={<HelpArticle />} />
+        <Route path="support" element={<SupportList />} />
+        <Route path="support/new" element={<NewTicket />} />
+        <Route path="support/guest/:id" element={<GuestTicketPage />} />
+        <Route path="support/:id" element={<TicketPage />} />
         <Route path="admin" element={user.role === "admin" ? <Admin /> : <Navigate to="/" replace />} />
         <Route path=":username" element={<Profile />} />
       </Route>
