@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { count, duration, plural, timeAgo } from "../lib/format";
-import { useDebounced, usePaged, useOnScreen } from "../lib/hooks";
+import { useDebounced, usePaged, useOnScreen, useScrollMemory } from "../lib/hooks";
 import { Thumb } from "../components/PostMedia";
 import Avatar from "../components/Avatar";
 import HumanBadge from "../components/HumanBadge";
 import Icon from "../components/Icon";
 import { SearchField, SearchResults } from "./Search";
 import { signedIn } from "../lib/join";
+import { TileSkeleton } from "../components/Skeleton";
 
 export const TYPES = [
   ["all", "All"],
@@ -421,7 +422,8 @@ export default function Explore() {
   const feed = usePaged(async (offset) => {
     const r = await api(`/explore?offset=${offset || 0}&type=${type}`);
     return { items: r.items, next: r.next_offset };
-  }, [type]);
+  }, [type], { keep: `explore:${type}` });
+  useScrollMemory(`explore:${type}`, feed.items.length > 0);
   const sentinel = useOnScreen(() => !term && feed.hasMore && feed.more());
   const from = { type: "explore", kind: type };
   const [shown, setShown] = useState([]);
@@ -445,7 +447,7 @@ export default function Explore() {
         <>
           {type === "all" ? <Discover onShown={setShown} onType={setType} /> : <FormatBanner fmt={type} />}
           <MixedGrid posts={posts} type={type} from={from} />
-          {feed.loading && <div className="grid">{Array.from({ length: 6 }, (_, i) => <div key={i} className="thumb skeleton" />)}</div>}
+          {feed.loading && <TileSkeleton count={feed.items.length ? 4 : 8} />}
           {!feed.loading && feed.items.length === 0 && <div className="empty"><p className="strong">Nothing here yet</p><p>Posts from public accounts show up here.</p></div>}
           {!feed.loading && !feed.hasMore && feed.items.length > 0 && (
             <div className="ex-end">

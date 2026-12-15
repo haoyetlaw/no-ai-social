@@ -1,0 +1,113 @@
+import { useEffect, useRef, useState } from "react";
+import Avatar from "./Avatar";
+import Icon from "./Icon";
+import { useAuth } from "../lib/auth";
+import { accept, decline, flipCamera, hangUp, toggleCam, toggleMic, useCall } from "../lib/calls";
+
+function Media({ stream, version, muted, mirror, className, audioOnly }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (el && el.srcObject !== stream) el.srcObject = stream || null;
+    el?.play?.().catch(() => {});
+  }, [stream, version]);
+  if (audioOnly) return <audio ref={ref} autoPlay />;
+  return <video ref={ref} autoPlay playsInline muted={muted} className={`${className}${mirror ? " mirror" : ""}`} />;
+}
+
+const clock = (ms) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(h ? 2 : 1, "0");
+  return `${h ? `${h}:` : ""}${mm}:${String(s % 60).padStart(2, "0")}`;
+};
+
+function useTick(on) {
+  const [, setN] = useState(0);
+  useEffect(() => {
+    if (!on) return;
+    const t = setInterval(() => setN((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [on]);
+}
+
+/** The ringing card and the in-call screen. Lives in the app shell so calls follow you around. */
+export default function CallScreen() {
+  const c = useCall();
+  const { user: me } = useAuth();
+  const [small, setSmall] = useState(false);
+  useTick(c.phase === "connected");
+  useEffect(() => {
+    if (c.phase === "idle") setSmall(false);
+  }, [c.phase]);
+  if (c.phase === "idle" || !c.call) return null;
+  const call = c.call;
+  const video = call.kind === "video";
+  const peer = call.caller?.id === me.id ? call.callee : call.caller;
+  const name = peer?.display_name || peer?.username || "Someone";
+
+  if (c.phase === "incoming") {
+    return (
+      <div className="call-ring" role="alertdialog" aria-label={`${video ? "Video" : "Voice"} call from ${name}`}>
+        <div className="call-ring-who">
+          <span className="call-pulse"><Avatar user={peer} size={56} /></span>
+          <div className="grow">
+            <div className="strong ellipsis">{name}</div>
+            <div className="muted small row-inline"><Icon name={video ? "videoCam" : "phone"} size={14} /> Incoming {video ? "video" : "voice"} call</div>
+          </div>
+        </div>
+        <div className="call-ring-actions">
+          <button type="button" className="call-btn end" onClick={decline} aria-label="Decline"><Icon name="phoneOff" /></button>
+          <button type="button" className="call-btn answer" onClick={accept} aria-label="Answer" autoFocus><Icon name={video ? "videoCam" : "phone"} /></button>
+        </div>
+      </div>
+    );
+  }
+
+  const status =
+    c.phase === "ended" ? c.note
+    : c.phase === "starting" ? "Starting…"
+    : c.phase === "outgoing" ? "Ringing…"
+    : c.phase === "connecting" ? "Connecting…"
+    : c.reconnecting ? "Reconnecting…"
+    : clock(Date.now() - (c.connectedAt || Date.now()));
+  const sealed = c.sealedIn && c.sealedOut;
+  const showRemoteVideo = video && c.phase === "connected" && c.remoteCam !== false;
+  const live = c.phase !== "ended";
+
+  return (
+    <div className={`call-screen${small ? " small" : ""}${video ? " is-video" : ""}`} role="dialog" aria-label={`Call with ${name}`}>
+      {c.remoteStream && (video ? <Media stream={c.remoteStream} version={c.remoteVersion} className={showRemoteVideo ? "call-remote" : "call-remote hidden"} /> : <Media stream={c.remoteStream} version={c.remoteVersion} audioOnly />)}
+      {!showRemoteVideo && (
+        <div className="call-center">
+          <span className={c.phase === "outgoing" ? "call-pulse" : ""}><Avatar user={peer} size={small ? 56 : 112} /></span>
+          <div className="call-name">{name}</div>
+          <div className="call-status">{status}{c.phase === "connected" && c.remoteMic === false && " · muted"}</div>
+        </div>
+      )}
+      {showRemoteVideo && (
+        <div className="call-top">
+          <span className="call-name">{name}</span>
+          <span className="call-status">{status}{c.remoteMic === false && " · muted"}</span>
+        </div>
+      )}
+      {video && c.localStream && live && (
+        <Media stream={c.localStream} version={c.localVersion} muted mirror className={c.cam ? "call-self" : "call-self off"} />
+      )}
+      {c.phase === "connected" && (
+        <div className="call-seal" title={sealed ? "The call's encryption keys were sealed with both of your devices' keys, so the server can't listen in." : "Audio and video are encrypted between your devices by WebRTC. The keys weren't sealed end to end, so this relies on the server being honest."}>
+          <Icon name={sealed ? "e2ee" : "lock"} size={13} /> {sealed ? "End-to-end encrypted" : "Encrypted"}
+        </div>
+      )}
+      {live && (
+        <div className="call-controls">
+          <button type="button" className={c.mic ? "call-btn" : "call-btn off"} onClick={toggleMic} aria-pressed={!c.mic} aria-label={c.mic ? "Mute" : "Unmute"} title={c.mic ? "Mute" : "Unmute"}><Icon name={c.mic ? "mic" : "micOff"} /></button>
+          {video && <button type="button" className={c.cam ? "call-btn" : "call-btn off"} onClick={toggleCam} aria-pressed={!c.cam} aria-label={c.cam ? "Turn camera off" : "Turn camera on"} title={c.cam ? "Camera off" : "Camera on"}><Icon name={c.cam ? "videoCam" : "videoOff"} /></button>}
+          {video && /Android|iPhone|iPad/.test(navigator.userAgent) && <button type="button" className="call-btn" onClick={flipCamera} aria-label="Switch camera"><Icon name="flipCam" /></button>}
+          <button type="button" className="call-btn desktop-only" onClick={() => setSmall(!small)} aria-label={small ? "Full screen" : "Shrink"} title={small ? "Full screen" : "Shrink"}><Icon name={small ? "expand" : "shrink"} /></button>
+          <button type="button" className="call-btn end" onClick={() => hangUp()} aria-label="End call" title="End call"><Icon name="phoneOff" /></button>
+        </div>
+      )}
+    </div>
+  );
+}

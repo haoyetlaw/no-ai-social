@@ -111,7 +111,45 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | GET | `/conversations/{id}/media` | Photos, videos and GIFs sent in the chat, newest first (up to 60) |
 | DELETE | `/messages/{id}` | Unsend your own message |
 | POST | `/ws/ticket` | One-time ticket, valid 60 seconds |
-| GET | `/ws?ticket=` | WebSocket. Events (`type`): `hello`, `message`, `unsend`, `read`, `typing` |
+| GET | `/ws?ticket=` | WebSocket. Events (`type`): `hello`, `message`, `unsend`, `read`, `typing`, `reaction`, `call` |
+
+## End-to-end encryption
+
+One-to-one text and emoji messages are sealed in the browser with libsodium `crypto_box`
+(X25519 + XSalsa20-Poly1305), once for every current device of both people. See
+[SECURITY.md](SECURITY.md#end-to-end-encrypted-messages) for what is and isn't protected.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET / POST | `/e2ee/devices` | Your devices' public keys. POST `{public_key (base64, 32 bytes), label?}` registers this browser and returns `{id}`. Up to 10; past that, the longest-quiet one is removed |
+| POST | `/e2ee/devices/{id}/seen` | Keeps a device active (devices quiet for 90 days stop getting messages). 404 means the key was removed; make a new one |
+| DELETE | `/e2ee/devices/{id}` | Remove one of your device keys |
+| GET | `/conversations/{id}/keys` | `{end_to_end, is_group, members: [{user_id, devices, past_devices}]}`. `end_to_end` is true for a one-to-one chat where both people have a device |
+| POST | `/conversations/{id}/messages` | Sealed: `{kind: text or sticker, body: "", sender_device, envelopes: [{device_id, nonce, ciphertext}]}`, one envelope per current device of both people. 409 `keys_changed` means the device list changed; fetch keys and seal again |
+
+Encrypted messages come back with `encrypted: true`, an empty `body`, `sender_device`,
+`sender_key` and only the `envelopes` for the viewer's own devices. The sealed payload is
+JSON `{v: 1, c: conversation_id, body}`.
+
+## Calls
+
+One-to-one voice and video calls over WebRTC. The API rings, relays signaling and hands out
+TURN logins; audio and video go between the browsers, or through the TURN server.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/calls/ice-servers` | `{ice_servers, ttl}` for `RTCPeerConnection`: STUN, plus TURN with a login valid 12 hours (coturn REST-API format) |
+| POST | `/conversations/{id}/calls` | `{kind: audio or video, client_id}` starts ringing. 409 if either side is already in a call ("busy" is logged as missed) |
+| GET | `/calls/active` | The call ringing or going on for you, if any |
+| GET | `/calls/{id}` | One call |
+| POST | `/calls/{id}/accept` | `{client_id}`, the person being called. Other tabs stop ringing |
+| POST | `/calls/{id}/decline`, `/calls/{id}/end` | Decline (callee) or hang up (either side). Unanswered calls end as missed after 45 seconds |
+| POST | `/calls/{id}/signal` | `{client_id, data}` relayed to the other side's tab. The web app sends `{kind: sealed, sender_device, envelopes}` for offers and answers (sealed like messages), `{kind: ice, candidate}` and `{kind: media, mic, cam}` |
+
+Live events have `type: "call"` and `event`: `ring` (with `call`), `accepted` (with `call`),
+`signal` (`call_id`, `to_client`, `data`) and `ended` (`call_id`, `status`: ended, missed or
+declined, `seconds`). Each finished call adds a `kind: "call"` message to the chat whose
+`body` is JSON `{kind, status, seconds}`.
 
 ## Notifications
 

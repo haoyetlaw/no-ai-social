@@ -62,9 +62,6 @@ label.setting-flash, .cred-row.setting-flash { border-radius: 10px; }
 @media (hover: none) { .notif-menu { opacity: .7; } }
 .notif.unread { position: relative; }
 .notif.unread::after { content: ""; position: absolute; left: 2px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--accent); }
-.sk-lines { flex: 1; display: flex; flex-direction: column; gap: 8px; }
-.sk-lines .sk-line { max-width: 70%; }
-.sk-lines .sk-line.short { max-width: 35%; height: 10px; }
 
 /* ---------- Phones: a list of sections first, then one section with a back button ---------- */
 @media (max-width: 760px) {

@@ -659,9 +659,6 @@ body.no-scroll { overflow: hidden; }
 .notif-thumb.text { display: grid; place-items: center; padding: 4px; font-size: 9px; font-weight: 600; overflow: hidden; color: #1c1c1e; background: linear-gradient(135deg, #e0f0ff, #f1e6ff 55%, #ffe4ec); }
 .notif-section { font-size: 17px; margin: 22px 0 6px; }
 .notif-section:first-child { margin-top: 0; }
-.skeleton-row { pointer-events: none; }
-.sk-avatar { width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0; }
-.sk-line { height: 14px; border-radius: 7px; flex: 1; max-width: 60%; }
 .topbar-alerts { position: relative; }
 .topbar-alerts .nav-badge { top: 2px; right: 0; }
 

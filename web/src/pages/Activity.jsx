@@ -10,6 +10,7 @@ import Avatar from "../components/Avatar";
 import Icon from "../components/Icon";
 import Menu from "../components/Menu";
 import { toast } from "../components/PostCard";
+import { RowsSkeleton } from "../components/Skeleton";
 
 const BADGE = { like: "heartFill", comment_like: "heartFill", comment: "comment", reply: "comment", mention: "at", follow: "tag", follow_request: "tag", follow_accept: "check", tag: "tag", repost: "repost", vouch: "seal", credit: "seal", credit_accept: "check", met: "handshake", quote: "quote" };
 
@@ -138,15 +139,6 @@ function Row({ row, onRead, onRemove, onMuteKind }) {
       </div>
     </div>
   );
-}
-
-function SkeletonRows() {
-  return Array.from({ length: 6 }, (_, i) => (
-    <div key={i} className="notif skeleton-row" aria-hidden="true">
-      <span className="skeleton sk-avatar" />
-      <span className="sk-lines"><span className="skeleton sk-line" /><span className="skeleton sk-line short" /></span>
-    </div>
-  ));
 }
 
 const EMPTY = {
@@ -304,7 +296,7 @@ export default function Activity() {
           );
         })}
       </div>
-      {feed.loading && <SkeletonRows />}
+      {feed.loading && <RowsSkeleton count={feed.items.length ? 2 : 7} thumb />}
       {!feed.loading && !feed.error && feed.items.length === 0 && (
         <div className="empty">
           <div className="empty-icon"><Icon name={filter === "unread" ? "ok" : "bell"} size={40} stroke={1.4} /></div>
