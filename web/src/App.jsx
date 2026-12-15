@@ -1,4 +1,5 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { useState } from "react";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./lib/auth";
 import Layout from "./components/Layout";
 import Admin from "./pages/Admin";
@@ -15,18 +16,33 @@ import Settings from "./pages/Settings";
 import TagPage from "./pages/TagPage";
 import Prompt from "./pages/Prompt";
 import { ResetPasswordPage, VerifyEmailPage } from "./pages/EmailPages";
+import { rememberReturnPath, takeReturnPath } from "./lib/join";
 
 export default function App() {
   const { user, loading } = useAuth();
   if (loading) return <div className="splash brand big">Human</div>;
 
   if (!user) {
+    // Logged-out visitors can look around: the public feed, Explore, Shorts, search,
+    // posts, tags and profiles. Anything that needs an account sends them to log in.
     return (
       <Routes>
+        <Route path="/login" element={<AuthPage mode="login" />} />
         <Route path="/signup" element={<AuthPage mode="signup" />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
-        <Route path="*" element={<AuthPage mode="login" />} />
+        {["/activity", "/messages/*", "/settings", "/prompt/*", "/admin"].map((path) => (
+          <Route key={path} path={path} element={<LoginFirst />} />
+        ))}
+        <Route element={<Layout />}>
+          <Route index element={<Home />} />
+          <Route path="search" element={<Search />} />
+          <Route path="explore" element={<Explore />} />
+          <Route path="reels" element={<Reels />} />
+          <Route path="p/:id" element={<PostPage />} />
+          <Route path="tags/:tag" element={<TagPage />} />
+          <Route path=":username" element={<Profile />} />
+        </Route>
       </Routes>
     );
   }
@@ -34,8 +50,8 @@ export default function App() {
   return (
     <Routes>
       {/* Where you land after logging in. New accounts go finish their profile. */}
-      <Route path="/login" element={<Navigate to="/" replace />} />
-      <Route path="/signup" element={<Navigate to="/" replace />} />
+      <Route path="/login" element={<BackToWhereYouWere />} />
+      <Route path="/signup" element={<BackToWhereYouWere />} />
       <Route path="/verify-email" element={<VerifyEmailPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route element={<Layout />}>
@@ -56,4 +72,17 @@ export default function App() {
       </Route>
     </Routes>
   );
+}
+
+/** A page that needs an account: log in first, then come back here. */
+function LoginFirst() {
+  const location = useLocation();
+  rememberReturnPath(location.pathname + location.search);
+  return <Navigate to="/login" replace />;
+}
+
+/** Right after logging in: back to the page the visitor was on, or Home. */
+function BackToWhereYouWere() {
+  const [to] = useState(takeReturnPath);
+  return <Navigate to={to} replace />;
 }
