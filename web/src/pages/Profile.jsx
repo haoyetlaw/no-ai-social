@@ -17,6 +17,7 @@ import { Grid } from "./Explore";
 import { tell } from "../components/Dialogs";
 import { MeetModal, MetLine, MetList } from "../components/Meet";
 import { signedIn } from "../lib/join";
+import { GridSkeleton, ProfileSkeleton } from "../components/Skeleton";
 
 const TABS = [
   ["posts", "Posts"],
@@ -32,7 +33,7 @@ function Drafts() {
   useEffect(() => {
     api("/me/drafts").then(setList).catch(() => setList([]));
   }, []);
-  if (!list) return <p className="muted center">Loading…</p>;
+  if (!list) return <GridSkeleton count={6} />;
   if (!list.length) return <div className="empty"><div className="strong">No drafts</div><div className="muted">Choose "Save draft" when you create a post to finish it later.</div></div>;
   return <Grid posts={list} />;
 }
@@ -54,7 +55,7 @@ function Tab({ username, tab }) {
     <>
       <Grid posts={tab === "posts" || tab === "reels" ? [...pinned, ...feed.items] : feed.items} from={{ type: "profile", username, tab: tab === "saved" ? "posts" : tab }} />
       {!feed.loading && feed.items.length === 0 && !((tab === "posts" || tab === "reels") && pinned.length) && <div className="empty">Nothing here yet.</div>}
-      {feed.loading && <p className="muted center">Loading…</p>}
+      {feed.loading && <GridSkeleton count={feed.items.length ? 3 : 9} />}
       <div ref={sentinel} />
     </>
   );
@@ -86,7 +87,7 @@ export default function Profile() {
   }, [load]);
 
   if (error) return <div className="page"><div className="card center"><h3>{error}</h3><Link to="/">Go home</Link></div></div>;
-  if (!p) return <div className="page"><div className="skeleton-head" /></div>;
+  if (!p) return <div className="page"><ProfileSkeleton /></div>;
 
   const toggleFollow = async () => {
     if (!signedIn(`follow ${p.username}`)) return;

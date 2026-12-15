@@ -6,6 +6,7 @@ import { FORMATS, FormatHead, MixedGrid, PhotoTile, Shelf, ShortCard, VideoRow, 
 import { plural } from "../lib/format";
 import Icon from "../components/Icon";
 import PersonRow from "../components/PersonRow";
+import { RowsSkeleton, TileSkeleton } from "../components/Skeleton";
 
 /** The rounded search field used at the top of Search and Explore. */
 export function SearchField({ value, onChange, autoFocus, placeholder = "Search videos, posts, people or #tags" }) {
@@ -114,7 +115,7 @@ function PostResults({ term, type, limit }) {
   return (
     <>
       <MixedGrid posts={items} type={type} from={{ type: "search", q: term, kind: type }} />
-      {feed.loading && <div className="room-skeleton skeleton" />}
+      {feed.loading && <TileSkeleton count={feed.items.length ? 4 : 8} />}
       {!feed.loading && feed.items.length === 0 && <p className="muted center">No posts match “{term}”.</p>}
       <div ref={sentinel} />
     </>
@@ -136,7 +137,7 @@ export function SearchResults({ term }) {
   }, [term]);
 
   const peopleList = (list) =>
-    list === null ? <p className="muted">Searching…</p> : list.length ? list.map((u) => <PersonRow key={u.id} user={u} />) : <p className="muted">No accounts found.</p>;
+    list === null ? <RowsSkeleton count={4} /> : list.length ? list.map((u) => <PersonRow key={u.id} user={u} />) : <p className="muted">No accounts found.</p>;
 
   return (
     <div className="search-results">
@@ -153,7 +154,7 @@ export function SearchResults({ term }) {
       {tab === "tags" && (
         <div className="card list-card">
           {tags === null ? (
-            <p className="muted">Searching…</p>
+            <RowsSkeleton count={4} avatar={36} />
           ) : tags.length ? (
             tags.map((t) => (
               <Link key={t.tag} to={`/tags/${encodeURIComponent(t.tag)}`} className="user-row plain">

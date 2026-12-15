@@ -18,10 +18,11 @@ import Prompt from "./pages/Prompt";
 import { ResetPasswordPage, VerifyEmailPage } from "./pages/EmailPages";
 import { FEATURES } from "./lib/features";
 import { rememberReturnPath, takeReturnPath } from "./lib/join";
+import { SplashSkeleton } from "./components/Skeleton";
 
 export default function App() {
   const { user, loading } = useAuth();
-  if (loading) return <div className="splash brand big">Human</div>;
+  if (loading) return <SplashSkeleton />;
 
   if (!user) {
     // Logged-out visitors can look around: the public feed, Explore, Shorts, search,
