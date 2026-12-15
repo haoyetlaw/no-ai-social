@@ -7,6 +7,7 @@ import Avatar from "./Avatar";
 import HumanBadge from "./HumanBadge";
 import Icon from "./Icon";
 import { toast } from "./PostCard";
+import { signedIn } from "../lib/join";
 
 /** A search result for a person: who they are, how you're connected, and Follow / Message. */
 export default function PersonRow({ user: u }) {
@@ -14,8 +15,9 @@ export default function PersonRow({ user: u }) {
   const navigate = useNavigate();
   const [status, setStatus] = useState(u.follow_status || "none");
   const [busy, setBusy] = useState(false);
-  const isMe = me.id === u.id;
+  const isMe = me?.id === u.id;
   const follow = async () => {
+    if (!signedIn(`follow ${u.username}`)) return;
     setBusy(true);
     try {
       if (status === "none") {
@@ -32,6 +34,7 @@ export default function PersonRow({ user: u }) {
     }
   };
   const message = async () => {
+    if (!signedIn(`message ${u.username}`)) return;
     try {
       const c = await api("/conversations", { method: "POST", body: { usernames: [u.username] } });
       navigate(`/messages/${c.id}`);

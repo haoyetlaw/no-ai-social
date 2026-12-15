@@ -52,7 +52,7 @@ export default function AuthPage({ mode }) {
           )}
         </p>
         <p className="auth-switch small">
-          <Link to="/help">Help</Link> · <Link to="/support/new?category=login">Trouble signing in?</Link>
+          <Link to="/">Look around first</Link> · <Link to="/help">Help</Link> · <Link to="/support/new?category=login">Trouble signing in?</Link>
         </p>
       </section>
     </div>

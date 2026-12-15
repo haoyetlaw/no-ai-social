@@ -15,6 +15,7 @@ import Icon from "../components/Icon";
 import { Grid } from "./Explore";
 import { tell } from "../components/Dialogs";
 import { MeetModal, MetLine, MetList } from "../components/Meet";
+import { signedIn } from "../lib/join";
 
 const TABS = [
   ["posts", "Posts"],
@@ -38,8 +39,8 @@ function Drafts() {
 function Tab({ username, tab }) {
   const [pinned, setPinned] = useState([]);
   useEffect(() => {
-    if (tab !== "posts") return;
-    api(`/users/${username}/pinned`).then(setPinned).catch(() => setPinned([]));
+    if (tab !== "posts" && tab !== "reels") return;
+    api(`/users/${username}/pinned?tab=${tab}`).then(setPinned).catch(() => setPinned([]));
   }, [username, tab]);
   const path = tab === "saved" ? "/me/saved" : `/users/${username}/posts?tab=${tab}`;
   const feed = usePaged(async (cursor) => {
@@ -50,8 +51,8 @@ function Tab({ username, tab }) {
   const sentinel = useOnScreen(() => feed.hasMore && feed.more());
   return (
     <>
-      <Grid posts={tab === "posts" ? [...pinned, ...feed.items] : feed.items} from={{ type: "profile", username, tab: tab === "saved" ? "posts" : tab }} />
-      {!feed.loading && feed.items.length === 0 && !(tab === "posts" && pinned.length) && <div className="empty">Nothing here yet.</div>}
+      <Grid posts={tab === "posts" || tab === "reels" ? [...pinned, ...feed.items] : feed.items} from={{ type: "profile", username, tab: tab === "saved" ? "posts" : tab }} />
+      {!feed.loading && feed.items.length === 0 && !((tab === "posts" || tab === "reels") && pinned.length) && <div className="empty">Nothing here yet.</div>}
       {feed.loading && <p className="muted center">Loading…</p>}
       <div ref={sentinel} />
     </>
@@ -87,6 +88,7 @@ export default function Profile() {
   if (!p) return <div className="page"><div className="skeleton-head" /></div>;
 
   const toggleFollow = async () => {
+    if (!signedIn(`follow ${p.username}`)) return;
     setBusy(true);
     try {
       await api(`/users/${p.username}/follow`, { method: p.follow_status === "none" ? "POST" : "DELETE" });
@@ -96,6 +98,7 @@ export default function Profile() {
     }
   };
   const message = async () => {
+    if (!signedIn(`message ${p.username}`)) return;
     try {
       const c = await api("/conversations", { method: "POST", body: { usernames: [p.username] } });
       navigate(`/messages/${c.id}`);
@@ -155,7 +158,7 @@ export default function Profile() {
                     <button className="btn" onClick={message}>Message</button>
                   </>
                 )}
-                <Menu
+                {user && <Menu
                   items={[
                     !p.blocked && !p.met_by_me && { label: "We met in person…", onClick: () => setMeeting(true) },
                     p.can_vouch && !p.blocked && (p.vouched_by_me ? { label: "Withdraw your vouch", onClick: unvouch } : { label: `Vouch for ${p.username}`, onClick: () => setVouching(true) }),
@@ -164,7 +167,7 @@ export default function Profile() {
                     { label: "Report", danger: true, onClick: () => setReporting(true) },
                     user.role === "admin" && { label: "Open in admin", onClick: () => navigate(`/admin?user=${p.username}`) },
                   ]}
-                />
+                />}
               </>
             )}
           </div>

@@ -113,10 +113,6 @@ a.ticket-row:hover { border-color: var(--accent); }
 /* notifications from support */
 .support-avatar { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
 
-/* signed-out frame */
-.guest-shell { min-height: 100vh; background: var(--paper); }
-.guest-top { display: flex; align-items: center; gap: 10px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; z-index: 5; }
-.guest-main { padding-bottom: 40px; }
 
 /* ---------- Admin: support desk ---------- */
 .support-filters { row-gap: 10px; }
@@ -181,7 +177,6 @@ a.ticket-row:hover { border-color: var(--accent); }
   .help-cat { padding: 12px; gap: 8px; font-size: 14px; }
   .ticket-cats { grid-template-columns: 1fr 1fr; }
   .help-contact { flex-direction: column; align-items: stretch; text-align: left; }
-  .guest-top { padding: 10px 14px; }
 }
 @media (max-width: 420px) {
   .help-cats, .ticket-cats { grid-template-columns: 1fr; }
