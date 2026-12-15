@@ -745,3 +745,6 @@ body.no-scroll { overflow: hidden; }
 .draft-bar { display: flex; align-items: center; gap: 12px; margin: 0 14px 10px; padding: 12px 14px; border-radius: 16px; background: color-mix(in srgb, var(--orange) 14%, var(--card, transparent)); animation: msg-in .4s var(--spring) backwards; }
 .edit-caption { width: 100%; resize: vertical; min-height: 120px; font: inherit; font-size: 15px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--border); background: var(--fill); color: var(--text); }
 .right { text-align: right; }
+
+/* Shown for a moment while a page's code loads on first visit. */
+.page-loading { min-height: 60vh; }

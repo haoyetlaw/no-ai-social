@@ -85,3 +85,9 @@ latency by route and status) are on port 9100, which is not exposed publicly.
 `docker compose --profile monitoring up` adds Prometheus and a Grafana dashboard at http://localhost:3000.
 
 **Housekeeping.** Hourly, the API deletes old revoked sessions and uploads that were never used.
+
+**Keeping queries fast.** List queries that scan many posts (Explore, Shorts, search, tags) check who may see a
+post with `content::visible_author`, which Postgres evaluates once per query, rather than the per-row `can_see`
+SQL function; `can_see` is fine for single posts and short id lists. Follower and following counts are kept on
+the `users` row by a trigger on `follows`, so lists don't count follows again. `scripts/perf/` has a seed and a
+timing script to measure changes on a 400,000-post database.

@@ -4,7 +4,7 @@
 -- Post search: "contains" matches on captions and titles (ILIKE '%word%') can use these
 -- instead of reading every post.
 CREATE INDEX IF NOT EXISTS posts_caption_trgm ON posts USING gin (caption gin_trgm_ops) WHERE status = 'active';
-CREATE INDEX IF NOT EXISTS posts_title_trgm ON posts USING gin (title gin_trgm_ops) WHERE status = 'active' AND title <> '';
+CREATE INDEX IF NOT EXISTS posts_title_trgm ON posts USING gin (title gin_trgm_ops) WHERE status = 'active';
 
 -- Admin charts and moderation lists count or sort by "created in the last N days"
 -- across all statuses; the existing posts indexes only cover active posts.
