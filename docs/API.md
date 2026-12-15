@@ -6,6 +6,11 @@ status (400 bad input, 401 not logged in, 403 not allowed, 404 not found or not 
 409 conflict, 413 too large, 429 slow down). Lists return `{"items": [...], "next": "<cursor>"}`;
 pass `?cursor=<next>` for the next page. `next` is `null` on the last page.
 
+Logged-out visitors can read without a token: profiles and their posts, single posts, comments,
+`/feed`, `/explore`, `/reels`, search, tags, `/me/suggestions` and stories. They see public
+accounts only, never private ones, and no ads. Everything that changes something (liking,
+commenting, following, messaging, posting) answers 401 without a token.
+
 ## Accounts
 
 | Method | Path | Notes |
@@ -61,7 +66,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | POST / DELETE | `/posts/{id}/like`, `/save`, `/repost` | |
 | GET | `/posts/{id}/likes` | |
 | POST | `/posts/{id}/share` | `{method: "dm" or "link", usernames?, conversation_ids?, note?}` |
-| GET | `/feed` | People you follow, plus reposts, with ads mixed in (`type: "post"` or `"ad"`) |
+| GET | `/feed` | People you follow, plus reposts, with ads mixed in (`type: "post"` or `"ad"`). Logged out: the newest posts from public accounts, no reposts or ads |
 | GET | `/reels`, `/explore` | Ranked; reels also carry ads. `/feed` and `/explore` take `?type=all/videos/shorts/photos/words` |
 | GET | `/search/posts?q=&type=&offset=` | Full-text search over titles and captions |
 | GET | `/users/{username}/posts?tab=` | `posts`, `reels`, `reposts`, `tagged`, `commented` |
@@ -134,6 +139,7 @@ A live `{"type": "notification"}` event arrives on the WebSocket when a new one 
 | GET | `/admin/posts?q=&kind=&status=&reported=&offset=` | Content browser |
 | GET / PATCH | `/admin/site` | `{announcement?, signups_open?}` |
 | GET / POST | `/admin/cleanup` | Preview, then delete accounts with @test.com emails (admins kept) |
+| GET / POST | `/admin/samples` | Progress and counts of sample content; POST starts adding a batch (sample accounts, photos, long videos, shorts, words) in the background |
 | GET | `/admin/actions` | Audit log |
 | GET / POST | `/admin/ads` · PATCH / DELETE `/admin/ads/{id}` | |
 | GET | `/health` | Database and Redis check |
@@ -168,10 +174,11 @@ Send `reply_to` (a message id from the same chat) with any message to quote it. 
 | PATCH | `/posts/{id}` | Works on drafts too. |
 | POST | `/posts/{id}/publish` | Publishes a draft, dated now, and sends tag and mention notifications. |
 | GET | `/me/drafts` | Your drafts, last edited first. |
-| POST / DELETE | `/posts/{id}/pin` | Pin or unpin one of your posts. Up to 3. |
-| GET | `/users/{username}/pinned` | Pinned posts, newest pin first. The profile "posts" tab leaves them out so they aren't shown twice. |
+| POST / DELETE | `/posts/{id}/pin` | Pin or unpin one of your posts. Up to 3 posts and, separately, up to 3 reels. |
+| GET | `/users/{username}/pinned?tab=posts\|reels` | Pinned posts (default) or pinned reels, newest pin first. The profile "posts" and "reels" tabs leave them out so they aren't shown twice. |
+| POST / DELETE | `/posts/{id}/home` | Reels only. DELETE keeps the reel off the home feed (yours, your followers' and reposts of it); POST puts it back. It stays on your Reels tab and in Reels either way. |
 
-Posts now carry `draft` and `pinned`.
+Posts now carry `draft`, `pinned` and `hidden_from_home`.
 
 ## Vouched humans
 
@@ -182,6 +189,27 @@ Posts now carry `draft` and `pinned`.
 | POST / DELETE | `/admin/users/{id}/vouched` | Admins grant or remove a badge (to seed the first vouched members). |
 
 User summaries now carry `vouched`. Profiles also carry `vouch_count`, `vouched_by_me` and `can_vouch`. A `vouch` notification tells people when someone vouches for them.
+
+## Badges
+
+Badges show beside names. User summaries and profiles carry `badges`, a list in display order:
+`creator` (Verified creator: creators, celebrities and public figures), `brand` (Verified brand: companies and
+organizations), `vouched` (Vouched human), `human` (clicked "Verify I'm human"; hidden once vouched) and `beta`.
+An account holds at most one of `creator` and `brand`.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/badges/me` | `{badges, human, verified_kind, request}`: your badges and your latest creator or brand request. |
+| POST | `/badges/human` | One click to the Human badge. |
+| POST | `/badges/requests` | `{kind: "creator" \| "brand", legal_name, category?, links: [1-5], note?}`. One open request at a time; reviewed by hand. |
+| DELETE | `/badges/requests/mine` | Withdraw your open request. |
+| GET | `/admin/badges` | Counts per badge, requests waiting, and `beta_on`. |
+| GET | `/admin/badges/requests?status=pending\|approved\|rejected\|all` | The review queue, oldest first, with the applicant and their followers, posts and email. |
+| POST | `/admin/badges/requests/{id}/review` | `{approve, note?}`. The note is shown to the applicant when declined. |
+| GET | `/admin/badges/holders?badge=&q=` | Who has a badge. |
+| POST / DELETE | `/admin/users/{id}/badges/{creator\|brand\|human\|beta}` | Give or take away a badge directly. |
+| POST | `/admin/badges/beta` | `{enabled}`. While on, new accounts get the Beta badge and Beta badges show; off hides them all and stops new ones. |
+| POST | `/admin/badges/beta/everyone` | Give the Beta badge to every account that doesn't have it. |
 
 ## Community AI flags
 

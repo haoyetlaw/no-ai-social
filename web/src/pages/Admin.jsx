@@ -8,6 +8,7 @@ import { Thumb } from "../components/PostMedia";
 import { toast } from "../components/PostCard";
 import { Content, OverviewMore, Site, UserDetail } from "../components/AdminExtra";
 import { ask } from "../components/Dialogs";
+import { AdminBadges } from "../components/Badges";
 import { Attention, EmailLog, Security, WeekRow, usePulse } from "../components/AdminSecurity";
 
 const TABS = [
@@ -15,6 +16,7 @@ const TABS = [
   ["reports", "Reports"],
   ["ai", "AI disputes"],
   ["users", "Users"],
+  ["badges", "Badges"],
   ["content", "Content"],
   ["ads", "Ads"],
   ["security", "Security"],
@@ -27,7 +29,7 @@ const TABS = [
 function badgeFor(tab, pulse) {
   const a = pulse?.attention;
   if (!a) return 0;
-  return { reports: a.open_reports, ai: a.ai_disputes, email: a.failed_emails_7d, security: a.config_warnings }[tab] || 0;
+  return { reports: a.open_reports, ai: a.ai_disputes, email: a.failed_emails_7d, badges: a.badge_requests, security: a.config_warnings }[tab] || 0;
 }
 
 export default function Admin() {
@@ -57,6 +59,7 @@ export default function Admin() {
       {tab === "reports" && <Reports />}
       {tab === "ai" && <AiDisputes />}
       {tab === "users" && <Users initial={params.get("user") || ""} initialVerified={params.get("verified") || ""} />}
+      {tab === "badges" && <AdminBadges onChanged={reloadPulse} />}
       {tab === "ads" && <Ads />}
       {tab === "content" && <Content />}
       {tab === "log" && <Log />}

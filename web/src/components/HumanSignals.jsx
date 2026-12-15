@@ -5,6 +5,8 @@ import { plural, timeAgo } from "../lib/format";
 import Avatar from "./Avatar";
 import Icon from "./Icon";
 import Modal from "./Modal";
+import { FEATURES } from "../lib/features";
+import { signedIn } from "../lib/join";
 
 // ---------------------------------------------------------------------------------------
 // Typed by hand
@@ -238,6 +240,7 @@ export function Poll({ p, onChanged }) {
   const poll = p.poll;
   if (!poll) return null;
   const vote = async (k) => {
+    if (!signedIn("vote in polls")) return;
     setBusy(true);
     setError("");
     try {
@@ -314,7 +317,7 @@ export function AltEditor({ items, value, onChange }) {
 
 export function usePrompt() {
   const [prompt, setPrompt] = useState(null);
-  const load = useCallback(() => api("/prompt/today").then(setPrompt).catch(() => {}), []);
+  const load = useCallback(() => (FEATURES.dailyPrompt ? api("/prompt/today").then(setPrompt).catch(() => {}) : Promise.resolve()), []);
   useEffect(() => {
     load();
     window.addEventListener("prompt-changed", load);
@@ -330,7 +333,7 @@ function hoursLeft(iso) {
 
 /** Today's prompt at the top of Home. */
 export function PromptCard({ prompt, onAnswer }) {
-  if (!prompt) return null;
+  if (!prompt || !FEATURES.dailyPrompt) return null;
   return (
     <section className={prompt.answered ? "prompt-card done" : "prompt-card"} aria-label="Today's prompt">
       <div className="prompt-top">
@@ -363,7 +366,7 @@ export function PromptCard({ prompt, onAnswer }) {
 
 /** "Answer to the daily prompt" above a post that answers one. */
 export function PromptLine({ p }) {
-  if (!p.prompt) return null;
+  if (!p.prompt || !FEATURES.dailyPrompt) return null;
   return (
     <Link className="prompt-line plain" to={`/prompt/${p.prompt.day}`} onClick={(e) => e.stopPropagation()}>
       <Icon name="sun" size={13} /> <span className="muted">Daily prompt ·</span> <span className="prompt-line-text">{p.prompt.text}</span>

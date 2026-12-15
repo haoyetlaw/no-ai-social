@@ -99,7 +99,14 @@ struct TrayEntry {
 }
 
 /// The stories bar on the home page: you first, then people you follow with unseen stories first.
-async fn tray(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Vec<TrayEntry>>> {
+/// Logged-out visitors follow no one, so their bar is empty.
+async fn tray(
+    State(s): State<AppState>,
+    MaybeUser(user): MaybeUser,
+) -> AppResult<Json<Vec<TrayEntry>>> {
+    let Some(user) = user else {
+        return Ok(Json(vec![]));
+    };
     let authors = sqlx::query_as::<_, UserSummary>(&format!(
         "SELECT {SUMMARY_COLUMNS} FROM users u WHERE u.status = 'active' AND (u.id = $1 OR u.id IN \
            (SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted' \

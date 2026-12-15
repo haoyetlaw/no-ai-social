@@ -323,6 +323,7 @@ async fn profile(
         following_count: i64,
         posts_count: i64,
         vouched: bool,
+        badges: Vec<String>,
         vouch_count: i64,
         met_count: i64,
     }
@@ -331,7 +332,7 @@ async fn profile(
            (SELECT count(*) FROM follows WHERE followee_id = users.id AND status = 'accepted') AS followers_count, \
            (SELECT count(*) FROM follows WHERE follower_id = users.id AND status = 'accepted') AS following_count, \
            (SELECT count(*) FROM posts WHERE author_id = users.id AND status = 'active') AS posts_count, \
-           (vouched_at IS NOT NULL) AS vouched, \
+           (vouched_at IS NOT NULL) AS vouched, user_badges(users) AS badges, \
            (SELECT count(*) FROM vouches v JOIN users x ON x.id = v.voucher_id WHERE v.vouchee_id = users.id AND x.status = 'active') AS vouch_count, \
            (SELECT count(*) FROM meetings m WHERE m.user_a = users.id OR m.user_b = users.id) AS met_count \
          FROM users WHERE username = $1 AND status = 'active'",
@@ -411,6 +412,7 @@ async fn profile(
         blocked,
         muted,
         vouched: row.vouched,
+        badges: row.badges,
         vouch_count: row.vouch_count,
         vouched_by_me,
         can_vouch,
@@ -681,9 +683,10 @@ struct Suggestion {
 }
 
 /// People to follow: first those followed by people you follow, then popular public accounts.
+/// Logged-out visitors get the popular public accounts only.
 async fn suggestions(
     State(s): State<AppState>,
-    user: AuthUser,
+    MaybeUser(user): MaybeUser,
 ) -> AppResult<Json<Vec<Suggestion>>> {
     let list = sqlx::query_as::<_, Suggestion>(&format!(
         "WITH mine AS (SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted'), \
@@ -702,11 +705,11 @@ async fn suggestions(
            UNION ALL SELECT id, mutual_count, followed_by, 2 FROM popular) \
          SELECT DISTINCT ON (p.id) {SUMMARY_COLUMNS}, p.mutual_count, p.followed_by, p.tier \
          FROM pool p JOIN users u ON u.id = p.id AND u.status = 'active' \
-         WHERE p.id <> $1 AND NOT EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = p.id) \
+         WHERE p.id IS DISTINCT FROM $1 AND NOT EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = p.id) \
            AND NOT is_blocked($1, p.id) \
          ORDER BY p.id, p.tier"
     ))
-    .bind(user.id)
+    .bind(user.map(|u| u.id))
     .fetch_all(&s.db)
     .await?;
     let mut list = list;

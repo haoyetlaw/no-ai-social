@@ -179,6 +179,7 @@ struct AdminUserRow {
     report_count: i64,
     last_seen: Option<DateTime<Utc>>,
     vouched: bool,
+    badges: Vec<String>,
     email_verified: bool,
     google_linked: bool,
 }
@@ -214,7 +215,7 @@ async fn users(
            (SELECT count(*) FROM posts p WHERE p.author_id = u.id AND p.status = 'active') AS post_count, \
            (SELECT count(*) FROM reports r WHERE r.target_type = 'user' AND r.target_id = u.id) AS report_count, \
            (SELECT max(last_seen) FROM sessions se WHERE se.user_id = u.id) AS last_seen, \
-           (u.vouched_at IS NOT NULL) AS vouched, (u.email_verified_at IS NOT NULL) AS email_verified, \
+           (u.vouched_at IS NOT NULL) AS vouched, user_badges(u) AS badges, (u.email_verified_at IS NOT NULL) AS email_verified, \
            (u.google_sub IS NOT NULL) AS google_linked \
          FROM users u \
          WHERE (u.username::text ILIKE $1 OR u.display_name ILIKE $1 OR COALESCE(u.email::text, '') ILIKE $1 OR COALESCE(u.phone, '') ILIKE $1) \

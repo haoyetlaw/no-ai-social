@@ -59,6 +59,15 @@ With `DEV_MODE=true` (the default in `.env.example`):
 Anyone could log in as anyone in test mode. Set `DEV_MODE=false` on a real server
 (the API then also refuses to start with the default `JWT_SECRET`).
 
+### Sample content
+
+To get plenty to scroll and watch, open **Admin > Site > Sample content** and tap **Add sample content**
+(it works from a phone too). It adds 8 sample accounts, which you follow, and 48 posts: 20 photo posts
+(some carousels), 8 long videos (one over 3 minutes, so the quality menu shows), 12 shorts and 8 words posts,
+with likes and comments, spread over the last two days. Each tap adds another batch. The pictures and videos are
+drawn by the media worker, so nothing is downloaded; a batch takes a few minutes. "Delete test accounts" on the
+same tab removes all of it.
+
 ## What's in it
 
 - **Accounts:** sign up with email, Google or phone. Public or private accounts with follow requests. Email addresses are confirmed by a link, and **Forgot password?** emails a one-time reset link. Setting up real Google sign-in and email takes about 20 minutes: see [Operations](docs/OPERATIONS.md#set-up-google-sign-in).
@@ -72,12 +81,13 @@ Anyone could log in as anyone in test mode. Set `DEV_MODE=false` on a real serve
 - **Profile:** photo (with a crop and zoom editor), name, username, bio, highlights, and tabs for posts, reels, reposts, tagged, credited, commented and (your own) saved and drafts.
 - **Notifications:** likes, comments, replies, follows and follow requests, mentions, tags and reposts, with a live badge, Follow back and Confirm buttons.
 - **Vouched humans:** three vouched members who know you vouch for you and you get a badge; admins seed the first ones. No ID upload needed.
+- **Badges:** Verified creator (creators, celebrities and public figures) and Verified brand (companies), both applied for in Settings > Badges and reviewed by hand in Admin > Badges; a Human badge from one "Verify I'm human" click; and a Beta badge every new account gets while the beta switch is on. Admins can give or take away any badge.
 - **Shot on Human:** photos taken with the in-app camera get a stamp. The server issues a one-time ticket right before the shutter, so an imported or edited file can't claim it.
 - **Process posts:** add the sketches, drafts and work in progress behind a piece, and viewers step through how it was made.
 - **Credits:** name the people who made a post with you, each with a role like "photography". They accept before their name shows, and accepted credits collect in a Credited tab on their profile.
 - **Slow comments:** creators can let each person comment once every 1, 5, 30 or 60 minutes on a post, for fewer pile-ons and more thought-through replies.
 - **Community AI flags:** flag a post as looking AI-made; after three flags everyone sees it as disputed, the creator can explain how they made it, and a moderator clears or removes it.
-- **Daily prompt:** one question for everyone each day, like "The last thing you fixed". You answer with a live camera shot or words typed by hand, and only then see everyone else's answers, so nobody copies anybody. Keeps a streak, shows the last two weeks of prompts, and admins can write the upcoming ones.
+- **Daily prompt:** one question for everyone each day, like "The last thing you fixed". You answer with a live camera shot or words typed by hand, and only then see everyone else's answers, so nobody copies anybody. Keeps a streak, shows the last two weeks of prompts, and admins can write the upcoming ones. *Turned off for now:* set `dailyPrompt: true` in `web/src/lib/features.js` to bring it back.
 - **Typed by hand:** words posts written in the app record their keystrokes. The server replays them to check they produce the post, and if almost nothing was pasted and it was typed at a human pace, the post gets a Typed by hand mark. Anyone can tap it to watch the post being written, corrections and all.
 - **Met in person:** when you're with someone, one of you shows a six-letter code and the other types it. It works once and only for five minutes, so profiles can show "Met in person by 12 people", a trust signal fake accounts can't farm.
 - **Comments typed by hand** carry a small keyboard mark, using the same check as words posts.
@@ -85,7 +95,7 @@ Anyone could log in as anyone in test mode. Set `DEV_MODE=false` on a real serve
 - **Polls:** words posts can ask a question with 2 to 4 choices for an hour up to a week. Results show once you've voted, so early numbers don't sway anyone.
 - **Descriptions:** every photo and video can carry a description its poster wrote, for screen readers. Viewers tap ALT to read it. Never generated.
 - **Calm by design:** the home feed is in plain time order and ends with "You're all caught up" after the last 3 days of posts; reels pause for a "take a breath" card every 20 videos; an optional daily time reminder lives in Settings.
-- **Drafts and pinned posts:** save a post as a draft and publish it later; pin up to 3 posts to the top of your profile; edit a caption or turn comments off after posting.
+- **Drafts and pinned posts:** save a post as a draft and publish it later; pin up to 3 posts to the top of your profile and up to 3 reels to the top of your Reels tab; take a reel off the home feed while keeping it on your Reels tab; edit a caption or turn comments off after posting.
 - **Messages:** search your chats, filter to Unread or Groups, pin up to 5 chats and mute any. Messages from one person group together with time breaks between conversations, and you see Seen receipts, a live typing bubble, jumbo emoji, tappable links, a jump-to-latest button, and each chat's shared photos in Details. An empty chat offers a one-tap wave.
 - **Explore:** a front page with crafts to browse by, a spotlight video, what's being talked about this week, shelves of shorts and people to know, then everything fresh.
 - **Chat reactions and replies:** react to any message with any emoji (double-click for ❤️), reply to a specific message with a quote that jumps back to it, and see reactions arrive live.

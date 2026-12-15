@@ -49,6 +49,7 @@ struct CommentRow {
     a_avatar_url: Option<String>,
     a_is_private: bool,
     a_vouched: bool,
+    a_badges: Vec<String>,
     typed_live: bool,
 }
 
@@ -92,6 +93,7 @@ impl From<CommentRow> for CommentView {
                 avatar_url: r.a_avatar_url,
                 is_private: r.a_is_private,
                 vouched: r.a_vouched,
+                badges: r.a_badges,
             },
         }
     }
@@ -101,7 +103,7 @@ const SELECT: &str = "SELECT c.id, c.post_id, c.parent_id, c.body, c.attachment_
        (SELECT count(*) FROM comments r WHERE r.parent_id = c.id AND r.status = 'active') AS reply_count, \
        EXISTS (SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = $1) AS liked, c.created_at, \
        u.id AS a_id, u.username::text AS a_username, u.display_name AS a_display_name, u.avatar_url AS a_avatar_url, u.is_private AS a_is_private, \
-       (u.vouched_at IS NOT NULL) AS a_vouched, c.typed_live \
+       (u.vouched_at IS NOT NULL) AS a_vouched, user_badges(u) AS a_badges, c.typed_live \
      FROM comments c JOIN users u ON u.id = c.author_id";
 
 #[derive(Deserialize)]
