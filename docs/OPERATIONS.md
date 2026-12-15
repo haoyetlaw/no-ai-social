@@ -93,12 +93,36 @@ the links on screen instead.
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD` | api | empty, 587, starttls | Sending email (see above) |
 | `MAIL_FROM` | api | `Human <no-reply@localhost>` | Sender of every email |
 | `GIPHY_API_KEY` | api | empty | GIF search |
+| `TURN_SECRET` | api, turn | dev value | Shared by the API and coturn to sign TURN logins; 32+ random characters on a server |
+| `TURN_EXTERNAL_IP` | turn | `127.0.0.1` | The server's public IP, which coturn tells browsers to relay through |
+| `TURN_URLS`, `STUN_URLS` | api | port 3478 on the `PUBLIC_URL` host | Comma-separated addresses browsers use for calls |
 | `CORS_ORIGINS` | api | empty | Only needed if the web app is served from a different domain |
 | `LOG_FORMAT` | api | `text` | `json` for structured logs |
 | `METRICS_ADDR` | api | `0.0.0.0:9100` | Prometheus metrics |
 | `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_REGION` | worker | local | Storage |
 | `PUBLIC_MEDIA_URL` | worker | `/media` | Address files are served from (a CDN URL in production) |
 | `KEEP_ORIGINALS_HOURS` | worker | `6` | How long uploaded videos are kept as sent (in `ORIGINALS_DIR`, default `/tmp/media-originals`), so trims and crops start from full quality. Up to 1 GB each; `0` turns it off |
+
+## Set up calls
+
+Voice and video calls connect browser to browser. When that fails (mobile data, office Wi-Fi,
+strict routers) they go through the `turn` service (coturn), which only forwards encrypted
+packets. On a server:
+
+1. Open UDP and TCP port 3478 and UDP ports 49160 to 49200 in the firewall. Each relayed call
+   uses up to four ports; widen `min-port`/`max-port` in `turn/turnserver.conf` and the port
+   range in `docker-compose.yml` for more calls at once.
+2. In `.env`, set `TURN_EXTERNAL_IP` to the server's public IP and `TURN_SECRET` to the output
+   of `openssl rand -hex 32`.
+3. If the TURN server has its own name, set `TURN_URLS=turn:turn.example.com:3478?transport=udp,turn:turn.example.com:3478?transport=tcp`
+   and `STUN_URLS=stun:turn.example.com:3478`.
+4. Browsers only allow the camera and microphone on `https://` sites (and `localhost`), so calls
+   need HTTPS in production.
+
+Test it with "Trickle ICE" (webrtc.github.io/samples): paste a TURN login from
+`GET /api/calls/ice-servers` and look for `relay` candidates. The admin Security tab warns when
+`TURN_SECRET` is missing or weak. coturn refuses to relay to private addresses, so it can't be
+used to reach the database or other internal services.
 
 ## Scaling
 

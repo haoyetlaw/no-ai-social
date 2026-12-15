@@ -11,6 +11,7 @@ import { getLimit, minutesToday, setLimit } from "../components/CalmTime";
 import { ask } from "../components/Dialogs";
 import { RowsSkeleton } from "../components/Skeleton";
 import { BadgeSettings } from "../components/Badges";
+import E2eeDevices from "../components/E2eeDevices";
 
 const SECTIONS = [
   ["profile", "Edit profile"],
@@ -584,6 +585,7 @@ function SessionSection() {
         <button className="btn" disabled={!others} onClick={async () => { await api("/me/sessions", { method: "DELETE" }); load(); }}>Sign out all other devices</button>
         <button className="btn danger" onClick={async () => (await ask("Log out on every device?", { body: "Including this one.", confirm: "Log out everywhere", danger: true })) && signOut(true)}>Log out everywhere</button>
       </div>
+      <E2eeDevices />
     </>
   );
 }
