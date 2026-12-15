@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::{
     auth::AuthUser,
     error::{AppError, AppResult},
-    ratelimit,
+    hub, ratelimit,
     state::AppState,
 };
 
@@ -113,6 +113,7 @@ async fn register(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    announce(&s, user.id).await?;
     Ok(Json(json!({ "id": id })))
 }
 
@@ -167,7 +168,25 @@ async fn revoke(
             "That device isn't yours or is gone".into(),
         ));
     }
+    announce(&s, user.id).await?;
     Ok(Json(json!({ "revoked": true })))
+}
+
+/// Tells everyone this person has a one-to-one chat with (and their own other devices)
+/// that their keys changed, so open chats re-fetch keys instead of sealing for a stale set.
+async fn announce(s: &AppState, user: Uuid) -> AppResult<()> {
+    let mut people: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT other.user_id FROM conversation_members me \
+         JOIN conversations c ON c.id = me.conversation_id AND NOT c.is_group \
+         JOIN conversation_members other ON other.conversation_id = c.id AND other.user_id <> $1 \
+         WHERE me.user_id = $1 LIMIT 2000",
+    )
+    .bind(user)
+    .fetch_all(&s.db)
+    .await?;
+    people.push(user);
+    hub::publish(s, &people, &json!({ "type": "keys", "user_id": user })).await;
+    Ok(())
 }
 
 /// Everyone's keys in a chat. `devices` are the ones a new message must be sealed for;

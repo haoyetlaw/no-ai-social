@@ -18,7 +18,7 @@ import ReportModal from "../components/ReportModal";
 import Icon from "../components/Icon";
 import RichText from "../components/RichText";
 import { ask } from "../components/Dialogs";
-import { chatKeys, forgetChatKeys, keysChanged, myDevice, openMessages, rememberSent, safetyNumber, seal, setVerified, verifiedNumber } from "../lib/e2ee";
+import { chatKeys, forgetAllKeys, forgetChatKeys, keysChanged, myDevice, openMessages, rememberSent, safetyNumber, seal, setVerified, verifiedNumber } from "../lib/e2ee";
 import { startCall, useCall } from "../lib/calls";
 
 const others = (c, me) => c.members.filter((m) => m.id !== me.id);
@@ -624,6 +624,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   const [away, setAway] = useState(false);
   const [keys, setKeys] = useState(null); // who has encryption keys; null while loading
   const [keyNotice, setKeyNotice] = useState(false);
+  const [keysVersion, setKeysVersion] = useState(0);
   const callState = useCall();
   useEffect(() => {
     if (conv.is_group) return;
@@ -633,13 +634,22 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       .then((k) => {
         if (gone) return;
         setKeys(k);
-        setKeyNotice(keysChanged(me.id, k));
+        if (keysChanged(me.id, k)) setKeyNotice(true);
       })
       .catch(() => !gone && setKeys({ end_to_end: false, members: [] }));
     return () => {
       gone = true;
     };
-  }, [conv.id, conv.is_group, me]);
+  }, [conv.id, conv.is_group, me, keysVersion]);
+  useEffect(
+    () =>
+      live.on((ev) => {
+        if (ev.type !== "keys") return;
+        forgetAllKeys();
+        if (conv.members.some((m) => m.id === ev.user_id)) setKeysVersion((v) => v + 1);
+      }),
+    [conv.members]
+  );
   const call = async (kind) => {
     try {
       await startCall(me, conv, kind);
@@ -1000,7 +1010,7 @@ function Encryption({ conv, keys, me }) {
     return (
       <section>
         <div className="info-label">Encryption</div>
-        <p className="muted small"><Icon name="unlocked" size={14} /> Group chats aren't end-to-end encrypted yet. Messages here are protected in transit and stored on our servers.</p>
+        <p className="e2ee-note"><Icon name="unlocked" size={14} /> Group chats aren't end-to-end encrypted yet. Messages here are protected in transit and stored on our servers.</p>
       </section>
     );
   }
@@ -1009,7 +1019,7 @@ function Encryption({ conv, keys, me }) {
     return (
       <section>
         <div className="info-label">Encryption</div>
-        <p className="muted small"><Icon name="unlocked" size={14} /> Not end-to-end encrypted yet. It turns on by itself once you've both opened Messages on an up-to-date app.</p>
+        <p className="e2ee-note"><Icon name="unlocked" size={14} /> Not end-to-end encrypted yet. It turns on by itself once you've both opened Messages on an up-to-date app.</p>
       </section>
     );
   }
@@ -1023,7 +1033,7 @@ function Encryption({ conv, keys, me }) {
   return (
     <section>
       <div className="info-label">Encryption</div>
-      <p className="small"><Icon name="e2ee" size={14} /> Messages and calls with @{other.username} are end-to-end encrypted: only your devices and theirs can read them. Photos, videos, voice messages and GIFs aren't yet.</p>
+      <p className="e2ee-note on"><Icon name="e2ee" size={14} /> Messages and calls with @{other.username} are end-to-end encrypted: only your devices and theirs can read them. Photos, videos, voice messages and GIFs aren't yet.</p>
       <div className="safety">
         <div className="tiny muted">Safety number{devices > 1 ? ` · they use ${devices} devices` : ""}</div>
         <code className="safety-number">{number || "…"}</code>

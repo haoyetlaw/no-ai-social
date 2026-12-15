@@ -145,8 +145,14 @@ async function readDescription(data) {
   return { type: p.type, sdp: p.sdp };
 }
 
+let making = false;
+
 async function makePeer() {
+  if (pc || making) return pc;
+  making = true;
   const servers = await loadIceServers().catch(() => []);
+  making = false;
+  if (pc || !state.call) return pc;
   pc = new RTCPeerConnection({ iceServers: servers });
   pendingIce = [];
   const remote = new MediaStream();
@@ -199,6 +205,10 @@ async function onSignal(data) {
       set({ remoteMic: data.mic, remoteCam: data.cam });
     } else if (data.kind === "sealed" || data.kind === "description") {
       const desc = await readDescription(data);
+      // Ignore repeats: an answer we already applied, or an offer while one is in progress.
+      if (desc.type === "answer" && pc.signalingState !== "have-local-offer") return;
+      if (desc.type === "offer" && pc.signalingState !== "stable") return;
+      if (desc.type === "offer" && pc.remoteDescription?.sdp === desc.sdp) return;
       await pc.setRemoteDescription(desc);
       for (const c of pendingIce.splice(0)) await pc.addIceCandidate(c).catch(() => {});
       if (desc.type === "offer") {

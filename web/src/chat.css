@@ -190,7 +190,7 @@
 
 /* ---------- Call screen ---------- */
 .call-screen {
-  position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  position: fixed; inset: 0; z-index: 1050; display: flex; flex-direction: column; align-items: center; justify-content: center;
   background: radial-gradient(120% 90% at 50% 20%, #3a3630, #141210); color: #fff; overflow: hidden;
   animation: call-in .2s ease-out;
 }
@@ -226,7 +226,7 @@
 .call-pulse::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid currentColor; opacity: .5; animation: call-pulse 1.6s ease-out infinite; }
 
 .call-ring {
-  position: fixed; right: 20px; bottom: 20px; z-index: 1001; display: grid; gap: 16px; width: 340px; padding: 18px;
+  position: fixed; right: 20px; bottom: 20px; z-index: 1100; display: grid; gap: 16px; width: 340px; padding: 18px;
   border-radius: 24px; background: var(--surface, var(--paper)); color: var(--ink); box-shadow: 0 20px 60px rgba(0, 0, 0, .28);
   border: 1px solid var(--line); animation: call-in .2s ease-out;
 }
@@ -242,8 +242,10 @@
   .call-screen.small { inset: 0; width: auto; height: auto; border-radius: 0; }
   .call-screen .desktop-only { display: none; }
   .call-self { width: 104px; top: max(16px, env(safe-area-inset-top)); }
+  .call-seal { top: auto; left: 50%; bottom: calc(max(28px, env(safe-area-inset-bottom)) + 72px); transform: translateX(-50%); white-space: nowrap; }
   .call-ring { left: 12px; right: 12px; top: max(12px, env(safe-area-inset-top)); bottom: auto; width: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   .call-pulse::after, .call-screen, .call-ring { animation: none; }
 }
+.chat-info .e2ee-note { max-width: none; margin: 0; }

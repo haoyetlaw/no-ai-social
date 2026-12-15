@@ -148,6 +148,8 @@ export async function chatKeys(convId, { fresh = false } = {}) {
 }
 
 export const forgetChatKeys = (convId) => keyCache.delete(convId);
+/** Someone added or removed a device: every cached key list may be stale. */
+export const forgetAllKeys = () => keyCache.clear();
 
 /** Whether a key really belongs to that person, according to the keys we were given. */
 function knownKey(keys, userId, publicKey) {
