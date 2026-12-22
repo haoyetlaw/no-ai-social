@@ -108,7 +108,7 @@ jobs:
           mkdir -p ../out
           cp android/app/build/outputs/apk/debug/app-debug.apk "../out/Human-1.0.${{ github.run_number }}.apk"
           cp android/app/build/outputs/apk/debug/app-debug.apk ../out/Human.apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Human-android-1.0.${{ github.run_number }}
           path: out/Human-1.0.${{ github.run_number }}.apk
