@@ -19,6 +19,13 @@ const WORDS = {
     why: "Sambungan anda mungkin lemah, atau Human mungkin sedang dimulakan semula. Ia terbuka sendiri apabila ia kembali.",
     again: "Cuba lagi",
   },
+  id: {
+    title: "Anda sedang offline",
+    text: "Human membutuhkan koneksi. Human terbuka sendiri saat Anda kembali online.",
+    away: "Tidak bisa menghubungi Human",
+    why: "Koneksi Anda mungkin lemah, atau Human mungkin sedang dimulai ulang. Human terbuka sendiri setelah kembali.",
+    again: "Coba lagi",
+  },
 };
 
 function pickedLanguage() {

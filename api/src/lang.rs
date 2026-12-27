@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::state::AppState;
 
-pub const CODES: &[&str] = &["en", "ms"];
+pub const CODES: &[&str] = &["en", "ms", "id"];
 
 /// Everything the server says in one language.
 struct Texts {
@@ -42,6 +42,7 @@ macro_rules! texts {
 fn texts(code: &str) -> Option<&'static Texts> {
     match code {
         "ms" => texts!("ms"),
+        "id" => texts!("id"),
         _ => None,
     }
 }
