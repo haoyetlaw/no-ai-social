@@ -16,7 +16,7 @@ feed with a paper-and-ink look.
 | Web server and security headers | nginx | `web/nginx.conf` |
 
 More detail: [architecture](docs/ARCHITECTURE.md), [API reference](docs/API.md),
-[running it for real](docs/OPERATIONS.md).
+[putting it on the internet](docs/LAUNCH.md), [running it for real](docs/OPERATIONS.md).
 
 ## Run it
 
@@ -67,7 +67,7 @@ With `DEV_MODE=true` (the default in `.env.example`):
 - Rate limits are relaxed.
 
 Anyone could log in as anyone in test mode. Set `DEV_MODE=false` on a real server
-(the API then also refuses to start with the default `JWT_SECRET`).
+(the app then also refuses to start with the sample secrets).
 
 ### Sample content
 
@@ -132,6 +132,7 @@ same tab removes all of it.
 | Android APK (Node 24, Java 21, Android SDK) | `cd web && npx cap sync android && cd android && ./gradlew assembleDebug` |
 | Accounts end-to-end (stack running) | `python scripts/smoke_test.py` |
 | Everything else end-to-end (stack running, `DEV_MODE=true`, `ADMIN_EMAILS=admin@test.com`; it waits and retries if nginx rate-limits it) | `pip install websockets && python scripts/e2e_test.py` |
+| Public-server setup, backup and restore (Linux, a fresh copy; deletes the stack's data) | see the top of `scripts/production_test.py` |
 
 GitHub Actions runs all of these on every push (`.github/workflows/ci.yml`).
 

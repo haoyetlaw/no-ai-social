@@ -1,0 +1,18 @@
+# HTTPS for a public server. Caddy gets the certificate from Let's Encrypt, renews it, and
+# sends http:// visitors to https://.
+{
+	# No remote control of Caddy; `docker compose restart caddy` applies changes.
+	admin off
+}
+
+{$DOMAIN} {
+	# Browsers that have been here once never try plain http again.
+	header Strict-Transport-Security "max-age=31536000"
+
+	reverse_proxy 127.0.0.1:8080
+
+	handle_errors {
+		header Retry-After 30
+		respond "Human is restarting. Try again in a minute." {err.status_code}
+	}
+}

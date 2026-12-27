@@ -1,0 +1,176 @@
+# Launch guide
+
+How to put Human on the internet for real people. You don't need to know about servers: you'll
+copy and paste about ten lines. Set aside an afternoon, because some steps involve waiting.
+
+Prices were checked on 27 December 2026 and don't include VAT.
+
+## What you need
+
+| | Recommended | Cost |
+| --- | --- | --- |
+| A name, such as `human.example` | [Cloudflare Registrar](https://www.cloudflare.com/products/registrar/) | about $10 to $15 a year for a .com |
+| A server | [OVHcloud VPS-2](https://www.ovhcloud.com/en/vps/): 4 cores, 8 GB of memory, 75 GB of disk, with **Ubuntu 24.04** | from about €7 a month |
+| Email sending | [Resend](https://resend.com/pricing), free plan | free up to 100 emails a day, then $20 a month |
+| Storage for a second backup | [Backblaze B2](https://www.backblaze.com/cloud-storage/pricing) | $6.95 a month per 1,000 GB |
+
+Any server with Ubuntu, 4 cores and 8 GB of memory works. Hetzner's CX33 is just as good for about
+the same price, but has been sold out for weeks. Pick a location close to your users.
+
+100 emails a day means roughly 100 sign-ups a day. If you expect more in the first week, take the
+paid plan first.
+
+## 1. Before anything else
+
+- **Write a privacy policy and terms of use.** The app doesn't have these pages yet. Most countries
+  require a privacy policy when you collect emails, and Google asks for one before everyone can use
+  Google sign-in. Decide your minimum age too.
+- **Decide who reads reports.** People will post things you have to remove. Someone needs to look at
+  Admin > Reports every day.
+
+## 2. Buy the name and the server
+
+Buy both with your own accounts. When you order the server, choose **Ubuntu 24.04**. You'll get its
+**public IPv4 address** (four numbers, such as `203.0.113.7`) and a way to log in.
+
+If the host has a firewall page, open exactly these and nothing else:
+
+| Port | For |
+| --- | --- |
+| TCP 22 | you, logging in |
+| TCP 80 and 443, UDP 443 | the website |
+| TCP and UDP 3478, UDP 49160 to 49359 | voice and video calls |
+
+## 3. Point the name at the server
+
+Where you bought the name, open its **DNS** page and add a record:
+
+- Type **A**, name **@**, value: the server's IPv4 address.
+- On Cloudflare, switch the orange cloud to grey (**DNS only**). Otherwise calls and visitors'
+  addresses don't work.
+
+It can take up to an hour to work everywhere.
+
+## 4. Set up the server
+
+Open a terminal (on Windows: PowerShell) and log in with the command your host shows, such as
+`ssh ubuntu@203.0.113.7`. Then paste this, one block at a time.
+
+Install [Docker](https://docs.docker.com/engine/install/ubuntu/), which runs everything:
+
+```bash
+curl -fsSL https://get.docker.com | sudo sh
+```
+
+Download the app and set it up:
+
+```bash
+git clone https://github.com/haoyetlaw/no-ai-social human
+cd human
+sudo scripts/setup-server.sh
+```
+
+It asks for the name, your email and the server's address, makes up all the passwords, and starts
+the site. The first time takes 10 to 20 minutes. HTTPS sets itself up and renews by itself.
+
+**Now copy the settings somewhere safe.** Show them with `sudo cat .env` and save the text in your
+password manager. If the server is ever lost, you need `OFFSITE_PASSPHRASE` from it to open the backups.
+
+From here on, start commands with `sudo`, inside the `human` folder.
+
+## 5. Turn on email
+
+Until this is done nobody can confirm their email or reset a password, and you can't become the admin.
+
+1. Sign up at Resend and add your domain. It shows a few DNS records; add them like in step 3 and
+   wait for the green tick.
+2. Create an API key.
+3. On the server, open the settings with `sudo nano .env` and fill in:
+
+   ```
+   SMTP_HOST=smtp.resend.com
+   SMTP_USERNAME=resend
+   SMTP_PASSWORD=the API key
+   ```
+
+   Save with Ctrl+O, Enter, and leave with Ctrl+X.
+4. Apply it: `sudo docker compose up -d`
+
+Then sign up on your site with the email you gave in step 4 and tap the link in the email. The
+**Admin** link appears at the bottom of the menu.
+
+## 6. Turn on Google sign-in (optional)
+
+Follow [Set up Google sign-in](OPERATIONS.md#set-up-google-sign-in), put the client ID in `.env` as
+`GOOGLE_CLIENT_ID`, and run `sudo docker compose up -d`. Google wants your privacy policy's address.
+
+## 7. Keep a second copy of the backups
+
+Every night the server saves the database, photos and videos, and tries out the database copy to
+be sure it can be restored. Those copies are on the same server, so also keep one somewhere else:
+
+1. At Backblaze, create a **private** bucket, and an application key that can read and write only
+   that bucket.
+2. In `.env` (`sudo nano .env`), fill in what Backblaze shows:
+
+   ```
+   OFFSITE_ENDPOINT=https://s3.eu-central-003.backblazeb2.com
+   OFFSITE_REGION=eu-central-003
+   OFFSITE_BUCKET=the bucket's name
+   OFFSITE_ACCESS_KEY=the keyID
+   OFFSITE_SECRET_KEY=the applicationKey
+   ```
+3. `sudo docker compose up -d`, then `sudo scripts/backup.sh` to make the first one now.
+
+It is encrypted on your server first, so Backblaze can't read it.
+
+## 8. Check, then open the doors
+
+```bash
+sudo scripts/launch-check.sh
+```
+
+It lists what is fine, what to **FIX** first and what can wait. When it says "Ready for people":
+
+- Open **Admin > Security** on the site. It shows the same kind of list.
+- Sign up with a second email address and see the confirmation arrive.
+- Call yourself between two phones, one of them on mobile data.
+- In **Admin > Site**, delete sample content and test accounts if you added any.
+- Have a free service such as [UptimeRobot](https://uptimerobot.com) watch
+  `https://your-name/api/health`, so you hear about it when the site is down.
+
+To put your address in the Android app, see [Android](ANDROID.md).
+
+## Later
+
+**Update to the newest version:** `sudo scripts/update.sh`. It backs up first. Once a month, also run
+`sudo apt update && sudo apt upgrade -y && sudo reboot`; the site comes back by itself.
+
+**Bring back a backup:** `sudo scripts/restore.sh` lists them, and `sudo scripts/restore.sh <name>`
+brings one back. The site is away for a few minutes. What was there before is kept until you remove it.
+
+**The server is gone:** get a new one and do steps 2 to 4 again. Then, in the new `.env`, put
+`OFFSITE_PASSPHRASE` and the other `OFFSITE_` lines, the email settings and `JWT_SECRET` from the copy
+in your password manager, but keep the new `POSTGRES_PASSWORD`. Then:
+
+```bash
+sudo docker compose up -d
+sudo scripts/restore.sh --offsite        # downloads the copy and lists what's in it
+sudo scripts/restore.sh <name>           # brings it back
+```
+
+**An update went wrong:** the script shows the version you came from, such as `424f388`. Run
+`sudo git checkout 424f388 && sudo docker compose up -d --build`. If the API then complains about
+migrations, the update had changed the database: also restore the backup made just before it. To
+get back on track later, run `sudo git checkout main` before the next update.
+
+**Something else is wrong:** `sudo scripts/launch-check.sh` usually says what. `sudo docker compose logs
+--tail 50 api` shows the app's last messages. It's safe to paste those to someone who helps you, but
+never the `.env` file.
+
+## What stops you from making a dangerous mistake
+
+- The app refuses to start in test mode on a public address, with a sample or short password, or
+  without https, and says which setting to change.
+- The database, file storage and the app's inside parts can't be reached from the internet.
+- A wiped or brand-new server can't overwrite good backups with empty ones.

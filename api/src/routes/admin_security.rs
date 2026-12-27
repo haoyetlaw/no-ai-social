@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     auth::AdminUser,
+    backups,
     error::{AppError, AppResult},
     mailer::{self, Purpose},
     routes::admin::audit,
@@ -148,6 +149,15 @@ async fn security(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Va
             format!("PUBLIC_URL is {}. Links in emails use it.", c.public_url),
         )
     });
+    checks.push(match &c.turn_secret {
+        Some(t) if t.len() >= 32 && !t.contains("change-me") => {
+            check("ok", "Call server is protected", "TURN_SECRET is long and not the default.")
+        }
+        Some(_) => check("warn", "Call server secret is the default", "Anyone who knows TURN_SECRET can send traffic through your call server. Set it to the output of `openssl rand -hex 32`."),
+        None => check("warn", "Calls may not connect", "TURN_SECRET is empty, so calls fail on many mobile and office networks."),
+    });
+    let (level, title, detail) = backups::Status::read().describe(chrono::Utc::now().timestamp());
+    checks.push(check(level, title, detail));
     checks.push(if c.admin_emails.is_empty() {
         check(
             "warn",

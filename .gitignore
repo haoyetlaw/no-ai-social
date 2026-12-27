@@ -3,6 +3,7 @@ dist/
 target/
 __pycache__/
 .env
+backups/
 secrets/*
 !secrets/README.md
 dump.rdb

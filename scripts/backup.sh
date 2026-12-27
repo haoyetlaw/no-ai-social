@@ -1,10 +1,8 @@
 #!/usr/bin/env sh
-# Saves the database to backups/db-<date>.sql.gz. Run from the project folder while the stack is up.
-# Restore with: gunzip -c backups/db-XXXX.sql.gz | docker compose exec -T db psql -U social social
+# Saves the database, photos and videos to backups/ now, and checks that the database copy can be
+# restored. Needs the stack to be running. On a public server this also happens every night.
+# To bring a copy back: scripts/restore.sh
 set -eu
-mkdir -p backups
-file="backups/db-$(date +%Y%m%d-%H%M%S).sql.gz"
-docker compose exec -T db pg_dump -U social --clean --if-exists social | gzip > "$file"
-echo "Saved $file"
-# Photos and videos live in the "media" Docker volume. To copy it:
-#   docker run --rm -v no-ai-social_media:/data -v "$PWD/backups":/out alpine tar czf /out/media-$(date +%Y%m%d).tgz -C /data .
+cd "$(dirname "$0")/.."
+docker compose build -q backup
+docker compose run --rm -T backup now
