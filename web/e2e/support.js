@@ -64,7 +64,9 @@ export async function admin() {
 
 /** Anything that should never happen on any page, whatever the test is about. */
 function watch(page, problems) {
-  page.on("pageerror", (e) => problems.push(`Uncaught error on ${page.url()}: ${e.message}`));
+  // Safari's way of saying that leaving the page cut a request short.
+  const cut = (e) => e.message.includes(page.context().browser()?.browserType().name() === "webkit" ? "due to access control checks" : "\0");
+  page.on("pageerror", (e) => cut(e) || problems.push(`Uncaught error on ${page.url()}: ${e.message}`));
   page.on("console", (m) => {
     if (m.type() !== "error") return;
     const text = m.text();

@@ -28,14 +28,21 @@ export async function api(path, { method = "GET", body, form, signal } = {}) {
     payload = JSON.stringify(body);
   }
   let res, data;
+  const unreachable = (e) => (e.name === "AbortError" ? e : new ApiError("Can't reach the server. Check your connection", 0));
   for (let attempt = 1; ; attempt++) {
     try {
       res = await fetch(`/api${path}`, { method, headers, body: payload, signal });
     } catch (e) {
-      if (e.name === "AbortError") throw e;
-      throw new ApiError("Can't reach the server. Check your connection", 0);
+      throw unreachable(e);
     }
-    data = await res.json().catch(() => ({}));
+    try {
+      const text = await res.text();
+      data = text ? JSON.parse(text) : {};
+    } catch (e) {
+      // An answer that broke off halfway is no answer: pages would take it for an empty one.
+      if (res.ok) throw unreachable(e);
+      data = {};
+    }
     // The web server turned it away for coming in a burst (the API's own limits explain
     // themselves). It never reached the API, so asking again can't do anything twice, and the
     // limit passes within a second or two.

@@ -78,6 +78,9 @@ function GuestLayout() {
   );
 }
 
+/** What a screen reader calls a link with a number on it. */
+const withNew = (label, n) => (n > 0 ? `${label}, ${n} new` : label);
+
 function MemberLayout({ user }) {
   const location = useLocation();
   // A ref, so following a device notification doesn't restart the live connection.
@@ -158,7 +161,7 @@ function MemberLayout({ user }) {
       <header className="topbar glass" aria-label="Top bar">
         <Brand size={26} />
         <span className="grow" />
-        <NavLink to="/activity" className="icon-btn plain topbar-alerts" aria-label="Notifications">
+        <NavLink to="/activity" className="icon-btn plain topbar-alerts" aria-label={withNew("Notifications", alerts)}>
           {({ isActive }) => (
             <>
               <Icon name="heart" filled={isActive} />
@@ -166,7 +169,7 @@ function MemberLayout({ user }) {
             </>
           )}
         </NavLink>
-        <NavLink to="/messages" className="icon-btn plain" aria-label="Messages">
+        <NavLink to="/messages" className="icon-btn plain" aria-label={withNew("Messages", unread)}>
           {({ isActive }) => (
             <>
               <Icon name="messages" filled={isActive} />
@@ -186,7 +189,7 @@ function MemberLayout({ user }) {
       <nav className="sidebar glass" aria-label="Main">
         <div className="sidebar-brand"><Brand size={30} /></div>
         {items.map((i) => (
-          <NavLink key={i.to} to={i.to} onClick={(e) => onTab(e, i.to)} end={i.end} aria-label={i.label} className={["nav-item", i.cls, i.desktopOnly && "hide-mobile"].filter(Boolean).join(" ")}>
+          <NavLink key={i.to} to={i.to} onClick={(e) => onTab(e, i.to)} end={i.end} aria-label={withNew(i.label, i.badge)} className={["nav-item", i.cls, i.desktopOnly && "hide-mobile"].filter(Boolean).join(" ")}>
             {({ isActive }) => (
               <>
                 <span className="nav-icon">

@@ -76,14 +76,18 @@ export function ActionBar({ a, onComment, vertical, compact, pills }) {
   const size = compact ? 19 : pills ? 20 : 26;
   // Compact rows (text posts) leave zero counts blank, like a quiet conversation.
   const n = (v) => (compact && !v ? "" : count(v || 0));
+  // Screen readers hear the count that others see beside the icon.
+  const named = (what, v) => (counts && v ? `${what}, ${count(v)}` : what);
+  const likes = p.likes_hidden && !own ? null : p.like_count;
+  const reposts = p.repost_count + (p.quote_count || 0);
   const like = (
-    <button key="like" className={p.liked ? "act act-like liked" : "act act-like"} onClick={a.like} aria-label={p.liked ? "Unlike" : "Like"}>
+    <button key="like" className={p.liked ? "act act-like liked" : "act act-like"} onClick={a.like} aria-label={named(p.liked ? "Unlike" : "Like", likes)}>
       <span className="act-icon"><Icon name={p.liked ? "heartFill" : "heart"} size={size} /></span>
-      {counts && <span className="act-n">{p.likes_hidden && !own ? "" : n(p.like_count)}</span>}
+      {counts && <span className="act-n">{likes === null ? "" : n(likes)}</span>}
     </button>
   );
   const comment = (
-    <button key="comment" className="act act-comment" onClick={onComment} aria-label="Comment" disabled={p.comments_disabled && !own}>
+    <button key="comment" className="act act-comment" onClick={onComment} aria-label={named("Comment", p.comment_count)} disabled={p.comments_disabled && !own}>
       <span className="act-icon"><Icon name="comment" size={size} /></span>
       {counts && <span className="act-n">{n(p.comment_count)}</span>}
     </button>
@@ -104,12 +108,12 @@ export function ActionBar({ a, onComment, vertical, compact, pills }) {
           toast(own ? "You can't repost your own post" : "Posts from private accounts can't be reposted");
         }
       }}
-      aria-label={p.reposted ? "Undo repost" : "Repost"}
+      aria-label={named(p.reposted ? "Undo repost" : "Repost", reposts)}
       aria-pressed={!!p.reposted}
       title={p.reposted ? "Undo repost" : "Repost"}
     >
       <span className="act-icon"><Icon name="repost" size={size} /></span>
-      {counts && <span className="act-n">{n(p.repost_count + (p.quote_count || 0))}</span>}
+      {counts && <span className="act-n">{n(reposts)}</span>}
     </button>
   );
   const share = (
@@ -448,7 +452,7 @@ function VideoCard({ a, onDeleted }) {
         className="vc-thumb plain"
         onMouseEnter={() => setPeek(true)}
         onMouseLeave={() => setPeek(false)}
-        aria-label={`Watch ${p.title || "video"}`}
+        aria-label={`Watch ${p.title || "video"}${dur > 0 ? `, ${duration(m.duration_ms)}` : ""}`}
       >
         <img src={m?.thumb_url || ""} alt="" loading="lazy" />
         {peek && m && <video className="vc-peek" src={m.url} muted autoPlay playsInline loop preload="auto" />}

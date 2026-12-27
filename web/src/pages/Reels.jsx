@@ -137,7 +137,7 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
   const long = p.caption.length > 90 || p.caption.split("\n").length > 2;
 
   return (
-    <section ref={section} className={`short${active ? " is-active" : ""}`} data-idx={idx} aria-label={`Short by ${p.author.username}`}>
+    <section ref={section} className={`short${active ? " is-active" : ""}`} data-idx={idx} aria-label={`Short by ${p.author.username}${p.caption ? `: ${p.caption.slice(0, 60)}` : ""}`}>
       <div className="short-stage">
         <video
           ref={video}

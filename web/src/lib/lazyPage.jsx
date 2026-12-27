@@ -18,8 +18,17 @@ export function lazyPage(load) {
   return LazyPage;
 }
 
-/** Reloading gets the page's current files. */
-const CantLoadPage = () => <LoadError message="This page couldn't load" onRetry={() => window.location.reload()} />;
+/**
+ * Reloading gets the page's current files. Safari would use its failed copy again, so the
+ * files this tab asked for are fetched anew first.
+ */
+async function startOver() {
+  const files = performance.getEntriesByType("resource").map((r) => r.name).filter((url) => url.startsWith(`${window.location.origin}/assets/`) && url.endsWith(".js"));
+  await Promise.allSettled([...new Set(files)].map((url) => fetch(url, { cache: "reload" })));
+  window.location.reload();
+}
+
+const CantLoadPage = () => <LoadError message="This page couldn't load" onRetry={startOver} />;
 
 /**
  * The same for a window opened with a button, which needs an `onClose`. `preload()` gets it

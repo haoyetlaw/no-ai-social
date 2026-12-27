@@ -139,7 +139,8 @@ test("deleting an account takes it and its posts away", async ({ visit }) => {
 test("parts of the app that can't be fetched say so, and work on the next try", async ({ visit }) => {
   const page = await visit(await signUp("una"));
   const parts = /\/assets\/(CreatePost|Help)-.*\.js/;
-  await page.route(parts, (route) => route.abort());
+  // What the server says about files from before its last update.
+  await page.route(parts, (route) => route.fulfill({ status: 404, headers: { "Cache-Control": "no-store" } }));
   await page.goto("/");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await expect(page.locator(".toast")).toContainText("That couldn't open");
