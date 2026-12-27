@@ -88,6 +88,8 @@ What it does:
   for Admin > Email has the link removed, so admins and backups can't use it.
 - `ADMIN_EMAILS` make someone an admin only after they confirm that email (or sign in with Google
   using it).
+- Admins get an email when their account is signed in to from a new browser. It only goes to a
+  verified address.
 - Admins can mark an email verified or send someone a reset link from the user's detail panel.
 
 Without `SMTP_HOST`, emails are recorded in Admin > Email but not sent. In test mode the app shows

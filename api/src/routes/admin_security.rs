@@ -51,7 +51,7 @@ async fn pulse(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Value
         out.insert(name.into(), json!({ "this_week": now, "last_week": prev }));
     }
     let attention: (i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM reports WHERE status = 'open'), \
+        "SELECT (SELECT count(DISTINCT target_id) FROM reports WHERE status = 'open'), \
                 (SELECT count(*) FROM posts WHERE ai_status = 'disputed' AND status = 'active'), \
                 (SELECT count(*) FROM media WHERE status = 'failed' AND created_at > now() - interval '1 day'), \
                 (SELECT count(*) FROM media WHERE status = 'processing' AND created_at < now() - interval '1 hour'), \

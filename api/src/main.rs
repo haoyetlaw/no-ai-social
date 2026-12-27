@@ -14,6 +14,8 @@ mod models;
 mod push;
 mod ratelimit;
 mod routes;
+mod sealed_proof;
+mod sign_in_alerts;
 mod state;
 mod validate;
 mod web_session;

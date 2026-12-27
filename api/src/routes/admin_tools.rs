@@ -15,8 +15,10 @@ use crate::{
     accounts,
     auth::AdminUser,
     error::{AppError, AppResult},
-    hub,
-    routes::{admin::audit, site},
+    routes::{
+        admin::{audit, sign_out},
+        site,
+    },
     state::AppState,
 };
 
@@ -201,10 +203,7 @@ async fn user_detail(
                 (SELECT count(*) FROM comments WHERE author_id = $1 AND status = 'active'), \
                 (SELECT count(*) FROM follows WHERE followee_id = $1 AND status = 'accepted'), \
                 (SELECT count(*) FROM follows WHERE follower_id = $1 AND status = 'accepted'), \
-                (SELECT count(*) FROM reports WHERE status = 'open' AND ( \
-                   (target_type = 'user' AND target_id = $1) OR \
-                   (target_type = 'post' AND target_id IN (SELECT id FROM posts WHERE author_id = $1)) OR \
-                   (target_type = 'comment' AND target_id IN (SELECT id FROM comments WHERE author_id = $1))))",
+                (SELECT count(DISTINCT target_id) FROM reports WHERE status = 'open' AND owner_id = $1)",
     )
     .bind(id)
     .fetch_one(&s.db)
@@ -261,16 +260,8 @@ async fn force_logout(
     Path(id): Path<Uuid>,
     body: Option<Json<Note>>,
 ) -> AppResult<Json<Value>> {
-    let n = sqlx::query(
-        "UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
-    )
-    .bind(id)
-    .execute(&s.db)
-    .await?
-    .rows_affected();
-    hub::close(&s, id, hub::Ended::All).await;
     let note = body.map(|b| b.0.note).unwrap_or_default();
-    audit(&s, admin.id, "force_logout", "user", id, &note).await?;
+    let n = sign_out(&s, admin.id, id, &note).await?;
     Ok(Json(json!({ "ended": n })))
 }
 
