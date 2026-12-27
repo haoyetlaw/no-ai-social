@@ -23,8 +23,25 @@ os.makedirs(SHOTS, exist_ok=True)
 passed = 0
 
 
+def phone_gone():
+    """Stops with code 75 if the virtual phone itself has crashed or hangs, which says nothing about the app."""
+    try:
+        r = subprocess.run(["adb", "shell", "echo alive"], capture_output=True, timeout=30)
+        if b"alive" in r.stdout:
+            return
+        why = r.stderr.decode(errors="replace").strip()
+    except subprocess.TimeoutExpired:
+        why = "it doesn't answer"
+    print("The virtual phone stopped working:", why)
+    sys.exit(75)
+
+
 def adb(*args, binary=False, timeout=120):
-    r = subprocess.run(["adb", *args], capture_output=True, timeout=timeout)
+    try:
+        r = subprocess.run(["adb", *args], capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        phone_gone()
+        raise
     return r.stdout if binary else (r.stdout + r.stderr).decode(errors="replace").strip()
 
 
@@ -38,6 +55,7 @@ def shot(name):
 
 
 def fail(name, detail=""):
+    phone_gone()
     shot("FAILED")
     print("FAIL ", name, detail)
     print("On screen:", [label(n) for n in nodes() if label(n)][:60])
@@ -60,6 +78,7 @@ def nodes():
     try:
         return list(ET.fromstring(adb("exec-out", "cat", "/sdcard/ui.xml")).iter("node"))
     except ET.ParseError:
+        phone_gone()
         return []
 
 

@@ -212,13 +212,25 @@ jobs:
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n phone -k "$SDK_IMAGE" -d pixel_6
-          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect > emulator.log 2>&1 &
-          sleep 10; pgrep -f qemu-system > /dev/null || { cat emulator.log; exit 1; }
+          scripts/start_phone.sh
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - run: docker compose up -d --build --wait --wait-timeout 600
-      - name: Wait for the phone
-        run: timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
-      - run: for i in 1 2 3; do python scripts/android_test.py apk/*.apk android-screenshots/$i; done
+      # The emulator itself sometimes crashes. The test ends with code 75 only then, and gets one
+      # new phone. Anything wrong with the app fails right away.
+      - name: Use the app on the phone
+        run: |
+          for i in 1 2 3; do
+          code=0; python scripts/android_test.py apk/*.apk android-screenshots/$i || code=$?
+          if [ $code = 75 ]; then
+            echo "::warning::The virtual phone stopped working. Starting a new one."
+            free -m; pgrep -af qemu-system | cut -c1-80 || true; tail -20 emulator.log
+            sudo dmesg | grep -iE "out of memory|killed process|segfault|trap|qemu" | tail -20 || true
+            pkill -9 -f qemu-system || true; sleep 5
+            scripts/start_phone.sh -wipe-data
+            code=0; python scripts/android_test.py apk/*.apk android-screenshots/$i-new-phone || code=$?
+          fi
+          [ $code = 0 ] || exit $code
+          done
       - if: failure()
         run: tail -50 emulator.log; docker compose logs --tail 50
       - if: always()
