@@ -23,6 +23,9 @@ pub enum AppError {
     /// step. Holds the ticket to finish with at `POST /auth/second-step`.
     #[error("Enter the code from your authenticator app")]
     SecondStep(String),
+    /// The password was right, but the account is banned. Holds the key to appeal with.
+    #[error("This account was banned")]
+    Banned(String),
     /// Something this server depends on isn't answering right now. Trying again may work.
     #[error("{0}")]
     Unavailable(String),
@@ -35,7 +38,9 @@ impl IntoResponse for AppError {
         let status = match &self {
             AppError::BadRequest(_) => StatusCode::BAD_REQUEST,
             AppError::Unauthorized => StatusCode::UNAUTHORIZED,
-            AppError::Forbidden(_) | AppError::SecondStep(_) => StatusCode::FORBIDDEN,
+            AppError::Forbidden(_) | AppError::SecondStep(_) | AppError::Banned(_) => {
+                StatusCode::FORBIDDEN
+            }
             AppError::NotFound(_) => StatusCode::NOT_FOUND,
             AppError::Conflict(_) => StatusCode::CONFLICT,
             AppError::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
@@ -50,8 +55,10 @@ impl IntoResponse for AppError {
             other => other.to_string(),
         };
         let mut body = json!({ "error": message });
-        if let AppError::SecondStep(ticket) = self {
-            body["second_step"] = ticket.into();
+        match self {
+            AppError::SecondStep(ticket) => body["second_step"] = ticket.into(),
+            AppError::Banned(key) => body["appeal"] = key.into(),
+            _ => {}
         }
         (status, Json(body)).into_response()
     }

@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::routes::notifications::{notify, retract, Target as Notice};
 use crate::{
-    auth::{AuthUser, MaybeUser},
+    auth::{suspended, AuthUser, MaybeUser},
     error::{AppError, AppResult},
     models::{Me, Profile, UserSummary, SUMMARY_COLUMNS},
     ratelimit,
@@ -112,6 +112,17 @@ async fn update_me(
     user: AuthUser,
     Json(b): Json<UpdateMe>,
 ) -> AppResult<Json<Me>> {
+    // Settings stay open to people who are suspended; what others see of them doesn't.
+    if let Some(until) = user.suspended_until {
+        if b.username.is_some()
+            || b.display_name.is_some()
+            || b.bio.is_some()
+            || b.website.is_some()
+            || b.pronouns.is_some()
+        {
+            return Err(suspended(until));
+        }
+    }
     let username = b.username.as_deref().map(validate::username).transpose()?;
     let display_name = b
         .display_name

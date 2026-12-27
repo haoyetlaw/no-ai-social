@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::{
-    auth::{AdminUser, AuthUser, ClientInfo},
+    auth::{AuthUser, ClientInfo, ModUser},
     error::{AppError, AppResult},
     models::AuthResponse,
     ratelimit,
@@ -240,7 +240,7 @@ struct StartBody {
 /// Makes a secret for the authenticator app. Nothing changes until a code from it is confirmed.
 async fn start(
     State(s): State<AppState>,
-    AdminUser(user): AdminUser,
+    ModUser(user): ModUser,
     Json(b): Json<StartBody>,
 ) -> AppResult<Json<Value>> {
     account::check_password(&s, &user, b.password.as_deref()).await?;
@@ -288,7 +288,7 @@ struct CodeBody {
 /// because they got in without it.
 async fn confirm(
     State(s): State<AppState>,
-    AdminUser(user): AdminUser,
+    ModUser(user): ModUser,
     Json(b): Json<CodeBody>,
 ) -> AppResult<Json<Value>> {
     ratelimit::check(&s, &format!("2step:setup:{}", user.id), 30, 3600).await?;

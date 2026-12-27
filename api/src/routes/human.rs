@@ -12,11 +12,12 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::{
-    auth::{AdminUser, AuthUser, MaybeUser},
+    auth::{AdminUser, AuthUser, MaybeUser, ModUser},
     content::{self, PostView},
     error::{AppError, AppResult},
     models::{UserSummary, SUMMARY_COLUMNS},
     ratelimit,
+    routes::decisions,
     state::AppState,
 };
 
@@ -366,7 +367,7 @@ struct Dispute {
 /// flagged but whose flags don't count enough to mark them.
 async fn disputes(
     State(s): State<AppState>,
-    AdminUser(admin): AdminUser,
+    ModUser(admin): ModUser,
 ) -> AppResult<Json<Vec<Dispute>>> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT p.id FROM posts p WHERE p.status = 'active' AND (p.ai_status = 'disputed' OR (p.ai_status = 'none' \
@@ -401,22 +402,24 @@ struct VerdictBody {
 
 async fn verdict(
     State(s): State<AppState>,
-    AdminUser(admin): AdminUser,
+    ModUser(admin): ModUser,
     Path(id): Path<Uuid>,
     Json(b): Json<VerdictBody>,
 ) -> AppResult<Json<Value>> {
     let sql = match b.verdict.as_str() {
-        "human" => "UPDATE posts SET ai_status = 'cleared' WHERE id = $1 AND status = 'active'",
-        "ai" => "UPDATE posts SET status = 'removed', updated_at = now() WHERE id = $1 AND status = 'active'",
+        "human" => "UPDATE posts SET ai_status = 'cleared' WHERE id = $1 AND status = 'active' RETURNING author_id",
+        "ai" => "UPDATE posts SET status = 'removed', updated_at = now() WHERE id = $1 AND status = 'active' RETURNING author_id",
         _ => return Err(AppError::BadRequest("The verdict is human or ai".into())),
     };
-    let n = sqlx::query(sql)
+    let author: Uuid = sqlx::query_scalar(sql)
         .bind(id)
-        .execute(&s.db)
+        .fetch_optional(&s.db)
         .await?
-        .rows_affected();
-    if n == 0 {
-        return Err(AppError::NotFound("That post is gone".into()));
+        .ok_or_else(|| AppError::NotFound("That post is gone".into()))?;
+    if b.verdict == "ai" {
+        let mut d = decisions::removal(author, "post", id, admin.id);
+        d.reason = "ai_generated";
+        decisions::record(&s, d).await?;
     }
     crate::routes::admin::audit(
         &s,
