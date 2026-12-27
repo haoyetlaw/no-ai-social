@@ -4,7 +4,10 @@ use uuid::Uuid;
 use crate::{
     error::AppResult,
     hub::{self, Ended},
-    routes::human::{self, refresh_badge},
+    routes::{
+        calls,
+        human::{self, refresh_badge},
+    },
     state::AppState,
 };
 
@@ -20,6 +23,10 @@ pub async fn delete(s: &AppState, ids: &[Uuid]) -> AppResult<u64> {
 }
 
 async fn delete_some(s: &AppState, ids: &[Uuid]) -> AppResult<u64> {
+    // While it's still known who they were talking to.
+    for id in ids {
+        calls::hang_up(s, *id).await;
+    }
     let mut tx = s.db.begin().await?;
     // Someone with years of posts takes longer than a normal request.
     sqlx::query("SET LOCAL statement_timeout = '50s'")

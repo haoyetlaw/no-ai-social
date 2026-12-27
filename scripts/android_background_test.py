@@ -348,15 +348,26 @@ def reply_from_notification():
         tap("^Sent you a message$")
     tap("(?i)^reply$")
     time.sleep(2)
+
+    def in_box():
+        return next((n.get("text", "").strip() for n in nodes() if n.get("class", "").endswith("EditText")), "")
+
+    def settled():
+        now = in_box()
+        return now if now != empty and now == in_box() else None
+
+    empty = in_box()  # nothing, or its hint
     sh("input text On%smy%sway")
-    time.sleep(1)
+    # A busy emulator drops or repeats keys here ("Omy way"), so go by what the box says.
+    typed = until(settled, 30)
+    check("a reply can be typed in the notification", typed, [labels(n) for n in nodes()])
     shot("typed-reply")
     tap("(?i)^send$")
 
     def last():
         return api("GET", f"/conversations/{chat}/messages", token=friend).get("items", [{}])[0]
 
-    check("the reply is sent without opening the app", until(lambda: last().get("body") == "On my way" or last().get("encrypted"), 90), last())
+    check("the reply is sent without opening the app", until(lambda: (last().get("body") or "") == typed or last().get("encrypted"), 90), last())
     check("and the notification goes away", until(lambda: f"chat-{chat}" not in sh("cmd notification list"), 20))
     check("with nothing left running", until(lambda: "ReplyService" not in sh(f"dumpsys activity services {APP}"), 20))
 

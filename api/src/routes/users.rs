@@ -13,7 +13,7 @@ use crate::{
     error::{AppError, AppResult},
     models::{Me, Profile, UserSummary, SUMMARY_COLUMNS},
     ratelimit,
-    routes::auth::load_me,
+    routes::{auth::load_me, calls},
     state::AppState,
     validate,
     worker::{self, Picture},
@@ -883,6 +883,7 @@ async fn block(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    calls::end_all(&s, user.id, Some(target.id)).await?;
     Ok(Json(json!({ "blocked": true })))
 }
 

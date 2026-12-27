@@ -14,7 +14,7 @@ use crate::{
     auth::{AdminUser, AuthUser, ModUser},
     error::{AppError, AppResult},
     hub, media_links, ratelimit,
-    routes::{comments::remove_comment, decisions, human, messages},
+    routes::{calls, comments::remove_comment, decisions, human, messages},
     sealed_proof,
     state::AppState,
 };
@@ -547,6 +547,7 @@ async fn ban(s: &AppState, admin: Uuid, id: Uuid, note: &str) -> AppResult<bool>
         .bind(id)
         .execute(&s.db)
         .await?;
+    calls::hang_up(s, id).await;
     hub::close(s, id, hub::Ended::All).await;
     human::discount_flags(s, id).await?;
     audit(s, admin, "ban_user", "user", id, note).await?;

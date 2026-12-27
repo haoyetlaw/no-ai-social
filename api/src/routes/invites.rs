@@ -12,11 +12,11 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::{
-    auth::{AuthUser, ClientInfo},
+    auth::{AuthUser, ClientInfo, MaybeUser},
     error::{AppError, AppResult},
     models::{UserSummary, SUMMARY_COLUMNS},
     ratelimit,
-    routes::notifications::{notify, Target},
+    routes::notifications::{notify, retract, Target},
     state::AppState,
 };
 
@@ -84,12 +84,16 @@ async fn replace(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Va
     describe(&s, user.id, code).await
 }
 
-async fn sender(s: &AppState, code: &str) -> AppResult<UserSummary> {
+/// Who a link is from. It rests while they're suspended, because they can't follow anyone then,
+/// and doesn't work for someone they blocked (`viewer`), who can't find them anywhere else either.
+async fn sender(s: &AppState, code: &str, viewer: Option<Uuid>) -> AppResult<UserSummary> {
     sqlx::query_as::<_, UserSummary>(sqlx::AssertSqlSafe(format!(
         "SELECT {SUMMARY_COLUMNS} FROM invites i JOIN users u ON u.id = i.user_id AND u.status = 'active' \
-         WHERE i.code = $1"
+         WHERE i.code = $1 AND COALESCE(u.suspended_until <= now(), true) \
+           AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = u.id AND b.blocked_id = $2)"
     )))
     .bind(code)
+    .bind(viewer)
     .fetch_optional(&s.db)
     .await?
     .ok_or_else(gone)
@@ -99,10 +103,13 @@ async fn sender(s: &AppState, code: &str) -> AppResult<UserSummary> {
 async fn show(
     State(s): State<AppState>,
     client: ClientInfo,
+    MaybeUser(viewer): MaybeUser,
     Path(code): Path<String>,
 ) -> AppResult<Json<Value>> {
     ratelimit::check(&s, &format!("invite:see:{}", client.ip), 120, 600).await?;
-    Ok(Json(json!({ "from": sender(&s, &code).await? })))
+    Ok(Json(
+        json!({ "from": sender(&s, &code, viewer.map(|v| v.id)).await? }),
+    ))
 }
 
 /// Joins with a link: you and whoever sent it follow each other. `connected` is false when
@@ -113,7 +120,7 @@ async fn accept(
     Path(code): Path<String>,
 ) -> AppResult<Json<Value>> {
     ratelimit::check(&s, &format!("invite:use:{}", user.id), 20, 3600).await?;
-    let from = sender(&s, &code).await?;
+    let from = sender(&s, &code, Some(user.id)).await?;
     let mut tx = s.db.begin().await?;
     let connected = sqlx::query(
         "INSERT INTO invite_uses (user_id, inviter_id) SELECT u.id, $2 FROM users u \
@@ -141,6 +148,10 @@ async fn accept(
     }
     tx.commit().await?;
     if connected {
+        // One of them may have asked to follow the other before.
+        for (asked, asker) in [(from.id, user.id), (user.id, from.id)] {
+            retract(&s, asked, asker, "follow_request", Target::default()).await;
+        }
         notify(&s, from.id, user.id, "follow", Target::default()).await;
     }
     Ok(Json(json!({ "from": from, "connected": connected })))

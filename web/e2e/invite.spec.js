@@ -1,4 +1,4 @@
-import { card, expect, PASSWORD, signUp, test, unique } from "./support.js";
+import { admin, call, card, expect, PASSWORD, signUp, test, unique } from "./support.js";
 
 test("a friend joins with an invite link, and both follow each other", async ({ visit }) => {
   const mira = await signUp("mira");
@@ -33,4 +33,32 @@ test("an invite that no longer works says so", async ({ visit }) => {
   await page.goto("/invite/nothinghere");
   await expect(page.getByRole("heading", { name: "This invite has ended" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Join anyway" })).toBeVisible();
+});
+
+test("a link settles an open follow request, and rests while its sender is suspended", async ({ visit }) => {
+  const [mira, noor] = [await signUp("mira"), await signUp("noor")];
+  await mira.call("PATCH", "/me", { is_private: true });
+  await noor.follow(mira);
+  const { code } = await mira.call("GET", "/me/invite");
+  const page = await visit(noor);
+  await page.goto(`/invite/${code}`);
+  await page.getByRole("button", { name: /Follow/ }).click();
+  await expect.poll(async () => (await noor.call("GET", `/users/${mira.username}`)).follow_status).toBe("accepted");
+  const kinds = (await mira.call("GET", "/notifications")).items.map((n) => n.kind);
+  expect(kinds).not.toContain("follow_request");
+
+  const { id } = await mira.call("GET", "/me");
+  await (await admin()).call("POST", `/admin/users/${id}/decide`, { action: "suspend", days: 3, reason: "spam" });
+  await page.goto(`/invite/${code}`);
+  await expect(page.getByRole("heading", { name: "This invite has ended" })).toBeVisible();
+});
+
+test("someone the sender blocked can't use their link", async ({ visit }) => {
+  const [mira, noor] = [await signUp("mira"), await signUp("noor")];
+  const { code } = await mira.call("GET", "/me/invite");
+  await mira.call("POST", `/users/${noor.username}/block`);
+  const page = await visit(noor);
+  await page.goto(`/invite/${code}`);
+  await expect(page.getByRole("heading", { name: "This invite has ended" })).toBeVisible();
+  expect((await call("GET", `/invites/${code}`)).from.username).toBe(mira.username);
 });

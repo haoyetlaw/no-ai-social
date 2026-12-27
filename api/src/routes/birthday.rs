@@ -16,7 +16,7 @@ use crate::{
     error::{AppError, AppResult},
     hub::{self, Ended},
     ratelimit,
-    routes::admin::audit,
+    routes::{admin::audit, calls},
     state::AppState,
 };
 
@@ -184,6 +184,7 @@ async fn sign_out(s: &AppState, id: Uuid) -> AppResult<()> {
         .bind(id)
         .execute(&s.db)
         .await?;
+    calls::hang_up(s, id).await;
     hub::close(s, id, Ended::All).await;
     Ok(())
 }

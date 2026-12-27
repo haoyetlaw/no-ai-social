@@ -27,7 +27,7 @@ use crate::{
     hub,
     models::{UserSummary, SUMMARY_COLUMNS},
     ratelimit,
-    routes::messages,
+    routes::{group_calls, messages},
     state::AppState,
 };
 
@@ -37,6 +37,10 @@ pub const RING_SECS: u64 = 45;
 const TURN_TTL_SECS: u64 = 12 * 3600;
 /// Largest signaling payload (an SDP offer is a few KB).
 pub const MAX_SIGNAL: usize = 32_000;
+
+/// Whether user `u` may be in a call: not banned, suspended or locked for their age.
+pub const CAN_TALK: &str =
+    "u.status = 'active' AND u.too_young_at IS NULL AND COALESCE(u.suspended_until <= now(), true)";
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -197,6 +201,15 @@ async fn start(
         .await?;
     if blocked {
         return Err(AppError::Forbidden("You can't call this account".into()));
+    }
+    let can_answer: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND {CAN_TALK})"
+    )))
+    .bind(callee)
+    .fetch_one(&s.db)
+    .await?;
+    if !can_answer {
+        return Err(AppError::Conflict("They can't take calls right now".into()));
     }
     close_stale(&s).await?;
     let mut db = s.db.acquire().await?;
@@ -456,6 +469,34 @@ async fn finish(
             &json!({ "kind": c.kind, "status": final_status, "seconds": seconds, "call_id": c.id }),
         )
         .await?;
+    }
+    Ok(())
+}
+
+/// Takes someone out of every call at once, when they're suspended or banned or their account is
+/// deleted. Their own app can't be relied on for that. A problem here never stops the decision.
+pub async fn hang_up(s: &AppState, user: Uuid) {
+    let res = async {
+        end_all(s, user, None).await?;
+        group_calls::take_out(s, user).await
+    };
+    if let Err(e) = res.await {
+        tracing::warn!(user = %user, "hanging up for someone failed: {e}");
+    }
+}
+
+/// Ends the one-to-one calls of `user`, or only those with `other`.
+pub async fn end_all(s: &AppState, user: Uuid, other: Option<Uuid>) -> AppResult<()> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM calls WHERE status IN ('ringing', 'active') AND $1 IN (caller_id, callee_id) \
+           AND ($2::uuid IS NULL OR $2 IN (caller_id, callee_id))",
+    )
+    .bind(user)
+    .bind(other)
+    .fetch_all(&s.db)
+    .await?;
+    for id in ids {
+        finish(s, id, Some(user), "", "hung_up").await?;
     }
     Ok(())
 }

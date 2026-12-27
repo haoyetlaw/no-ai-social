@@ -334,6 +334,18 @@ async fn members_of(s: &AppState, conv: Uuid, user: Uuid) -> AppResult<Vec<Uuid>
     Ok(ids)
 }
 
+/// Whether this is a one-to-one chat where either of the two blocked the other.
+async fn is_blocked_chat(s: &AppState, conv: Uuid, user: Uuid) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM conversations c JOIN conversation_members o ON o.conversation_id = c.id \
+         WHERE c.id = $1 AND NOT c.is_group AND o.user_id <> $2 AND is_blocked($2, o.user_id))",
+    )
+    .bind(conv)
+    .bind(user)
+    .fetch_one(&s.db)
+    .await?)
+}
+
 async fn view_conversation(s: &AppState, viewer: Uuid, id: Uuid) -> AppResult<ConversationView> {
     view_conversations(s, viewer, &[id])
         .await?
@@ -961,18 +973,8 @@ pub async fn deliver(
         .fetch_one(&s.db)
         .await?;
     // In a one-to-one chat, a block on either side stops new messages.
-    if members.len() == 2 {
-        let other = members.iter().find(|u| **u != sender).copied();
-        if let (false, Some(other)) = (is_group, other) {
-            let blocked: bool = sqlx::query_scalar("SELECT is_blocked($1, $2)")
-                .bind(sender)
-                .bind(other)
-                .fetch_one(&s.db)
-                .await?;
-            if blocked {
-                return Err(AppError::Forbidden("You can't message this account".into()));
-            }
-        }
+    if is_blocked_chat(s, conv, sender).await? {
+        return Err(AppError::Forbidden("You can't message this account".into()));
     }
     let body = m.body.trim().to_string();
     let (mut url, mut media_id, mut duration) = (None, None, None);
@@ -1263,7 +1265,11 @@ async fn mark_read(
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
-    let members = members_of(&s, id, user.id).await?;
+    let mut members = members_of(&s, id, user.id).await?;
+    if is_blocked_chat(&s, id, user.id).await? {
+        // Only your own devices, which count what you've read.
+        members = vec![user.id];
+    }
     sqlx::query("UPDATE conversation_members SET last_read_at = now() WHERE conversation_id = $1 AND user_id = $2")
         .bind(id)
         .bind(user.id)
@@ -1288,6 +1294,9 @@ async fn typing(
         .into_iter()
         .filter(|m| *m != user.id)
         .collect();
+    if is_blocked_chat(&s, id, user.id).await? {
+        return Ok(Json(json!({ "ok": true })));
+    }
     let username: String = sqlx::query_scalar("SELECT username::text FROM users WHERE id = $1")
         .bind(user.id)
         .fetch_one(&s.db)
@@ -1682,6 +1691,9 @@ async fn react_to_message(
     }
     ratelimit::check(&s, &format!("react:{}", user.id), 300, 600).await?;
     let (conv, members) = reactable(&s, user.id, id).await?;
+    if is_blocked_chat(&s, conv, user.id).await? {
+        return Err(AppError::Forbidden("You can't message this account".into()));
+    }
     sqlx::query(
         "INSERT INTO message_reactions (message_id, user_id, emoji) VALUES ($1, $2, $3) \
          ON CONFLICT (message_id, user_id) DO UPDATE SET emoji = EXCLUDED.emoji, created_at = now()",

@@ -26,7 +26,7 @@ use crate::{
     models::{UserSummary, SUMMARY_COLUMNS},
     ratelimit,
     routes::{
-        calls::{self, valid_client, MAX_SIGNAL, RING_SECS},
+        calls::{self, valid_client, CAN_TALK, MAX_SIGNAL, RING_SECS},
         messages,
     },
     state::AppState,
@@ -325,6 +325,28 @@ pub async fn left_group(s: &AppState, conv: Uuid, user: Uuid) -> AppResult<()> {
     Ok(())
 }
 
+/// Someone can't be in calls any more: they're out of every one they're in or that rings for them.
+pub async fn take_out(s: &AppState, user: Uuid) -> AppResult<()> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT p.call_id FROM group_call_people p JOIN group_calls c ON c.id = p.call_id AND c.ended_at IS NULL \
+         WHERE p.user_id = $1 AND p.state <> 'left'",
+    )
+    .bind(user)
+    .fetch_all(&s.db)
+    .await?;
+    for id in ids {
+        // Told first: once they see themselves gone from the list, their app would join again.
+        hub::publish(
+            s,
+            &[user],
+            &json!({ "type": "group_call", "event": "removed", "call_id": id, "reason": "account" }),
+        )
+        .await;
+        remove(s, id, user, None, None).await?;
+    }
+    Ok(())
+}
+
 async fn current(
     State(s): State<AppState>,
     user: AuthUser,
@@ -473,8 +495,8 @@ async fn join(
     Ok(Json(v))
 }
 
-/// Rings the rest of a small group: not people who muted it, who are in another call, or
-/// where one of the two blocked the other. They can still join from the chat.
+/// Rings the rest of a small group: not people who muted it, who are in another call, who can't
+/// talk now (see `CAN_TALK`), or where one of the two blocked the other.
 async fn ring(
     db: &mut sqlx::PgConnection,
     id: Uuid,
@@ -489,16 +511,17 @@ async fn ring(
     if members > RING_UP_TO {
         return Ok(vec![]);
     }
-    Ok(sqlx::query_scalar(
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "INSERT INTO group_call_people (call_id, user_id, state) \
          SELECT $1, cm.user_id, 'ringing' FROM conversation_members cm \
+         JOIN users u ON u.id = cm.user_id AND {CAN_TALK} \
          WHERE cm.conversation_id = $2 AND cm.user_id <> $3 AND NOT cm.muted \
            AND NOT is_blocked($3, cm.user_id) \
            AND NOT EXISTS (SELECT 1 FROM calls c WHERE c.status IN ('ringing', 'active') \
                            AND cm.user_id IN (c.caller_id, c.callee_id)) \
            AND NOT EXISTS (SELECT 1 FROM group_call_people p WHERE p.user_id = cm.user_id AND p.state = 'joined') \
-         RETURNING user_id",
-    )
+         RETURNING user_id"
+    )))
     .bind(id)
     .bind(conv)
     .bind(starter)
