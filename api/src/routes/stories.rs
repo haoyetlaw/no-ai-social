@@ -109,9 +109,9 @@ async fn tray(
         return Ok(Json(vec![]));
     };
     let authors = sqlx::query_as::<_, UserSummary>(sqlx::AssertSqlSafe(format!(
-        "SELECT {SUMMARY_COLUMNS} FROM users u WHERE u.status = 'active' AND (u.id = $1 OR u.id IN \
-           (SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted' \
-              AND followee_id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1))) \
+        "SELECT {SUMMARY_COLUMNS} FROM users u WHERE u.status = 'active' AND u.id IN \
+           (SELECT $1 UNION ALL SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted' \
+              AND followee_id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1)) \
          AND EXISTS (SELECT 1 FROM stories s WHERE s.author_id = u.id AND s.status = 'active' AND s.expires_at > now())"
     )))
     .bind(user.id)

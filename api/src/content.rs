@@ -253,7 +253,7 @@ async fn hydrate_level(
     if ids.is_empty() {
         return Ok(vec![]);
     }
-    let rows = sqlx::query_as::<_, PostRow>(
+    let rows = sqlx::query_as::<_, PostRow>(sqlx::AssertSqlSafe(format!(
         "SELECT p.id, p.kind, p.caption, p.title, p.like_count, p.comment_count, p.repost_count, p.share_count, \
            p.comments_disabled, p.created_at, p.status, p.pinned_at IS NOT NULL AS pinned, p.hidden_from_home, \
            u.id AS a_id, u.username::text AS a_username, u.display_name AS a_display_name, \
@@ -262,9 +262,10 @@ async fn hydrate_level(
            p.typed_live, p.writing->'summary' AS writing_summary, p.prompt_day, dp.text AS prompt_text, p.quote_of, \
            (SELECT count(*) FROM posts q WHERE q.quote_of = p.id AND q.status = 'active') AS quote_count \
          FROM posts p JOIN users u ON u.id = p.author_id LEFT JOIN daily_prompts dp ON dp.day = p.prompt_day \
-         WHERE p.id = ANY($1) AND can_see($2, p.author_id) \
+         WHERE p.id = ANY($1) AND {} \
            AND (p.status = 'active' OR (p.status = 'draft' AND p.author_id = $2))",
-    )
+        visible_author("$2")
+    )))
     .bind(ids)
     .bind(viewer)
     .fetch_all(&s.db)
@@ -329,7 +330,16 @@ async fn hydrate_level(
     .bind(viewer)
     .fetch_all(&s.db)
     .await?;
-    let polls = sqlx::query_as::<_, PollRow>(
+    // Only words posts can have a poll.
+    let words: Vec<Uuid> = rows
+        .iter()
+        .filter(|r| r.kind == "text")
+        .map(|r| r.id)
+        .collect();
+    let polls = if words.is_empty() {
+        vec![]
+    } else {
+        sqlx::query_as::<_, PollRow>(
         "SELECT p.post_id, p.options, p.closes_at, \
            ARRAY(SELECT count(v.user_id) FROM generate_series(0, cardinality(p.options) - 1) AS g(i) \
                  LEFT JOIN poll_votes v ON v.post_id = p.post_id AND v.choice = g.i GROUP BY g.i ORDER BY g.i) AS counts, \
@@ -337,10 +347,11 @@ async fn hydrate_level(
            (SELECT choice FROM poll_votes v WHERE v.post_id = p.post_id AND v.user_id = $2) AS mine \
          FROM polls p WHERE p.post_id = ANY($1)",
     )
-    .bind(&found)
+    .bind(&words)
     .bind(viewer)
     .fetch_all(&s.db)
-    .await?;
+    .await?
+    };
     let quote_ids: Vec<Uuid> = if with_quotes {
         rows.iter().filter_map(|r| r.quote_of).collect()
     } else {

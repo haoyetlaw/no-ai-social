@@ -66,7 +66,8 @@ class Live {
   schedule() {
     if (this.stopped) return;
     this.tell({ type: "lost" });
-    const wait = Math.min(30000, 1000 * 2 ** this.retry++);
+    // Up to half again as long, at random: after a restart, everyone would otherwise come back at once.
+    const wait = Math.min(30000, 1000 * 2 ** this.retry++) * (1 + Math.random() / 2);
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.connect(), wait);
   }
