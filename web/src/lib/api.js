@@ -1,6 +1,6 @@
 // The sign-in itself is in a cookie that scripts can't read (api/src/web_session.rs). All we
 // keep here is a note that there is one, so the app knows whether to ask who you are.
-import { tr, trServer } from "./tr";
+import { language, tr, trServer } from "./tr";
 const SIGNED_IN = "signed-in";
 /** Where the app kept the sign-in before it used a cookie. */
 const OLD_TOKEN = "token";
@@ -13,7 +13,8 @@ export function setSession(on) {
 }
 
 /** Goes with every request. The server ignores the cookie without it, so other sites can't use it. */
-export const WEB_HEADERS = { "X-Human-Web": "1" };
+// The language is for emails to people whose account doesn't have one yet.
+export const WEB_HEADERS = { "X-Human-Web": "1", "Accept-Language": language };
 
 export class ApiError extends Error {
   constructor(message, status) {

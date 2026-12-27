@@ -85,9 +85,9 @@ public class RingActivity extends AppCompatActivity {
             finish();
             return;
         }
-        String name = ring.name().isEmpty() ? "Someone" : ring.name();
+        String name = ring.name().isEmpty() ? getString(R.string.ring_someone) : ring.name();
         ((TextView) findViewById(R.id.ring_name)).setText(name);
-        ((TextView) findViewById(R.id.ring_kind)).setText("Incoming " + ring.kind().toLowerCase(java.util.Locale.ROOT));
+        ((TextView) findViewById(R.id.ring_kind)).setText(ring.incoming());
         String letters = name.replaceFirst("^@", "");
         ((TextView) findViewById(R.id.ring_initial)).setText(letters.isEmpty() ? "?" : letters.substring(0, letters.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.ROOT));
         boolean locked = getSystemService(KeyguardManager.class).isDeviceLocked();

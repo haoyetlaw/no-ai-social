@@ -14,6 +14,7 @@ use crate::{
     auth::{AdminUser, ModUser},
     backups,
     error::{AppError, AppResult},
+    lang,
     mailer::{self, Purpose},
     routes::admin::audit,
     state::AppState,
@@ -336,7 +337,8 @@ async fn password_reset(
     }
     let token = mailer::issue_token(&s, Purpose::Reset, id, &email).await?;
     let link = format!("{}/reset-password?token={token}", s.config.public_url);
-    let dev_link = mailer::send(&s, Some(id), &email, &name, &mailer::RESET, &link).await?;
+    let mail = mailer::RESET.to(lang::of(&s, id).await);
+    let dev_link = mailer::send(&s, Some(id), &email, &name, &mail, &link).await?;
     audit(&s, admin.id, "send_password_reset", "user", id, "").await?;
     Ok(Json(json!({ "sent": true, "dev_link": dev_link })))
 }

@@ -3,6 +3,7 @@
  *
  *   node scripts/lang.mjs              every phrase is translated, and nothing is left over
  *   node scripts/lang.mjs missing fr   lists what src/lang/fr.json still needs, as JSON to fill in
+ *   node scripts/lang.mjs missing fr api   the same for api/src/lang/fr.json
  *   node scripts/lang.mjs tidy         sorts the files and drops phrases the app no longer has
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -22,9 +23,10 @@ const NAMES = new Set(["Human", "Google", "GIPHY"]);
 
 const filesIn = (dir, wanted) => readdirSync(dir, { recursive: true }).map((f) => join(dir, f)).filter((f) => wanted.test(f)).sort();
 
-const phrases = new Map(); // English → where it's used
+const phrases = new Map(); // English → where it's used, in src/lang
+const sent = new Map(); // the same for the emails and notifications the API sends, in api/src/lang
 const problems = [];
-const found = (text, where) => phrases.has(text) || phrases.set(text, where);
+const found = (text, where, list = phrases) => list.has(text) || list.set(text, where);
 
 /* ---------- the app ---------- */
 
@@ -64,21 +66,30 @@ const RUST_TEXT = /"((?:[^"\\]|\\.)*)"/gs;
 const unquote = (s) => s.replace(/\\\n\s*/g, "").replace(/\\(.)/g, "$1");
 const isPhrase = (s) => /^\p{Lu}|^@?\{/u.test(s) && s.includes(" ");
 
+/** What's between the brackets of a call, skipping over the ones inside text. `at` is after "(". */
+function inside(code, at, onlyFirst = false) {
+  let depth = 1;
+  for (const t of code.slice(at).matchAll(/"(?:[^"\\]|\\.)*"|[()[\]{},]/gs)) {
+    if ("([{".includes(t[0])) depth++;
+    else if (")]}".includes(t[0])) depth--;
+    if (!depth || (onlyFirst && depth === 1 && t[0] === ",")) return code.slice(at, at + t.index);
+  }
+  return "";
+}
+
 function readServer(root) {
   for (const file of filesIn(join(root, "api/src"), /\.rs$/)) {
     if (/\/(admin\w*|samples)\.rs$/.test(file)) continue;
     const code = readFileSync(file, "utf8").split("#[cfg(test)]")[0];
     const where = relative(root, file);
     for (const m of code.matchAll(/AppError::(?!Internal)\w+\(/g)) {
-      // Up to the bracket that closes it, skipping over the ones inside the text.
-      let depth = 1;
-      let end = m.index + m[0].length;
-      for (const t of code.slice(end).matchAll(/"(?:[^"\\]|\\.)*"|[()]/gs)) {
-        depth += t[0] === "(" ? 1 : t[0] === ")" ? -1 : 0;
-        if (!depth) { end += t.index; break; }
-      }
-      for (const [, text] of code.slice(m.index, end).matchAll(RUST_TEXT)) if (isPhrase(text)) found(unquote(text), where);
+      for (const [, text] of inside(code, m.index + m[0].length).matchAll(RUST_TEXT)) if (isPhrase(text)) found(unquote(text), where);
     }
+    // l.tr("…") and l.fill("…", …), also with an `if` that picks the words.
+    for (const m of code.matchAll(/\.(?:tr|fill)\(/g)) {
+      for (const [, text] of inside(code, m.index + m[0].length, true).replace(/== "[^"]*"/g, "").matchAll(RUST_TEXT)) found(unquote(text), where, sent);
+    }
+    if (file.endsWith("mailer.rs")) for (const [, text] of code.matchAll(/Cow::Borrowed\(\s*"((?:[^"\\]|\\.)*)"/g)) found(unquote(text), where, sent);
     for (const [, text] of code.matchAll(/(?:#\[error\(|const \w+: &str = |return Err\(|"reason": |=> )"((?:[^"\\]|\\.)*)"/g)) {
       if (/error\.rs$|media\.rs$|routes\/auth\.rs$/.test(file) && isPhrase(text) && text !== "{0}") found(unquote(text), where);
     }
@@ -95,26 +106,28 @@ if (whole) readServer(root);
 
 /* ---------- the translations ---------- */
 
-const [command, code] = process.argv.slice(2);
+const [command, code, part] = process.argv.slice(2);
+const API = join(root, "api/src/lang");
 const oneALine = (entries) => `{\n${entries.map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(",\n")}\n}`;
 const load = (file) => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {});
 
 if (command === "missing") {
-  const have = load(join(LANG, `${code}.json`));
-  console.log(oneALine([...phrases.keys()].filter((p) => !have[p]).map((p) => [p, ""])));
+  const [dir, list] = part === "api" ? [API, sent] : [LANG, phrases];
+  const have = load(join(dir, `${code}.json`));
+  console.log(oneALine([...list.keys()].filter((p) => !have[p]).map((p) => [p, ""])));
   process.exit();
 }
 
-for (const file of filesIn(LANG, /\.json$/)) {
-  const name = relative(WEB, file);
+function check(file, list) {
+  const name = relative(root, file);
   let words = load(file);
   if (command === "tidy") {
-    words = Object.fromEntries(Object.entries(words).filter(([k]) => phrases.has(k) || !whole).sort(([a], [b]) => (a < b ? -1 : 1)));
+    words = Object.fromEntries(Object.entries(words).filter(([k]) => list.has(k) || !whole).sort(([a], [b]) => (a < b ? -1 : 1)));
     writeFileSync(file, `${oneALine(Object.entries(words))}\n`);
   }
-  for (const [english, where] of phrases) if (!words[english]) problems.push(`${name}: no translation for (${where}): ${english}`);
+  for (const [english, where] of list) if (!words[english]) problems.push(`${name}: no translation for (${where}): ${english}`);
   for (const [english, translated] of Object.entries(words)) {
-    if (whole && !phrases.has(english)) problems.push(`${name}: the app no longer says (npm run lang tidy removes it): ${english}`);
+    if (whole && !list.has(english)) problems.push(`${name}: no longer used (npm run lang tidy removes it): ${english}`);
     for (const text of typeof translated === "string" ? [translated] : Object.values(translated)) {
       const extra = blanks(text).filter((b) => !blanks(english).includes(b));
       const lost = typeof translated === "string" ? blanks(english).filter((b) => !blanks(text).includes(b)) : [];
@@ -123,8 +136,13 @@ for (const file of filesIn(LANG, /\.json$/)) {
   }
 }
 
+for (const file of filesIn(LANG, /\.json$/)) {
+  check(file, phrases);
+  if (whole) check(join(API, file.slice(LANG.length + 1)), sent);
+}
+
 if (problems.length) {
   console.error(`${problems.join("\n")}\n\n${problems.length} to fix. See docs/LANGUAGES.md.`);
   process.exit(1);
 }
-console.log(`${phrases.size} phrases, all translated.`);
+console.log(`${phrases.size + sent.size} phrases, all translated.`);

@@ -11,7 +11,7 @@ use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation}
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{error::AppError, state::AppState, web_session};
+use crate::{error::AppError, lang::Lang, state::AppState, web_session};
 
 pub const TOKEN_DAYS: i64 = 30;
 
@@ -136,6 +136,8 @@ pub struct ClientInfo {
     pub ip: String,
     /// The web app, which keeps its sign-in in cookies.
     pub web: bool,
+    /// The language the app is shown in there.
+    pub lang: Lang,
     /// What this browser was given when an admin first signed in on it.
     pub device: Option<String>,
 }
@@ -167,7 +169,13 @@ impl<S: Send + Sync> FromRequestParts<S> for ClientInfo {
             .chars()
             .take(300)
             .collect();
+        let lang = parts
+            .headers
+            .get("accept-language")
+            .and_then(|v| v.to_str().ok())
+            .map_or(Lang::EN, Lang::accepted);
         Ok(ClientInfo {
+            lang,
             user_agent,
             ip: client_ip(parts),
             web: web_session::is_web_app(&parts.headers),

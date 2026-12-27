@@ -3,10 +3,41 @@ const again = () => location.reload();
 document.getElementById("again").addEventListener("click", again);
 window.addEventListener("online", again);
 
+// The app's own files can't load now, so the words are here too. The language is picked as in lib/tr.js.
+const WORDS = {
+  en: {
+    title: "You're offline",
+    text: "Human needs a connection. It opens by itself when you're back online.",
+    away: "Can't reach Human",
+    why: "Your connection may be weak, or Human may be restarting. It opens by itself when it's back.",
+    again: "Try again",
+  },
+  ms: {
+    title: "Anda di luar talian",
+    text: "Human memerlukan sambungan. Ia terbuka sendiri apabila anda kembali dalam talian.",
+    away: "Tidak dapat menghubungi Human",
+    why: "Sambungan anda mungkin lemah, atau Human mungkin sedang dimulakan semula. Ia terbuka sendiri apabila ia kembali.",
+    again: "Cuba lagi",
+  },
+};
+
+function pickedLanguage() {
+  let chosen = null;
+  try {
+    chosen = localStorage.getItem("human:language");
+  } catch {
+    // private mode
+  }
+  return [chosen, ...navigator.languages.map((l) => l.toLowerCase().split("-")[0])].find((l) => Object.hasOwn(WORDS, l)) || "en";
+}
+
 function describe() {
-  if (!navigator.onLine) return;
-  document.getElementById("title").textContent = "Can't reach Human";
-  document.getElementById("text").textContent = "Your connection may be weak, or Human may be restarting. It opens by itself when it's back.";
+  const language = pickedLanguage();
+  const words = WORDS[language];
+  document.documentElement.lang = language;
+  document.getElementById("title").textContent = navigator.onLine ? words.away : words.title;
+  document.getElementById("text").textContent = navigator.onLine ? words.why : words.text;
+  document.getElementById("again").textContent = words.again;
 }
 describe();
 

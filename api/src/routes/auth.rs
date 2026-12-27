@@ -17,6 +17,7 @@ use crate::{
     error::{AppError, AppResult},
     google::GoogleClaims,
     hub::{self, Ended},
+    lang,
     mailer::{self, Purpose},
     models::{AuthResponse, Me, ME_COLUMNS},
     ratelimit,
@@ -202,7 +203,8 @@ pub async fn email_verification(s: &AppState, id: Uuid) -> AppResult<Option<Stri
     };
     let token = mailer::issue_token(s, Purpose::Verify, id, &email).await?;
     let link = format!("{}/verify-email?token={token}", s.config.public_url);
-    mailer::send(s, Some(id), &email, &name, &mailer::VERIFY, &link).await
+    let mail = mailer::VERIFY.to(lang::of(s, id).await);
+    mailer::send(s, Some(id), &email, &name, &mail, &link).await
 }
 
 async fn username_taken(s: &AppState, username: &str) -> AppResult<bool> {
@@ -297,7 +299,7 @@ async fn register(
     crate::routes::site::ensure_signups_open(&s, Some(&email)).await?;
     let hash = hash_password(&b.password).await?;
     let id = Uuid::now_v7();
-    sqlx::query("INSERT INTO users (id, username, display_name, email, password_hash, role, birth_date, guardian_ok_at, country) VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8 THEN now() END, $9)")
+    sqlx::query("INSERT INTO users (id, username, display_name, email, password_hash, role, birth_date, guardian_ok_at, country, device_language) VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8 THEN now() END, $9, $10)")
         .bind(id)
         .bind(&username)
         .bind(&display_name)
@@ -307,6 +309,7 @@ async fn register(
         .bind(b.birth_date)
         .bind(b.birth_date.is_some_and(birthday::is_minor))
         .bind(b.birth_date.map(|_| &b.country))
+        .bind(client.lang.code())
         .execute(&s.db)
         .await?;
     let link = email_verification(&s, id).await?;
@@ -684,7 +687,8 @@ async fn forgot_password(
             if status == "active" {
                 let token = mailer::issue_token(&s, Purpose::Reset, id, &email).await?;
                 let link = format!("{}/reset-password?token={token}", s.config.public_url);
-                dev_link = mailer::send(&s, Some(id), &email, &name, &mailer::RESET, &link).await?;
+                let mail = mailer::RESET.to(lang::of(&s, id).await);
+                dev_link = mailer::send(&s, Some(id), &email, &name, &mail, &link).await?;
             }
         }
     }
