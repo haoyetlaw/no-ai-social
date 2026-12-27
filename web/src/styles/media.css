@@ -162,7 +162,9 @@
   background: linear-gradient(transparent, rgba(0, 0, 0, .35) 40%, rgba(0, 0, 0, .78)); opacity: 0; transition: opacity .25s;
   pointer-events: none;
 }
-.vp-active .vp-chrome { opacity: 1; pointer-events: auto; }
+.vp-active .vp-chrome { opacity: 1; }
+/* Only the controls take clicks. The shade above them reaches over the buttons of the end screen. */
+.vp-active .vp-chrome > * { pointer-events: auto; }
 .vp-top-title {
   position: absolute; top: 0; left: 0; right: 0; z-index: 5; padding: 20px 24px 48px; font: 600 20px/1.3 var(--font);
   background: linear-gradient(rgba(0, 0, 0, .65), transparent); opacity: 0; transition: opacity .25s; pointer-events: none;
@@ -277,7 +279,7 @@
 .vp-error { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; background: rgba(0, 0, 0, .75); font-size: 15px; }
 
 /* end screen */
-.vp-end { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; padding: 20px; background: rgba(0, 0, 0, .66); animation: vc-fade .3s; }
+.vp-end { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; padding: 12px 20px 66px; background: rgba(0, 0, 0, .66); animation: vc-fade .3s; }
 .vp-next { display: flex; flex-direction: column; gap: 12px; width: min(440px, 100%); }
 .vp-next-label { font: 600 14px/1 var(--font); opacity: .85; }
 .vp-next-card {
@@ -308,9 +310,16 @@
   .vp-hide-sm { display: none !important; }
   .vp-help dl { grid-template-columns: 1fr; }
   .vp-resume { bottom: 66px; left: 8px; right: 8px; }
-  .vp-next-card { grid-template-columns: 110px 1fr; }
+  .vp-end { padding: 8px 12px 62px; }
+  .vp-next { gap: 8px; }
+  .vp-next-actions .vp-pill { padding: 7px 14px; }
+  .vp-next-card { grid-template-columns: 110px 1fr; padding: 6px; }
   .vp-next-card img { width: 110px; }
   .vp-bigplay { width: 62px; height: 62px; }
+}
+@container (max-width: 420px) {
+  .vp-next-card { grid-template-columns: 92px 1fr; }
+  .vp-next-card img { width: 92px; }
 }
 .lightbox-note { max-width: 320px; color: #fff; text-align: center; line-height: 1.5; }
 .watch-room { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); gap: 20px; }

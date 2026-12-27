@@ -136,7 +136,7 @@ test.describe("with less motion", () => {
 test("the photo editor keeps the keyboard inside and moves the photo with it", async ({ visit }) => {
   const page = await visit(await signUp("ada"));
   await page.goto("/");
-  await page.getByRole("button", { name: "Create" }).click();
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await page.locator('.creator input[type="file"]').first().setInputFiles(PHOTO);
   await page.locator(".cr-edit").click();
   const editor = page.getByRole("dialog", { name: "Edit photo" });

@@ -27,7 +27,8 @@ main:focus, main:focus-visible { outline: none; box-shadow: none; }
 
 /* Controls that hide until the mouse is near also show for the keyboard. */
 .post-media:focus-within .nav-arrow { opacity: 1; }
-.vp:has(.vp-chrome :focus-visible) .vp-chrome { opacity: 1; pointer-events: auto; }
+.vp:has(.vp-chrome :focus-visible) .vp-chrome { opacity: 1; }
+.vp:has(.vp-chrome :focus-visible) .vp-chrome > * { pointer-events: auto; }
 
 /* Stronger contrast */
 :root[data-contrast="more"] {
