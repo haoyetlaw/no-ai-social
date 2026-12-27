@@ -109,7 +109,8 @@ function MemberLayout({ user }) {
     let soon = null;
     const off = live.on((ev) => {
       // A busy chat sends many events at once: count again once for all of them.
-      if (ev.type === "message" || ev.type === "read") soon ||= setTimeout(() => { soon = null; loadUnread(); }, 250);
+      if (["message", "read", "reconnected"].includes(ev.type)) soon ||= setTimeout(() => { soon = null; loadUnread(); }, 250);
+      if (ev.type === "reconnected") loadAlerts();
       if (ev.type === "notification") {
         loadAlerts();
         showDeviceNotification(ev, (to) => navigate.current(to));
