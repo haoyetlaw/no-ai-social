@@ -14,6 +14,7 @@ import { getMedia, lastWords, loadIceServers, onAnyCall, registerLine, startTone
 import { onForget } from "./cache";
 import { onSignOut } from "./goodbye";
 import { clientId, live } from "./live";
+import { tr } from "./tr";
 
 const RING_TIMEOUT = 45_000;
 /** A call that was answered but never connects ends after this long. */
@@ -100,7 +101,7 @@ async function makePeer() {
       // The caller tries a fresh connection; if nothing works in 20 s, the call ends.
       if (s === "failed" && isCaller()) pc.restartIce?.();
       clearTimeout(restartTimer);
-      restartTimer = setTimeout(() => pc && pc.connectionState !== "connected" && hangUp("Connection lost"), 20_000);
+      restartTimer = setTimeout(() => pc && pc.connectionState !== "connected" && hangUp(tr("Connection lost")), 20_000);
     }
   };
   if (isCaller()) {
@@ -121,7 +122,7 @@ async function makePeer() {
 /** Ends a call that never connects, and tells the server we're still here while it lasts. */
 function watch() {
   clearTimeout(connectTimer);
-  connectTimer = setTimeout(() => state.phase === "connecting" && hangUp("Couldn't connect"), CONNECT_TIMEOUT);
+  connectTimer = setTimeout(() => state.phase === "connecting" && hangUp(tr("Couldn't connect")), CONNECT_TIMEOUT);
   clearInterval(aliveTimer);
   const id = state.call.id;
   const checkIn = () => api(`/calls/${id}/alive`, { method: "POST" }).catch(() => {});
@@ -145,7 +146,7 @@ async function catchUp() {
     return;
   }
   if (state.call?.id !== id) return;
-  if (!["ringing", "active"].includes(c.status)) return cleanup(c.status === "missed" ? "Missed call" : c.status === "declined" ? "Declined" : "Call ended");
+  if (!["ringing", "active"].includes(c.status)) return cleanup(c.status === "missed" ? tr("Missed call") : c.status === "declined" ? tr("Declined") : tr("Call ended"));
   if (state.phase === "outgoing" && c.status === "active") return onAccepted(c);
   if (state.phase === "incoming" && c.status === "active") return onAccepted(c);
   if (pc && isCaller() && pc.connectionState !== "connected") {
@@ -181,7 +182,7 @@ async function onSignal(data) {
       }
     }
   } catch {
-    if (pc) hangUp("The call couldn't be secured");
+    if (pc) hangUp(tr("The call couldn't be secured"));
   }
 }
 
@@ -204,7 +205,7 @@ function cleanup(note) {
 
 /** Starts a call from a one-to-one chat. Throws with a readable message. */
 export async function startCall(user, conv, kind) {
-  if (onAnyCall()) throw new Error("You're already in a call");
+  if (onAnyCall()) throw new Error(tr("You're already in a call"));
   me = user;
   const peer = conv.members.find((m) => m.id !== user.id);
   set({ phase: "starting", call: { conversation_id: conv.id, kind, caller: user, callee: peer }, mic: true, cam: kind === "video", note: "", sealedIn: null, sealedOut: null, connectedAt: null, remoteMic: true, remoteCam: true, facing: "user" });
@@ -225,7 +226,7 @@ export async function startCall(user, conv, kind) {
     if (mine !== attempt) return void api(`/calls/${call.id}/end`, { method: "POST" }).catch(() => {});
     set({ call, phase: "outgoing" });
     startTone("outgoing");
-    ringTimer = setTimeout(() => state.phase === "outgoing" && hangUp("No answer"), RING_TIMEOUT + 5000);
+    ringTimer = setTimeout(() => state.phase === "outgoing" && hangUp(tr("No answer")), RING_TIMEOUT + 5000);
   } catch (e) {
     if (mine !== attempt) return;
     cleanup();
@@ -252,7 +253,7 @@ export async function accept() {
   } catch (e) {
     if (mine !== attempt) return;
     if (state.call) api(`/calls/${state.call.id}/decline`, { method: "POST" }).catch(() => {});
-    cleanup(e.message || "Couldn't answer");
+    cleanup(e.message || tr("Couldn't answer"));
   }
 }
 
@@ -263,7 +264,7 @@ export function decline() {
   set({ call: null });
 }
 
-export function hangUp(note = "Call ended") {
+export function hangUp(note = tr("Call ended")) {
   const told = state.call?.id && api(`/calls/${state.call.id}/end`, { method: "POST" }).catch(() => {});
   cleanup(note);
   return told;
@@ -301,7 +302,7 @@ function ring(c) {
   set({ phase: "incoming", call: c, note: "", sealedIn: null, sealedOut: null, connectedAt: null, remoteMic: true, remoteCam: true, facing: "user" });
   startTone("incoming");
   clearTimeout(ringTimer);
-  ringTimer = setTimeout(() => state.phase === "incoming" && state.call?.id === c.id && cleanup("Missed call"), RING_TIMEOUT + 5000);
+  ringTimer = setTimeout(() => state.phase === "incoming" && state.call?.id === c.id && cleanup(tr("Missed call")), RING_TIMEOUT + 5000);
 }
 
 /** Rings for a call that started before this tab was listening. */
@@ -344,7 +345,7 @@ export function startCalls(user) {
       if (ev.to_client === clientId) onSignal(ev.data);
     } else if (ev.event === "ended") {
       if (state.phase === "idle" || state.phase === "ended") return;
-      const words = ev.status === "declined" ? "Declined" : ev.status === "missed" ? (state.phase === "incoming" ? "Missed call" : "No answer") : "Call ended";
+      const words = ev.status === "declined" ? tr("Declined") : ev.status === "missed" ? (state.phase === "incoming" ? tr("Missed call") : tr("No answer")) : tr("Call ended");
       cleanup(words);
     }
   });

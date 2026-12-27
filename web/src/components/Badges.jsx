@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { count, timeAgo } from "../lib/format";
+import { locale, tr } from "../lib/tr";
 import Avatar from "./Avatar";
 import HumanBadge, { BADGES, BadgeMark, badgesOf } from "./HumanBadge";
 import { toast } from "./PostCard";
@@ -16,7 +17,7 @@ export function ProfileBadges({ user, isMe = false }) {
   return (
     <div className="badge-pills">
       {list.map((b) => <BadgeMark key={b} badge={b} pill size={13} />)}
-      {canVerify && <Link className="btn link tiny" to="/settings?s=badges">Get your Human badge</Link>}
+      {canVerify && <Link className="btn link tiny" to="/settings?s=badges">{tr("Get your Human badge")}</Link>}
     </div>
   );
 }
@@ -33,7 +34,7 @@ function ApplyForm({ onSent }) {
     setBusy(true);
     try {
       await api("/badges/requests", { method: "POST", body: { ...f, links: f.links.filter((l) => l.trim()) } });
-      toast("Request sent. We'll review it by hand");
+      toast(tr("Request sent. We'll review it by hand"));
       onSent();
     } catch (err) {
       toast(err.message);
@@ -43,7 +44,7 @@ function ApplyForm({ onSent }) {
   };
   return (
     <form className="badge-form" onSubmit={send}>
-      <div className="badge-kind" role="radiogroup" aria-label="Badge">
+      <div className="badge-kind" role="radiogroup" aria-label={tr("Badge")}>
         {["creator", "brand"].map((k) => (
           <button type="button" key={k} role="radio" aria-checked={f.kind === k} className={f.kind === k ? "btn primary small" : "btn small"} onClick={() => set("kind", k)}>
             {BADGES[k].label}
@@ -52,35 +53,35 @@ function ApplyForm({ onSent }) {
       </div>
       <p className="muted small">
         {brand
-          ? "For the official account of a company, brand or organization."
-          : "For creators, artists, athletes, journalists and other public figures who are likely to be impersonated."}
+          ? tr("For the official account of a company, brand or organization.")
+          : tr("For creators, artists, athletes, journalists and other public figures who are likely to be impersonated.")}
       </p>
       <label>
-        {brand ? "Company or organization name" : "Your real name"}
-        <input required maxLength={100} value={f.legal_name} onChange={(e) => set("legal_name", e.target.value)} placeholder={brand ? "Acme Coffee Ltd" : "Jane Doe"} />
+        {brand ? tr("Company or organization name") : tr("Your real name")}
+        <input required maxLength={100} value={f.legal_name} onChange={(e) => set("legal_name", e.target.value)} placeholder={brand ? tr("Acme Coffee Ltd") : tr("Jane Doe")} />
       </label>
       <label>
-        Category
-        <input maxLength={60} value={f.category} onChange={(e) => set("category", e.target.value)} placeholder={brand ? "Coffee roaster" : "Musician, YouTuber, athlete…"} />
+        {tr("Category")}
+        <input maxLength={60} value={f.category} onChange={(e) => set("category", e.target.value)} placeholder={brand ? tr("Coffee roaster") : tr("Musician, YouTuber, athlete…")} />
       </label>
       <label>
-        Links where we can check it's {brand ? "the company" : "you"}
+        {brand ? tr("Links where we can check it's the company") : tr("Links where we can check it's you")}
         {f.links.map((l, i) => (
           <input
             key={i}
             value={l}
             maxLength={300}
-            placeholder={i === 0 ? (brand ? "Official website" : "Another profile or your website") : "Press coverage, Wikipedia, another profile…"}
+            placeholder={i === 0 ? (brand ? tr("Official website") : tr("Another profile or your website")) : tr("Press coverage, Wikipedia, another profile…")}
             onChange={(e) => set("links", f.links.map((x, j) => (j === i ? e.target.value : x)))}
           />
         ))}
-        {f.links.length < 5 && <button type="button" className="btn link tiny" onClick={() => set("links", [...f.links, ""])}>Add another link</button>}
+        {f.links.length < 5 && <button type="button" className="btn link tiny" onClick={() => set("links", [...f.links, ""])}>{tr("Add another link")}</button>}
       </label>
       <label>
-        Anything else (optional)
-        <textarea rows={3} maxLength={1000} value={f.note} onChange={(e) => set("note", e.target.value)} placeholder={brand ? "e.g. Email us from the company domain at hello@acme.example to confirm" : "e.g. Post a code on your other profile and we'll check it"} />
+        {tr("Anything else (optional)")}
+        <textarea rows={3} maxLength={1000} value={f.note} onChange={(e) => set("note", e.target.value)} placeholder={brand ? tr("e.g. Email us from the company domain at hello@acme.example to confirm") : tr("e.g. Post a code on your other profile and we'll check it")} />
       </label>
-      <div><button className="btn primary" disabled={busy || !f.legal_name.trim() || !f.links.some((l) => l.trim())}>Send for review</button></div>
+      <div><button className="btn primary" disabled={busy || !f.legal_name.trim() || !f.links.some((l) => l.trim())}>{tr("Send for review")}</button></div>
     </form>
   );
 }
@@ -93,7 +94,7 @@ export function BadgeSettings() {
     load();
   }, [load]);
   const withdraw = async () => {
-    if (!(await ask("Withdraw your request?", { confirm: "Withdraw" }))) return;
+    if (!(await ask(tr("Withdraw your request?"), { confirm: tr("Withdraw") }))) return;
     try {
       await api("/badges/requests/mine", { method: "DELETE" });
       load();
@@ -101,41 +102,41 @@ export function BadgeSettings() {
       toast(e.message);
     }
   };
-  if (!d) return <p className="muted">Loading…</p>;
+  if (!d) return <p className="muted">{tr("Loading…")}</p>;
   const req = d.request;
   const pending = req?.status === "pending";
   return (
     <div className="stack">
       <header className="settings-head">
-        <h2>Badges</h2>
-        <p className="muted">Badges show next to your name across Human.</p>
+        <h2>{tr("Badges")}</h2>
+        <p className="muted">{tr("Badges show next to your name across Human.")}</p>
       </header>
       <div className="badge-cards">
         <div className="badge-card">
           <span className="badge-icon"><BadgeMark badge={d.badges.includes("vouched") ? "vouched" : "human"} size={24} /></span>
           <div className="grow">
-            <b>Human</b>
-            <div className="muted small">Confirm you're a person. When 3 vouched members who know you vouch for you, it becomes a Vouched human badge.</div>
-            {d.human ? <div className="small">✓ {d.badges.includes("vouched") ? "You're a vouched human" : "You're verified as human"}</div> : <VerifyHumanButton onDone={load} />}
+            <b>{tr("Human|badge")}</b>
+            <div className="muted small">{tr("Confirm you're a person. When 3 vouched members who know you vouch for you, it becomes a Vouched human badge.")}</div>
+            {d.human ? <div className="small">✓ {d.badges.includes("vouched") ? tr("You're a vouched human") : tr("You're verified as human")}</div> : <VerifyHumanButton onDone={load} />}
           </div>
         </div>
         <div className="badge-card">
           <span className="badge-icon"><BadgeMark badge={d.verified_kind || "creator"} size={24} /></span>
           <div className="grow">
-            <b>Verified creator or brand</b>
+            <b>{tr("Verified creator or brand")}</b>
             <div className="muted small">
-              For public figures and companies people might impersonate. A person on our team checks each request by hand, which can take a few days.
+              {tr("For public figures and companies people might impersonate. A person on our team checks each request by hand, which can take a few days.")}
             </div>
-            {d.verified_kind && <div className="small">✓ You have the {BADGES[d.verified_kind].label} badge</div>}
+            {d.verified_kind && <div className="small">{tr("✓ You have the {label} badge", { label: BADGES[d.verified_kind].label })}</div>}
             {pending && (
               <div className="small">
-                Your {BADGES[req.kind].label} request for <b>{req.legal_name}</b> is waiting for review (sent {timeAgo(req.created_at)} ago).{" "}
-                <button className="btn link tiny" onClick={withdraw}>Withdraw</button>
+                {tr("Your {label} request for <a>{legal_name}</a> is waiting for review (sent {when} ago).", { label: BADGES[req.kind].label, legal_name: req.legal_name, a: (c) => <b>{c}</b>, when: timeAgo(req.created_at) })}{" "}
+                <button className="btn link tiny" onClick={withdraw}>{tr("Withdraw")}</button>
               </div>
             )}
             {req?.status === "rejected" && (
               <div className="small">
-                Your {BADGES[req.kind].label} request wasn't approved{req.admin_note ? `: ${req.admin_note}` : "."} You can apply again with more links.
+                {tr("Your {label} request wasn't approved", { label: BADGES[req.kind].label })}{req.admin_note ? `: ${req.admin_note}` : "."} {tr("You can apply again with more links.")}
               </div>
             )}
             {!pending && !d.verified_kind && <ApplyForm onSent={load} />}
@@ -145,8 +146,8 @@ export function BadgeSettings() {
           <div className="badge-card">
             <span className="badge-icon"><BadgeMark badge="beta" size={22} /></span>
             <div className="grow">
-              <b>Beta</b>
-              <div className="muted small">You joined during the beta. Thanks for helping shape Human.</div>
+              <b>{tr("Beta")}</b>
+              <div className="muted small">{tr("You joined during the beta. Thanks for helping shape Human.")}</div>
             </div>
           </div>
         )}
@@ -166,7 +167,7 @@ function VerifyHumanButton({ onDone }) {
           setBusy(true);
           try {
             await api("/badges/human", { method: "POST" });
-            toast("You're verified as human");
+            toast(tr("You're verified as human"));
             onDone?.();
           } catch (e) {
             toast(e.message);
@@ -174,7 +175,7 @@ function VerifyHumanButton({ onDone }) {
           }
         }}
       >
-        Verify I'm human
+        {tr("Verify I'm human")}
       </button>
     </div>
   );
@@ -196,26 +197,26 @@ export function AdminBadges({ onChanged }) {
     onChanged?.();
   };
   const setBeta = async (on) => {
-    if (!on && !(await ask("Turn off Beta badges?", { body: "Every Beta badge is hidden and new accounts stop getting one. Turn it back on to show them again.", confirm: "Turn off" }))) return;
+    if (!on && !(await ask(tr("Turn off Beta badges?"), { body: tr("Every Beta badge is hidden and new accounts stop getting one. Turn it back on to show them again."), confirm: tr("Turn off") }))) return;
     try {
       await api("/admin/badges/beta", { method: "POST", body: { enabled: on } });
-      toast(on ? "Beta badges are on" : "Beta badges are off");
+      toast(on ? tr("Beta badges are on") : tr("Beta badges are off"));
       changed();
     } catch (e) {
       toast(e.message);
     }
   };
   const betaEveryone = async () => {
-    if (!(await ask(`Give the Beta badge to ${sum.without_beta} accounts that don't have it?`, { confirm: "Give Beta badge" }))) return;
+    if (!(await ask(tr("Give the Beta badge to {without_beta} accounts that don't have it?", { without_beta: sum.without_beta }), { confirm: tr("Give Beta badge") }))) return;
     try {
       const r = await api("/admin/badges/beta/everyone", { method: "POST" });
-      toast(`Added the Beta badge to ${r.added} accounts`);
+      toast(tr("Added the Beta badge to {added} accounts", { added: r.added }));
       changed();
     } catch (e) {
       toast(e.message);
     }
   };
-  if (!sum) return <p className="muted">Loading…</p>;
+  if (!sum) return <p className="muted">{tr("Loading…")}</p>;
   return (
     <div>
       <div className="badge-tiles">
@@ -228,13 +229,13 @@ export function AdminBadges({ onChanged }) {
       </div>
       <section className="beta-switch">
         <div className="grow">
-          <b>Beta badge</b>
+          <b>{tr("Beta badge")}</b>
           <div className="muted small">
-            While on, every new account gets the Beta badge and Beta badges show. Off hides them all and stops new ones; nothing is deleted.
+            {tr("While on, every new account gets the Beta badge and Beta badges show. Off hides them all and stops new ones; nothing is deleted.")}
           </div>
         </div>
-        {sum.without_beta > 0 && sum.beta_on && <button className="btn small" onClick={betaEveryone}>Give to {count(sum.without_beta)} accounts without it</button>}
-        <label className="switch" aria-label="Beta badge">
+        {sum.without_beta > 0 && sum.beta_on && <button className="btn small" onClick={betaEveryone}>{tr("Give to {without_beta} accounts without it", { without_beta: count(sum.without_beta) })}</button>}
+        <label className="switch" aria-label={tr("Beta badge")}>
           <input type="checkbox" checked={sum.beta_on} onChange={(e) => setBeta(e.target.checked)} />
           <span />
         </label>
@@ -255,12 +256,12 @@ function Requests({ pending, onChanged }) {
   const [declining, setDeclining] = useState(null);
   const [reason, setReason] = useState("");
   const decide = async (r, approve, note = "") => {
-    if (approve && !(await ask(`Give @${r.user.username} the ${BADGES[r.request.kind].label} badge?`, { body: r.current_kind && r.current_kind !== r.request.kind ? `This replaces their ${BADGES[r.current_kind].label} badge.` : undefined, confirm: "Approve" }))) {
+    if (approve && !(await ask(tr("Give @{name} the {label} badge?", { name: r.user.username, label: BADGES[r.request.kind].label }), { body: r.current_kind && r.current_kind !== r.request.kind ? tr("This replaces their {label} badge.", { label: BADGES[r.current_kind].label }) : undefined, confirm: tr("Approve") }))) {
       return;
     }
     try {
       await api(`/admin/badges/requests/${r.request.id}/review`, { method: "POST", body: { approve, note } });
-      toast(approve ? `@${r.user.username} is now a ${BADGES[r.request.kind].label}` : "Request declined");
+      toast(approve ? tr("@{name} is now a {label}", { name: r.user.username, label: BADGES[r.request.kind].label }) : tr("Request declined"));
       setDeclining(null);
       load();
       onChanged();
@@ -271,15 +272,15 @@ function Requests({ pending, onChanged }) {
   return (
     <section className="stack" style={{ marginBottom: 24 }}>
       <div className="row gap">
-        <h3 className="grow">Verification requests {pending > 0 && <span className="tab-badge">{pending}</span>}</h3>
-        <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Show">
-          <option value="pending">Waiting for review</option>
-          <option value="approved">Approved</option>
-          <option value="rejected">Declined</option>
-          <option value="all">All</option>
+        <h3 className="grow">{tr("Verification requests")} {pending > 0 && <span className="tab-badge">{pending}</span>}</h3>
+        <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label={tr("Show")}>
+          <option value="pending">{tr("Waiting for review")}</option>
+          <option value="approved">{tr("Approved")}</option>
+          <option value="rejected">{tr("Declined")}</option>
+          <option value="all">{tr("All")}</option>
         </select>
       </div>
-      {list?.length === 0 && <p className="muted">{status === "pending" ? "No requests waiting. All caught up." : "Nothing here."}</p>}
+      {list?.length === 0 && <p className="muted">{status === "pending" ? tr("No requests waiting. All caught up.") : tr("Nothing here.")}</p>}
       {list?.map((r) => (
         <div className="badge-request" key={r.request.id}>
           <div className="row gap">
@@ -289,7 +290,7 @@ function Requests({ pending, onChanged }) {
                 <b>@{r.user.username}</b><HumanBadge user={r.user} size={13} />
                 <br />
                 <span className="muted tiny">
-                  {count(r.followers)} followers · {count(r.posts)} posts · joined {timeAgo(r.joined)} ago
+                  {tr("{followers} followers · {posts} posts · joined {joined} ago", { followers: count(r.followers), posts: count(r.posts), joined: timeAgo(r.joined) })}
                   {r.email ? ` · ${r.email}${r.email_verified ? "" : " (unverified)"}` : ""}
                 </span>
               </span>
@@ -305,25 +306,25 @@ function Requests({ pending, onChanged }) {
           {r.request.note && <p className="small" style={{ whiteSpace: "pre-wrap" }}>{r.request.note}</p>}
           <div className="row gap">
             <span className="muted tiny grow">
-              Sent {timeAgo(r.request.created_at)} ago
-              {r.request.status !== "pending" && <> · {r.request.status === "approved" ? "approved" : "declined"} by @{r.reviewer || "?"}{r.request.admin_note ? `: ${r.request.admin_note}` : ""}</>}
+              {tr("Sent {when} ago", { when: timeAgo(r.request.created_at) })}
+              {r.request.status !== "pending" && <> · {r.request.status === "approved" ? tr("approved by @{name}", { name: r.reviewer || "?" }) : tr("declined by @{name}", { name: r.reviewer || "?" })}{r.request.admin_note ? `: ${r.request.admin_note}` : ""}</>}
             </span>
             {r.request.status === "pending" && declining !== r.request.id && (
               <>
-                <button className="btn small" onClick={() => { setDeclining(r.request.id); setReason("We couldn't confirm it's you from these links."); }}>Decline</button>
-                <button className="btn small primary" onClick={() => decide(r, true)}>Approve</button>
+                <button className="btn small" onClick={() => { setDeclining(r.request.id); setReason(tr("We couldn't confirm it's you from these links.")); }}>{tr("Decline")}</button>
+                <button className="btn small primary" onClick={() => decide(r, true)}>{tr("Approve")}</button>
               </>
             )}
           </div>
           {declining === r.request.id && (
             <div className="stack">
               <label className="small">
-                Reason, shown to the applicant (optional)
+                {tr("Reason, shown to the applicant (optional)")}
                 <textarea rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
               </label>
               <div className="row gap">
-                <button className="btn small" onClick={() => setDeclining(null)}>Cancel</button>
-                <button className="btn small danger-solid" onClick={() => decide(r, false, reason)}>Decline request</button>
+                <button className="btn small" onClick={() => setDeclining(null)}>{tr("Cancel")}</button>
+                <button className="btn small danger-solid" onClick={() => decide(r, false, reason)}>{tr("Decline request")}</button>
               </div>
             </div>
           )}
@@ -348,7 +349,7 @@ function Holders({ onChanged }) {
   }, [load]);
   const path = (id) => (badge === "vouched" ? `/admin/users/${id}/vouched` : `/admin/users/${id}/badges/${badge}`);
   const remove = async (u) => {
-    if (!(await ask(`Remove the ${BADGES[badge].label} badge from @${u.username}?`, { confirm: "Remove", danger: true }))) return;
+    if (!(await ask(tr("Remove the {label} badge from @{name}?", { label: BADGES[badge].label, name: u.username }), { confirm: tr("Remove"), danger: true }))) return;
     try {
       await api(path(u.id), { method: "DELETE" });
       load();
@@ -364,17 +365,17 @@ function Holders({ onChanged }) {
     try {
       const u = await api(`/users/${encodeURIComponent(name)}`);
       await api(path(u.id), { method: "POST" });
-      toast(`@${u.username} has the ${BADGES[badge].label} badge`);
+      toast(tr("@{name} has the {label} badge", { name: u.username, label: BADGES[badge].label }));
       setGrantName("");
       load();
       onChanged();
     } catch (err) {
-      toast(err.status === 404 ? `There's no account called @${name}` : err.message);
+      toast(err.status === 404 ? tr("There's no account called @{name}", { name }) : err.message);
     }
   };
   return (
     <section className="stack">
-      <h3>Who has each badge</h3>
+      <h3>{tr("Who has each badge")}</h3>
       <div className="tabs left" role="tablist">
         {HOLDER_TABS.map((b) => (
           <button key={b} role="tab" aria-selected={badge === b} className={badge === b ? "tab active" : "tab"} onClick={() => setBadge(b)}>
@@ -383,18 +384,18 @@ function Holders({ onChanged }) {
         ))}
       </div>
       <div className="holder-tools">
-        <input placeholder="Search username or name" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search badge holders" />
+        <input placeholder={tr("Search username or name")} value={q} onChange={(e) => setQ(e.target.value)} aria-label={tr("Search badge holders")} />
         <form onSubmit={grant}>
-          <input placeholder="@username" value={grantName} onChange={(e) => setGrantName(e.target.value)} aria-label="Give the badge to" />
-          <button className="btn small primary" disabled={!grantName.trim()}>Give {BADGES[badge].label}</button>
+          <input placeholder="@username" value={grantName} onChange={(e) => setGrantName(e.target.value)} aria-label={tr("Give the badge to")} />
+          <button className="btn small primary" disabled={!grantName.trim()}>{tr("Give {label}", { label: BADGES[badge].label })}</button>
         </form>
       </div>
-      <CardTable label="People with this badge" columns={["User", "Since", ""]} empty={list?.length === 0 && `Nobody has this badge${q ? " matching that search" : ""}.`}>
+      <CardTable label={tr("People with this badge")} columns={[tr("User"), tr("Since"), ""]} empty={list?.length === 0 && (q ? tr("Nobody has this badge matching that search.") : tr("Nobody has this badge."))}>
         {list?.map((h) => (
           <tr key={h.user.id}>
             <td><Link to={`/${h.user.username}`} className="row gap plain"><Avatar user={h.user} size={28} /> <span><b>{h.user.username}</b><HumanBadge user={h.user} size={13} /><br /><span className="muted tiny">{h.user.display_name}</span></span></Link></td>
-            <td className="small">{h.since ? new Date(h.since).toLocaleDateString() : "—"}</td>
-            <td className="nowrap"><button className="btn small" onClick={() => remove(h.user)}>Remove badge</button></td>
+            <td className="small">{h.since ? new Date(h.since).toLocaleDateString(locale) : "—"}</td>
+            <td className="nowrap"><button className="btn small" onClick={() => remove(h.user)}>{tr("Remove badge")}</button></td>
           </tr>
         ))}
       </CardTable>

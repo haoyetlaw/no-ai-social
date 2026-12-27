@@ -8,6 +8,7 @@ import Icon from "./Icon";
 import { ask } from "./Dialogs";
 import { toast } from "./PostCard";
 import { isNative, saveFile } from "../lib/native";
+import { tr } from "../lib/tr";
 
 const EmojiPickerLib = lazy(() => import("emoji-picker-react"));
 
@@ -17,10 +18,10 @@ export function EmojiPanel({ onPick, onClose }) {
   return (
     <div className="chat-panel emoji-panel">
       <div className="chat-panel-head">
-        <b>Emoji</b>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+        <b>{tr("Emoji")}</b>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label={tr("Close")}><Icon name="close" size={18} /></button>
       </div>
-      <Suspense fallback={<p className="muted small pad">Loading emoji…</p>}>
+      <Suspense fallback={<p className="muted small pad">{tr("Loading emoji…")}</p>}>
         <EmojiPickerLib
           onEmojiClick={(e) => onPick(e.emoji)}
           emojiStyle="native"
@@ -29,7 +30,7 @@ export function EmojiPanel({ onPick, onClose }) {
           height={360}
           lazyLoadEmojis
           previewConfig={{ showPreview: false }}
-          searchPlaceholder="Search emoji"
+          searchPlaceholder={tr("Search emoji")}
         />
       </Suspense>
     </div>
@@ -42,11 +43,11 @@ export function MediaPanel({ onGif, onSticker, onClose }) {
   return (
     <div className="chat-panel media-panel">
       <div className="chat-panel-head">
-        <div className="seg" role="tablist" aria-label="Kind">
-          <button type="button" role="tab" aria-selected={tab === "stickers"} className={tab === "stickers" ? "on" : ""} onClick={() => setTab("stickers")}>Stickers</button>
-          <button type="button" role="tab" aria-selected={tab === "gifs"} className={tab === "gifs" ? "on" : ""} onClick={() => setTab("gifs")}>GIFs</button>
+        <div className="seg" role="tablist" aria-label={tr("Kind")}>
+          <button type="button" role="tab" aria-selected={tab === "stickers"} className={tab === "stickers" ? "on" : ""} onClick={() => setTab("stickers")}>{tr("Stickers")}</button>
+          <button type="button" role="tab" aria-selected={tab === "gifs"} className={tab === "gifs" ? "on" : ""} onClick={() => setTab("gifs")}>{tr("GIFs")}</button>
         </div>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label={tr("Close")}><Icon name="close" size={18} /></button>
       </div>
       {tab === "stickers" ? <Stickers onPick={onSticker} /> : <Gifs onPick={onGif} />}
     </div>
@@ -67,17 +68,17 @@ function Gifs({ onPick }) {
   }, [term]);
   return (
     <>
-      <div className="panel-search"><Icon name="search" size={16} /><input autoFocus placeholder="Search GIFs" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      <div className="panel-search"><Icon name="search" size={16} /><input autoFocus placeholder={tr("Search GIFs")} value={q} onChange={(e) => setQ(e.target.value)} /></div>
       <div className="panel-grid gifs">
         {items?.map((g) => (
           <button type="button" key={g.url} className="panel-tile" onClick={() => onPick(g.url)} title={g.title}>
             <img src={g.preview} alt={g.title} loading="lazy" />
           </button>
         ))}
-        {items?.length === 0 && <p className="muted small pad">No GIFs found.</p>}
+        {items?.length === 0 && <p className="muted small pad">{tr("No GIFs found.")}</p>}
       </div>
-      {source === "samples" && <p className="muted tiny pad">Sample GIFs. Add a GIPHY key to search all GIFs.</p>}
-      {source === "giphy" && <p className="muted tiny pad">Powered by GIPHY</p>}
+      {source === "samples" && <p className="muted tiny pad">{tr("Sample GIFs. Add a GIPHY key to search all GIFs.")}</p>}
+      {source === "giphy" && <p className="muted tiny pad">{tr("Powered by GIPHY")}</p>}
     </>
   );
 }
@@ -101,7 +102,7 @@ function Stickers({ onPick }) {
     form.append("name", file.name.replace(/\.[^.]+$/, "").slice(0, 40));
     try {
       const st = await api("/stickers", { method: "POST", form });
-      toast("Sticker made. Everyone can use it now.");
+      toast(tr("Sticker made. Everyone can use it now."));
       if (scope === "mine") setItems((l) => [st, ...(l || [])]);
       else setScope("mine");
     } catch (e) {
@@ -116,13 +117,13 @@ function Stickers({ onPick }) {
       if (st.saved) await api(`/stickers/${st.id}/save`, { method: "DELETE" });
       else await api(`/stickers/${st.id}/save`, { method: "POST" });
       setItems((l) => (scope === "mine" && st.saved ? l.filter((x) => x.id !== st.id) : l.map((x) => (x.id === st.id ? { ...x, saved: !x.saved } : x))));
-      toast(st.saved ? "Removed from your stickers" : "Added to your stickers");
+      toast(st.saved ? tr("Removed from your stickers") : tr("Added to your stickers"));
     } catch (e) {
       toast(e.message);
     }
   };
   const remove = async (st) => {
-    if (!(await ask("Delete this sticker?", { body: "It disappears for everyone who kept it. Messages already sent keep it.", confirm: "Delete", danger: true }))) return;
+    if (!(await ask(tr("Delete this sticker?"), { body: tr("It disappears for everyone who kept it. Messages already sent keep it."), confirm: tr("Delete"), danger: true }))) return;
     try {
       await api(`/stickers/${st.id}`, { method: "DELETE" });
       setItems((l) => l.filter((x) => x.id !== st.id));
@@ -135,26 +136,26 @@ function Stickers({ onPick }) {
     <>
       <div className="panel-sub">
         <div className="seg small">
-          <button type="button" aria-pressed={scope === "mine"} className={scope === "mine" ? "on" : ""} onClick={() => setScope("mine")}>Yours</button>
-          <button type="button" aria-pressed={scope === "all"} className={scope === "all" ? "on" : ""} onClick={() => setScope("all")}>Everyone's</button>
+          <button type="button" aria-pressed={scope === "mine"} className={scope === "mine" ? "on" : ""} onClick={() => setScope("mine")}>{tr("Yours")}</button>
+          <button type="button" aria-pressed={scope === "all"} className={scope === "all" ? "on" : ""} onClick={() => setScope("all")}>{tr("Everyone's")}</button>
         </div>
-        <div className="panel-search grow"><Icon name="search" size={16} /><input placeholder="Search stickers or @maker" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <div className="panel-search grow"><Icon name="search" size={16} /><input placeholder={tr("Search stickers or @maker")} value={q} onChange={(e) => setQ(e.target.value)} /></div>
       </div>
       <input ref={fileRef} type="file" accept="image/png,image/webp,image/gif,image/jpeg" hidden onChange={(e) => make(e.target.files[0])} />
       <div className="panel-grid stickers">
         <button type="button" className="panel-tile make" disabled={busy} onClick={() => fileRef.current.click()}>
           <Icon name="plus" size={22} />
-          <span>{busy ? "Making…" : "Make a sticker"}</span>
+          <span>{busy ? tr("Making…") : tr("Make a sticker")}</span>
         </button>
         {items?.map((st) => (
           <div key={st.id} className="panel-tile sticker-tile">
-            <button type="button" className="sticker-send" onClick={() => onPick(st)} title={`${st.name || "Sticker"} by @${st.owner}`}>
-              <img src={st.url} alt={st.name || "Sticker"} loading="lazy" />
+            <button type="button" className="sticker-send" onClick={() => onPick(st)} title={tr("{name} by @{owner}", { name: st.name || tr("Sticker"), owner: st.owner })}>
+              <img src={st.url} alt={st.name || tr("Sticker")} loading="lazy" />
             </button>
             {st.mine ? (
-              <button type="button" className="tile-corner" aria-label="Delete sticker" title="Delete" onClick={() => remove(st)}><Icon name="trash" size={13} /></button>
+              <button type="button" className="tile-corner" aria-label={tr("Delete sticker")} title={tr("Delete")} onClick={() => remove(st)}><Icon name="trash" size={13} /></button>
             ) : (
-              <button type="button" className={st.saved ? "tile-corner on" : "tile-corner"} aria-label={st.saved ? "Remove from yours" : "Keep this sticker"} title={st.saved ? "Remove from yours" : "Keep"} onClick={() => keep(st)}>
+              <button type="button" className={st.saved ? "tile-corner on" : "tile-corner"} aria-label={st.saved ? tr("Remove from yours") : tr("Keep this sticker")} title={st.saved ? tr("Remove from yours") : tr("Keep")} onClick={() => keep(st)}>
                 <Icon name={st.saved ? "check" : "plus"} size={13} />
               </button>
             )}
@@ -162,7 +163,7 @@ function Stickers({ onPick }) {
         ))}
       </div>
       {items?.length === 0 && (
-        <p className="muted small pad">{scope === "mine" ? "Make a sticker from any picture (PNGs with see-through backgrounds look best), or keep ones from Everyone's." : "No stickers yet. Be the first to make one."}</p>
+        <p className="muted small pad">{scope === "mine" ? tr("Make a sticker from any picture (PNGs with see-through backgrounds look best), or keep ones from Everyone's.") : tr("No stickers yet. Be the first to make one.")}</p>
       )}
     </>
   );
@@ -201,7 +202,7 @@ export function Waveform({ peaks, progress = 0, onSeek }) {
   return (
     <div
       className="wave"
-      {...(onSeek ? { role: "slider", tabIndex: 0, "aria-label": "Seek", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(progress * 100), "aria-valuetext": `${Math.round(progress * 100)}%` } : { "aria-hidden": true })}
+      {...(onSeek ? { role: "slider", tabIndex: 0, "aria-label": tr("Seek"), "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(progress * 100), "aria-valuetext": `${Math.round(progress * 100)}%` } : { "aria-hidden": true })}
       onKeyDown={(e) => {
         const to = onSeek && { ArrowRight: progress + 0.1, ArrowLeft: progress - 0.1, Home: 0, End: 1 }[e.key];
         if (typeof to !== "number") return;
@@ -257,7 +258,7 @@ export function VoicePlayer({ src, durationMs, peaks: known }) {
         onEnded={() => { setPlaying(false); setT(0); }}
         onTimeUpdate={(e) => setT(e.currentTarget.currentTime * 1000)}
       />
-      <button type="button" className="voice-play" onClick={toggle} disabled={!src} aria-label={playing ? "Pause" : "Play voice message"}>
+      <button type="button" className="voice-play" onClick={toggle} disabled={!src} aria-label={playing ? tr("Pause") : tr("Play voice message")}>
         <Icon name={playing ? "pause" : "play"} size={16} />
       </button>
       <Waveform peaks={peaks} progress={t / total} onSeek={(f) => { if (!src) return; audio.current.currentTime = (f * total) / 1000; setT(f * total); }} />
@@ -270,7 +271,7 @@ export function VoicePlayer({ src, durationMs, peaks: known }) {
           setSpeed(n);
           audio.current.playbackRate = n;
         }}
-        aria-label={`Playback speed, ${speed}×`}
+        aria-label={tr("Playback speed, {speed}×", { speed })}
       >
         {speed}×
       </button>
@@ -287,9 +288,9 @@ export async function download(url, name) {
     // A blob: address is a chat attachment that was already decrypted here.
     const blob = await (await fetch(url)).blob();
     const saved = await saveFile(blob, name || url.split("/").pop().split("?")[0] || "download");
-    if (saved && isNative) toast("Saved to your phone");
+    if (saved && isNative) toast(tr("Saved to your phone"));
   } catch (e) {
-    toast(isNative && e?.message ? e.message : "Couldn't download that file");
+    toast(isNative && e?.message ? e.message : tr("Couldn't download that file"));
   }
 }
 
@@ -299,14 +300,14 @@ export function Lightbox({ src, kind = "image", type, caption, onClose }) {
   const [unplayable, setUnplayable] = useState(false);
   const name = type && `${kind}.${EXTENSIONS[type] || "bin"}`;
   return createPortal(
-    <div className="lightbox" ref={box} tabIndex={-1} onClick={(e) => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true" aria-label="Media viewer">
+    <div className="lightbox" ref={box} tabIndex={-1} onClick={(e) => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true" aria-label={tr("Media viewer")}>
       <div className="lightbox-bar">
-        <button type="button" className="lb-btn" onClick={() => download(src, name)}><Icon name="download" size={18} /> Download</button>
-        <button type="button" className="lb-btn icon" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
+        <button type="button" className="lb-btn" onClick={() => download(src, name)}><Icon name="download" size={18} /> {tr("Download")}</button>
+        <button type="button" className="lb-btn icon" onClick={onClose} aria-label={tr("Close")}><Icon name="close" size={20} /></button>
       </div>
       {unplayable ? (
-        <p className="lightbox-note">This browser can't play this video's format. Download it to watch it in another app.</p>
-      ) : kind === "video" ? <video src={src} controls autoPlay playsInline className="lightbox-media" onError={() => setUnplayable(true)} /> : <img src={src} alt={caption || "Photo"} className="lightbox-media" />}
+        <p className="lightbox-note">{tr("This browser can't play this video's format. Download it to watch it in another app.")}</p>
+      ) : kind === "video" ? <video src={src} controls autoPlay playsInline className="lightbox-media" onError={() => setUnplayable(true)} /> : <img src={src} alt={caption || tr("Photo")} className="lightbox-media" />}
       {caption && <div className="lightbox-caption">{caption}</div>}
     </div>,
     document.body

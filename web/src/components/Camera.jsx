@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import Icon from "./Icon";
 import { useDialog } from "../lib/layers";
 import { takeNativePhoto, prefersPhoneCamera } from "../lib/native";
+import { tr } from "../lib/tr";
 
 /**
  * Human's own camera. Right before the shutter fires it asks the server for a
@@ -34,20 +35,20 @@ function PhoneCamera({ onShot, onClose, box }) {
         const { ticket } = await api("/capture/ticket", { method: "POST" });
         onShot(file, ticket);
       } catch (e) {
-        setError(e.message || "Couldn't open the camera");
+        setError(e.message || tr("Couldn't open the camera"));
       }
     })();
   }, [onShot, onClose]);
 
   return (
-    <div className="camera" ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Camera">
+    <div className="camera" ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={tr("Camera")}>
       <div className="camera-top">
-        <button className="camera-x" onClick={onClose} aria-label="Close camera">✕</button>
-        <span className="camera-title">Shot on Human</span>
+        <button className="camera-x" onClick={onClose} aria-label={tr("Close camera")}>✕</button>
+        <span className="camera-title">{tr("Shot on Human")}</span>
         <span />
       </div>
       <div className="camera-view">
-        <p className="camera-error">{error || "Opening the camera…"}</p>
+        <p className="camera-error">{error || tr("Opening the camera…")}</p>
       </div>
     </div>
   );
@@ -65,7 +66,7 @@ function LiveCamera({ onShot, onClose, box }) {
     let live = true;
     let current = null;
     if (!navigator.mediaDevices?.getUserMedia) {
-      setError("This browser can't open the camera. Try Chrome or Safari on your phone.");
+      setError(tr("This browser can't open the camera. Try Chrome or Safari on your phone."));
       return;
     }
     navigator.mediaDevices
@@ -77,7 +78,7 @@ function LiveCamera({ onShot, onClose, box }) {
         setError("");
         if (video.current) video.current.srcObject = s;
       })
-      .catch(() => setError("Allow camera access to take a photo here."));
+      .catch(() => setError(tr("Allow camera access to take a photo here.")));
     return () => {
       live = false;
       current?.getTracks().forEach((t) => t.stop());
@@ -105,18 +106,18 @@ function LiveCamera({ onShot, onClose, box }) {
       const file = new File([blob], `human-${Date.now()}.jpg`, { type: "image/jpeg" });
       onShot(file, ticket);
     } catch (e) {
-      setError(e.message || "Couldn't take the photo");
+      setError(e.message || tr("Couldn't take the photo"));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="camera" ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Camera">
+    <div className="camera" ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={tr("Camera")}>
       <div className="camera-top">
-        <button className="camera-x" onClick={onClose} aria-label="Close camera">✕</button>
-        <span className="camera-title">Shot on Human</span>
-        <button className="camera-x" onClick={() => setFacing(facing === "user" ? "environment" : "user")} aria-label="Flip camera">⟲</button>
+        <button className="camera-x" onClick={onClose} aria-label={tr("Close camera")}>✕</button>
+        <span className="camera-title">{tr("Shot on Human")}</span>
+        <button className="camera-x" onClick={() => setFacing(facing === "user" ? "environment" : "user")} aria-label={tr("Flip camera")}>⟲</button>
       </div>
       <div className="camera-view">
         {error ? (
@@ -128,8 +129,8 @@ function LiveCamera({ onShot, onClose, box }) {
         <div className="camera-frame" aria-hidden />
       </div>
       <div className="camera-bottom">
-        <p className="camera-note"><Icon name="seal" size={14} /> Taken here, live. No filters, no edits, no imports.</p>
-        <button className="shutter" onClick={shoot} disabled={!stream || busy || !!error} aria-label="Take photo" />
+        <p className="camera-note"><Icon name="seal" size={14} /> {tr("Taken here, live. No filters, no edits, no imports.")}</p>
+        <button className="shutter" onClick={shoot} disabled={!stream || busy || !!error} aria-label={tr("Take photo")} />
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useOnScreen } from "../lib/hooks";
 import { byKeyboard, glide, playsItself } from "../lib/a11y";
 import { duration } from "../lib/format";
+import { tr } from "../lib/tr";
 import RichText from "./RichText";
 import Icon from "./Icon";
 import { AltBadge } from "./HumanSignals";
@@ -39,14 +40,14 @@ export function AutoVideo({ media, className, loop = true, controls = false, onE
         controls={controls}
         onEnded={onEnded}
         onClick={() => (stopped ? toggle() : setMuted(!muted))}
-        aria-label={media.alt || "Video"}
+        aria-label={media.alt || tr("Video")}
       />
       {!controls && (
         <>
-          <button className="mute-btn play-btn" onClick={toggle} aria-label={stopped ? "Play video" : "Pause video"}>
+          <button className="mute-btn play-btn" onClick={toggle} aria-label={stopped ? tr("Play video") : tr("Pause video")}>
             <Icon name={stopped ? "play" : "pause"} size={16} stroke={2} />
           </button>
-          <button className="mute-btn" onClick={() => setMuted(!muted)} aria-label={muted ? "Unmute" : "Mute"}>
+          <button className="mute-btn" onClick={() => setMuted(!muted)} aria-label={muted ? tr("Unmute") : tr("Mute")}>
             <Icon name={muted ? "mute" : "volume"} size={16} stroke={2} />
           </button>
         </>
@@ -57,7 +58,7 @@ export function AutoVideo({ media, className, loop = true, controls = false, onE
 
 function Item({ m }) {
   if (m.media_type === "video") return <AutoVideo media={m} />;
-  return <img src={m.url} alt={m.alt || "Photo without a description"} loading="lazy" draggable={false} />;
+  return <img src={m.url} alt={m.alt || tr("Photo without a description")} loading="lazy" draggable={false} />;
 }
 
 export default function PostMedia({ post, onDoubleTap, playerProps }) {
@@ -104,15 +105,15 @@ export default function PostMedia({ post, onDoubleTap, playerProps }) {
         style={post.kind === "reel" ? undefined : { aspectRatio: `1 / ${ratio}` }}
         onClick={tap}
       >
-        <div className="pm-track" ref={track} onScroll={media.length > 1 ? onScroll : undefined} tabIndex={media.length > 1 ? 0 : undefined} onKeyDown={media.length > 1 ? onKey : undefined} role={media.length > 1 ? "group" : undefined} aria-label={media.length > 1 ? `Photo ${i + 1} of ${media.length}` : undefined}>
+        <div className="pm-track" ref={track} onScroll={media.length > 1 ? onScroll : undefined} tabIndex={media.length > 1 ? 0 : undefined} onKeyDown={media.length > 1 ? onKey : undefined} role={media.length > 1 ? "group" : undefined} aria-label={media.length > 1 ? tr("Photo {i} of {n}", { i: i + 1, n: media.length }) : undefined}>
           {media.map((m) => (
             <div className="slide" key={m.id}><Item m={m} /><AltBadge m={m} /></div>
           ))}
         </div>
         {media.length > 1 && (
           <>
-            {i > 0 && <button className="nav-arrow left" onClick={(e) => goTo(i - 1, e)} aria-label="Previous photo"><Icon name="back" size={16} stroke={2.4} /></button>}
-            {i < media.length - 1 && <button className="nav-arrow right" onClick={(e) => goTo(i + 1, e)} aria-label="Next photo"><Icon name="forward" size={16} stroke={2.4} /></button>}
+            {i > 0 && <button className="nav-arrow left" onClick={(e) => goTo(i - 1, e)} aria-label={tr("Previous photo")}><Icon name="back" size={16} stroke={2.4} /></button>}
+            {i < media.length - 1 && <button className="nav-arrow right" onClick={(e) => goTo(i + 1, e)} aria-label={tr("Next photo")}><Icon name="forward" size={16} stroke={2.4} /></button>}
             <div className="counter">{i + 1}/{media.length}</div>
           </>
         )}
@@ -137,11 +138,11 @@ export function Thumb({ post }) {
         <img src={m?.thumb_url || m?.url} alt="" loading="lazy" />
       )}
       {post.pinned ? (
-        <span className="thumb-icon" title="Pinned"><Icon name="pinFill" size={18} stroke={2} /></span>
+        <span className="thumb-icon" title={tr("Pinned")}><Icon name="pinFill" size={18} stroke={2} /></span>
       ) : (
         icon && <span className="thumb-icon"><Icon name={icon} size={20} stroke={2} /></span>
       )}
-      {post.draft && <span className="thumb-draft">Draft</span>}
+      {post.draft && <span className="thumb-draft">{tr("Draft")}</span>}
       {len && <span className="thumb-len">{len}</span>}
       <div className="thumb-hover">{!post.likes_hidden && <span><Icon name="heartFill" size={20} /> {post.like_count}</span>}<span><Icon name="comment" size={20} /> {post.comment_count}</span></div>
     </div>

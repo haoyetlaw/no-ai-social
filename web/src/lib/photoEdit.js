@@ -1,3 +1,4 @@
+import { tr } from "./tr";
 /**
  * The photo editor's darkroom: crop, turn, straighten and classic light and color changes,
  * done with plain arithmetic on the pixels. Nothing is generated or guessed: every result
@@ -8,8 +9,8 @@
  */
 
 export const ASPECTS = [
-  { key: "original", label: "Original" },
-  { key: "1:1", label: "Square", ratio: 1 },
+  { key: "original", label: tr("Original") },
+  { key: "1:1", label: tr("Square"), ratio: 1 },
   { key: "4:5", label: "4:5", ratio: 4 / 5 },
   { key: "3:4", label: "3:4", ratio: 3 / 4 },
   { key: "16:9", label: "16:9", ratio: 16 / 9 },
@@ -18,28 +19,28 @@ export const ASPECTS = [
 
 /** Sliders, each from -100 to 100 (vignette and fade from 0). */
 export const ADJUSTMENTS = [
-  { key: "brightness", label: "Brightness" },
-  { key: "contrast", label: "Contrast" },
-  { key: "saturation", label: "Saturation" },
-  { key: "warmth", label: "Warmth" },
-  { key: "highlights", label: "Highlights" },
-  { key: "shadows", label: "Shadows" },
-  { key: "fade", label: "Fade", min: 0 },
-  { key: "vignette", label: "Vignette", min: 0 },
+  { key: "brightness", label: tr("Brightness") },
+  { key: "contrast", label: tr("Contrast") },
+  { key: "saturation", label: tr("Saturation") },
+  { key: "warmth", label: tr("Warmth") },
+  { key: "highlights", label: tr("Highlights") },
+  { key: "shadows", label: tr("Shadows") },
+  { key: "fade", label: tr("Fade"), min: 0 },
+  { key: "vignette", label: tr("Vignette"), min: 0 },
 ];
 
 /** Looks: fixed recipes of the same sliders, like film stocks. */
 export const FILTERS = [
-  { key: "none", label: "Original", recipe: {} },
-  { key: "warm", label: "Golden", recipe: { warmth: 30, saturation: 10, highlights: -10 } },
-  { key: "cool", label: "Coast", recipe: { warmth: -28, contrast: 8 } },
-  { key: "vivid", label: "Vivid", recipe: { saturation: 35, contrast: 15 } },
-  { key: "film", label: "Film", recipe: { fade: 18, warmth: 12, contrast: 10, saturation: -8 } },
-  { key: "matte", label: "Matte", recipe: { fade: 32, contrast: -12, saturation: -12 } },
-  { key: "mono", label: "Mono", recipe: { saturation: -100, contrast: 12 } },
-  { key: "noir", label: "Noir", recipe: { saturation: -100, contrast: 45, shadows: -20, vignette: 35 } },
-  { key: "sepia", label: "Sepia", recipe: { sepia: 100, contrast: 5 } },
-  { key: "dusk", label: "Dusk", recipe: { warmth: 18, fade: 12, highlights: -20, vignette: 25 } },
+  { key: "none", label: tr("Original"), recipe: {} },
+  { key: "warm", label: tr("Golden"), recipe: { warmth: 30, saturation: 10, highlights: -10 } },
+  { key: "cool", label: tr("Coast"), recipe: { warmth: -28, contrast: 8 } },
+  { key: "vivid", label: tr("Vivid"), recipe: { saturation: 35, contrast: 15 } },
+  { key: "film", label: tr("Film"), recipe: { fade: 18, warmth: 12, contrast: 10, saturation: -8 } },
+  { key: "matte", label: tr("Matte"), recipe: { fade: 32, contrast: -12, saturation: -12 } },
+  { key: "mono", label: tr("Mono"), recipe: { saturation: -100, contrast: 12 } },
+  { key: "noir", label: tr("Noir"), recipe: { saturation: -100, contrast: 45, shadows: -20, vignette: 35 } },
+  { key: "sepia", label: tr("Sepia"), recipe: { sepia: 100, contrast: 5 } },
+  { key: "dusk", label: tr("Dusk"), recipe: { warmth: 18, fade: 12, highlights: -20, vignette: 25 } },
 ];
 
 export const BLANK = {
@@ -227,7 +228,7 @@ export async function exportPhoto(img, e, { name = "photo.jpg", maxSide = 2048, 
   const canvas = document.createElement("canvas");
   render(canvas, img, e, width, ratio);
   const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", quality));
-  if (!blob) throw new Error("Couldn't save the photo");
+  if (!blob) throw new Error(tr("Couldn't save the photo"));
   return new File([blob], name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg", lastModified: Date.now() });
 }
 
@@ -237,7 +238,7 @@ export function loadImage(src) {
     const img = new Image();
     img.decoding = "async";
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("This photo can't be edited in the browser"));
+    img.onerror = () => reject(new Error(tr("This photo can't be edited in the browser")));
     img.src = src;
   });
 }

@@ -1,5 +1,6 @@
 // The sign-in itself is in a cookie that scripts can't read (api/src/web_session.rs). All we
 // keep here is a note that there is one, so the app knows whether to ask who you are.
+import { tr, trServer } from "./tr";
 const SIGNED_IN = "signed-in";
 /** Where the app kept the sign-in before it used a cookie. */
 const OLD_TOKEN = "token";
@@ -44,7 +45,7 @@ export async function api(path, { method = "GET", body, form, signal, headers: e
   // Once you're logged out here, an old cookie mustn't make the server think otherwise.
   const credentials = signedIn || path.startsWith("/auth/") ? "same-origin" : "omit";
   let res, data;
-  const unreachable = (e) => (e.name === "AbortError" ? e : new ApiError("Can't reach the server. Check your connection", 0));
+  const unreachable = (e) => (e.name === "AbortError" ? e : new ApiError(tr("Can't reach the server. Check your connection"), 0));
   for (let attempt = 1; ; attempt++) {
     try {
       res = await fetch(`/api${path}`, { method, headers, body: payload, signal, credentials });
@@ -73,7 +74,7 @@ export async function api(path, { method = "GET", body, form, signal, headers: e
     if (data.second_step) window.dispatchEvent(new CustomEvent("second-step", { detail: data.second_step }));
     // A banned account signed in with the right password: they can read why and appeal.
     if (data.appeal) window.dispatchEvent(new CustomEvent("account-banned", { detail: data.appeal }));
-    const message = res.status === 401 && !signedIn ? "Log in to do that" : data.error || (res.status === 429 ? "That was a lot at once. Try again in a moment" : "Something went wrong");
+    const message = res.status === 401 && !signedIn ? tr("Log in to do that") : trServer(data.error) || (res.status === 429 ? tr("That was a lot at once. Try again in a moment") : tr("Something went wrong"));
     throw new ApiError(message, res.status);
   }
   if (method === "POST" && data.follow_status === "accepted" && FOLLOW.test(path)) window.dispatchEvent(new Event("followed"));

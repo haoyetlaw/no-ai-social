@@ -1,5 +1,6 @@
 import { api } from "../lib/api";
 import { useOnScreen } from "../lib/hooks";
+import { tr } from "../lib/tr";
 import { AutoVideo } from "./PostMedia";
 
 /** A sponsored item. Counts an impression when half of it is on screen. */
@@ -15,7 +16,7 @@ export default function AdCard({ ad, variant = "feed" }) {
         <span className="avatar avatar-fallback" style={{ width: 34, height: 34, fontSize: 14 }}>{ad.advertiser.charAt(0)}</span>
         <div className="grow">
           <div className="strong">{ad.advertiser}</div>
-          <div className="muted tiny">Sponsored</div>
+          <div className="muted tiny">{tr("Sponsored")}</div>
         </div>
       </div>
       {media && <div className="ad-media">{media}</div>}

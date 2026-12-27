@@ -9,7 +9,7 @@ import {
   Repeat, SealCheck, ShieldCheck, ShieldWarning, Shuffle, SignOut, Smiley, Sparkle, SpeakerHigh, SpeakerSlash,
   SquaresFour, Sticker, Sun, Trash, TrendUp, UserSquare, Users, Warning, X,
 } from "@phosphor-icons/react";
-import { CircleHalf, Crop, FlipHorizontal, ImageSquare, Scissors, SlidersHorizontal } from "@phosphor-icons/react";
+import { CircleHalf, Crop, FlipHorizontal, Globe, ImageSquare, Scissors, SlidersHorizontal } from "@phosphor-icons/react";
 import {
   ArrowsIn, ArrowsOut, CameraRotate, Fingerprint, LockKey, LockOpen, MicrophoneSlash, Phone, PhoneIncoming, PhoneOutgoing,
   PhoneSlash, PhoneX, VideoCamera, VideoCameraSlash,
@@ -45,7 +45,7 @@ const MAP = {
   support: [Lifebuoy], help: [Question], ticket: [Ticket], inbox: [Tray], note: [Note], chevronDown: [CaretDown],
   book: [BookOpen], thumbUp: [ThumbsUp], thumbDown: [ThumbsDown], clock: [Clock],
   // settings
-  devices: [Devices], copy: [Copy], user: [User], access: [PersonArmsSpread],
+  devices: [Devices], copy: [Copy], user: [User], globe: [Globe], access: [PersonArmsSpread],
 };
 
 /**

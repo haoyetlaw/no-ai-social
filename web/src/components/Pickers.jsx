@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import { checkFile, describe, upload, uploadMedia } from "../lib/upload";
 import { useDebounced } from "../lib/hooks";
 import { duration } from "../lib/format";
+import { tr } from "../lib/tr";
 import Icon from "./Icon";
 
 export function GifPicker({ onPick, onClose }) {
@@ -20,8 +21,8 @@ export function GifPicker({ onPick, onClose }) {
   return (
     <div className="picker">
       <div className="picker-head">
-        <input autoFocus placeholder="Search GIFs" value={q} onChange={(e) => setQ(e.target.value)} />
-        <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+        <input autoFocus placeholder={tr("Search GIFs")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <button className="icon-btn" onClick={onClose} aria-label={tr("Close")}><Icon name="close" size={18} /></button>
       </div>
       <div className="gif-grid">
         {items?.map((g) => (
@@ -29,10 +30,10 @@ export function GifPicker({ onPick, onClose }) {
             <img src={g.preview} alt={g.title} loading="lazy" />
           </button>
         ))}
-        {items?.length === 0 && <p className="muted small">No GIFs found.</p>}
+        {items?.length === 0 && <p className="muted small">{tr("No GIFs found.")}</p>}
       </div>
-      {source === "samples" && <p className="muted tiny">Sample GIFs. Add a GIPHY key to search all GIFs.</p>}
-      {source === "giphy" && <p className="muted tiny">Powered by GIPHY</p>}
+      {source === "samples" && <p className="muted tiny">{tr("Sample GIFs. Add a GIPHY key to search all GIFs.")}</p>}
+      {source === "giphy" && <p className="muted tiny">{tr("Powered by GIPHY")}</p>}
     </div>
   );
 }
@@ -45,7 +46,7 @@ export const STICKER_PACKS = {
 };
 
 export function StickerPicker({ onPick, onClose }) {
-  const [pack, setPack] = useState("Faces");
+  const [pack, setPack] = useState(tr("Faces"));
   return (
     <div className="picker">
       <div className="picker-head">
@@ -54,7 +55,7 @@ export function StickerPicker({ onPick, onClose }) {
             <button key={p} className={p === pack ? "chip on" : "chip"} onClick={() => setPack(p)}>{p}</button>
           ))}
         </div>
-        <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+        <button className="icon-btn" onClick={onClose} aria-label={tr("Close")}><Icon name="close" size={18} /></button>
       </div>
       <div className="sticker-grid">
         {STICKER_PACKS[pack].map((s) => (
@@ -173,7 +174,7 @@ export function VoiceRecorder({ onDone, onCancel, onActive, send, maxMs = 300000
         if (el >= maxMs) r.stop();
       }, 200);
     } catch {
-      setError("Allow microphone access to record");
+      setError(tr("Allow microphone access to record"));
     }
   };
 
@@ -193,24 +194,24 @@ export function VoiceRecorder({ onDone, onCancel, onActive, send, maxMs = 300000
   if (state === "idle") {
     return (
       <div className="recorder">
-        <button type="button" className="icon-btn" onClick={start} aria-label="Record a voice message" title="Record a voice message"><Icon name="mic" /></button>
+        <button type="button" className="icon-btn" onClick={start} aria-label={tr("Record a voice message")} title={tr("Record a voice message")}><Icon name="mic" /></button>
         {error && <span role="alert" className="error small">{error}</span>}
       </div>
     );
   }
   return (
     <div className="recorder active">
-      <button type="button" className="icon-btn" onClick={discard} aria-label="Delete recording" title="Delete"><Icon name="trash" size={20} /></button>
+      <button type="button" className="icon-btn" onClick={discard} aria-label={tr("Delete recording")} title={tr("Delete")}><Icon name="trash" size={20} /></button>
       {state === "recording" && (
         <>
           <span className="rec-dot" aria-hidden="true" />
           <span className="rec-time">{duration(ms)}</span>
           <div className="wave live">{bars.map((b, i) => <span key={i} className="on" style={{ height: `${Math.round(b * 100)}%` }} />)}</div>
-          <button type="button" className="icon-btn rec-stop" onClick={() => finish("review")} aria-label="Stop and listen" title="Stop and listen"><span className="stop-square" /></button>
+          <button type="button" className="icon-btn rec-stop" onClick={() => finish("review")} aria-label={tr("Stop and listen")} title={tr("Stop and listen")}><span className="stop-square" /></button>
         </>
       )}
       {(state === "review" || state === "uploading") && review && <ReviewPlayer review={review} ms={ms} />}
-      <button type="button" className="send-round" disabled={state === "uploading"} onClick={() => (state === "recording" ? finish("send") : upload(review))} aria-label="Send voice message">
+      <button type="button" className="send-round" disabled={state === "uploading"} onClick={() => (state === "recording" ? finish("send") : upload(review))} aria-label={tr("Send voice message")}>
         {state === "uploading" ? <span className="spinner" /> : <Icon name="send" size={18} />}
       </button>
       {error && <span role="alert" className="error small">{error}</span>}
@@ -225,7 +226,7 @@ function ReviewPlayer({ review, ms }) {
   return (
     <div className="voice review">
       <audio ref={a} src={review.url} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setT(0); }} onTimeUpdate={(e) => setT(e.currentTarget.currentTime * 1000)} />
-      <button type="button" className="voice-play" onClick={() => (a.current.paused ? a.current.play() : a.current.pause())} aria-label={playing ? "Pause" : "Listen back"}>
+      <button type="button" className="voice-play" onClick={() => (a.current.paused ? a.current.play() : a.current.pause())} aria-label={playing ? tr("Pause") : tr("Listen back")}>
         <Icon name={playing ? "pause" : "play"} size={16} />
       </button>
       <div className="wave">{review.peaks.map((p, i) => <span key={i} className={i / review.peaks.length < t / (ms || 1) ? "on" : ""} style={{ height: `${Math.round(p * 100)}%` }} />)}</div>

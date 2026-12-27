@@ -10,6 +10,7 @@ import { useSyncExternalStore } from "react";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { api } from "./api";
 import { TEXT } from "./notifications";
+import { tr } from "./tr";
 
 /** In the Android app, and new enough to have this. */
 const onPhone = Capacitor.isNativePlatform() && Capacitor.isPluginAvailable("HumanPhone");
@@ -62,7 +63,7 @@ let failed = 0;
 /** Small files are gone before anyone could leave the app. */
 const WORTH_KEEPING = 1024 * 1024;
 
-const title = () => (uploads.size === 1 ? "Uploading to Human" : `Uploading ${uploads.size} files to Human`);
+const title = () => (uploads.size === 1 ? tr("Uploading to Human") : tr("Uploading {n} files to Human", { n: uploads.size }));
 
 /**
  * Keeps an upload going when the app leaves the screen, with its progress in a notification.
@@ -92,7 +93,7 @@ export function keepUploading(file) {
       const cancelled = error?.name === "AbortError" && !failed;
       quietly(
         Phone.uploadEnded(
-          cancelled ? {} : failed ? { title: "An upload didn't finish", text: "Open Human to try again" } : { title: "Upload finished", text: "Open Human to carry on" }
+          cancelled ? {} : failed ? { title: tr("An upload didn't finish"), text: tr("Open Human to try again") } : { title: tr("Upload finished"), text: tr("Open Human to carry on") }
         )
       );
     },
@@ -114,7 +115,7 @@ export const askFullScreen = () => quietly(Phone.askFullScreen());
 export async function setStandby(on) {
   if (on) {
     const { createChannels, askToNotify } = await import("./native");
-    if (!(await askToNotify())) throw new Error("Allow notifications for Human in your phone's settings first");
+    if (!(await askToNotify())) throw new Error(tr("Allow notifications for Human in your phone's settings first"));
     await createChannels();
   }
   await Phone.standby({ on });
@@ -129,9 +130,9 @@ export const syncStandby = (signedIn) => onPhone && quietly(Phone.standby({ on: 
 export async function notifyFromLive(ev, me) {
   if (!standbyOn() || !document.hidden) return;
   if (ev.type === "notification" && ev.push) {
-    const who = ev.actor?.username ? `@${ev.actor.username}` : "Someone";
+    const who = ev.actor?.username ? `@${ev.actor.username}` : tr("Someone");
     const url = ev.post_id ? `/p/${ev.post_id}` : ev.kind?.startsWith("support_") ? "/support" : ev.kind?.startsWith("follow") && ev.actor?.username ? `/${ev.actor.username}` : "/activity";
-    return quietly(Phone.showNotification({ channel: "activity", tag: `activity-${ev.kind}`, title: "Human", body: `${who} ${(TEXT[ev.kind] || "has something new for you.").replace(/:$/, ".")}`, url }));
+    return quietly(Phone.showNotification({ channel: "activity", tag: `activity-${ev.kind}`, title: "Human", body: `${who} ${(TEXT[ev.kind] || tr("has something new for you.")).replace(/:$/, ".")}`, url }));
   }
   const m = ev.type === "message" && ev.message;
   if (!m || m.kind === "call" || !m.sender || m.sender.id === me.id) return;
@@ -143,8 +144,8 @@ export async function notifyFromLive(ev, me) {
     Phone.showNotification({
       channel: "messages",
       tag: `chat-${chat.id}`,
-      title: chat.is_group ? chat.title || "Group chat" : who,
-      body: chat.is_group ? `${who} sent a message` : "Sent you a message",
+      title: chat.is_group ? chat.title || tr("Group chat") : who,
+      body: chat.is_group ? tr("{who} sent a message", { who }) : tr("Sent you a message"),
       url: `/messages/${chat.id}`,
     })
   );
@@ -190,8 +191,8 @@ export function listenForShares(onError) {
       const good = read.filter((r) => r.status === "fulfilled").map((r) => r.value);
       const bad = read.filter((r) => r.status === "rejected");
       // Taking a file over from another app makes a copy of it. Picking it doesn't.
-      if (bad.some((r) => r.reason?.message === "no space")) onError("That's too big to hand over with the space left on your phone. Pick it here instead, with the + button.");
-      else if (bad.length) onError(files.length === 1 ? "The other app didn't let Human read that file. Save it to your phone first, then pick it here." : `${bad.length} of ${files.length} files couldn't be read.`);
+      if (bad.some((r) => r.reason?.message === "no space")) onError(tr("That's too big to hand over with the space left on your phone. Pick it here instead, with the + button."));
+      else if (bad.length) onError(files.length === 1 ? tr("The other app didn't let Human read that file. Save it to your phone first, then pick it here.") : tr("{n} of {total} files couldn't be read.", { n: bad.length, total: files.length }));
       if (good.length || text) setShared({ files: good, text });
     })
   );

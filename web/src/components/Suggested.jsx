@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
+import { tr } from "../lib/tr";
 import Avatar from "./Avatar";
 import Icon from "./Icon";
 import { toast } from "./PostCard";
@@ -29,22 +30,22 @@ function Card({ u, onHide }) {
     setGone(true);
     setTimeout(() => onHide(u.id), 250);
   };
-  const why = u.mutual_count > 1 ? `Followed by ${u.followed_by} and ${u.mutual_count - 1} more` : u.followed_by ? `Followed by ${u.followed_by}` : u.bio || "Popular on Human";
+  const why = u.mutual_count > 1 ? tr("Followed by {followed_by} and {n} more", { followed_by: u.followed_by, n: u.mutual_count - 1 }) : u.followed_by ? tr("Followed by {followed_by}", { followed_by: u.followed_by }) : u.bio || tr("Popular on Human");
   return (
     <div className={gone ? "suggest-card gone" : "suggest-card"}>
-      <button className="icon-btn x" onClick={hide} aria-label={`Hide ${u.username}`}><Icon name="close" size={14} stroke={2.4} /></button>
-      <Link to={`/${u.username}`} className="plain" aria-label={`${u.username}'s profile`}><Avatar user={u} size={72} /></Link>
+      <button className="icon-btn x" onClick={hide} aria-label={tr("Hide {name}", { name: u.username })}><Icon name="close" size={14} stroke={2.4} /></button>
+      <Link to={`/${u.username}`} className="plain" aria-label={tr("{name}'s profile", { name: u.username })}><Avatar user={u} size={72} /></Link>
       <Link to={`/${u.username}`} className="plain strong ellipsis" style={{ maxWidth: "100%" }}>{u.username}</Link>
       <div className="why">{why}</div>
       <button className={status === "none" ? "btn primary small" : "btn small"} onClick={follow}>
-        {status === "accepted" ? "Following" : status === "pending" ? "Requested" : "Follow"}
+        {status === "accepted" ? tr("Following") : status === "pending" ? tr("Requested") : tr("Follow")}
       </button>
     </div>
   );
 }
 
 /** A sideways strip of people you might know. Renders nothing when there is nobody to suggest. */
-export default function Suggested({ title = "Suggested for you" }) {
+export default function Suggested({ title = tr("Suggested for you") }) {
   const [list, setList] = useState(null);
   useEffect(() => {
     api("/me/suggestions")
@@ -60,7 +61,7 @@ export default function Suggested({ title = "Suggested for you" }) {
     <section className="suggest-block" aria-label={title}>
       <div className="suggest-head">
         <h2>{title}</h2>
-        <Link to="/explore" className="small">See more</Link>
+        <Link to="/explore" className="small">{tr("See more")}</Link>
       </div>
       <div className="suggest-strip">
         {list.map((u) => <Card key={u.id} u={u} onHide={hide} />)}

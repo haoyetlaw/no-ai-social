@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { pagesFor } from "../lib/sources";
 import { useOnScreen } from "../lib/hooks";
+import { tr } from "../lib/tr";
 import LoadError from "./LoadError";
 import PostCard from "./PostCard";
 import { FeedSkeleton } from "./Skeleton";
@@ -68,7 +69,7 @@ export default function MoreBelow({ from, exclude }) {
       ))}
       {busy && <FeedSkeleton count={1} />}
       {error && <LoadError message={error} onRetry={load} />}
-      {done && groups.length > 0 && <p className="muted center small more-end">That's everything for now.</p>}
+      {done && groups.length > 0 && <p className="muted center small more-end">{tr("That's everything for now.")}</p>}
       <div ref={sentinel} />
     </section>
   );

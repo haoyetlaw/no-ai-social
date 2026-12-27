@@ -2,6 +2,7 @@
 import { api } from "./api";
 import { ask } from "../components/Dialogs";
 import { allowPlain, chatKeys, forgetChatKeys, noteEncrypted, rememberSent, sealMessage, wasEncrypted } from "./e2ee";
+import { tr } from "./tr";
 
 /**
  * Whether new messages in this chat get encrypted. If the chat was encrypted before and now
@@ -15,12 +16,12 @@ export async function shouldEncrypt(me, convId, { unattended, ...opts } = {}) {
     return true;
   }
   if (!wasEncrypted(me.id, convId)) return false;
-  const ok = !unattended && await ask("Send without encryption?", {
-    body: "This chat was end-to-end encrypted, but someone in it no longer has an encryption key. Without one, our server can read what you send.",
-    confirm: "Send anyway",
+  const ok = !unattended && await ask(tr("Send without encryption?"), {
+    body: tr("This chat was end-to-end encrypted, but someone in it no longer has an encryption key. Without one, our server can read what you send."),
+    confirm: tr("Send anyway"),
     danger: true,
   });
-  if (!ok) throw new Error("Not sent. This chat can't be encrypted right now");
+  if (!ok) throw new Error(tr("Not sent. This chat can't be encrypted right now"));
   allowPlain(me.id, convId);
   return false;
 }
@@ -40,16 +41,16 @@ function split(msg) {
 export async function sendMessage(me, convId, msg, { to, unattended } = {}) {
   const path = `/conversations/${convId}/messages`;
   const plain = () => {
-    if (msg.file) throw new Error("This chat isn't encrypted anymore. Attach the file again");
+    if (msg.file) throw new Error(tr("This chat isn't encrypted anymore. Attach the file again"));
     const { sticker, ...rest } = msg;
     return to ? to.plain() : api(path, { method: "POST", body: sticker ? { ...rest, sticker_id: sticker.id } : rest });
   };
   for (let attempt = 1; ; attempt++) {
     if (!(await shouldEncrypt(me, convId, { fresh: attempt > 1, unattended }))) return plain();
-    if (msg.media_id) throw new Error("This chat is encrypted now. Attach the file again");
+    if (msg.media_id) throw new Error(tr("This chat is encrypted now. Attach the file again"));
     const parts = split(msg);
     const sealed = await sealMessage(me, convId, parts);
-    if (!sealed) throw new Error("Encryption isn't ready on this device. Reload and try again");
+    if (!sealed) throw new Error(tr("Encryption isn't ready on this device. Reload and try again"));
     const body = { kind: parts.kind, reply_to: parts.reply_to, file_id: parts.file_id, body: "", ...sealed };
     try {
       const m = to ? await to.sealed(body) : await api(path, { method: "POST", body });
@@ -57,7 +58,7 @@ export async function sendMessage(me, convId, msg, { to, unattended } = {}) {
       return m;
     } catch (e) {
       // Someone joined, left or changed devices since we fetched the keys: seal again.
-      if (e.status !== 409 || attempt >= 3) throw e.message === "keys_changed" ? new Error("People or devices in this chat just changed. Try again") : e;
+      if (e.status !== 409 || attempt >= 3) throw e.message === "keys_changed" ? new Error(tr("People or devices in this chat just changed. Try again")) : e;
       forgetChatKeys(convId);
     }
   }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import Icon from "./Icon";
+import { tr } from "../lib/tr";
 
 /**
  * Links to photos and videos stop working after 12 to 24 hours. A page left open that long shows
@@ -22,9 +23,9 @@ export default function StaleLinks() {
   if (!stale) return null;
   return (
     <div className="stale-links" role="status">
-      <span>This page has been open for a while. Reload it to see its photos and videos.</span>
-      <button className="btn small primary" onClick={() => location.reload()}>Reload</button>
-      <button className="icon-btn" aria-label="Not now" onClick={() => setStale(false)}><Icon name="close" size={16} /></button>
+      <span>{tr("This page has been open for a while. Reload it to see its photos and videos.")}</span>
+      <button className="btn small primary" onClick={() => location.reload()}>{tr("Reload")}</button>
+      <button className="icon-btn" aria-label={tr("Not now")} onClick={() => setStale(false)}><Icon name="close" size={16} /></button>
     </div>
   );
 }

@@ -1,12 +1,13 @@
 import { Fingerprint, SealCheck } from "@phosphor-icons/react";
+import { tr } from "../lib/tr";
 
 /** Every badge a person can show, in the order they appear. */
 export const BADGES = {
-  creator: { label: "Verified creator", about: "A creator, celebrity or public figure. Human checked it's really them." },
-  brand: { label: "Verified brand", about: "The official account of a company or organization. Human checked it." },
-  vouched: { label: "Vouched human", about: "Real people on Human vouch for this person." },
-  human: { label: "Human", about: "Confirmed they're a person, not a bot." },
-  beta: { label: "Beta", about: "Joined during the beta." },
+  creator: { label: tr("Verified creator"), about: tr("A creator, celebrity or public figure. Human checked it's really them.") },
+  brand: { label: tr("Verified brand"), about: tr("The official account of a company or organization. Human checked it.") },
+  vouched: { label: tr("Vouched human"), about: tr("Real people on Human vouch for this person.") },
+  human: { label: "Human", about: tr("Confirmed they're a person, not a bot.") },
+  beta: { label: tr("Beta"), about: tr("Joined during the beta.") },
 };
 
 /** The list of badges to show for a user, also for older responses that only carry `vouched`. */
@@ -21,7 +22,7 @@ export function BadgeMark({ badge, size = 15, pill = false }) {
   if (!b) return null;
   const mark =
     badge === "beta" ? (
-      <span className="beta-tag" style={{ fontSize: Math.max(9, Math.round(size * 0.62)) }}>Beta</span>
+      <span className="beta-tag" style={{ fontSize: Math.max(9, Math.round(size * 0.62)) }}>{tr("Beta")}</span>
     ) : badge === "human" ? (
       <Fingerprint size={size} weight="bold" className="icon" aria-hidden />
     ) : (

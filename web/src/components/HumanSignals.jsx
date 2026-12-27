@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
-import { plural, timeAgo } from "../lib/format";
+import { timeAgo } from "../lib/format";
 import Avatar from "./Avatar";
 import Icon from "./Icon";
 import Modal from "./Modal";
 import { FEATURES } from "../lib/features";
 import { signedIn } from "../lib/join";
 import { announce, byKeyboard } from "../lib/a11y";
+import { tr, trn } from "../lib/tr";
 
 // ---------------------------------------------------------------------------------------
 // Typed by hand
@@ -78,18 +79,18 @@ export function useWritingLog() {
 
 /** A live note under the words composer: typed by hand, or not because of pasting. */
 export function TypingMeter({ stats, text }) {
-  if (!text.trim()) return <span className="typing-meter muted tiny"><Icon name="keyboard" size={14} /> Words typed here get the Typed by hand mark</span>;
+  if (!text.trim()) return <span className="typing-meter muted tiny"><Icon name="keyboard" size={14} /> {tr("Words typed here get the Typed by hand mark")}</span>;
   if (stats.pasted > Math.max(20, Math.floor(Array.from(text.trim()).length / 20))) {
-    return <span className="typing-meter warn tiny"><Icon name="keyboard" size={14} /> {stats.pasted} characters pasted, so this won't be marked Typed by hand</span>;
+    return <span className="typing-meter warn tiny"><Icon name="keyboard" size={14} /> {tr("{pasted} characters pasted, so this won't be marked Typed by hand", { pasted: stats.pasted })}</span>;
   }
-  return <span className="typing-meter on tiny"><Icon name="keyboard" size={14} /> Typing by hand · {plural(stats.typed, "keystroke")}{stats.edits ? ` · ${plural(stats.edits, "correction")}` : ""}</span>;
+  return <span className="typing-meter on tiny"><Icon name="keyboard" size={14} /> {tr("Typing by hand · {typed}", { typed: trn(stats.typed, "{n} keystroke", "{n} keystrokes") })}{stats.edits ? ` · ${trn(stats.edits, "{n} correction", "{n} corrections")}` : ""}</span>;
 }
 
 const minutes = (ms) => {
   const s = Math.round(ms / 1000);
   if (s < 60) return `${s} s`;
   const m = Math.floor(s / 60);
-  return m < 60 ? `${m} min${s % 60 ? ` ${s % 60} s` : ""}` : `${Math.floor(m / 60)} h ${m % 60} min`;
+  return m < 60 ? (s % 60 ? tr("{m} min {s} s", { m, s: s % 60 }) : tr("{m} min", { m })) : tr("{h} h {m} min", { h: Math.floor(m / 60), m: m % 60 });
 };
 
 /** The mark on a words post typed in the app, which opens the replay. */
@@ -101,10 +102,10 @@ export function TypedStamp({ p, inline }) {
       <button
         className={inline ? "typed-stamp inline" : "typed-stamp"}
         onClick={(e) => { e.stopPropagation(); setOpen(true); }}
-        title={`Typed in Human over ${minutes(p.writing.ms)}, with nothing pasted. Click to watch it being written.`}
+        title={tr("Typed in Human over {time}, with nothing pasted. Click to watch it being written.", { time: minutes(p.writing.ms) })}
       >
         <Icon name="keyboard" size={13} />
-        <span>Typed by hand</span>
+        <span>{tr("Typed by hand")}</span>
         <span className="typed-play"><Icon name="play" size={10} /></span>
       </button>
       {open && <WritingReplay p={p} onClose={() => setOpen(false)} />}
@@ -150,15 +151,15 @@ export function WritingReplay({ p, onClose }) {
   const w = p.writing;
   const restart = () => { setI(0); setPlaying(true); };
   return (
-    <Modal title="Watch it being written" onClose={onClose} wide>
+    <Modal title={tr("Watch it being written")} onClose={onClose} wide>
       <div className="replay">
         <div className="replay-stats">
-          <span><b>{minutes(w.ms)}</b> writing</span>
-          <span><b>{w.typed}</b> keystrokes</span>
-          <span><b>{w.edits}</b> corrections</span>
-          <span><b>{w.pasted}</b> pasted</span>
+          <span>{tr("<a>{time}</a> writing", { time: minutes(w.ms), a: (c) => <b>{c}</b> })}</span>
+          <span>{tr("<a>{typed}</a> keystrokes", { typed: w.typed, a: (c) => <b>{c}</b> })}</span>
+          <span>{tr("<a>{edits}</a> corrections", { edits: w.edits, a: (c) => <b>{c}</b> })}</span>
+          <span>{tr("<a>{pasted}</a> pasted", { pasted: w.pasted, a: (c) => <b>{c}</b> })}</span>
         </div>
-        {error ? <p className="error">{error}</p> : !events ? <p className="muted">Loading…</p> : (
+        {error ? <p className="error">{error}</p> : !events ? <p className="muted">{tr("Loading…")}</p> : (
           <>
             <div className="replay-page" aria-live="off">
               {f.doc.slice(0, f.caret).join("")}
@@ -166,22 +167,22 @@ export function WritingReplay({ p, onClose }) {
               {f.doc.slice(f.caret).join("")}
             </div>
             <input
-              type="range" className="replay-scrub" aria-valuetext={`${i} of ${events.length} changes`} min={0} max={events.length} value={i}
+              type="range" className="replay-scrub" aria-valuetext={tr("{i} of {n} changes", { i, n: events.length })} min={0} max={events.length} value={i}
               onChange={(e) => { setPlaying(false); setI(Number(e.target.value)); }}
-              aria-label="Position in the replay"
+              aria-label={tr("Position in the replay")}
             />
             <div className="row gap replay-controls">
               {i >= events.length ? (
-                <button className="btn primary small" onClick={restart}><Icon name="replay" size={15} /> Watch again</button>
+                <button className="btn primary small" onClick={restart}><Icon name="replay" size={15} /> {tr("Watch again")}</button>
               ) : (
-                <button className="btn primary small" onClick={() => setPlaying(!playing)}><Icon name={playing ? "pause" : "play"} size={14} /> {playing ? "Pause" : "Play"}</button>
+                <button className="btn primary small" onClick={() => setPlaying(!playing)}><Icon name={playing ? "pause" : "play"} size={14} /> {playing ? tr("Pause") : tr("Play")}</button>
               )}
               <span className="grow" />
               {[1, 2, 5, 20].map((s) => (
-                <button key={s} aria-pressed={s === speed} aria-label={`Speed ${s}×`} className={s === speed ? "chip on" : "chip"} onClick={() => setSpeed(s)}>{s}×</button>
+                <button key={s} aria-pressed={s === speed} aria-label={tr("Speed {speed}×", { speed: s })} className={s === speed ? "chip on" : "chip"} onClick={() => setSpeed(s)}>{s}×</button>
               ))}
             </div>
-            <p className="muted tiny">Every keystroke was recorded as {p.author.username} wrote this in Human, and the server checked that they add up to the post. Long pauses are shortened.</p>
+            <p className="muted tiny">{tr("Every keystroke was recorded as {name} wrote this in Human, and the server checked that they add up to the post. Long pauses are shortened.", { name: p.author.username })}</p>
           </>
         )}
       </div>
@@ -193,11 +194,11 @@ export function WritingReplay({ p, onClose }) {
 // Polls
 // ---------------------------------------------------------------------------------------
 
-export const POLL_HOURS = [[1, "1 hour"], [24, "1 day"], [72, "3 days"], [168, "7 days"]];
+export const POLL_HOURS = [[1, trn(1, "{n} hour", "{n} hours")], [24, trn(1, "{n} day", "{n} days")], [72, trn(3, "{n} day", "{n} days")], [168, trn(7, "{n} day", "{n} days")]];
 
 export function PollEditor({ value, onChange }) {
   if (!value) {
-    return <button className="btn small" onClick={() => onChange({ options: ["", ""], hours: 24 })}><Icon name="poll" size={15} /> Add a poll</button>;
+    return <button className="btn small" onClick={() => onChange({ options: ["", ""], hours: 24 })}><Icon name="poll" size={15} /> {tr("Add a poll")}</button>;
   }
   const set = (k, v) => onChange({ ...value, [k]: v });
   return (
@@ -205,21 +206,21 @@ export function PollEditor({ value, onChange }) {
       {value.options.map((o, k) => (
         <div key={k} className="row gap">
           <input
-            value={o} maxLength={60} placeholder={`Choice ${k + 1}`} aria-label={`Choice ${k + 1}`}
+            value={o} maxLength={60} placeholder={tr("Choice {x}", { x: k + 1 })} aria-label={tr("Choice {x}", { x: k + 1 })}
             onChange={(e) => set("options", value.options.map((x, j) => (j === k ? e.target.value : x)))}
           />
-          {value.options.length > 2 && <button className="icon-btn" aria-label="Remove choice" onClick={() => set("options", value.options.filter((_, j) => j !== k))}><Icon name="close" size={16} /></button>}
+          {value.options.length > 2 && <button className="icon-btn" aria-label={tr("Remove choice")} onClick={() => set("options", value.options.filter((_, j) => j !== k))}><Icon name="close" size={16} /></button>}
         </div>
       ))}
       <div className="row gap">
-        {value.options.length < 4 && <button className="btn link small" onClick={() => set("options", [...value.options, ""])}>+ Add a choice</button>}
+        {value.options.length < 4 && <button className="btn link small" onClick={() => set("options", [...value.options, ""])}>{tr("+ Add a choice")}</button>}
         <span className="grow" />
-        <label className="small muted">Runs for{" "}
+        <label className="small muted">{tr("Runs for")}{" "}
           <select value={value.hours} onChange={(e) => set("hours", Number(e.target.value))}>
             {POLL_HOURS.map(([h, l]) => <option key={h} value={h}>{l}</option>)}
           </select>
         </label>
-        <button className="btn link small danger" onClick={() => onChange(null)}>Remove poll</button>
+        <button className="btn link small danger" onClick={() => onChange(null)}>{tr("Remove poll")}</button>
       </div>
     </div>
   );
@@ -230,9 +231,9 @@ export const pollReady = (poll) => !poll || (poll.options.every((o) => o.trim())
 function left(iso) {
   const ms = new Date(iso).getTime() - Date.now();
   const h = Math.floor(ms / 3600000);
-  if (h >= 24) return `${Math.floor(h / 24)}d left`;
-  if (h >= 1) return `${h}h left`;
-  return `${Math.max(1, Math.ceil(ms / 60000))}m left`;
+  if (h >= 24) return tr("{n}d left", { n: Math.floor(h / 24) });
+  if (h >= 1) return tr("{n}h left", { n: h });
+  return tr("{n}m left", { n: Math.max(1, Math.ceil(ms / 60000)) });
 }
 
 export function Poll({ p, onChanged }) {
@@ -242,12 +243,12 @@ export function Poll({ p, onChanged }) {
   const poll = p.poll;
   if (!poll) return null;
   const vote = async (k) => {
-    if (!signedIn("vote in polls")) return;
+    if (!signedIn(tr("vote in polls"))) return;
     setBusy(true);
     setError("");
     try {
       onChanged?.(await api(`/posts/${p.id}/vote`, { method: "POST", body: { choice: k } }));
-      announce(`You voted for ${poll.options[k].text}`);
+      announce(tr("You voted for {text}", { text: poll.options[k].text }));
       // The choices turn into results, which can't hold the keyboard.
       if (byKeyboard()) box.current?.focus({ preventScroll: true });
     } catch (e) {
@@ -259,7 +260,7 @@ export function Poll({ p, onChanged }) {
   const canVote = !poll.closed && poll.voted == null;
   const top = poll.results_visible ? Math.max(...poll.options.map((o) => o.votes || 0)) : 0;
   return (
-    <div className="poll" ref={box} tabIndex={-1} role="group" aria-label="Poll" onClick={(e) => e.stopPropagation()}>
+    <div className="poll" ref={box} tabIndex={-1} role="group" aria-label={tr("Poll")} onClick={(e) => e.stopPropagation()}>
       {poll.options.map((o, k) => {
         const pct = poll.total ? Math.round(((o.votes || 0) * 100) / poll.total) : 0;
         if (canVote) {
@@ -268,14 +269,14 @@ export function Poll({ p, onChanged }) {
         return (
           <div key={k} className={`poll-result${poll.voted === k ? " mine" : ""}${poll.results_visible && o.votes === top && top > 0 ? " top" : ""}`}>
             <div className="poll-bar" style={{ width: `${poll.results_visible ? pct : 0}%` }} />
-            <span className="poll-text">{o.text}{poll.voted === k && <Icon name="check" size={14} stroke={2.6} label="your vote" />}</span>
+            <span className="poll-text">{o.text}{poll.voted === k && <Icon name="check" size={14} stroke={2.6} label={tr("your vote")} />}</span>
             {poll.results_visible && <span className="poll-pct">{pct}%</span>}
           </div>
         );
       })}
       <div className="muted tiny">
-        {plural(poll.total, "vote")} · {poll.closed ? "Final results" : left(poll.closes_at)}
-        {canVote && " · results show after you vote"}
+        {trn(poll.total, "{n} vote", "{n} votes")} · {poll.closed ? tr("Final results") : left(poll.closes_at)}
+        {canVote && ` · ${tr("results show after you vote")}`}
       </div>
       {error && <div role="alert" className="error tiny">{error}</div>}
     </div>
@@ -292,7 +293,7 @@ export function AltBadge({ m }) {
   if (!m.alt) return null;
   return (
     <>
-      <button className="alt-badge" onClick={(e) => { e.stopPropagation(); setOpen(!open); }} aria-expanded={open} aria-label="Show description">ALT</button>
+      <button className="alt-badge" onClick={(e) => { e.stopPropagation(); setOpen(!open); }} aria-expanded={open} aria-label={tr("Show description")}>{tr("ALT")}</button>
       {open && <div className="alt-text" onClick={(e) => { e.stopPropagation(); setOpen(false); }}>{m.alt}</div>}
     </>
   );
@@ -301,13 +302,13 @@ export function AltBadge({ m }) {
 export function AltEditor({ items, value, onChange }) {
   return (
     <div className="alt-editor">
-      <p className="muted tiny">Say what's in each photo or video, for people who use screen readers. Written by you, never generated.</p>
+      <p className="muted tiny">{tr("Say what's in each photo or video, for people who use screen readers. Written by you, never generated.")}</p>
       {items.map((f, k) => (
         <div key={f.key || k} className="alt-row">
           {f.isVideo || f.media_type === "video" ? <video src={f.preview || f.thumb_url || f.url} muted /> : <img src={f.preview || f.thumb_url || f.url} alt="" />}
           <textarea
-            rows={2} maxLength={500} placeholder="e.g. My grandmother's hands kneading bread on a floury table"
-            value={value[k] || ""} aria-label={`Description of item ${k + 1}`}
+            rows={2} maxLength={500} placeholder={tr("e.g. My grandmother's hands kneading bread on a floury table")}
+            value={value[k] || ""} aria-label={tr("Description of item {i}", { i: k + 1 })}
             onChange={(e) => { const next = [...value]; next[k] = e.target.value; onChange(next); }}
           />
         </div>
@@ -333,36 +334,36 @@ export function usePrompt() {
 
 function hoursLeft(iso) {
   const h = Math.max(0, Math.floor((new Date(iso).getTime() - Date.now()) / 3600000));
-  return h >= 1 ? `${h}h left` : "under an hour left";
+  return h >= 1 ? tr("{n}h left", { n: h }) : tr("under an hour left");
 }
 
 /** Today's prompt at the top of Home. */
 export function PromptCard({ prompt, onAnswer }) {
   if (!prompt || !FEATURES.dailyPrompt) return null;
   return (
-    <section className={prompt.answered ? "prompt-card done" : "prompt-card"} aria-label="Today's prompt">
+    <section className={prompt.answered ? "prompt-card done" : "prompt-card"} aria-label={tr("Today's prompt")}>
       <div className="prompt-top">
-        <span className="prompt-kicker"><Icon name="sun" size={14} /> Today's prompt</span>
+        <span className="prompt-kicker"><Icon name="sun" size={14} /> {tr("Today's prompt")}</span>
         <span className="grow" />
-        {prompt.streak > 0 && <span className="prompt-streak" title="Days in a row you answered"><Icon name="flame" size={14} /> {prompt.streak}</span>}
+        {prompt.streak > 0 && <span className="prompt-streak" title={tr("Days in a row you answered")}><Icon name="flame" size={14} /> {prompt.streak}</span>}
         <span className="muted tiny">{hoursLeft(prompt.ends_at)}</span>
       </div>
       <h2 className="prompt-text">{prompt.text}</h2>
       {prompt.answered ? (
         <div className="row gap wrap">
-          <span className="small"><Icon name="check" size={14} stroke={2.6} /> You answered.</span>
+          <span className="small"><Icon name="check" size={14} stroke={2.6} /> {tr("You answered.")}</span>
           <span className="grow" />
-          <Link className="btn small primary" to="/prompt">See {plural(prompt.answer_count, "answer")}</Link>
+          <Link className="btn small primary" to="/prompt">{trn(prompt.answer_count, "See {n} answer", "See {n} answers")}</Link>
         </div>
       ) : (
         <>
           <div className="row gap wrap">
-            <button className="btn primary small" onClick={() => onAnswer("photo")}><Icon name="camera" size={15} /> Shoot it live</button>
-            <button className="btn small" onClick={() => onAnswer("text")}><Icon name="keyboard" size={15} /> Write it</button>
+            <button className="btn primary small" onClick={() => onAnswer("photo")}><Icon name="camera" size={15} /> {tr("Shoot it live")}</button>
+            <button className="btn small" onClick={() => onAnswer("text")}><Icon name="keyboard" size={15} /> {tr("Write it")}</button>
             <span className="grow" />
-            <Link className="btn link small muted" to="/prompt"><Icon name="lock" size={13} /> {plural(prompt.answer_count, "answer")}</Link>
+            <Link className="btn link small muted" to="/prompt"><Icon name="lock" size={13} /> {trn(prompt.answer_count, "{n} answer", "{n} answers")}</Link>
           </div>
-          <p className="muted tiny prompt-rule">Answers are made right now: a photo from the in-app camera, or words typed here. You'll see everyone else's once you've answered.</p>
+          <p className="muted tiny prompt-rule">{tr("Answers are made right now: a photo from the in-app camera, or words typed here. You'll see everyone else's once you've answered.")}</p>
         </>
       )}
     </section>
@@ -374,7 +375,7 @@ export function PromptLine({ p }) {
   if (!p.prompt || !FEATURES.dailyPrompt) return null;
   return (
     <Link className="prompt-line plain" to={`/prompt/${p.prompt.day}`} onClick={(e) => e.stopPropagation()}>
-      <Icon name="sun" size={13} /> <span className="muted">Daily prompt ·</span> <span className="prompt-line-text">{p.prompt.text}</span>
+      <Icon name="sun" size={13} /> <span className="muted">{tr("Daily prompt")} ·</span> <span className="prompt-line-text">{p.prompt.text}</span>
     </Link>
   );
 }
@@ -387,7 +388,7 @@ export function PromptLine({ p }) {
 export function QuoteEmbed({ p, still }) {
   if (!p.quote_of) return null;
   const q = p.quoted;
-  if (!q) return <div className="quote-embed gone muted small">This post is no longer available.</div>;
+  if (!q) return <div className="quote-embed gone muted small">{tr("This post is no longer available.")}</div>;
   const m = q.media?.[0];
   const body = (
     <>
@@ -400,8 +401,8 @@ export function QuoteEmbed({ p, still }) {
         {m && <img className="quote-thumb" src={m.thumb_url || m.url} alt={m.alt || ""} />}
         <div className="quote-text">
           {q.kind === "video" && q.title && <b>{q.title} </b>}
-          {q.caption ? q.caption.slice(0, 280) + (q.caption.length > 280 ? "…" : "") : !m ? "" : <span className="muted">{q.kind === "reel" || q.kind === "video" ? "Video" : "Photo"}</span>}
-          {q.poll && <div className="muted tiny">Poll · {plural(q.poll.total, "vote")}</div>}
+          {q.caption ? q.caption.slice(0, 280) + (q.caption.length > 280 ? "…" : "") : !m ? "" : <span className="muted">{q.kind === "reel" || q.kind === "video" ? tr("Video") : tr("Photo")}</span>}
+          {q.poll && <div className="muted tiny">{`${tr("Poll")} · ${trn(q.poll.total, "{n} vote", "{n} votes")}`}</div>}
         </div>
       </div>
     </>
@@ -417,10 +418,10 @@ export function QuotesLink({ p }) {
   return (
     <>
       <button className="btn link tiny muted" onClick={() => api(`/posts/${p.id}/quotes`).then(setList).catch(() => {})}>
-        {plural(p.quote_count, "quote")}
+        {trn(p.quote_count, "{n} quote", "{n} quotes")}
       </button>
       {list && (
-        <Modal title="Quotes" onClose={() => setList(null)}>
+        <Modal title={tr("Quotes")} onClose={() => setList(null)}>
           {list.map((q) => (
             <Link key={q.id} to={`/p/${q.id}`} className="quote-row plain" onClick={() => setList(null)}>
               <Avatar user={q.author} size={32} />

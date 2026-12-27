@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { tr } from "../lib/tr";
 
 const KEY = "time-today";
 const LIMIT_KEY = "time-limit-minutes";
@@ -52,11 +53,11 @@ export default function CalmTime() {
   return (
     <div className="time-note" role="status">
       <div className="grow">
-        <span className="hand">time check</span>
-        <div className="small">You've spent {note} minutes on Human today. Maybe go make something?</div>
+        <span className="hand">{tr("time check")}</span>
+        <div className="small">{tr("You've spent {note} minutes on Human today. Maybe go make something?", { note })}</div>
       </div>
-      <button className="btn small" onClick={() => snooze(15)}>15 more minutes</button>
-      <button className="btn primary small" onClick={() => snooze(24 * 60)}>Got it</button>
+      <button className="btn small" onClick={() => snooze(15)}>{tr("15 more minutes")}</button>
+      <button className="btn primary small" onClick={() => snooze(24 * 60)}>{tr("Got it")}</button>
     </div>
   );
 }

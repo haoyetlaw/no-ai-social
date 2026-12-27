@@ -15,6 +15,7 @@ import { myDevice } from "./e2ee";
 import { exportKeys, importKeys } from "./keyBackup";
 import { dec, enc, sodium } from "./keyStore";
 import { live } from "./live";
+import { tr } from "./tr";
 
 const SECRET = 32;
 const macOf = (s, secret, what, user, id, text) => enc(s, s.crypto_generichash(32, s.from_string(["human device link v1", what, user.id, id, text].join("|")), secret));
@@ -52,7 +53,7 @@ function waitFor(id, ready, signal) {
     const look = () =>
       api(`/e2ee/links/${id}`).then(
         (l) => ready(l) && stop(resolve, l),
-        (e) => e.status === 404 && stop(reject, new Error("That code has expired. Make a new one"))
+        (e) => e.status === 404 && stop(reject, new Error(tr("That code has expired. Make a new one")))
       );
     if (signal.aborted) return gone();
     signal.addEventListener("abort", gone);
@@ -70,16 +71,16 @@ export const cancel = (id) => api(`/e2ee/links/${id}`, { method: "DELETE" }).cat
 
 async function needDevice(user) {
   const device = await myDevice(user);
-  if (!device) throw new Error("Encryption isn't ready on this device. Reload and try again");
+  if (!device) throw new Error(tr("Encryption isn't ready on this device. Reload and try again"));
   return device;
 }
 
 async function receive(user, id, secret, pair, signal) {
   const s = await sodium();
   const l = await waitFor(id, (x) => x.sealed, signal);
-  if (!genuine(s, l.sealed_mac, macOf(s, secret, "keys", user, id, l.sealed))) throw new Error("Those keys couldn't be verified, so they weren't used. Try again with a new code");
+  if (!genuine(s, l.sealed_mac, macOf(s, secret, "keys", user, id, l.sealed))) throw new Error(tr("Those keys couldn't be verified, so they weren't used. Try again with a new code"));
   const p = JSON.parse(s.to_string(s.crypto_box_seal_open(dec(s, l.sealed), pair.publicKey, pair.privateKey)));
-  if (p.c !== id) throw new Error("Those keys were for another code");
+  if (p.c !== id) throw new Error(tr("Those keys were for another code"));
   const found = await importKeys(user, p.keys);
   cancel(id);
   return found;
@@ -112,7 +113,7 @@ export async function offerWithCode(user, signal) {
   const id = await start({ side: "old" });
   const secret = s.randombytes_buf(SECRET);
   const asked = waitFor(id, (l) => l.public_key, signal).then((l) => {
-    if (!genuine(s, l.key_mac, macOf(s, secret, "offer", user, id, `${l.device_id}|${l.public_key}`))) throw new Error("That device couldn't be verified. Try again with a new code");
+    if (!genuine(s, l.key_mac, macOf(s, secret, "offer", user, id, `${l.device_id}|${l.public_key}`))) throw new Error(tr("That device couldn't be verified. Try again with a new code"));
     return { id, secret, publicKey: l.public_key, label: l.label, since: l.device_since };
   });
   return { id, text: toText(s, "old", id, secret), asked };

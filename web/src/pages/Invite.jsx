@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { rememberInvite } from "../lib/invite";
 import { useTitle } from "../lib/nav";
+import { tr } from "../lib/tr";
 import Avatar from "../components/Avatar";
 import Brand from "../components/Brand";
 import { toast } from "../components/PostCard";
@@ -17,7 +18,7 @@ export default function Invite() {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const name = from && (from.display_name || from.username);
-  useTitle(from && `${name} invited you`);
+  useTitle(from && tr("{name} invited you", { name }));
   const path = `/invites/${encodeURIComponent(code)}`;
   useEffect(() => {
     api(path).then((r) => setFrom(r.from)).catch(setError);
@@ -42,32 +43,32 @@ export default function Invite() {
   return (
     <main className="auth-screen single">
       <section className="auth-panel">
-        <Link to="/" className="plain center-block" aria-label="Human, home"><Brand size={44} /></Link>
+        <Link to="/" className="plain center-block" aria-label={tr("Human, home")}><Brand size={44} /></Link>
         <div className="auth-card glass-card stack center">
           {error ? (
             <>
-              <h1 className="auth-title">{error.status === 404 ? "This invite has ended" : "Couldn't open the invite"}</h1>
+              <h1 className="auth-title">{error.status === 404 ? tr("This invite has ended") : tr("Couldn't open the invite")}</h1>
               <p className="muted">{error.message}</p>
-              <Link className="btn primary" to={user ? "/" : "/signup"}>{user ? "Back to Human" : "Join anyway"}</Link>
+              <Link className="btn primary" to={user ? "/" : "/signup"}>{user ? tr("Back to Human") : tr("Join anyway")}</Link>
             </>
           ) : !from ? (
-            <p className="muted" aria-busy="true">Opening your invite…</p>
+            <p className="muted" aria-busy="true">{tr("Opening your invite…")}</p>
           ) : (
             <>
               <span className="center-block"><Avatar user={from} size={96} /></span>
-              <h1 className="auth-title">{user?.id === from.id ? "This is your invite link" : `${name} invited you to Human`}</h1>
+              <h1 className="auth-title">{user?.id === from.id ? tr("This is your invite link") : tr("{name} invited you to Human", { name })}</h1>
               {user?.id === from.id ? (
                 <>
-                  <p className="muted">Send it to a friend. When they join with it, you'll follow each other.</p>
-                  <Link className="btn primary" to="/">Back to Human</Link>
+                  <p className="muted">{tr("Send it to a friend. When they join with it, you'll follow each other.")}</p>
+                  <Link className="btn primary" to="/">{tr("Back to Human")}</Link>
                 </>
               ) : user ? (
-                <button className="btn primary" disabled={busy} onClick={follow}>Follow {from.username}</button>
+                <button className="btn primary" disabled={busy} onClick={follow}>{tr("Follow {name}", { name: from.username })}</button>
               ) : (
                 <>
-                  <p className="muted">A place for photos, videos and words made by people, with no AI and no algorithm. Join and you'll follow each other straight away.</p>
-                  <button className="btn primary" onClick={join}>Create an account</button>
-                  <Link className="btn" to={`/${from.username}`}>See their profile first</Link>
+                  <p className="muted">{tr("A place for photos, videos and words made by people, with no AI and no algorithm. Join and you'll follow each other straight away.")}</p>
+                  <button className="btn primary" onClick={join}>{tr("Create an account")}</button>
+                  <Link className="btn" to={`/${from.username}`}>{tr("See their profile first")}</Link>
                 </>
               )}
             </>

@@ -17,11 +17,12 @@ import { cooldownLabel } from "./Credits";
 import { insertAfter } from "../lib/cache";
 import { useWritingLog } from "./HumanSignals";
 import { needAccount, signedIn } from "../lib/join";
+import { tr } from "../lib/tr";
 import { RowsSkeleton } from "./Skeleton";
 import LoadError from "./LoadError";
 
 function Attachment({ c }) {
-  if (c.attachment_type === "gif" || c.attachment_type === "image") return <img className="comment-img" src={c.attachment_url} alt={`${c.attachment_type === "gif" ? "GIF" : "Photo"} from ${c.author.username}`} loading="lazy" />;
+  if (c.attachment_type === "gif" || c.attachment_type === "image") return <img className="comment-img" src={c.attachment_url} alt={c.attachment_type === "gif" ? tr("GIF from {name}", { name: c.author.username }) : tr("Photo from {name}", { name: c.author.username })} loading="lazy" />;
   if (c.attachment_type === "audio")
     return (
       <div className="audio-row">
@@ -51,7 +52,7 @@ function Comment({ c, post, onReply, onDeleted, onReplyDeleted, isReply }) {
     if (c.justReplied) setShowReplies(true);
   }, [c.justReplied]);
   const like = async () => {
-    if (!signedIn("like comments")) return;
+    if (!signedIn(tr("like comments"))) return;
     const was = liked;
     setLiked(!was);
     setLikes(likes + (was ? -1 : 1));
@@ -80,36 +81,36 @@ function Comment({ c, post, onReply, onDeleted, onReplyDeleted, isReply }) {
         toast(e.message);
       }
     };
-    toast(c.reply_count > 0 ? "Comment and its replies deleted" : "Comment deleted", { action: "Undo", onAction: undo });
+    toast(c.reply_count > 0 ? tr("Comment and its replies deleted") : tr("Comment deleted"), { action: tr("Undo"), onAction: undo });
   };
   return (
     <div className={isReply ? "comment reply" : "comment"}>
-      <Link to={`/${c.author.username}`} aria-label={`${c.author.username}'s profile`}><Avatar user={c.author} size={30} /></Link>
+      <Link to={`/${c.author.username}`} aria-label={tr("{name}'s profile", { name: c.author.username })}><Avatar user={c.author} size={30} /></Link>
       <div className="grow">
         <div>
           <Link to={`/${c.author.username}`} className="strong plain">{c.author.username}</Link><HumanBadge user={c.author} size={13} />{" "}
           {c.body && <RichText text={c.body} />}
-          {c.typed_live && <span className="typed-mark" title="Typed by hand in Human, nothing pasted"><Icon name="keyboard" size={12} label="Typed by hand" /></span>}
+          {c.typed_live && <span className="typed-mark" title={tr("Typed by hand in Human, nothing pasted")}><Icon name="keyboard" size={12} label={tr("Typed by hand")} /></span>}
         </div>
         <Attachment c={c} />
         <div className="comment-meta muted tiny">
           <span>{timeAgo(c.created_at)}</span>
-          {likes > 0 && <span>{likes} like{likes === 1 ? "" : "s"}</span>}
-          <button className="btn link tiny" onClick={() => signedIn("reply") && onReply(isReply ? { ...c, id: c.parent_id } : c)}>Reply</button>
-          {canDelete && <button className="btn link tiny" onClick={remove}>Delete</button>}
-          {user && c.author.id !== user.id && <button className="btn link tiny" onClick={() => setReporting(true)}>Report</button>}
+          {likes > 0 && <span>{tr("{likes} like", { likes })}{likes === 1 ? "" : "s"}</span>}
+          <button className="btn link tiny" onClick={() => signedIn(tr("reply")) && onReply(isReply ? { ...c, id: c.parent_id } : c)}>{tr("Reply")}</button>
+          {canDelete && <button className="btn link tiny" onClick={remove}>{tr("Delete")}</button>}
+          {user && c.author.id !== user.id && <button className="btn link tiny" onClick={() => setReporting(true)}>{tr("Report")}</button>}
         </div>
         {!isReply && c.reply_count > 0 && (
           <button className="btn link tiny muted" aria-expanded={showReplies} onClick={() => setShowReplies(!showReplies)}>
-            <span aria-hidden="true">── </span>{showReplies ? "Hide replies" : `View replies (${c.reply_count})`}
+            <span aria-hidden="true">── </span>{showReplies ? tr("Hide replies") : tr("View replies ({reply_count})", { reply_count: c.reply_count })}
           </button>
         )}
         {showReplies && replies.items.map((r) => (
           <Comment key={r.id} c={r} post={post} onReply={onReply} isReply onDeleted={(x) => onReplyDeleted(c, x)} />
         ))}
-        {showReplies && replies.hasMore && !replies.loading && <button className="btn link tiny" onClick={replies.more}>More replies</button>}
+        {showReplies && replies.hasMore && !replies.loading && <button className="btn link tiny" onClick={replies.more}>{tr("More replies")}</button>}
       </div>
-      <button className={liked ? "act small liked" : "act small"} onClick={like} aria-label={liked ? "Unlike comment" : "Like comment"} aria-pressed={liked}><Icon name={liked ? "heartFill" : "heart"} size={16} /></button>
+      <button className={liked ? "act small liked" : "act small"} onClick={like} aria-label={liked ? tr("Unlike comment") : tr("Like comment")} aria-pressed={liked}><Icon name={liked ? "heartFill" : "heart"} size={16} /></button>
       {reporting && <ReportModal targetType="comment" targetId={c.id} onClose={() => setReporting(false)} />}
     </div>
   );
@@ -144,7 +145,7 @@ export function CommentComposer({ post, replyTo, clearReply, onPosted }) {
       setMedia(null);
       clearReply?.();
       onPosted(c);
-      announce(replyTo ? "Reply posted" : "Comment posted");
+      announce(replyTo ? tr("Reply posted") : tr("Comment posted"));
     } catch (e) {
       setError(e.message);
     } finally {
@@ -152,11 +153,11 @@ export function CommentComposer({ post, replyTo, clearReply, onPosted }) {
     }
   };
 
-  if (post.comments_disabled) return <div className="composer muted small center">Comments are off for this post.</div>;
+  if (post.comments_disabled) return <div className="composer muted small center">{tr("Comments are off for this post.")}</div>;
   if (!user) {
     return (
       <div className="composer guest-composer">
-        <button className="btn wide" onClick={() => needAccount("comment")}>Log in or sign up to comment</button>
+        <button className="btn wide" onClick={() => needAccount(tr("comment"))}>{tr("Log in or sign up to comment")}</button>
       </div>
     );
   }
@@ -164,24 +165,24 @@ export function CommentComposer({ post, replyTo, clearReply, onPosted }) {
   return (
     <div className="composer">
       {post.comment_cooldown > 0 && (
-        <div className="slow-note">Slow comments · one every {cooldownLabel(post.comment_cooldown)} per person. Make it count.</div>
+        <div className="slow-note">{tr("Slow comments · one every {time} per person. Make it count.", { time: cooldownLabel(post.comment_cooldown) })}</div>
       )}
       {replyTo && (
-        <div className="muted tiny">Replying to @{replyTo.author.username} <button className="btn link tiny" onClick={clearReply}>Cancel</button></div>
+        <div className="muted tiny">{tr("Replying to @{name}", { name: replyTo.author.username })} <button className="btn link tiny" onClick={clearReply}>{tr("Cancel")}</button></div>
       )}
       {(gif || media) && (
         <div className="attach-preview">
           <img src={gif || media.thumb_url || media.url} alt="" />
-          <button className="btn link" onClick={() => { setGif(null); setMedia(null); }}>Remove</button>
+          <button className="btn link" onClick={() => { setGif(null); setMedia(null); }}>{tr("Remove")}</button>
         </div>
       )}
       {picker && <GifPicker onPick={(u) => { setGif(u); setMedia(null); setPicker(false); }} onClose={() => setPicker(false)} />}
       <form className="composer-row" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-        <input ref={input} aria-label={replyTo ? `Reply to ${replyTo.author.username}` : "Add a comment"} placeholder="Add a comment…" value={body} onChange={(e) => { writing.record(e.target.value); setBody(e.target.value); }} onPaste={writing.markPaste} onDrop={writing.markPaste} maxLength={2200} />
-        <button type="button" className="btn small" aria-expanded={picker} aria-label="Add a GIF" onClick={() => setPicker(!picker)}>GIF</button>
-        <UploadButton accept="image/*" label={<Icon name="image" size={20} />} title="Add a photo" className="icon-btn" onUploaded={(m) => { setMedia(m); setGif(null); }} />
+        <input ref={input} aria-label={replyTo ? tr("Reply to {name}", { name: replyTo.author.username }) : tr("Add a comment")} placeholder={tr("Add a comment…")} value={body} onChange={(e) => { writing.record(e.target.value); setBody(e.target.value); }} onPaste={writing.markPaste} onDrop={writing.markPaste} maxLength={2200} />
+        <button type="button" className="btn small" aria-expanded={picker} aria-label={tr("Add a GIF")} onClick={() => setPicker(!picker)}>{tr("GIF")}</button>
+        <UploadButton accept="image/*" label={<Icon name="image" size={20} />} title={tr("Add a photo")} className="icon-btn" onUploaded={(m) => { setMedia(m); setGif(null); }} />
         <VoiceRecorder maxMs={60000} onDone={(m) => submit({ media_id: m.id, gif_url: undefined, body: "" })} />
-        <button className="btn primary small" disabled={busy || (!body.trim() && !gif && !media)}>Post</button>
+        <button className="btn primary small" disabled={busy || (!body.trim() && !gif && !media)}>{tr("Post|verb")}</button>
       </form>
       {error && <p role="alert" className="error small">{error}</p>}
     </div>
@@ -221,8 +222,8 @@ export default function Comments({ post, onCountChange }) {
           <Comment key={c.id} c={c} post={post} onReply={setReplyTo} onDeleted={remove} onReplyDeleted={removeReply} />
         ))}
         {list.loading && <RowsSkeleton count={list.items.length ? 1 : 3} avatar={32} />}
-        {!list.loading && !list.error && list.items.length === 0 && <p className="muted small center">No comments yet. Start the conversation.</p>}
-        {list.hasMore && !list.loading && !list.error && <button className="btn link small" onClick={list.more}>Load more comments</button>}
+        {!list.loading && !list.error && list.items.length === 0 && <p className="muted small center">{tr("No comments yet. Start the conversation.")}</p>}
+        {list.hasMore && !list.loading && !list.error && <button className="btn link small" onClick={list.more}>{tr("Load more comments")}</button>}
         {list.error && <LoadError message={list.error} onRetry={list.retry} />}
       </div>
       <CommentComposer

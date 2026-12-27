@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { count, timeAgo } from "../lib/format";
 import { day } from "../lib/moderation";
+import { locale } from "../lib/tr";
 import Avatar from "../components/Avatar";
 import HumanBadge from "../components/HumanBadge";
 import { Thumb } from "../components/PostMedia";
@@ -294,7 +295,7 @@ function Users({ initial, initialVerified }) {
             </td>
             <td>{u.post_count}</td>
             <td>{u.report_count}</td>
-            <td className="small">{new Date(u.created_at).toLocaleDateString()}</td>
+            <td className="small">{new Date(u.created_at).toLocaleDateString(locale)}</td>
             <td className="small">{u.last_seen ? `${timeAgo(u.last_seen)} ago` : "—"}</td>
             <td>{u.status === "banned" ? <span className="pill bad">⛔ Banned</span> : u.suspended_until ? <span className="pill warn" title={`Until ${day(u.suspended_until)}`}>Suspended</span> : <span className="pill ok">✓ Active</span>}</td>
             <td className="nowrap">
@@ -416,7 +417,7 @@ function Log() {
     <CardTable label="Audit log" columns={["When", "Admin", "Action", "Target", "Note"]} empty={list?.length === 0 && "Nothing yet."}>
       {list?.map((a) => (
         <tr key={a.id}>
-          <td className="small nowrap">{new Date(a.created_at).toLocaleString()}</td>
+          <td className="small nowrap">{new Date(a.created_at).toLocaleString(locale)}</td>
           <td>@{a.admin || "deleted"}</td>
           <td>{a.action.replaceAll("_", " ")}</td>
           <td className="small mono">{a.target_type} {a.target_id.slice(0, 8)}</td>

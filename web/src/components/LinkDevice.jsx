@@ -7,6 +7,7 @@ import { timeAgo } from "../lib/format";
 import { live } from "../lib/live";
 import Icon from "./Icon";
 import { isHandheld } from "../lib/device";
+import { tr } from "../lib/tr";
 import Modal from "./Modal";
 import { toast } from "./PostCard";
 
@@ -25,7 +26,7 @@ function QrCode({ text }) {
     };
   }, [text]);
   if (!path) return <div className="qr skeleton" />;
-  return <svg className="qr" viewBox={`0 0 ${path.size} ${path.size}`} shapeRendering="crispEdges" role="img" aria-label="Code to scan with your other device"><path d={path.d} fill="#000" /></svg>;
+  return <svg className="qr" viewBox={`0 0 ${path.size} ${path.size}`} shapeRendering="crispEdges" role="img" aria-label={tr("Code to scan with your other device")}><path d={path.d} fill="#000" /></svg>;
 }
 
 /** Finds a code in a camera picture: the browser's own reader where there is one, else ours. */
@@ -63,7 +64,7 @@ function Scanner({ onText }) {
     let stream = null;
     let timer = null;
     (async () => {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't use the camera");
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error(tr("This browser can't use the camera"));
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } } });
       if (gone) return stream.getTracks().forEach((t) => t.stop());
       const video = ref.current;
@@ -77,7 +78,7 @@ function Scanner({ onText }) {
         if (!gone) timer = setTimeout(look, 180);
       };
       look();
-    })().catch((e) => !gone && setError(e.name === "NotAllowedError" ? "Allow camera access to scan the code" : e.name === "NotFoundError" ? "There's no camera on this device" : e.message || "Couldn't start the camera"));
+    })().catch((e) => !gone && setError(e.name === "NotAllowedError" ? tr("Allow camera access to scan the code") : e.name === "NotFoundError" ? tr("There's no camera on this device") : e.message || tr("Couldn't start the camera")));
     return () => {
       gone = true;
       clearTimeout(timer);
@@ -90,16 +91,16 @@ function Scanner({ onText }) {
 
 const WORDS = {
   new: {
-    title: "Read your older messages",
-    show: "On the device that has your messages, open Human. It asks to scan this code.",
-    scan: "On the device that has your messages, go to Settings, Where you're signed in, and choose Add a device. Then scan the code it shows.",
-    wrong: "That code is from another new device. Scan the one on the device that has your messages",
+    title: tr("Read your older messages"),
+    show: tr("On the device that has your messages, open Human. It asks to scan this code."),
+    scan: tr("On the device that has your messages, go to Settings, Where you're signed in, and choose Add a device. Then scan the code it shows."),
+    wrong: tr("That code is from another new device. Scan the one on the device that has your messages"),
   },
   old: {
-    title: "Add a device",
-    show: "On the new device, open Messages, choose Use your other device, and scan this code.",
-    scan: "On the new device, open Messages and choose Use your other device. Then scan the code it shows.",
-    wrong: "That code is from another device that has your messages. Scan the one on the new device",
+    title: tr("Add a device"),
+    show: tr("On the new device, open Messages, choose Use your other device, and scan this code."),
+    scan: tr("On the new device, open Messages and choose Use your other device. Then scan the code it shows."),
+    wrong: tr("That code is from another device that has your messages. Scan the one on the new device"),
   },
 };
 const hasRearCamera = () => isHandheld || matchMedia("(pointer: coarse)").matches;
@@ -140,7 +141,7 @@ export default function LinkDevice({ side, code: scanned = null, start, onCode, 
           count = await shown.done;
         }
         id = null;
-        toast(count ? "Your older messages can be read here now" : "This browser already had all your messages");
+        toast(count ? tr("Your older messages can be read here now") : tr("This browser already had all your messages"));
         close.current();
       } else if (code) {
         const r = await requestOf(code);
@@ -155,7 +156,7 @@ export default function LinkDevice({ side, code: scanned = null, start, onCode, 
         setRequest(r);
       }
     };
-    run().catch((e) => e.name !== "AbortError" && !stop.signal.aborted && setError(e.message || "That didn't work. Try again"));
+    run().catch((e) => e.name !== "AbortError" && !stop.signal.aborted && setError(e.message || tr("That didn't work. Try again")));
     return () => {
       stop.abort();
       if (id) cancel(id);
@@ -187,7 +188,7 @@ export default function LinkDevice({ side, code: scanned = null, start, onCode, 
     setBusy(true);
     try {
       await approve(user, request);
-      toast(`${request.label || "The new device"} can read your messages now`);
+      toast(tr("{device} can read your messages now", { device: request.label || tr("The new device") }));
       close.current();
     } catch (e) {
       setRequest(null);
@@ -202,15 +203,15 @@ export default function LinkDevice({ side, code: scanned = null, start, onCode, 
 
   if (request) {
     return (
-      <Modal title="Approve this device?" onClose={no}>
+      <Modal title={tr("Approve this device?")} onClose={no}>
         <div className="backup-body link-body">
           <span className="link-device"><Icon name="devices" size={34} /></span>
-          <div className="link-name">{request.label || "Unknown device"}</div>
-          {request.since && <div className="muted small">Added to your account {timeAgo(request.since)} ago</div>}
-          <p>It will be able to read all the encrypted messages this device can. Only approve a device that is yours and in front of you.</p>
-          <button type="button" className="btn primary" disabled={busy} onClick={yes}>{busy ? "Approving…" : "Approve"}</button>
-          <button type="button" className="btn" disabled={busy} onClick={no}>Don't approve</button>
-          <p className="muted small">Not yours? <Link to="/settings?s=sessions" onClick={no}>See where you're signed in</Link> and sign it out.</p>
+          <div className="link-name">{request.label || tr("Unknown device")}</div>
+          {request.since && <div className="muted small">{tr("Added to your account {since} ago", { since: timeAgo(request.since) })}</div>}
+          <p>{tr("It will be able to read all the encrypted messages this device can. Only approve a device that is yours and in front of you.")}</p>
+          <button type="button" className="btn primary" disabled={busy} onClick={yes}>{busy ? tr("Approving…") : tr("Approve")}</button>
+          <button type="button" className="btn" disabled={busy} onClick={no}>{tr("Don't approve")}</button>
+          <p className="muted small">{tr("Not yours? <a>See where you're signed in</a> and sign it out.", { a: (c) => <Link to="/settings?s=sessions" onClick={no}>{c}</Link> })}</p>
         </div>
       </Modal>
     );
@@ -222,7 +223,7 @@ export default function LinkDevice({ side, code: scanned = null, start, onCode, 
         {waiting ? (
           <>
             <span className="link-device"><Icon name="devices" size={34} /></span>
-            <p role="status">Now approve this device on your other one.</p>
+            <p role="status">{tr("Now approve this device on your other one.")}</p>
           </>
         ) : (
           <>
@@ -232,9 +233,9 @@ export default function LinkDevice({ side, code: scanned = null, start, onCode, 
           </>
         )}
         {error && <p className="error small" role="alert">{error}</p>}
-        {error && (mode === "show" || code) && <button type="button" className="btn" onClick={again}>{mode === "show" ? "Make a new code" : "Scan again"}</button>}
-        {!waiting && <button type="button" className="linkish small" onClick={() => swap(mode === "show" ? "scan" : "show")}>{mode === "show" ? "Scan with this device instead" : "Show a code on this device instead"}</button>}
-        {onCode && !waiting && <button type="button" className="linkish small muted" onClick={onCode}>I don't have it here. Enter my recovery code</button>}
+        {error && (mode === "show" || code) && <button type="button" className="btn" onClick={again}>{mode === "show" ? tr("Make a new code") : tr("Scan again")}</button>}
+        {!waiting && <button type="button" className="linkish small" onClick={() => swap(mode === "show" ? "scan" : "show")}>{mode === "show" ? tr("Scan with this device instead") : tr("Show a code on this device instead")}</button>}
+        {onCode && !waiting && <button type="button" className="linkish small muted" onClick={onCode}>{tr("I don't have it here. Enter my recovery code")}</button>}
       </div>
     </Modal>
   );
@@ -265,11 +266,11 @@ export function LinkPrompt({ user }) {
     <div className="link-prompt" role="status">
       <Icon name="devices" size={22} />
       <div className="grow">
-        <div className="strong small">{asking.label || "A new device"} wants to read your older messages</div>
-        <div className="muted small">Is it yours? Scan the code on its screen.</div>
+        <div className="strong small">{asking.label || tr("A new device")} {tr("wants to read your older messages")}</div>
+        <div className="muted small">{tr("Is it yours? Scan the code on its screen.")}</div>
       </div>
-      <button type="button" className="btn small" onClick={() => setAsking(null)}>Not now</button>
-      <button type="button" className="btn primary small" onClick={() => { setAsking(null); setOpen(true); }}>Scan code</button>
+      <button type="button" className="btn small" onClick={() => setAsking(null)}>{tr("Not now")}</button>
+      <button type="button" className="btn primary small" onClick={() => { setAsking(null); setOpen(true); }}>{tr("Scan code")}</button>
     </div>
   );
 }
@@ -285,9 +286,9 @@ export function LinkDevicePage() {
   }, []);
   return (
     <div className="link-page">
-      <h1>{open || code === undefined ? "Add a device" : "That's it"}</h1>
-      <p className="muted">{code === null ? "Scan the code on your other device again." : "You can close this page or go on using Human."}</p>
-      <Link className="btn" to={code === null ? "/settings?s=sessions" : "/messages"}>{code === null ? "Open message backup" : "Open Messages"}</Link>
+      <h1>{open || code === undefined ? tr("Add a device") : tr("That's it")}</h1>
+      <p className="muted">{code === null ? tr("Scan the code on your other device again.") : tr("You can close this page or go on using Human.")}</p>
+      <Link className="btn" to={code === null ? "/settings?s=sessions" : "/messages"}>{code === null ? tr("Open message backup") : tr("Open Messages")}</Link>
       {code && open && <LinkDevice side={code.side === "new" ? "old" : "new"} code={code} onClose={() => setOpen(false)} />}
     </div>
   );

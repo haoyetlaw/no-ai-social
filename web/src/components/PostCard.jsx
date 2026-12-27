@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { playsItself } from "../lib/a11y";
 import { useAuth } from "../lib/auth";
-import { count, describePost, duration, plural, timeAgo, nameOf } from "../lib/format";
+import { count, describePost, duration, timeAgo, nameOf } from "../lib/format";
 import { isTeam } from "../lib/moderation";
 import Avatar from "./Avatar";
 import Menu from "./Menu";
@@ -24,6 +24,7 @@ import { signedIn } from "../lib/join";
 import { dropKept, patchKept } from "../lib/cache";
 import { copyText } from "../lib/clipboard";
 import { toast } from "../lib/toast";
+import { locale, tr, trn } from "../lib/tr";
 
 /** Like, repost and save with instant feedback; rolls back if the server says no. */
 export function usePostActions(initial, onChange) {
@@ -34,7 +35,7 @@ export function usePostActions(initial, onChange) {
     onChange?.(next);
   };
   const toggle = async (field, path, countField) => {
-    if (!signedIn(field === "liked" ? "like posts" : field === "saved" ? "save posts" : "repost")) return false;
+    if (!signedIn(field === "liked" ? tr("like posts") : field === "saved" ? tr("save posts") : tr("repost"))) return false;
     const was = p[field];
     const optimistic = { ...p, [field]: !was };
     if (countField) optimistic[countField] = p[countField] + (was ? -1 : 1);
@@ -64,7 +65,7 @@ export { toast };
 /** Logged-out visitors can still pass a post on: Share copies its link. */
 export function copyLink(p) {
   const url = `${location.origin}/p/${p.id}`;
-  copyText(url).then((ok) => (ok ? toast("Link copied") : tell("Copy this link", url)));
+  copyText(url).then((ok) => (ok ? toast(tr("Link copied")) : tell(tr("Copy this link"), url)));
 }
 
 export function ActionBar({ a, onComment, vertical, compact, pills }) {
@@ -83,13 +84,13 @@ export function ActionBar({ a, onComment, vertical, compact, pills }) {
   const likes = p.likes_hidden && !own ? null : p.like_count;
   const reposts = p.repost_count + (p.quote_count || 0);
   const like = (
-    <button key="like" className={p.liked ? "act act-like liked" : "act act-like"} onClick={a.like} aria-label={named(p.liked ? "Unlike" : "Like", likes)}>
+    <button key="like" className={p.liked ? "act act-like liked" : "act act-like"} onClick={a.like} aria-label={named(p.liked ? tr("Unlike") : tr("Like"), likes)}>
       <span className="act-icon"><Icon name={p.liked ? "heartFill" : "heart"} size={size} /></span>
       {counts && <span className="act-n">{likes === null ? "" : n(likes)}</span>}
     </button>
   );
   const comment = (
-    <button key="comment" className="act act-comment" onClick={onComment} aria-label={named("Comment", p.comment_count)} disabled={p.comments_disabled && !own}>
+    <button key="comment" className="act act-comment" onClick={onComment} aria-label={named(tr("Comment"), p.comment_count)} disabled={p.comments_disabled && !own}>
       <span className="act-icon"><Icon name="comment" size={size} /></span>
       {counts && <span className="act-n">{n(p.comment_count)}</span>}
     </button>
@@ -105,30 +106,30 @@ export function ActionBar({ a, onComment, vertical, compact, pills }) {
         // Visitors who aren't signed in get the join prompt from a.repost().
         if (!user || canRepost || p.reposted) {
           const undoing = p.reposted;
-          if ((await a.repost()) && !undoing) toast("Reposted to your profile");
+          if ((await a.repost()) && !undoing) toast(tr("Reposted to your profile"));
         } else {
-          toast(own ? "You can't repost your own post" : "Posts from private accounts can't be reposted");
+          toast(own ? tr("You can't repost your own post") : tr("Posts from private accounts can't be reposted"));
         }
       }}
-      aria-label={named(p.reposted ? "Undo repost" : "Repost", reposts)}
+      aria-label={named(p.reposted ? tr("Undo repost") : tr("Repost"), reposts)}
       aria-pressed={!!p.reposted}
-      title={p.reposted ? "Undo repost" : "Repost"}
+      title={p.reposted ? tr("Undo repost") : tr("Repost")}
     >
       <span className="act-icon"><Icon name="repost" size={size} /></span>
       {counts && <span className="act-n">{n(reposts)}</span>}
     </button>
   );
   const share = (
-    <button key="share" className="act act-share" onClick={() => (user ? setSharing(true) : copyLink(p))} aria-label="Share">
+    <button key="share" className="act act-share" onClick={() => (user ? setSharing(true) : copyLink(p))} aria-label={tr("Share")}>
       <span className="act-icon"><Icon name="send" size={size} /></span>
       {vertical && <span className="act-n">{count(p.share_count)}</span>}
-      {pills && <span className="act-n">Share</span>}
+      {pills && <span className="act-n">{tr("Share")}</span>}
     </button>
   );
   const save = (
-    <button key="save" className={p.saved ? "act act-save saved" : "act act-save"} onClick={a.save} aria-label={p.saved ? "Unsave" : "Save"}>
+    <button key="save" className={p.saved ? "act act-save saved" : "act act-save"} onClick={a.save} aria-label={p.saved ? tr("Unsave") : tr("Save")}>
       <span className="act-icon"><Icon name={p.saved ? "bookmarkFill" : "bookmark"} size={size} /></span>
-      {pills && <span className="act-n">{p.saved ? "Saved" : "Save"}</span>}
+      {pills && <span className="act-n">{p.saved ? tr("Saved") : tr("Save")}</span>}
     </button>
   );
   // Same order everywhere: like, comment, repost, share, then save.
@@ -141,7 +142,7 @@ export function ActionBar({ a, onComment, vertical, compact, pills }) {
         {row}
       </div>
       {quoting && <CreateWindow initialType="text" quote={p} onClose={() => setQuoting(false)} />}
-      {sharing && <ShareModal post={p} onClose={() => setSharing(false)} onShared={(v) => a.setP({ ...a.p, share_count: v })} onQuote={canQuote ? () => signedIn("quote posts") && setQuoting(true) : undefined} />}
+      {sharing && <ShareModal post={p} onClose={() => setSharing(false)} onShared={(v) => a.setP({ ...a.p, share_count: v })} onQuote={canQuote ? () => signedIn(tr("quote posts")) && setQuoting(true) : undefined} />}
     </>
   );
 }
@@ -169,44 +170,44 @@ export function EditPostModal({ p, onClose, onSaved }) {
   };
   return (
     <Modal
-      title={p.draft ? "Edit draft" : "Edit post"}
+      title={p.draft ? tr("Edit draft") : tr("Edit post")}
       onClose={onClose}
       footer={
         <div className="row gap">
           {error && <span role="alert" className="error small grow">{error}</span>}
           <span className="grow" />
-          <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={busy || (p.kind === "text" && !caption.trim())} onClick={save}>Save</button>
+          <button className="btn" onClick={onClose}>{tr("Cancel")}</button>
+          <button className="btn primary" disabled={busy || (p.kind === "text" && !caption.trim())} onClick={save}>{tr("Save")}</button>
         </div>
       }
     >
       <div className="stack">
-        {p.kind === "video" && <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={100} placeholder="Title" aria-label="Title" />}
-        <textarea className="edit-caption" aria-label="Caption" value={caption} onChange={(e) => setCaption(e.target.value)} maxLength={2200} rows={6} placeholder="Write a caption…" autoFocus />
+        {p.kind === "video" && <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={100} placeholder={tr("Title")} aria-label={tr("Title")} />}
+        <textarea className="edit-caption" aria-label={tr("Caption")} value={caption} onChange={(e) => setCaption(e.target.value)} maxLength={2200} rows={6} placeholder={tr("Write a caption…")} autoFocus />
         <div className="muted tiny right">{caption.length}/2200</div>
         <label className="row gap">
-          <span className="grow">Turn off comments</span>
+          <span className="grow">{tr("Turn off comments")}</span>
           <span className="switch"><input type="checkbox" checked={off} onChange={(e) => setOff(e.target.checked)} /><span /></span>
         </label>
         {!off && <CooldownPicker value={cooldown} onChange={setCooldown} />}
         {p.media.length > 0 && (
           <details className="edit-alt">
-            <summary className="small strong">Descriptions (alt text)</summary>
+            <summary className="small strong">{tr("Descriptions (alt text)")}</summary>
             <AltEditor items={p.media} value={alt} onChange={setAlt} />
           </details>
         )}
-        {p.typed_live && caption !== p.caption && <p className="muted tiny">Changing the words removes the Typed by hand mark.</p>}
+        {p.typed_live && caption !== p.caption && <p className="muted tiny">{tr("Changing the words removes the Typed by hand mark.")}</p>}
       </div>
     </Modal>
   );
 }
 
 const FLAG_REASONS = [
-  ["image", "The image looks AI-generated"],
-  ["video", "The video looks AI-generated"],
-  ["text", "The words read like AI wrote them"],
-  ["deepfake", "It fakes a real person"],
-  ["other", "Something else seems generated"],
+  ["image", tr("The image looks AI-generated")],
+  ["video", tr("The video looks AI-generated")],
+  ["text", tr("The words read like AI wrote them")],
+  ["deepfake", tr("It fakes a real person")],
+  ["other", tr("Something else seems generated")],
 ];
 
 /** Flag a post as looking AI-made. */
@@ -219,9 +220,9 @@ function FlagModal({ p, onClose, onDone }) {
       const np = await api(`/posts/${p.id}/ai-flag`, { method: "POST", body: { reason } });
       onDone(np);
       toast(
-        np.ai_status === "disputed" ? "Thanks. This post is marked as disputed."
-          : np.ai_flag_count > p.ai_flag_count ? "Thanks. If others agree, it'll be marked as disputed."
-            : "Thanks. Moderators can see your flag."
+        np.ai_status === "disputed" ? tr("Thanks. This post is marked as disputed.")
+          : np.ai_flag_count > p.ai_flag_count ? tr("Thanks. If others agree, it'll be marked as disputed.")
+            : tr("Thanks. Moderators can see your flag.")
       );
       onClose();
     } catch (e) {
@@ -231,9 +232,9 @@ function FlagModal({ p, onClose, onDone }) {
     }
   };
   return (
-    <Modal title="Does this look AI-made?" onClose={onClose}
-      footer={<div className="row gap"><span className="grow" /><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={send}>Flag it</button></div>}>
-      <p className="muted small">Human is for things people made. When enough established members flag a post, everyone sees it marked as disputed and the creator can explain how they made it. Flags from new accounts go to the moderators only. A moderator makes the final call. {p.author.username} won't see who flagged it.</p>
+    <Modal title={tr("Does this look AI-made?")} onClose={onClose}
+      footer={<div className="row gap"><span className="grow" /><button className="btn" onClick={onClose}>{tr("Cancel")}</button><button className="btn primary" disabled={busy} onClick={send}>{tr("Flag it")}</button></div>}>
+      <p className="muted small">{tr("Human is for things people made. When enough established members flag a post, everyone sees it marked as disputed and the creator can explain how they made it. Flags from new accounts go to the moderators only. A moderator makes the final call. {name} won't see who flagged it.", { name: p.author.username })}</p>
       <div className="stack">
         {FLAG_REASONS.map(([k, label]) => (
           <label key={k} className={reason === k ? "choice on" : "choice"}>
@@ -251,7 +252,7 @@ export function AiNotice({ p, onChanged }) {
   const [answering, setAnswering] = useState(false);
   const [note, setNote] = useState(p.ai_response || "");
   if (p.ai_status === "cleared") {
-    return <div className="ai-cleared"><Icon name="seal" size={15} /> Checked by a moderator: made by a person</div>;
+    return <div className="ai-cleared"><Icon name="seal" size={15} /> {tr("Checked by a moderator: made by a person")}</div>;
   }
   if (p.ai_status !== "disputed") return null;
   const own = p.author.id === user?.id;
@@ -268,17 +269,17 @@ export function AiNotice({ p, onChanged }) {
       <div className="row gap">
         <Icon name="flag" size={17} />
         <div className="grow">
-          <b>Disputed.</b> {p.ai_flag_count} {p.ai_flag_count === 1 ? "member thinks" : "members think"} this may be AI-made. A moderator will check it.
+          <b>{tr("Disputed.")}</b> {trn(p.ai_flag_count, "{n} member thinks this may be AI-made. A moderator will check it.", "{n} members think this may be AI-made. A moderator will check it.")}
         </div>
       </div>
       {p.ai_response && !answering && (
-        <blockquote className="ai-response"><span className="tiny muted">{own ? "Your answer" : `${p.author.username} says`}</span>{p.ai_response}</blockquote>
+        <blockquote className="ai-response"><span className="tiny muted">{own ? tr("Your answer") : tr("{name} says", { name: p.author.username })}</span>{p.ai_response}</blockquote>
       )}
-      {own && !answering && <button className="btn small" onClick={() => setAnswering(true)}>{p.ai_response ? "Edit your answer" : "Explain how you made it"}</button>}
+      {own && !answering && <button className="btn small" onClick={() => setAnswering(true)}>{p.ai_response ? tr("Edit your answer") : tr("Explain how you made it")}</button>}
       {own && answering && (
         <div className="stack">
-          <textarea className="edit-caption" aria-label="How you made it" rows={4} maxLength={600} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What did you use? Camera, brushes, software, drafts… Anything that shows your process." autoFocus />
-          <div className="row gap"><span className="grow" /><button className="btn small" onClick={() => setAnswering(false)}>Cancel</button><button className="btn primary small" disabled={!note.trim()} onClick={save}>Post answer</button></div>
+          <textarea className="edit-caption" aria-label={tr("How you made it")} rows={4} maxLength={600} value={note} onChange={(e) => setNote(e.target.value)} placeholder={tr("What did you use? Camera, brushes, software, drafts… Anything that shows your process.")} autoFocus />
+          <div className="row gap"><span className="grow" /><button className="btn small" onClick={() => setAnswering(false)}>{tr("Cancel")}</button><button className="btn primary small" disabled={!note.trim()} onClick={save}>{tr("Post answer")}</button></div>
         </div>
       )}
     </div>
@@ -299,7 +300,7 @@ export function PostMenu({ p, onDeleted, onChanged }) {
   const unflag = async () => {
     try {
       onChanged?.(await api(`/posts/${p.id}/ai-flag`, { method: "DELETE" }));
-      toast("Flag withdrawn");
+      toast(tr("Flag withdrawn"));
     } catch (e) {
       toast(e.message);
     }
@@ -308,7 +309,7 @@ export function PostMenu({ p, onDeleted, onChanged }) {
     try {
       await api(`/posts/${p.id}/pin`, { method: on ? "POST" : "DELETE" });
       onChanged?.({ ...p, pinned: on });
-      toast(on ? (p.kind === "reel" ? "Pinned to your Shorts tab" : "Pinned to your profile") : "Unpinned");
+      toast(on ? (p.kind === "reel" ? tr("Pinned to your Shorts tab") : tr("Pinned to your profile")) : tr("Unpinned"));
     } catch (e) {
       toast(e.message);
     }
@@ -317,13 +318,13 @@ export function PostMenu({ p, onDeleted, onChanged }) {
     try {
       await api(`/posts/${p.id}/home`, { method: shown ? "POST" : "DELETE" });
       onChanged?.({ ...p, hidden_from_home: !shown });
-      toast(shown ? "Back on the home feed" : "Removed from the home feed. It stays on your Shorts tab.");
+      toast(shown ? tr("Back on the home feed") : tr("Removed from the home feed. It stays on your Shorts tab."));
     } catch (e) {
       toast(e.message);
     }
   };
   const remove = async () => {
-    if (!(await ask(p.draft ? "Delete this draft?" : "Delete this post?", { body: p.draft ? "" : "Its likes, comments and shares go with it.", confirm: "Delete", danger: true }))) return;
+    if (!(await ask(p.draft ? tr("Delete this draft?") : tr("Delete this post?"), { body: p.draft ? "" : tr("Its likes, comments and shares go with it."), confirm: tr("Delete"), danger: true }))) return;
     try {
       await api(`/posts/${p.id}`, { method: "DELETE" });
     } catch (e) {
@@ -336,26 +337,26 @@ export function PostMenu({ p, onDeleted, onChanged }) {
         await api(`/posts/${p.id}/restore`, { method: "POST" });
         remember();
         putBack?.();
-        toast(p.draft ? "Your draft is back" : "Your post is back");
+        toast(p.draft ? tr("Your draft is back") : tr("Your post is back"));
       } catch (e) {
         toast(e.message);
       }
     };
-    toast(p.draft ? "Draft deleted" : "Post deleted", { action: "Undo", onAction: undo });
+    toast(p.draft ? tr("Draft deleted") : tr("Post deleted"), { action: tr("Undo"), onAction: undo });
   };
   return (
     <span className="post-menu" onClick={(e) => e.stopPropagation()}>
       <Menu
         items={[
-          { label: "Go to post", onClick: () => navigate(`/p/${p.id}`) },
-          { label: "Copy link", onClick: () => copyLink(p) },
-          own && !p.draft && { label: p.pinned ? "Unpin from profile" : "Pin to profile", onClick: () => setPinned(!p.pinned) },
-          own && p.kind === "reel" && { label: p.hidden_from_home ? "Show on home feed" : "Remove from home feed", onClick: () => setOnHome(p.hidden_from_home) },
-          own && { label: "Edit", onClick: () => setEditing(true) },
-          own && { label: "Delete", danger: true, onClick: remove },
-          (!own && isTeam(user)) && { label: "Remove (moderator)", danger: true, onClick: remove },
-          !own && !p.draft && (p.ai_flagged ? { label: "Withdraw AI flag", onClick: unflag } : { label: "Looks AI-made…", onClick: () => signedIn("flag posts") && setFlagging(true) }),
-          !own && { label: "Report", danger: true, onClick: () => signedIn("report posts") && setReporting(true) },
+          { label: tr("Go to post"), onClick: () => navigate(`/p/${p.id}`) },
+          { label: tr("Copy link"), onClick: () => copyLink(p) },
+          own && !p.draft && { label: p.pinned ? tr("Unpin from profile") : tr("Pin to profile"), onClick: () => setPinned(!p.pinned) },
+          own && p.kind === "reel" && { label: p.hidden_from_home ? tr("Show on home feed") : tr("Remove from home feed"), onClick: () => setOnHome(p.hidden_from_home) },
+          own && { label: tr("Edit"), onClick: () => setEditing(true) },
+          own && { label: tr("Delete"), danger: true, onClick: remove },
+          (!own && isTeam(user)) && { label: tr("Remove (moderator)"), danger: true, onClick: remove },
+          !own && !p.draft && (p.ai_flagged ? { label: tr("Withdraw AI flag"), onClick: unflag } : { label: tr("Looks AI-made…"), onClick: () => signedIn(tr("flag posts")) && setFlagging(true) }),
+          !own && { label: tr("Report"), danger: true, onClick: () => signedIn(tr("report posts")) && setReporting(true) },
         ]}
       />
       {reporting && <ReportModal targetType="post" targetId={p.id} onClose={() => setReporting(false)} />}
@@ -374,10 +375,10 @@ export function PostHeader({ p, onDeleted, onChanged, extra }) {
           <Link to={`/${p.author.username}`} className="strong plain post-head-name">{nameOf(p.author)}</Link>
           <HumanBadge user={p.author} />
           <span className="tp-handle">@{p.author.username}</span>
-          <span className="muted">· {p.draft ? "Draft" : timeAgo(p.created_at)}</span>
-          {p.pinned && <span className="pin-badge" title="Pinned"><Icon name="pinFill" size={13} /> Pinned</span>}
+          <span className="muted">· {p.draft ? tr("Draft") : timeAgo(p.created_at)}</span>
+          {p.pinned && <span className="pin-badge" title={tr("Pinned")}><Icon name="pinFill" size={13} /> {tr("Pinned")}</span>}
         </div>
-        {p.tagged.length > 0 && <div className="muted tiny">with {p.tagged.map((t) => `@${t.username}`).join(", ")}</div>}
+        {p.tagged.length > 0 && <div className="muted tiny">{tr("with {names}", { names: p.tagged.map((t) => `@${t.username}`).join(", ") })}</div>}
       </div>
       {extra}
       <PostMenu p={p} onDeleted={onDeleted} onChanged={onChanged} />
@@ -390,7 +391,7 @@ function RepostLine({ p }) {
   return (
     <div className="repost-line">
       <Icon name="repost" size={14} stroke={2.2} />
-      <Link to={`/${p.reposted_by.username}`} className="plain">{nameOf(p.reposted_by)}</Link> reposted
+      {tr("<a>{reposted_by}</a> reposted", { reposted_by: nameOf(p.reposted_by), a: (c) => <Link to={`/${p.reposted_by.username}`} className="plain">{c}</Link> })}
     </div>
   );
 }
@@ -421,8 +422,8 @@ function TextCard({ a, onDeleted }) {
             </Link>
             <span className="tp-handle">@{p.author.username}</span>
             <span className="tp-dot">·</span>
-            <Link to={`/p/${p.id}`} className="tp-time plain" title={new Date(p.created_at).toLocaleString()}>{p.draft ? "Draft" : timeAgo(p.created_at)}</Link>
-            {p.pinned && <span className="pin-badge" title="Pinned"><Icon name="pinFill" size={12} /> Pinned</span>}
+            <Link to={`/p/${p.id}`} className="tp-time plain" title={new Date(p.created_at).toLocaleString(locale)}>{p.draft ? tr("Draft") : timeAgo(p.created_at)}</Link>
+            {p.pinned && <span className="pin-badge" title={tr("Pinned")}><Icon name="pinFill" size={12} /> {tr("Pinned")}</span>}
             <span className="grow" />
             <PostMenu p={p} onDeleted={onDeleted} onChanged={a.setP} />
           </div>
@@ -434,7 +435,7 @@ function TextCard({ a, onDeleted }) {
               <RichText text={p.caption} />
             </div>
           )}
-          {long && !open && <button className="tp-more" aria-label="Show more of this post" onClick={(e) => { e.stopPropagation(); setOpen(true); }}>Show more</button>}
+          {long && !open && <button className="tp-more" aria-label={tr("Show more of this post")} onClick={(e) => { e.stopPropagation(); setOpen(true); }}>{tr("Show more")}</button>}
           <Poll p={p} onChanged={a.setP} />
           {p.quote_of && <QuoteEmbed p={p} />}
           <CreditsLine p={p} />
@@ -461,7 +462,7 @@ function VideoCard({ a, onDeleted }) {
         className="vc-thumb plain"
         onMouseEnter={() => setPeek(playsItself())}
         onMouseLeave={() => setPeek(false)}
-        aria-label={`Watch ${p.title || "video"}${dur > 0 ? `, ${duration(m.duration_ms)}` : ""}`}
+        aria-label={`${tr("Watch {title}", { title: p.title || tr("video") })}${dur > 0 ? `, ${duration(m.duration_ms)}` : ""}`}
       >
         <img src={m?.thumb_url || ""} alt="" loading="lazy" />
         {peek && m && <video className="vc-peek" src={m.url} muted autoPlay playsInline loop preload="auto" />}
@@ -478,9 +479,9 @@ function VideoCard({ a, onDeleted }) {
             <HumanBadge user={p.author} size={12} /> @{p.author.username}
           </div>
           <div className="vc-sub">
-            {!p.likes_hidden && <>{plural(p.like_count, "like")} · </>}
-            {p.comment_count > 0 && <>{plural(p.comment_count, "comment")} · </>}
-            {p.draft ? "Draft" : timeAgo(p.created_at)}
+            {!p.likes_hidden && <>{trn(p.like_count, "{n} like", "{n} likes")} · </>}
+            {p.comment_count > 0 && <>{trn(p.comment_count, "{n} comment", "{n} comments")} · </>}
+            {p.draft ? tr("Draft") : timeAgo(p.created_at)}
           </div>
         </div>
         <PostMenu p={p} onDeleted={onDeleted} onChanged={a.setP} />
@@ -514,24 +515,24 @@ function MediaCard({ a, onDeleted }) {
       <div className="media-holder">
         <PostMedia post={p} onDoubleTap={dbl} />
         <ShotStamp p={p} />
-        {p.kind === "reel" && <Link to={`/p/${p.id}`} className="pc-short-open plain"><Icon name="reels" size={15} stroke={2.2} /> Watch in Shorts</Link>}
+        {p.kind === "reel" && <Link to={`/p/${p.id}`} className="pc-short-open plain"><Icon name="reels" size={15} stroke={2.2} /> {tr("Watch in Shorts")}</Link>}
         {heart && <div className="big-heart"><Icon name="heartFill" size={110} stroke={0} /></div>}
       </div>
       <ActionBar a={a} onComment={() => navigate(`/p/${p.id}`)} />
       <div className="post-body">
-        {p.likes_hidden && p.author.id !== user?.id ? (p.liked && <div className="muted small">You liked this</div>) : p.like_count > 0 && <div className="pc-likes">{plural(p.like_count, "like")}</div>}
+        {p.likes_hidden && p.author.id !== user?.id ? (p.liked && <div className="muted small">{tr("You liked this")}</div>) : p.like_count > 0 && <div className="pc-likes">{trn(p.like_count, "{n} like", "{n} likes")}</div>}
         {p.caption && (
           <div className={expanded || !long ? "caption" : "caption clamp"}>
             <Link to={`/${p.author.username}`} className="strong plain">{nameOf(p.author)}</Link> <RichText text={p.caption} />
           </div>
         )}
-        {long && !expanded && <button className="btn link muted pc-more" onClick={() => setExpanded(true)}>more</button>}
+        {long && !expanded && <button className="btn link muted pc-more" onClick={() => setExpanded(true)}>{tr("more|show")}</button>}
         <Poll p={p} onChanged={a.setP} />
         {p.quote_of && <QuoteEmbed p={p} />}
         <CreditsLine p={p} />
         <ProcessStrip p={p} />
-        {p.comment_count > 0 && <Link to={`/p/${p.id}`} className="muted plain pc-comments">View {p.comment_count === 1 ? "1 comment" : `all ${count(p.comment_count)} comments`}</Link>}
-        {p.comments_disabled && <div className="muted tiny">Comments are off</div>}
+        {p.comment_count > 0 && <Link to={`/p/${p.id}`} className="muted plain pc-comments">{trn(p.comment_count, "View 1 comment", "View all {n} comments")}</Link>}
+        {p.comments_disabled && <div className="muted tiny">{tr("Comments are off")}</div>}
       </div>
     </article>
   );

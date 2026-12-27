@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { api } from "../lib/api";
-import { plural } from "../lib/format";
 import { usePaged, useOnScreen } from "../lib/hooks";
+import { tr, trn } from "../lib/tr";
 import { Grid } from "./Explore";
 import LoadError from "../components/LoadError";
 import { GridSkeleton } from "../components/Skeleton";
@@ -20,12 +20,12 @@ export default function TagPage() {
     <div className="page">
       <header className="tag-head">
         <span className="tag-icon big">#</span>
-        <div><h1 className="tag-title">#{tag}</h1>{total !== null && <div className="muted">{plural(total, "post")}</div>}</div>
+        <div><h1 className="tag-title">#{tag}</h1>{total !== null && <div className="muted">{trn(total, "{n} post", "{n} posts")}</div>}</div>
       </header>
       <Grid posts={feed.items} from={{ type: "tag", tag }} />
       {feed.loading && <GridSkeleton count={feed.items.length ? 3 : 9} />}
       {feed.error && <LoadError message={feed.error} onRetry={feed.retry} />}
-      {!feed.loading && !feed.error && feed.items.length === 0 && <div className="card center muted">No posts with this tag yet.</div>}
+      {!feed.loading && !feed.error && feed.items.length === 0 && <div className="card center muted">{tr("No posts with this tag yet.")}</div>}
       <div ref={sentinel} />
     </div>
   );

@@ -19,6 +19,7 @@ import LoadError from "../components/LoadError";
 import { FeedSkeleton } from "../components/Skeleton";
 import { carryOn, keepFeed, lastFeed } from "../lib/lastFeed";
 import { lastVisit, sawHome, stillHere } from "../lib/visit";
+import { tr, trn } from "../lib/tr";
 
 const FRESH_DAYS = 3;
 /** With fewer posts than this, Home leads with people to follow. */
@@ -37,7 +38,7 @@ window.addEventListener("followed", () => (followedSince = true));
 function SeenDivider({ nothingNew }) {
   return (
     <div className="older-divider seen-divider">
-      <span><Icon name="check" size={14} stroke={2.4} /> {nothingNew ? "Nothing new since your last visit" : "That's everything new since your last visit"}</span>
+      <span><Icon name="check" size={14} stroke={2.4} /> {nothingNew ? tr("Nothing new since your last visit") : tr("That's everything new since your last visit")}</span>
     </div>
   );
 }
@@ -47,13 +48,13 @@ function CaughtUp({ count, onOlder }) {
   return (
     <div className="caught-up" role="status">
       <div className="seal"><Icon name="check" size={34} stroke={2.2} /></div>
-      <h2>You're all caught up</h2>
+      <h2>{tr("You're all caught up")}</h2>
       <p className="muted">
-        {count > 0 ? `That's all ${count} ${count === 1 ? "post" : "posts"} from people you follow in the last ${FRESH_DAYS} days.` : `Nothing new from the last ${FRESH_DAYS} days.`}
-        {" "}No algorithm, nothing hidden, nothing extra.
+        {count > 0 ? trn(count, "That's all {n} post from people you follow in the last {days} days.", "That's all {n} posts from people you follow in the last {days} days.", { days: FRESH_DAYS }) : tr("Nothing new from the last {days} days.", { days: FRESH_DAYS })}{" "}
+        {tr("No algorithm, nothing hidden, nothing extra.")}
       </p>
-      <span className="hand">now go outside for a bit</span>
-      {onOlder && <div><button className="btn small" onClick={onOlder}>Show older posts</button></div>}
+      <span className="hand">{tr("now go outside for a bit")}</span>
+      {onOlder && <div><button className="btn small" onClick={onOlder}>{tr("Show older posts")}</button></div>}
     </div>
   );
 }
@@ -75,14 +76,14 @@ function GuestHome() {
   return (
     <div className="home-layout">
     <div className="page feed-page">
-      <h1 className="sr-only">Home</h1>
+      <h1 className="sr-only">{tr("Home")}</h1>
       <section className="card guest-welcome">
-        <h2>Everything here was made by a person.</h2>
-        <p className="muted">You're looking at the newest posts from public accounts. Join to follow people, like, comment and share your own work.</p>
+        <h2>{tr("Everything here was made by a person.")}</h2>
+        <p className="muted">{tr("You're looking at the newest posts from public accounts. Join to follow people, like, comment and share your own work.")}</p>
         <div className="row gap">
-          <Link className="btn primary" to="/signup">Create an account</Link>
-          <Link className="btn" to="/login">Log in</Link>
-          <Link className="btn link" to="/explore">Explore</Link>
+          <Link className="btn primary" to="/signup">{tr("Create an account")}</Link>
+          <Link className="btn" to="/login">{tr("Log in")}</Link>
+          <Link className="btn link" to="/explore">{tr("Explore")}</Link>
         </div>
       </section>
       <TypeChips value={type} onChange={setType} />
@@ -91,11 +92,11 @@ function GuestHome() {
       {feed.error && <LoadError message={feed.error} onRetry={feed.retry} />}
       {!feed.loading && !feed.error && feed.items.length === 0 && (
         <div className="card center stack">
-          <h2>Nothing here yet</h2>
-          <p className="muted">There are no public posts of this kind yet.</p>
+          <h2>{tr("Nothing here yet")}</h2>
+          <p className="muted">{tr("There are no public posts of this kind yet.")}</p>
         </div>
       )}
-      {!feed.loading && !feed.hasMore && feed.items.length > 0 && <p className="muted center small">That's everything public for now.</p>}
+      {!feed.loading && !feed.hasMore && feed.items.length > 0 && <p className="muted center small">{tr("That's everything public for now.")}</p>}
       <div ref={sentinel} />
     </div>
     {wide && <HomeRail />}
@@ -120,7 +121,7 @@ function MemberHome() {
     if (window.scrollY < 300) return null;
     // Already reading: nothing moves. What's new waits behind the button.
     const on = carryOn(shown, list);
-    if (!on || on.fresh) setWaiting("Show new posts");
+    if (!on || on.fresh) setWaiting(tr("Show new posts"));
     return on?.items;
   };
   const feed = usePaged(async (cursor) => {
@@ -161,7 +162,7 @@ function MemberHome() {
       soon = setTimeout(() => {
         followedSince = false;
         if (latest.current.few) latest.current.reload();
-        else setWaiting("Show posts from who you followed");
+        else setWaiting(tr("Show posts from who you followed"));
       }, 600);
     };
     if (followedSince && restored) added();
@@ -177,7 +178,7 @@ function MemberHome() {
     if (document.visibilityState !== "visible" || !loadedAt || Date.now() - checkedAt < AWAY_MS) return;
     checkedAt = Date.now();
     api(`/feed/new?type=${type}&since=${encodeURIComponent(loadedAt)}`)
-      .then((r) => r.count > 0 && setWaiting(r.count === 1 ? "1 new post" : `${r.count >= 50 ? "50+" : r.count} new posts`))
+      .then((r) => r.count > 0 && setWaiting(trn(r.count, "{n} new post", "{n} new posts", { n: r.count >= 50 ? "50+" : r.count })))
       .catch(() => {});
   }, [type]);
   useEffect(() => {
@@ -216,22 +217,22 @@ function MemberHome() {
   return (
     <div className="home-layout">
     <div className="page feed-page">
-      <h1 className="sr-only">Home</h1>
+      <h1 className="sr-only">{tr("Home")}</h1>
       {waiting && <button className="btn primary new-posts" onClick={showWaiting}><Icon name="refresh" size={16} /> {waiting}</button>}
       <StoryTray onCreate={() => setCreating("story")} />
       <PromptCard prompt={prompt} onAnswer={setAnswering} />
       <TypeChips value={type} onChange={(t) => { setType(t); setOlder(false); sessionStorage.setItem("home:type", t); }} />
-      {feed.old && feed.error && <LoadError message={`This is from your last visit. ${feed.error}`} onRetry={feed.retry} />}
-      {few && <Suggested title="People to follow" />}
+      {feed.old && feed.error && <LoadError message={tr("This is from your last visit. {error}", { error: feed.error })} onRetry={feed.retry} />}
+      {few && <Suggested title={tr("People to follow")} />}
       {few && user && (
         <div className="card invite-card">
-          <span className="grow"><b>Know someone who'd like it here?</b> <span className="muted">Send them your link and you'll follow each other when they join.</span></span>
+          <span className="grow"><b>{tr("Know someone who'd like it here?")}</b> <span className="muted">{tr("Send them your link and you'll follow each other when they join.")}</span></span>
           <InviteFriends />
         </div>
       )}
       {shown.map((it, k) => (
         <Fragment key={it.type === "ad" ? `ad-${k}-${it.ad.id}` : `${it.post.id}-${it.post.reposted_by?.id || ""}`}>
-          {older && k === boundary && boundary > 0 && <div className="older-divider">Older than {FRESH_DAYS} days</div>}
+          {older && k === boundary && boundary > 0 && <div className="older-divider">{tr("Older than {days} days", { days: FRESH_DAYS })}</div>}
           {k === seen && <SeenDivider nothingNew={k === 0} />}
           {it.type === "ad" ? <AdCard ad={it.ad} /> : <PostCard post={it.post} onDeleted={remove} />}
           {k === 3 && few === false && !wide && <Suggested />}
@@ -242,15 +243,15 @@ function MemberHome() {
       {feed.error && !feed.old && <LoadError message={feed.error} onRetry={feed.retry} />}
       {!feed.loading && !feed.error && feed.items.length === 0 && (
         <div className="card center stack">
-          <h2>Your feed is empty</h2>
-          <p className="muted">Follow people to see their posts here, or share something of your own.</p>
+          <h2>{tr("Your feed is empty")}</h2>
+          <p className="muted">{tr("Follow people to see their posts here, or share something of your own.")}</p>
           <div className="row gap center">
-            <Link className="btn primary" to="/explore">Explore</Link>
-            <button className="btn" onClick={() => setCreating("photo")}>Create a post</button>
+            <Link className="btn primary" to="/explore">{tr("Explore")}</Link>
+            <button className="btn" onClick={() => setCreating("photo")}>{tr("Create a post")}</button>
           </div>
         </div>
       )}
-      {!paused && !feed.loading && !feed.hasMore && feed.items.length > 0 && (older ? <p className="muted center small">That's everything. You've reached the very first post.</p> : <CaughtUp count={freshCount} />)}
+      {!paused && !feed.loading && !feed.hasMore && feed.items.length > 0 && (older ? <p className="muted center small">{tr("That's everything. You've reached the very first post.")}</p> : <CaughtUp count={freshCount} />)}
       <div ref={sentinel} />
       {creating && <CreateWindow initialType={creating} onClose={() => setCreating(null)} />}
       {answering && <CreateWindow initialType={answering} prompt={prompt} onClose={() => setAnswering(null)} />}

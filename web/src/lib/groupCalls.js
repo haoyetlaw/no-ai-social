@@ -17,6 +17,7 @@ import { onSignOut } from "./goodbye";
 import { getMedia, lastWords, loadIceServers, onAnyCall, registerLine, startTone, stopTone, switchCamera, unwrapDescription, wrapDescription } from "./callMedia";
 import { forgetAllKeys } from "./e2ee";
 import { clientId, live } from "./live";
+import { tr } from "./tr";
 
 const CHECK_IN = 30_000;
 const CHECK_IN_LOST = 2500; // without a live connection
@@ -244,10 +245,10 @@ function stopRing() {
 
 async function apply(call) {
   if (state.phase !== "in") return;
-  if (call.ended_at) return cleanup("Call ended");
+  if (call.ended_at) return cleanup(tr("Call ended"));
   const self = call.people.find((p) => p.user.id === me.id);
   if (self?.client_id !== clientId) {
-    if (self) return cleanup("You joined on another device");
+    if (self) return cleanup(tr("You joined on another device"));
     return rejoin();
   }
   mine = self.seq;
@@ -275,7 +276,7 @@ async function apply(call) {
 
 /** The server thinks we left, such as after a laptop slept. */
 async function rejoin() {
-  if (Date.now() - rejoined < 15_000) return cleanup("Connection lost");
+  if (Date.now() - rejoined < 15_000) return cleanup(tr("Connection lost"));
   rejoined = Date.now();
   const now = attempt;
   const conv = state.call.conversation_id;
@@ -288,7 +289,7 @@ async function rejoin() {
     learn(call);
     apply(state.chats[conv]);
   } catch (e) {
-    if (now === attempt) cleanup(e.status === 404 ? "You're no longer in this group" : "Connection lost");
+    if (now === attempt) cleanup(e.status === 404 ? tr("You're no longer in this group") : tr("Connection lost"));
   }
 }
 
@@ -300,7 +301,7 @@ function tick() {
     if (waited > GIVE_UP && state.peers[l.seq]?.status !== "failed") showPeer(l.seq, { status: "failed" });
     if (l.leads && Date.now() - l.tried > (waited > GIVE_UP ? 3 * RETRY : RETRY)) offer(l);
   }
-  if (aloneSince && Date.now() - aloneSince > ALONE) leaveGroupCall(state.since ? "Everyone else left" : "Nobody joined");
+  if (aloneSince && Date.now() - aloneSince > ALONE) leaveGroupCall(state.since ? tr("Everyone else left") : tr("Nobody joined"));
 }
 
 const heard = new Map(); // seq -> when they last made a sound
@@ -349,7 +350,7 @@ async function catchUp() {
     const r = await api(`/conversations/${conv}/group-call`).catch((e) => (e.status === 404 ? { call: null } : null));
     if (!r) return retry();
     if ( state.call?.id !== id || state.phase !== "in") return;
-    if (r.call?.id !== id) return cleanup("Call ended");
+    if (r.call?.id !== id) return cleanup(tr("Call ended"));
     learn(r.call);
     apply(state.chats[conv]);
     for (const l of links.values()) if (l.leads && l.since) offer(l);
@@ -404,7 +405,7 @@ function cleanup(note) {
  * Resolves to a note when it worked but not as asked, such as without a camera.
  */
 export async function joinGroupCall(user, conv, kind, { camera = kind === "video" } = {}) {
-  if (onAnyCall()) throw new Error("You're already in a call");
+  if (onAnyCall()) throw new Error(tr("You're already in a call"));
   me = user;
   const now = ++attempt;
   const over = () => now !== attempt;
@@ -419,7 +420,7 @@ export async function joinGroupCall(user, conv, kind, { camera = kind === "video
       if (!camera || over()) throw e;
       // No camera shouldn't keep anyone out.
       stream = await getMedia({ video: false }).catch(() => Promise.reject(e));
-      note = "Joined without your camera, because it couldn't be started";
+      note = tr("Joined without your camera, because it couldn't be started");
     }
     if (over()) return void stream.getTracks().forEach((t) => t.stop());
     local = stream;
@@ -515,7 +516,7 @@ export function startGroupCalls(user) {
     else if (ev.event === "still_there" && ev.to_client === clientId) state.phase === "in" && state.call.id === ev.call_id && checkIn();
     else if (ev.event === "removed") {
       if (state.ring?.id === ev.call_id) stopRing();
-      if (state.phase === "in" && state.call.id === ev.call_id) cleanup(ev.reason === "account" ? "You can't be in calls right now" : "You're no longer in this group");
+      if (state.phase === "in" && state.call.id === ev.call_id) cleanup(ev.reason === "account" ? tr("You can't be in calls right now") : tr("You're no longer in this group"));
     }
   });
   const bye = () => state.phase === "in" && lastWords(`/group-calls/${state.call.id}/leave`, { client_id: clientId });

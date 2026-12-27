@@ -2,14 +2,15 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useDebounced } from "../lib/hooks";
+import { tr, trn } from "../lib/tr";
 import HumanBadge from "./HumanBadge";
 
 export const COOLDOWNS = [
-  [0, "Off"],
-  [60, "1 min"],
-  [300, "5 min"],
-  [1800, "30 min"],
-  [3600, "1 hour"],
+  [0, tr("Off")],
+  [60, tr("{m} min", { m: 1 })],
+  [300, tr("{m} min", { m: 5 })],
+  [1800, tr("{m} min", { m: 30 })],
+  [3600, trn(1, "{n} hour", "{n} hours")],
 ];
 export const cooldownLabel = (s) => (COOLDOWNS.find(([v]) => v === s) || [0, ""])[1];
 
@@ -19,13 +20,13 @@ export function CreditsLine({ p }) {
   if (!list.length) return null;
   return (
     <div className="credits-line">
-      <span className="credits-label">Made with</span>
+      <span className="credits-label">{tr("Made with")}</span>
       {list.map((c, i) => (
-        <span key={c.user.id} className={c.pending ? "credit pending" : "credit"} title={c.pending ? "Waiting for them to accept" : undefined}>
+        <span key={c.user.id} className={c.pending ? "credit pending" : "credit"} title={c.pending ? tr("Waiting for them to accept") : undefined}>
           <Link to={`/${c.user.username}`} className="plain strong">{c.user.username}</Link>
           <HumanBadge user={c.user} size={12} />
           <span className="credit-role">{c.role}</span>
-          {c.pending && <span className="credit-wait">asked</span>}
+          {c.pending && <span className="credit-wait">{tr("asked")}</span>}
           {i < list.length - 1 && <span className="credit-sep">·</span>}
         </span>
       ))}
@@ -55,12 +56,12 @@ export function CreditRequest({ p, onChanged }) {
   return (
     <div className="credit-request">
       <div>
-        <b>{p.author.username}</b> credited you for <span className="credit-role">{p.credit_request}</span>.
-        <div className="muted tiny">Accept and it shows on the post and in the Credited tab on your profile.</div>
+        {tr("<a>{name}</a> credited you for <b>{role}</b>.", { name: p.author.username, role: p.credit_request, a: (c) => <b>{c}</b>, b: (c) => <span className="credit-role">{c}</span> })}
+        <div className="muted tiny">{tr("Accept and it shows on the post and in the Credited tab on your profile.")}</div>
       </div>
       <div className="row gap">
-        <button className="btn small" disabled={busy} onClick={decline}>Not me</button>
-        <button className="btn primary small" disabled={busy} onClick={accept}>Accept</button>
+        <button className="btn small" disabled={busy} onClick={decline}>{tr("Not me")}</button>
+        <button className="btn primary small" disabled={busy} onClick={accept}>{tr("Accept")}</button>
       </div>
     </div>
   );
@@ -83,17 +84,17 @@ export function CreditsEditor({ value, onChange }) {
         <div key={c.user.id} className="credit-row">
           <span className="strong">@{c.user.username}</span>
           <input
-            placeholder="Their role, e.g. photography"
+            placeholder={tr("Their role, e.g. photography")}
             value={c.role}
             maxLength={40}
             onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)))}
           />
-          <button onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label="Remove credit">✕</button>
+          <button onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label={tr("Remove credit")}>✕</button>
         </div>
       ))}
       {value.length < 10 && (
         <div className="tag-people">
-          <input placeholder="Credit someone who made this with you" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input placeholder={tr("Credit someone who made this with you")} value={q} onChange={(e) => setQ(e.target.value)} />
           {found.length > 0 && q && (
             <div className="suggest">
               {found.slice(0, 6).map((u) => (
@@ -105,7 +106,7 @@ export function CreditsEditor({ value, onChange }) {
           )}
         </div>
       )}
-      {value.length > 0 && <p className="muted tiny">Each person is asked first. Their name shows once they accept.</p>}
+      {value.length > 0 && <p className="muted tiny">{tr("Each person is asked first. Their name shows once they accept.")}</p>}
     </div>
   );
 }
@@ -114,8 +115,8 @@ export function CooldownPicker({ value, onChange }) {
   return (
     <div className="cooldown-picker">
       <span className="grow">
-        Slow comments
-        <span className="muted tiny block">Each person can comment once every…</span>
+        {tr("Slow comments")}
+        <span className="muted tiny block">{tr("Each person can comment once every…")}</span>
       </span>
       <div className="seg">
         {COOLDOWNS.map(([v, label]) => (
