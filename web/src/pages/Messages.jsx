@@ -261,7 +261,7 @@ export default function Messages() {
               <span className="b1">Hey! Are you around?</span>
               <span className="b2">Yes, just got back 👋</span>
             </div>
-            <h3>Talk to real people</h3>
+            <h2>Talk to real people</h2>
             <p className="muted">Every message here is from a person. Send photos, voice notes, GIFs and stickers to a friend or a group.</p>
             <div className="row gap center-row"><button className="btn primary" onClick={() => setNewChat("dm")}>Send message</button><button className="btn" onClick={() => setNewChat("group")}>New group</button></div>
           </div>

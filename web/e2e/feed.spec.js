@@ -140,3 +140,10 @@ test("bad addresses say so, and Back from a shared link stays in the app", async
   await fresh.getByRole("button", { name: "Back", exact: true }).click();
   await expect(fresh).toHaveURL(/\/$/);
 });
+
+test("an answer that breaks off halfway counts as failed, not as empty", async ({ visit }) => {
+  const page = await visit(await signUp("ivy"));
+  await page.route("**/api/notifications*", (route) => route.fulfill({ status: 200, contentType: "application/json", body: '[{"id":' }));
+  await page.goto("/activity");
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+});

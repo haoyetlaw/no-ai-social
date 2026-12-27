@@ -524,7 +524,11 @@ async fn address(s: &AppState, user: Uuid) -> AppResult<Option<(String, String)>
 }
 
 fn link(s: &AppState, id: Uuid) -> String {
-    format!("{}/support/appeal?key={}", s.config.public_url, key_for(s, id))
+    format!(
+        "{}/support/appeal?key={}",
+        s.config.public_url,
+        key_for(s, id)
+    )
 }
 
 async fn email_answer(
