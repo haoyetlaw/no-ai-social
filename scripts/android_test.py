@@ -67,18 +67,8 @@ def label(n):
     return n.get("text") or n.get("content-desc") or n.get("hint") or ""
 
 
-empty_looks = 0
-
-
 def find(pattern, cls=None):
-    global empty_looks
     seen = nodes()
-    # The page still didn't describe itself: opening and closing the notification shade makes
-    # Android ask again. The app stays open behind it.
-    empty_looks = empty_looks + 1 if len([n for n in seen if label(n)]) <= 1 else 0
-    if empty_looks and empty_looks % 5 == 0:
-        print(f"      (looked {empty_looks} times without seeing the page)")
-        sh("cmd statusbar expand-notifications; sleep 1; cmd statusbar collapse; sleep 1")
     # A busy emulator complains that one of Android's own apps is slow. Only ours matters.
     slow = [label(n) for n in seen if label(n).endswith("isn't responding")]
     if slow and not slow[0].startswith("Human") and pattern != "^Wait$":
@@ -94,12 +84,27 @@ def find(pattern, cls=None):
     return None
 
 
+def look_again(times):
+    """The page sometimes describes only part of itself, though all of it is on screen. A change
+    around it makes it describe itself again: the notification shade first, then turning the phone.
+    The app stays open through both."""
+    print(f"      (the page may not have described all of itself, asking again, {times})")
+    if times % 2:
+        sh("cmd statusbar expand-notifications; sleep 1; cmd statusbar collapse; sleep 1")
+    else:
+        sh("cmd window user-rotation lock 1; sleep 2; cmd window user-rotation lock 0; sleep 2")
+
+
 def wait(pattern, cls=None, secs=45):
     end = time.time() + secs
+    looks = 0
     while time.time() < end:
         at = find(pattern, cls)
         if at:
             return at
+        looks += 1
+        if looks % 5 == 0:
+            look_again(looks // 5)
         time.sleep(1)
     return None
 
@@ -137,6 +142,10 @@ def type_into(at, text):
     time.sleep(1)
     sh(f"input text '{text.replace(' ', '%s')}'")
     time.sleep(1)
+
+
+# Only someone signed in has any of these on the first page.
+SIGNED_IN = r"^(Settings|Create|Add to your story)$"
 
 
 def front():
@@ -197,7 +206,7 @@ while time.time() < end and front() != APP:
         tap("Go back to the app")
     time.sleep(1)
 check("the browser hands back to the app", front() == APP, front())
-check("the app is signed in", wait(r"^Settings$", secs=60))
+check("the app is signed in", wait(SIGNED_IN, secs=60))
 
 # ---------------------------------------------------------------- the app survives
 def kill_page():
@@ -215,13 +224,13 @@ before = sh(f"pidof {APP}")
 for i in range(1, 5):
     pids = kill_page()
     check(f"losing the page's process doesn't close the app ({i})", pids and front() == APP and sh(f"pidof {APP}") == before, f"{pids} {front()} {before} {sh(f'pidof {APP}')}")
-    check(f"it opens again, still signed in ({i})", wait(r"^Settings$", secs=60) and not find(r"^Log in$"))
+    check(f"it opens again, still signed in ({i})", wait(SIGNED_IN, secs=60) and not find(r"^Log in$"))
 
 sh("input keyevent KEYCODE_HOME")
 time.sleep(2)
 pids = kill_page()
 start()
-check("the page comes back after Android stopped it in the background", pids and wait(r"^Settings$", secs=60), pids)
+check("the page comes back after Android stopped it in the background", pids and wait(SIGNED_IN, secs=60), pids)
 
 sh("cmd uimode night yes")
 time.sleep(3)
@@ -247,7 +256,7 @@ time.sleep(3)
 start()
 check("without a connection it says so", wait("Can.t reach Human", secs=60))
 sh("cmd connectivity airplane-mode disable")
-check("it comes back by itself", wait(r"^Settings$", secs=90))
+check("it comes back by itself", wait(SIGNED_IN, secs=90))
 
 # ---------------------------------------------------------------- back button
 for _ in range(6):
@@ -257,7 +266,7 @@ for _ in range(6):
     time.sleep(2)
 check("back leaves the app from the first page", front() != APP, front())
 start()
-check("and it opens again where it was", wait(r"^Settings$", secs=60))
+check("and it opens again where it was", wait(SIGNED_IN, secs=60))
 
 crashes = adb("logcat", "-d", "-b", "crash")
 check("nothing crashed", APP not in crashes, crashes[-3000:])
