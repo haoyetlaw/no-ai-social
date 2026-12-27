@@ -17,7 +17,10 @@ passed = 0
 
 
 def adb(*args, binary=False, timeout=120):
-    r = subprocess.run(["adb", *args], capture_output=True, timeout=timeout)
+    try:
+        r = subprocess.run(["adb", *args], capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        sys.exit(f"FAIL  the virtual phone stopped answering (adb {' '.join(args)[:80]})")
     return r.stdout if binary else (r.stdout + r.stderr).decode(errors="replace").strip()
 
 
