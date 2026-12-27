@@ -1,7 +1,8 @@
 name: no-ai-social
 
-# Local and single-server setup. Only the web app (port 8080) is meant to be reached
+# Runs everything on one computer. Only the web app (port 8080) is meant to be reached
 # from outside; the other ports are bound to 127.0.0.1 for debugging.
+# On a public server, docker-compose.prod.yml is added on top: see docs/LAUNCH.md.
 
 x-restart: &restart
   restart: unless-stopped
@@ -39,11 +40,15 @@ services:
   # S3-compatible storage for photos, videos and audio. Anyone can read files; only the app can write.
   storage:
     <<: *restart
-    image: chrislusf/seaweedfs:latest
-    command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -master.volumeSizeLimitMB=1024
+    image: chrislusf/seaweedfs:4.59
+    entrypoint: ["/bin/sh", "/start.sh"]
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-localkey}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-localsecret}
     volumes:
       - media:/data
-      - ./storage/s3.json:/etc/seaweedfs/s3.json:ro
+      - ./storage/start.sh:/start.sh:ro
+      - ./storage/s3.json:/etc/seaweedfs/s3.template.json:ro
     ports:
       - "127.0.0.1:8333:8333"
     healthcheck:
@@ -56,16 +61,17 @@ services:
     build: ./worker
     environment:
       S3_ENDPOINT: http://storage:8333
-      S3_ACCESS_KEY: localkey
-      S3_SECRET_KEY: localsecret
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-localkey}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-localsecret}
       S3_BUCKET: media
       PUBLIC_MEDIA_URL: /media
+      DEV_MODE: ${DEV_MODE:-true}
     depends_on:
       storage:
         condition: service_healthy
 
   # STUN and TURN for voice and video calls. Unlike the other services, this one must be
-  # reachable from the internet: UDP/TCP 3478 and UDP 49160-49359. On a server, set
+  # reachable from the internet: UDP/TCP 3478 and UDP 20160-20359. On a server, set
   # TURN_EXTERNAL_IP to its public address and TURN_SECRET to a long random string.
   turn:
     <<: *restart
@@ -80,13 +86,14 @@ services:
     ports:
       - "3478:3478/udp"
       - "3478:3478/tcp"
-      - "49160-49359:49160-49359/udp"
+      - "20160-20359:20160-20359/udp"
 
   api:
     <<: *restart
     build: ./api
     volumes:
       - ./secrets:/run/secrets:ro
+      - backup_status:/run/backup:ro
     environment:
       DATABASE_URL: postgres://social:${POSTGRES_PASSWORD:-social}@db:5432/social
       REDIS_URL: redis://redis:6379
@@ -132,6 +139,34 @@ services:
     ports:
       - "8080:8080"
 
+  # Copies the database, photos and videos to backups/. Locally it runs when you ask
+  # (scripts/backup.sh or backup.ps1); on a server it runs every night.
+  backup:
+    profiles: ["backup"]
+    build: ./backup
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-social}
+      S3_ENDPOINT: http://storage:8333
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-localkey}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-localsecret}
+      S3_BUCKET: media
+      BACKUP_HOUR: ${BACKUP_HOUR:-3}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      OFFSITE_ENDPOINT: ${OFFSITE_ENDPOINT:-}
+      OFFSITE_REGION: ${OFFSITE_REGION:-}
+      OFFSITE_BUCKET: ${OFFSITE_BUCKET:-}
+      OFFSITE_ACCESS_KEY: ${OFFSITE_ACCESS_KEY:-}
+      OFFSITE_SECRET_KEY: ${OFFSITE_SECRET_KEY:-}
+      OFFSITE_PASSPHRASE: ${OFFSITE_PASSPHRASE:-}
+    volumes:
+      - ./backups:/backups
+      - backup_status:/status
+    depends_on:
+      db:
+        condition: service_healthy
+      storage:
+        condition: service_healthy
+
   # Optional monitoring: docker compose --profile monitoring up
   prometheus:
     profiles: ["monitoring"]
@@ -156,3 +191,4 @@ volumes:
   pgdata:
   redisdata:
   media:
+  backup_status:
