@@ -149,7 +149,7 @@ export function Security() {
 
       <section className="card pad">
         <h3 className="settings-sub">Admins ({s.admins.length})</h3>
-        <table className="data-table full">
+        <table className="data-table full slim">
           <thead><tr><th>Admin</th><th>Email</th><th>Last seen</th></tr></thead>
           <tbody>
             {s.admins.map((a) => (

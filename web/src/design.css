@@ -216,8 +216,9 @@ img { image-rendering: auto; }
 .username { display: flex; align-items: center; min-width: 0; }
 .username-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-bottom: .1em; }
 .tag-title { margin: 0; font-size: var(--fs-xl); overflow-wrap: anywhere; }
-.data-table td { overflow-wrap: anywhere; min-width: 92px; }
+.data-table td { overflow-wrap: anywhere; min-width: 106px; }
 .data-table.full td:first-child { min-width: 170px; }
+.data-table.slim td, .data-table.slim td:first-child { min-width: 0; }
 .data-table .pill, .data-table .btn { white-space: nowrap; overflow-wrap: normal; }
 .data-table .avatar { flex: none; }
 
@@ -237,4 +238,4 @@ img { image-rendering: auto; }
 }
 
 /* wide admin tables scroll sideways on phones and tablets instead of squeezing every column */
-@media (max-width: 900px) { .table-scroll .data-table.full { min-width: 720px; } }
+@media (max-width: 900px) { .table-scroll .data-table.full { min-width: 860px; } }

@@ -119,8 +119,10 @@ export function BadgeSettings() {
   const pending = req?.status === "pending";
   return (
     <div className="stack">
-      <h2>Badges</h2>
-      <p className="muted small">Badges show next to your name across Human.</p>
+      <header className="settings-head">
+        <h2>Badges</h2>
+        <p className="muted">Badges show next to your name across Human.</p>
+      </header>
       <div className="badge-cards">
         <div className="badge-card">
           <span className="badge-icon"><BadgeMark badge={d.badges.includes("vouched") ? "vouched" : "human"} size={24} /></span>

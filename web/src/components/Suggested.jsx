@@ -59,7 +59,7 @@ export default function Suggested({ title = "Suggested for you" }) {
   return (
     <section className="suggest-block" aria-label={title}>
       <div className="suggest-head">
-        <h3>{title}</h3>
+        <h2>{title}</h2>
         <Link to="/explore" className="small">See more</Link>
       </div>
       <div className="suggest-strip">
