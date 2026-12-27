@@ -275,14 +275,16 @@ async fn list(
                 {SUMMARY_COLUMNS} \
          FROM notifications n \
          JOIN users u ON u.id = n.actor_id AND u.status = 'active' \
-         LEFT JOIN posts p ON p.id = n.post_id AND p.status = 'active' AND can_see($1, p.author_id) \
+         LEFT JOIN posts p ON p.id = n.post_id AND p.status = 'active' \
+           AND EXISTS (SELECT 1 FROM users u WHERE u.id = p.author_id AND {}) \
          LEFT JOIN comments c ON c.id = n.comment_id AND c.status = 'active' \
          LEFT JOIN support_tickets t ON t.id = n.ticket_id \
          WHERE n.user_id = $1 AND (n.created_at, n.id) < ($2, $3) \
            AND ($5::text[] IS NULL OR n.kind = ANY($5)) AND (NOT $6 OR n.read_at IS NULL) \
            AND (n.post_id IS NULL OR p.id IS NOT NULL) \
            AND (n.comment_id IS NULL OR c.id IS NOT NULL) \
-         ORDER BY n.created_at DESC, n.id DESC LIMIT $4"
+         ORDER BY n.created_at DESC, n.id DESC LIMIT $4",
+        content::visible_author("$1")
     )))
     .bind(user.id)
     .bind(at)
@@ -321,20 +323,30 @@ async fn list(
     Ok(Json(json!({ "items": items, "next_cursor": next })))
 }
 
+/// Only the newest unread ones are counted. The app shows "99+" long before this, and someone
+/// popular can have many thousands.
+const MOST_COUNTED: i64 = 500;
+
 /// `count`: new since the list was last opened (the badge). `unread`: not yet read, in all
 /// and per filter tab.
 async fn unread(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
     let (count, unread, mentions, likes, people): (i64, i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT count(*) FILTER (WHERE n.created_at > coalesce(u.notifications_seen_at, '-infinity')), \
-                count(*), \
-                count(*) FILTER (WHERE n.kind = ANY($2)), \
-                count(*) FILTER (WHERE n.kind = ANY($3)), \
-                count(*) FILTER (WHERE n.kind = ANY($4)) \
-         FROM notifications n JOIN users u ON u.id = n.user_id \
-         WHERE n.user_id = $1 AND n.read_at IS NULL \
-           AND EXISTS (SELECT 1 FROM users a WHERE a.id = n.actor_id AND a.status = 'active') \
-           AND (n.post_id IS NULL OR EXISTS (SELECT 1 FROM posts p WHERE p.id = n.post_id AND p.status = 'active' AND can_see($1, p.author_id))) \
-           AND (n.comment_id IS NULL OR EXISTS (SELECT 1 FROM comments c WHERE c.id = n.comment_id AND c.status = 'active'))",
+        sqlx::AssertSqlSafe(format!(
+            "SELECT count(*) FILTER (WHERE n.created_at > coalesce(me.notifications_seen_at, '-infinity')), \
+                    count(*), \
+                    count(*) FILTER (WHERE n.kind = ANY($2)), \
+                    count(*) FILTER (WHERE n.kind = ANY($3)), \
+                    count(*) FILTER (WHERE n.kind = ANY($4)) \
+             FROM (SELECT * FROM notifications WHERE user_id = $1 AND read_at IS NULL \
+                   ORDER BY created_at DESC LIMIT {MOST_COUNTED}) n \
+             JOIN users me ON me.id = $1 \
+             JOIN users a ON a.id = n.actor_id AND a.status = 'active' \
+             LEFT JOIN posts p ON p.id = n.post_id AND p.status = 'active' \
+             LEFT JOIN users u ON u.id = p.author_id AND {} \
+             LEFT JOIN comments c ON c.id = n.comment_id AND c.status = 'active' \
+             WHERE (n.post_id IS NULL OR u.id IS NOT NULL) AND (n.comment_id IS NULL OR c.id IS NOT NULL)",
+            content::visible_author("$1")
+        )),
     )
     .bind(user.id)
     .bind(filter_kinds("mentions").unwrap_or_default())

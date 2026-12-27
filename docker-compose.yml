@@ -11,6 +11,24 @@ services:
   db:
     <<: *restart
     image: postgres:17-alpine
+    # Tuned for many short questions on an SSD. Without jit=off, Postgres spends longer preparing
+    # the bigger ones than answering them.
+    command:
+      - postgres
+      - -c
+      - jit=off
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - shared_buffers=${DB_CACHE:-256MB}
+      - -c
+      - effective_cache_size=${DB_CACHE_TOTAL:-1GB}
+      - -c
+      - work_mem=16MB
+      - -c
+      - max_wal_size=2GB
+      - -c
+      - max_parallel_workers_per_gather=0
     environment:
       POSTGRES_USER: social
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-social}

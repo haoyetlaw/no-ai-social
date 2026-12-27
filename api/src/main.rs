@@ -17,6 +17,7 @@ mod push;
 mod ratelimit;
 mod routes;
 mod sealed_proof;
+mod shared;
 mod sign_in_alerts;
 mod state;
 mod validate;
@@ -146,10 +147,12 @@ async fn main() -> anyhow::Result<()> {
         config: Arc::new(config.clone()),
         hub: Arc::new(Hub::default()),
         links: Arc::new(media_links::Signer::new(&config.jwt_secret)),
+        shared: Default::default(),
     };
 
     push::init();
     web_push::init(&state.db).await?;
+    shared::warm_up(state.clone());
     hub::spawn_listener(state.clone());
     housekeeping::spawn(AppState {
         db: maintenance,

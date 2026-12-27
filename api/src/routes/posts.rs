@@ -17,6 +17,7 @@ use crate::{
     error::{AppError, AppResult},
     models::{UserSummary, SUMMARY_COLUMNS},
     ratelimit,
+    shared::{self, Hot},
     state::AppState,
 };
 
@@ -866,7 +867,14 @@ async fn toggle(
     counter: Option<&str>,
     on: bool,
 ) -> AppResult<Json<Value>> {
-    let post = content::one(s, Some(user.id), post_id).await?; // visibility check
+    let author: Uuid = sqlx::query_scalar(
+        "SELECT author_id FROM posts WHERE id = $1 AND status = 'active' AND can_see($2, author_id)",
+    )
+    .bind(post_id)
+    .bind(user.id)
+    .fetch_optional(&s.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("That post isn't available".into()))?;
     let mut tx = s.db.begin().await?;
     let sql = if on {
         format!("INSERT INTO {table} (user_id, post_id) VALUES ($1,$2) ON CONFLICT DO NOTHING")
@@ -901,15 +909,25 @@ async fn toggle(
             comment: None,
         };
         if on {
-            notify(s, post.author.id, user.id, kind, t).await;
+            notify(s, author, user.id, kind, t).await;
         } else {
-            retract(s, post.author.id, user.id, kind, t).await;
+            retract(s, author, user.id, kind, t).await;
         }
     }
-    let p = content::one(s, Some(user.id), post_id).await?;
+    let (liked, saved, reposted, like_count, repost_count): (bool, bool, bool, i32, i32) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM likes WHERE user_id = $2 AND post_id = p.id), \
+                EXISTS (SELECT 1 FROM saves WHERE user_id = $2 AND post_id = p.id), \
+                EXISTS (SELECT 1 FROM reposts WHERE user_id = $2 AND post_id = p.id), \
+                CASE WHEN u.hide_like_counts AND u.id <> $2 THEN 0 ELSE p.like_count END, p.repost_count \
+         FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = $1",
+    )
+    .bind(post_id)
+    .bind(user.id)
+    .fetch_one(&s.db)
+    .await?;
     Ok(Json(json!({
-        "liked": p.liked, "saved": p.saved, "reposted": p.reposted,
-        "like_count": p.like_count, "repost_count": p.repost_count,
+        "liked": liked, "saved": saved, "reposted": reposted,
+        "like_count": like_count, "repost_count": repost_count,
     })))
 }
 
@@ -1021,7 +1039,8 @@ struct FeedRow {
     reposter: Option<Uuid>,
 }
 
-/// Posts and reposts from people you follow, plus your own, newest first.
+/// Posts and reposts from people you follow, plus your own, newest first. Takes the newest page
+/// from each person and merges those, so it doesn't matter how many posts there are in all.
 /// Logged-out visitors get the public feed instead.
 async fn home_feed(
     State(s): State<AppState>,
@@ -1035,17 +1054,23 @@ async fn home_feed(
     let (at, after_id) = decode_cursor(q.cursor.as_deref())?;
     let kf = kind_filter(q.kind.as_deref())?;
     let rows = sqlx::query_as::<_, FeedRow>(sqlx::AssertSqlSafe(format!(
-        "WITH followed AS (SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted' \
+        "WITH followed AS MATERIALIZED (SELECT followee_id AS id FROM follows WHERE follower_id = $1 AND status = 'accepted' \
            AND followee_id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1)), \
          items AS ( \
-           SELECT p.id AS post_id, p.created_at AS at, NULL::uuid AS reposter FROM posts p \
-             WHERE p.status = 'active' AND {kf} AND NOT p.hidden_from_home AND (p.author_id = $1 OR p.author_id IN (SELECT followee_id FROM followed)) \
+           SELECT x.id AS post_id, x.created_at AS at, NULL::uuid AS reposter \
+           FROM (SELECT id FROM followed UNION SELECT $1) f CROSS JOIN LATERAL ( \
+             SELECT p.id, p.created_at FROM posts p \
+             WHERE p.author_id = f.id AND p.status = 'active' AND {kf} AND NOT p.hidden_from_home AND (p.created_at, p.id) < ($2, $3) \
+             ORDER BY p.created_at DESC, p.id DESC LIMIT $4) x \
            UNION ALL \
-           SELECT r.post_id, r.created_at, r.user_id FROM reposts r JOIN posts p ON p.id = r.post_id \
-             WHERE p.status = 'active' AND {kf} AND NOT p.hidden_from_home AND r.user_id IN (SELECT followee_id FROM followed) AND p.author_id <> $1 \
+           SELECT x.post_id, x.created_at, f.id FROM followed f CROSS JOIN LATERAL ( \
+             SELECT r.post_id, r.created_at FROM reposts r JOIN posts p ON p.id = r.post_id \
+             WHERE r.user_id = f.id AND (r.created_at, r.post_id) < ($2, $3) \
+               AND p.status = 'active' AND {kf} AND NOT p.hidden_from_home AND p.author_id <> $1 \
                AND p.author_id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1) \
+             ORDER BY r.created_at DESC, r.post_id DESC LIMIT $4) x \
          ) \
-         SELECT post_id, at, reposter FROM items WHERE (at, post_id) < ($2, $3) ORDER BY at DESC, post_id DESC LIMIT $4"
+         SELECT post_id, at, reposter FROM items ORDER BY at DESC, post_id DESC LIMIT $4"
     )))
     .bind(user.id)
     .bind(at)
@@ -1147,31 +1172,89 @@ pub struct OffsetQuery {
     kind: Option<String>,
 }
 
-/// Popular recent posts: engagement divided by age, like a "hot" ranking.
-const HOT_SCORE: &str =
-    "(p.like_count + 2 * p.comment_count + 3 * p.repost_count + 2 * p.share_count + 1) \
-     / power(extract(epoch FROM now() - p.created_at)::float8 / 3600 + 2, 1.5)";
-
-async fn ranked(
-    s: &AppState,
+/// Popular posts of one kind that the viewer may see and hasn't muted, best first. `new_people`
+/// leaves out their own posts and people they follow. The order is the same for everyone and kept
+/// for a moment (see shared.rs); who may see what is checked here for each viewer.
+struct Popular {
+    hot: std::sync::Arc<std::collections::HashMap<&'static str, Vec<Hot>>>,
     viewer: Option<Uuid>,
-    kind_filter: &str,
-    offset: i64,
-    limit: i64,
-) -> AppResult<Vec<PostView>> {
-    let visible = content::visible_author("$1");
-    let ids: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT p.id FROM posts p JOIN users u ON u.id = p.author_id \
-         WHERE p.status = 'active' AND {kind_filter} AND {visible} \
-           AND u.id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1) \
-         ORDER BY {HOT_SCORE} DESC, p.created_at DESC, p.id LIMIT $2 OFFSET $3"
-    )))
-    .bind(viewer)
-    .bind(limit)
-    .bind(offset.max(0))
-    .fetch_all(&s.db)
-    .await?;
-    content::hydrate(s, viewer, &ids).await
+    follows: std::collections::HashSet<Uuid>,
+    /// Muted, or blocked either way.
+    hidden: std::collections::HashSet<Uuid>,
+}
+
+impl Popular {
+    async fn load(s: &AppState, viewer: Option<Uuid>) -> AppResult<Self> {
+        let mut p = Popular {
+            hot: shared::hot(s).await?,
+            viewer,
+            follows: Default::default(),
+            hidden: Default::default(),
+        };
+        if viewer.is_some() {
+            let rows: Vec<(Uuid, bool)> = sqlx::query_as(
+                "SELECT followee_id, true FROM follows WHERE follower_id = $1 AND status = 'accepted' \
+                 UNION ALL SELECT muted_id, false FROM mutes WHERE muter_id = $1 \
+                 UNION ALL SELECT blocked_id, false FROM blocks WHERE blocker_id = $1 \
+                 UNION ALL SELECT blocker_id, false FROM blocks WHERE blocked_id = $1",
+            )
+            .bind(viewer)
+            .fetch_all(&s.db)
+            .await?;
+            for (id, follows) in rows {
+                if follows {
+                    p.follows.insert(id);
+                } else {
+                    p.hidden.insert(id);
+                }
+            }
+        }
+        Ok(p)
+    }
+
+    /// One page, and whether there may be more after it.
+    fn page(&self, kind: &str, new_people: bool, offset: i64, limit: usize) -> (Vec<Uuid>, bool) {
+        let ids: Vec<Uuid> = self
+            .hot
+            .get(kind)
+            .into_iter()
+            .flatten()
+            .filter(|h| {
+                let mine = Some(h.author_id) == self.viewer;
+                let follows = self.follows.contains(&h.author_id);
+                (!h.is_private || mine || follows)
+                    && !self.hidden.contains(&h.author_id)
+                    && !(new_people && (mine || follows))
+            })
+            .skip(usize::try_from(offset).unwrap_or(0))
+            .take(limit)
+            .map(|h| h.id)
+            .collect();
+        let more = ids.len() == limit;
+        (ids, more)
+    }
+
+    /// The first page falls back to people you follow: a brand-new network has little to explore.
+    fn explore(&self, kind: &str, offset: i64, limit: usize) -> (Vec<Uuid>, bool) {
+        let found = self.page(kind, true, offset, limit);
+        if !found.0.is_empty() || offset > 0 {
+            return found;
+        }
+        let own = |h: &&Hot| Some(h.author_id) == self.viewer;
+        let mine: std::collections::HashSet<Uuid> = self
+            .hot
+            .get(kind)
+            .into_iter()
+            .flatten()
+            .filter(own)
+            .map(|h| h.id)
+            .collect();
+        let (mut ids, _) = self.page(kind, false, 0, limit + mine.len());
+        ids.retain(|id| !mine.contains(id));
+        ids.truncate(limit);
+        let more = ids.len() == limit;
+        (ids, more)
+    }
 }
 
 /// The reels tab: reels from everyone you can see, ranked.
@@ -1180,15 +1263,12 @@ async fn reels(
     MaybeUser(user): MaybeUser,
     Query(q): Query<OffsetQuery>,
 ) -> AppResult<Json<Value>> {
-    let posts = ranked(
-        &s,
-        user.as_ref().map(|u| u.id),
-        "p.kind = 'reel'",
-        q.offset,
-        10,
-    )
-    .await?;
-    let n = posts.len() as i64;
+    let viewer = user.as_ref().map(|u| u.id);
+    let offset = q.offset.max(0);
+    let (ids, more) = Popular::load(&s, viewer)
+        .await?
+        .page("shorts", false, offset, 10);
+    let posts = content::hydrate(&s, viewer, &ids).await?;
     // Ads are paced per login session, so logged-out visitors see none.
     let items = match &user {
         Some(user) => ads::mix(&s, user, "reels", posts).await,
@@ -1200,7 +1280,7 @@ async fn reels(
             .collect(),
     };
     Ok(Json(
-        json!({ "items": items, "next_offset": if n == 10 { Some(q.offset + n) } else { None::<i64> } }),
+        json!({ "items": items, "next_offset": more.then_some(offset + 10) }),
     ))
 }
 
@@ -1211,75 +1291,34 @@ async fn explore(
     Query(q): Query<OffsetQuery>,
 ) -> AppResult<Json<Value>> {
     let viewer = user.map(|u| u.id);
-    let kf = kind_filter(q.kind.as_deref())?;
-    // IS DISTINCT FROM keeps everything when there is no viewer (logged out).
-    let not_followed = "p.author_id IS DISTINCT FROM $1 \
-         AND NOT EXISTS (SELECT 1 FROM follows f2 WHERE f2.follower_id = $1 AND f2.followee_id = p.author_id AND f2.status = 'accepted')";
-    if kf == "TRUE" {
-        return Ok(Json(balanced(&s, viewer, not_followed, q.offset).await?));
-    }
-    let filter = format!("{kf} AND {not_followed}");
-    let mut posts = ranked(&s, viewer, &filter, q.offset, 24).await?;
-    // A brand-new network has little to explore: fall back to everything visible.
-    if posts.is_empty() && q.offset == 0 {
-        posts = ranked(
-            &s,
-            viewer,
-            &format!("{kf} AND p.author_id IS DISTINCT FROM $1"),
-            0,
-            24,
-        )
-        .await?;
-    }
-    let n = posts.len() as i64;
-    Ok(Json(
-        json!({ "items": posts, "next_offset": if n == 24 { Some(q.offset + n) } else { None::<i64> } }),
-    ))
+    kind_filter(q.kind.as_deref())?; // refuses unknown kinds
+    let popular = Popular::load(&s, viewer).await?;
+    let offset = q.offset.max(0);
+    let (ids, next) = match q.kind.as_deref() {
+        None | Some("" | "all") => balanced(&popular, offset),
+        Some(kind) => {
+            let (ids, more) = popular.explore(kind, offset, 24);
+            (ids, more.then_some(offset + 24))
+        }
+    };
+    let posts = content::hydrate(&s, viewer, &ids).await?;
+    Ok(Json(json!({ "items": posts, "next_offset": next })))
 }
 
 /// "All" on Explore: an even share of long videos, shorts, photos and words,
 /// interleaved, so no one kind takes over the page.
-async fn balanced(s: &AppState, viewer: Option<Uuid>, base: &str, offset: i64) -> AppResult<Value> {
-    const EACH: i64 = 6;
-    let kinds = ["videos", "shorts", "photos", "words"];
-    let page = offset / (EACH * 4);
-    let mut lanes = Vec::new();
-    let mut more = false;
-    for k in kinds {
-        let f = format!("{} AND {base}", kind_filter(Some(k))?);
-        let mut got = ranked(s, viewer, &f, page * EACH, EACH).await?;
-        // A brand-new network has little to explore: fall back to people you follow too.
-        if got.is_empty() && page == 0 {
-            got = ranked(
-                s,
-                viewer,
-                &format!(
-                    "{} AND p.author_id IS DISTINCT FROM $1",
-                    kind_filter(Some(k))?
-                ),
-                0,
-                EACH,
-            )
-            .await?;
-        }
-        more |= got.len() as i64 == EACH;
-        lanes.push(got.into_iter());
-    }
-    let mut items = Vec::new();
-    loop {
-        let before = items.len();
-        for lane in lanes.iter_mut() {
-            if let Some(p) = lane.next() {
-                items.push(p);
-            }
-        }
-        if items.len() == before {
-            break;
-        }
-    }
-    Ok(
-        json!({ "items": items, "next_offset": if more { Some(offset + EACH * 4) } else { None::<i64> } }),
-    )
+fn balanced(popular: &Popular, offset: i64) -> (Vec<Uuid>, Option<i64>) {
+    const EACH: usize = 6;
+    const WHOLE: i64 = EACH as i64 * 4;
+    let lanes: Vec<(Vec<Uuid>, bool)> = ["videos", "shorts", "photos", "words"]
+        .iter()
+        .map(|k| popular.explore(k, offset / WHOLE * EACH as i64, EACH))
+        .collect();
+    let ids = (0..EACH)
+        .flat_map(|i| lanes.iter().filter_map(move |(ids, _)| ids.get(i).copied()))
+        .collect();
+    let more = lanes.iter().any(|(_, more)| *more);
+    (ids, more.then_some(offset + WHOLE))
 }
 
 async fn page_of(
@@ -1393,7 +1432,13 @@ async fn tag_posts(
     .bind(viewer)
     .fetch_all(&s.db)
     .await?;
-    let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+    // Counting a big tag's posts takes longer than finding the newest ones, so that number is
+    // the shared one, without what only this viewer can or can't see.
+    let shared = shared::tags(&s).await?.count(&tag);
+    let count: i64 = if shared >= 1000 {
+        shared
+    } else {
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT count(*) FROM post_hashtags h JOIN posts p ON p.id = h.post_id JOIN users u ON u.id = p.author_id \
          WHERE h.tag = $1 AND p.status = 'active' AND {}",
         content::visible_author("$2")
@@ -1401,7 +1446,8 @@ async fn tag_posts(
     .bind(&tag)
     .bind(viewer)
     .fetch_one(&s.db)
-    .await?;
+    .await?
+    };
     let next_cursor: Option<String> = (rows.len() as i64 == PAGE)
         .then(|| rows.last().map(|r| encode_cursor(r.1, r.0)))
         .flatten();
@@ -1417,57 +1463,29 @@ struct SearchQuery {
     q: String,
 }
 
-/// Tags used most in the last week on posts the viewer can see.
-async fn trending_tags(
-    State(s): State<AppState>,
-    MaybeUser(user): MaybeUser,
-) -> AppResult<Json<Value>> {
-    let rows: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT h.tag::text, count(DISTINCT p.id) FROM post_hashtags h JOIN posts p ON p.id = h.post_id \
-           JOIN users u ON u.id = p.author_id \
-         WHERE p.status = 'active' AND p.created_at > now() - interval '7 days' AND {} \
-         GROUP BY h.tag ORDER BY 2 DESC, 1 LIMIT 8",
-        content::visible_author("$1")
+/// Tags used most in the last week by public accounts.
+async fn trending_tags(State(s): State<AppState>) -> AppResult<Json<Value>> {
+    let tags = shared::tags(&s).await?;
+    Ok(Json(tag_list(
+        tags.trending.iter().map(|(t, n)| (t.as_str(), *n)),
     )))
-    .bind(user.map(|u| u.id))
-    .fetch_all(&s.db)
-    .await?;
-    Ok(Json(json!(rows
-        .into_iter()
-        .map(|(t, n)| json!({ "tag": t, "post_count": n }))
-        .collect::<Vec<_>>())))
+}
+
+fn tag_list<'a>(tags: impl Iterator<Item = (&'a str, i64)>) -> Value {
+    tags.map(|(tag, n)| json!({ "tag": tag, "post_count": n }))
+        .collect()
 }
 
 async fn search_tags(
     State(s): State<AppState>,
-    MaybeUser(user): MaybeUser,
     Query(q): Query<SearchQuery>,
 ) -> AppResult<Json<Value>> {
     let term = q.q.trim().trim_start_matches('#').to_lowercase();
     if term.is_empty() {
         return Ok(Json(json!([])));
     }
-    let like = format!(
-        "{}%",
-        term.replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_")
-    );
-    let rows: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT h.tag::text, count(*) FROM post_hashtags h JOIN posts p ON p.id = h.post_id \
-           JOIN users u ON u.id = p.author_id \
-         WHERE h.tag::text LIKE $1 AND p.status = 'active' AND {} \
-         GROUP BY h.tag ORDER BY count(*) DESC, h.tag LIMIT 20",
-        content::visible_author("$2")
-    )))
-    .bind(like)
-    .bind(user.map(|u| u.id))
-    .fetch_all(&s.db)
-    .await?;
-    Ok(Json(json!(rows
-        .into_iter()
-        .map(|(tag, n)| json!({ "tag": tag, "post_count": n }))
-        .collect::<Vec<_>>())))
+    let tags = shared::tags(&s).await?;
+    Ok(Json(tag_list(tags.starting_with(&term, 20).into_iter())))
 }
 
 /// A one-time ticket the in-app camera asks for right before it takes a photo.
@@ -1492,6 +1510,9 @@ struct PostSearch {
     offset: i64,
 }
 
+/// How many of the newest matches a search ranks.
+const SEARCH_DEPTH: i64 = 400;
+
 /// Searches titles and captions, best matches first, filtered by type.
 async fn search_posts(
     State(s): State<AppState>,
@@ -1511,15 +1532,32 @@ async fn search_posts(
             .replace('_', "\\_")
     );
     let visible = content::visible_author("$1");
+    // The index of letters needs three in a row. Shorter ones ("ai", or two Chinese characters)
+    // are looked for in the newest posts only, instead of reading every post there is.
+    let from = if term.chars().count() < 3 {
+        "(SELECT * FROM posts WHERE status = 'active' ORDER BY created_at DESC, id DESC LIMIT 20000)"
+    } else {
+        "posts"
+    };
+    // One plain word is found by its letters. More words may also stand apart, in any order.
+    let matches = if term.chars().all(char::is_alphanumeric) {
+        "(p.title ILIKE $3 OR p.caption ILIKE $3)"
+    } else {
+        "(to_tsvector('simple', p.title || ' ' || p.caption) @@ plainto_tsquery('simple', $2) \
+          OR p.title ILIKE $3 OR p.caption ILIKE $3)"
+    };
+    // Ranks the newest matches: a common word is in more posts than anyone looks through.
     let ids: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT p.id FROM posts p JOIN users u ON u.id = p.author_id \
-         WHERE p.status = 'active' AND {kf} AND {visible} \
-           AND (to_tsvector('simple', p.title || ' ' || p.caption) @@ plainto_tsquery('simple', $2) \
-                OR p.title ILIKE $3 OR p.caption ILIKE $3) \
-         ORDER BY ts_rank(to_tsvector('simple', p.title || ' ' || p.caption), plainto_tsquery('simple', $2)) DESC, \
-           p.like_count DESC, p.created_at DESC \
+        "SELECT x.id FROM (SELECT p.id, p.title, p.caption, p.like_count, p.created_at, p.author_id FROM {from} p \
+           WHERE p.status = 'active' AND {kf} AND {matches} \
+           ORDER BY p.created_at DESC, p.id DESC LIMIT {SEARCH_DEPTH}) x \
+         JOIN users u ON u.id = x.author_id WHERE {visible} \
+         ORDER BY ts_rank(to_tsvector('simple', x.title || ' ' || x.caption), plainto_tsquery('simple', $2)) DESC, \
+           x.like_count DESC, x.created_at DESC \
          LIMIT 24 OFFSET $4"
     )))
+    // Planned for these very words: the best way to find a rare word is the worst for a common one.
+    .persistent(false)
     .bind(viewer)
     .bind(term)
     .bind(like)

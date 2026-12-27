@@ -20,6 +20,14 @@ use crate::{
 };
 
 const PAGE: i64 = 30;
+/// Whether the viewer (a bind such as `$3`, NULL for visitors) and `u` blocked each other. Read
+/// once per query, instead of the `is_blocked` function once per person.
+fn not_blocked(viewer: &str) -> String {
+    format!(
+        "u.id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id = {viewer} \
+                      UNION ALL SELECT blocker_id FROM blocks WHERE blocked_id = {viewer})"
+    )
+}
 const MAX_AVATAR_BYTES: usize = 8 * 1024 * 1024;
 
 pub fn router() -> Router<AppState> {
@@ -497,8 +505,9 @@ async fn list_follows(
     let list = sqlx::query_as::<_, UserSummary>(sqlx::AssertSqlSafe(format!(
         "SELECT {SUMMARY_COLUMNS} FROM follows f JOIN users u ON u.id = f.{join_col} \
          WHERE f.{where_col} = $1 AND f.status = 'accepted' AND u.status = 'active' \
-           AND ($4::uuid IS NULL OR NOT is_blocked($4, u.id)) \
-         ORDER BY f.created_at DESC LIMIT $2 OFFSET $3"
+           AND {} \
+         ORDER BY f.created_at DESC LIMIT $2 OFFSET $3",
+        not_blocked("$4")
     )))
     .bind(target.id)
     .bind(PAGE)
@@ -737,33 +746,45 @@ async fn search_users(
     if term.is_empty() {
         return Ok(Json(vec![]));
     }
-    let like = format!(
-        "%{}%",
-        term.replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_")
-    );
+    let escaped = term
+        .to_lowercase()
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    // One or two letters are in nearly every name, so those only find names that start with them.
+    // In scripts such as Chinese, two characters can be a whole name.
+    let short = term.is_ascii() && term.len() < 3;
+    let matches = if short {
+        "(lower(u.username::text) LIKE $4 OR lower(u.display_name) LIKE $4)"
+    } else {
+        "(u.username::text ILIKE $1 OR u.display_name ILIKE $1)"
+    };
     // Exact username first, then people you follow, people your friends follow,
-    // and well-followed accounts, then the closest spelling.
+    // and well-followed accounts, then the closest spelling. Friends in common take a while to
+    // count, so only for the best matches so far.
     let list = sqlx::query_as::<_, PersonResult>(sqlx::AssertSqlSafe(format!(
-        "SELECT * FROM (SELECT {SUMMARY_COLUMNS}, left(u.bio, 120) AS bio, \
+        "WITH best AS (SELECT u.id, (u.username = $2) AS exact, (u.username::text ILIKE $4 OR u.display_name ILIKE $4) AS starts, \
+             u.id IN (SELECT followee_id FROM follows WHERE follower_id = $3 AND status = 'accepted') AS followed \
+           FROM users u WHERE u.status = 'active' AND {matches} AND {} \
+           ORDER BY 2 DESC, 3 DESC, 4 DESC, u.follower_count DESC LIMIT 30), \
+         mine AS (SELECT followee_id FROM follows WHERE follower_id = $3 AND status = 'accepted' ORDER BY created_at DESC LIMIT 500) \
+         SELECT * FROM (SELECT {SUMMARY_COLUMNS}, best.exact, best.starts, left(u.bio, 120) AS bio, \
            u.follower_count::bigint AS followers_count, \
            COALESCE((SELECT f.status FROM follows f WHERE f.follower_id = $3 AND f.followee_id = u.id), 'none') AS follow_status, \
            EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = u.id AND f.followee_id = $3 AND f.status = 'accepted') AS follows_you, \
-           (SELECT count(*) FROM follows a JOIN follows b ON b.follower_id = a.followee_id \
-              WHERE a.follower_id = $3 AND a.status = 'accepted' AND b.followee_id = u.id AND b.status = 'accepted') AS mutual_count \
-         FROM users u WHERE u.status = 'active' \
-           AND (u.username::text ILIKE $1 OR u.display_name ILIKE $1) \
-           AND ($3::uuid IS NULL OR NOT is_blocked($3, u.id)) LIMIT 200) x \
-         ORDER BY (x.username = $2) DESC, \
-           (x.username ILIKE $4 OR x.display_name ILIKE $4) DESC, \
+           (SELECT count(*) FROM mine JOIN follows b ON b.follower_id = mine.followee_id \
+              WHERE b.followee_id = u.id AND b.status = 'accepted') AS mutual_count \
+         FROM best JOIN users u ON u.id = best.id) x \
+         ORDER BY x.exact DESC, x.starts DESC, \
            (follow_status = 'accepted') DESC, mutual_count DESC, followers_count DESC, \
-           similarity(x.username, $2) DESC LIMIT 25"
+           similarity(x.username, $2) DESC LIMIT 25",
+        not_blocked("$3")
     )))
-    .bind(&like)
+    .persistent(false) // planned for these very letters, which may be common or rare
+    .bind(format!("%{escaped}%"))
     .bind(term)
     .bind(viewer.map(|v| v.id))
-    .bind(format!("{}%", &like[1..like.len() - 1]))
+    .bind(format!("{escaped}%"))
     .fetch_all(&s.db)
     .await?;
     Ok(Json(list))
@@ -793,7 +814,7 @@ struct SuggestQuery {
 const MAX_SUGGEST_TAGS: usize = 40;
 
 /// People to follow: first those who post with the tags you asked for, then those followed by
-/// people you follow, then popular public accounts. Someone nobody you know follows is only
+/// people you follow (looking at the sixty you followed last), then popular public accounts. Someone nobody you know follows is only
 /// suggested once they've posted something, so following them adds to your feed.
 /// Logged-out visitors get the popular public accounts only.
 async fn suggestions(
@@ -811,12 +832,13 @@ async fn suggestions(
         .collect();
     let list = sqlx::query_as::<_, Suggestion>(sqlx::AssertSqlSafe(format!(
         "WITH mine AS (SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted'), \
+         lately AS (SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted' ORDER BY created_at DESC LIMIT 60), \
          friends AS ( \
-           SELECT f.followee_id AS id, count(*) AS mutual_count, \
-                  (array_agg(fu.username::text ORDER BY fu.username))[1] AS followed_by \
-           FROM follows f JOIN mine ON mine.followee_id = f.follower_id \
-           JOIN users fu ON fu.id = f.follower_id \
-           WHERE f.status = 'accepted' GROUP BY f.followee_id), \
+           SELECT f.followee_id AS id, count(*) AS mutual_count, (array_agg(f.follower_id))[1] AS friend \
+           FROM lately CROSS JOIN LATERAL (SELECT follower_id, followee_id FROM follows \
+             WHERE follower_id = lately.followee_id AND status = 'accepted' LIMIT 100) f \
+           WHERE f.followee_id <> $1 AND f.followee_id NOT IN (SELECT followee_id FROM mine) \
+           GROUP BY f.followee_id ORDER BY 2 DESC LIMIT 100), \
          topical AS ( \
            SELECT p.author_id AS id, count(DISTINCT h.tag) AS tag_matches \
            FROM (SELECT DISTINCT unnest($2::text[]) AS tag) w \
@@ -831,14 +853,16 @@ async fn suggestions(
            ORDER BY u.follower_count DESC, u.created_at DESC LIMIT 60), \
          pool AS (SELECT id FROM friends UNION SELECT id FROM topical UNION SELECT id FROM popular) \
          SELECT {SUMMARY_COLUMNS}, u.bio, u.follower_count::bigint AS followers_count, \
-                coalesce(fr.mutual_count, 0) AS mutual_count, fr.followed_by, \
+                coalesce(fr.mutual_count, 0) AS mutual_count, \
+                (SELECT username::text FROM users WHERE id = fr.friend) AS followed_by, \
                 coalesce(t.tag_matches, 0) AS tag_matches \
          FROM pool JOIN users u ON u.id = pool.id AND u.status = 'active' AND u.show_in_suggestions \
          LEFT JOIN friends fr ON fr.id = pool.id LEFT JOIN topical t ON t.id = pool.id \
          WHERE pool.id IS DISTINCT FROM $1 AND NOT EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = pool.id) \
-           AND NOT is_blocked($1, pool.id) \
+           AND {} \
          ORDER BY tag_matches DESC, mutual_count DESC, u.follower_count DESC, u.created_at DESC \
-         LIMIT 12"
+         LIMIT 12",
+        not_blocked("$1")
     )))
     .bind(user.map(|u| u.id))
     .bind(&tags)
