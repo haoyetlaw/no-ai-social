@@ -45,7 +45,9 @@ async fn pulse(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Value
         ("messages", "messages", ""),
         ("reports", "reports", ""),
     ] {
-        let (now, prev): (i64, i64) = sqlx::query_as(&week(table, extra)).fetch_one(&s.db).await?;
+        let (now, prev): (i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(week(table, extra)))
+            .fetch_one(&s.db)
+            .await?;
         out.insert(name.into(), json!({ "this_week": now, "last_week": prev }));
     }
     let attention: (i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(

@@ -109,9 +109,9 @@ async fn view(db: &mut sqlx::PgConnection, c: CallRow) -> AppResult<CallView> {
     .fetch_all(&mut *db)
     .await?;
     let ids: Vec<Uuid> = rows.iter().map(|r| r.user_id).collect();
-    let users = sqlx::query_as::<_, UserSummary>(&format!(
+    let users = sqlx::query_as::<_, UserSummary>(sqlx::AssertSqlSafe(format!(
         "SELECT {SUMMARY_COLUMNS} FROM users u WHERE u.id = ANY($1)"
-    ))
+    )))
     .bind(&ids)
     .fetch_all(&mut *db)
     .await?;
@@ -168,9 +168,9 @@ async fn check_member(s: &AppState, conv: Uuid, user: Uuid) -> AppResult<()> {
 
 /// Locks a live call, so changes to it happen one after another. None when it's over.
 async fn lock(db: &mut sqlx::PgConnection, id: Uuid) -> AppResult<Option<CallRow>> {
-    Ok(sqlx::query_as::<_, CallRow>(&format!(
+    Ok(sqlx::query_as::<_, CallRow>(sqlx::AssertSqlSafe(format!(
         "SELECT {CALL_COLS} FROM group_calls WHERE id = $1 AND ended_at IS NULL FOR UPDATE"
-    ))
+    )))
     .bind(id)
     .fetch_optional(db)
     .await?)
@@ -183,11 +183,11 @@ async fn save(
     mut tx: sqlx::Transaction<'static, sqlx::Postgres>,
     id: Uuid,
 ) -> AppResult<CallView> {
-    let c = sqlx::query_as::<_, CallRow>(&format!(
+    let c = sqlx::query_as::<_, CallRow>(sqlx::AssertSqlSafe(format!(
         "UPDATE group_calls SET rev = rev + 1, ended_at = CASE WHEN NOT EXISTS \
            (SELECT 1 FROM group_call_people WHERE call_id = $1 AND state = 'joined') THEN now() END \
          WHERE id = $1 RETURNING {CALL_COLS}"
-    ))
+    )))
     .bind(id)
     .fetch_one(&mut *tx)
     .await?;
@@ -283,9 +283,9 @@ async fn current(
 ) -> AppResult<Json<Value>> {
     check_member(&s, conv, user.id).await?;
     let mut db = s.db.acquire().await?;
-    let row = sqlx::query_as::<_, CallRow>(&format!(
+    let row = sqlx::query_as::<_, CallRow>(sqlx::AssertSqlSafe(format!(
         "SELECT {CALL_COLS} FROM group_calls WHERE conversation_id = $1 AND ended_at IS NULL"
-    ))
+    )))
     .bind(conv)
     .fetch_optional(&mut *db)
     .await?;
@@ -299,11 +299,11 @@ async fn current(
 /// Calls that are ringing for you or that you're in, for an app that just opened.
 async fn active(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
     let mut db = s.db.acquire().await?;
-    let rows = sqlx::query_as::<_, CallRow>(&format!(
+    let rows = sqlx::query_as::<_, CallRow>(sqlx::AssertSqlSafe(format!(
         "SELECT {CALL_COLS} FROM group_calls WHERE ended_at IS NULL AND id IN \
            (SELECT call_id FROM group_call_people WHERE user_id = $1 AND state IN ('ringing', 'joined')) \
          ORDER BY created_at DESC"
-    ))
+    )))
     .bind(user.id)
     .fetch_all(&mut *db)
     .await?;
@@ -629,14 +629,14 @@ pub fn spawn_sweeper(s: AppState) {
 }
 
 async fn sweep(s: &AppState) -> AppResult<()> {
-    let live: Vec<Uuid> = sqlx::query_scalar(&format!(
+    let live: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT id FROM group_calls c WHERE ended_at IS NULL AND ( \
            EXISTS (SELECT 1 FROM group_call_people p WHERE p.call_id = c.id AND p.state = 'joined' \
                    AND p.alive_at < now() - {GONE_AFTER}) \
            OR NOT EXISTS (SELECT 1 FROM group_call_people p WHERE p.call_id = c.id AND p.state = 'joined') \
            OR (created_at < now() - {GONE_AFTER} AND EXISTS \
                (SELECT 1 FROM group_call_people p WHERE p.call_id = c.id AND p.state = 'ringing')))"
-    ))
+    )))
     .fetch_all(&s.db)
     .await?;
     for id in live {
@@ -644,11 +644,11 @@ async fn sweep(s: &AppState) -> AppResult<()> {
         let Some(c) = lock(&mut tx, id).await? else {
             continue;
         };
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE group_call_people SET state = 'left' WHERE call_id = $1 AND ( \
                (state = 'joined' AND alive_at < now() - {GONE_AFTER}) \
                OR (state = 'ringing' AND $2 < now() - {GONE_AFTER}))"
-        ))
+        )))
         .bind(id)
         .bind(c.created_at)
         .execute(&mut *tx)

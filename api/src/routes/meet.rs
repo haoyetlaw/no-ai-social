@@ -114,9 +114,9 @@ async fn redeem(
             .await?
             .rows_affected()
             > 0;
-    let person = sqlx::query_as::<_, UserSummary>(&format!(
+    let person = sqlx::query_as::<_, UserSummary>(sqlx::AssertSqlSafe(format!(
         "SELECT {SUMMARY_COLUMNS} FROM users u WHERE u.id = $1"
-    ))
+    )))
     .bind(other)
     .fetch_one(&s.db)
     .await?;
@@ -144,13 +144,13 @@ async fn met_list(
     if !visible {
         return Err(AppError::Forbidden("This account is private".into()));
     }
-    let rows = sqlx::query_as::<_, UserSummary>(&format!(
+    let rows = sqlx::query_as::<_, UserSummary>(sqlx::AssertSqlSafe(format!(
         "SELECT {SUMMARY_COLUMNS} FROM meetings m \
          JOIN users u ON u.id = CASE WHEN m.user_a = $1 THEN m.user_b ELSE m.user_a END \
          WHERE (m.user_a = $1 OR m.user_b = $1) AND u.status = 'active' \
            AND ($2::uuid IS NULL OR NOT is_blocked(u.id, $2)) \
          ORDER BY m.met_at DESC LIMIT 200"
-    ))
+    )))
     .bind(id)
     .bind(viewer)
     .fetch_all(&s.db)

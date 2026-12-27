@@ -75,10 +75,11 @@ async fn overview(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Va
     )
     .fetch_all(&s.db)
     .await?;
-    let test_accounts: i64 =
-        sqlx::query_scalar(&format!("SELECT count(*) FROM users WHERE {TEST_ACCOUNTS}"))
-            .fetch_one(&s.db)
-            .await?;
+    let test_accounts: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT count(*) FROM users WHERE {TEST_ACCOUNTS}"
+    )))
+    .fetch_one(&s.db)
+    .await?;
     let reasons: Vec<(String, i64)> = sqlx::query_as(
         "SELECT reason, count(*) FROM reports WHERE created_at > now() - interval '30 days' GROUP BY reason ORDER BY 2 DESC",
     )
@@ -215,10 +216,10 @@ async fn user_detail(
     .bind(id)
     .fetch_all(&s.db)
     .await?;
-    let posts = sqlx::query_as::<_, AdminPost>(&format!(
+    let posts = sqlx::query_as::<_, AdminPost>(sqlx::AssertSqlSafe(format!(
         "SELECT {POST_COLUMNS} FROM posts p JOIN users u ON u.id = p.author_id \
          WHERE p.author_id = $1 AND p.status <> 'draft' ORDER BY p.created_at DESC LIMIT 12"
-    ))
+    )))
     .bind(id)
     .fetch_all(&s.db)
     .await?;
@@ -330,14 +331,14 @@ async fn posts(
     _a: AdminUser,
     Query(q): Query<PostQuery>,
 ) -> AppResult<Json<Vec<AdminPost>>> {
-    let rows = sqlx::query_as::<_, AdminPost>(&format!(
+    let rows = sqlx::query_as::<_, AdminPost>(sqlx::AssertSqlSafe(format!(
         "SELECT {POST_COLUMNS} FROM posts p JOIN users u ON u.id = p.author_id \
          WHERE p.status <> 'draft' \
            AND ($1 = '%%' OR p.caption ILIKE $1 OR p.title ILIKE $1 OR u.username::text ILIKE $1) \
            AND ($2 = '' OR p.kind = $2) AND ($3 = '' OR p.status = $3) \
            AND (NOT $4 OR EXISTS (SELECT 1 FROM reports r WHERE r.target_type = 'post' AND r.target_id = p.id AND r.status = 'open')) \
          ORDER BY p.created_at DESC LIMIT 40 OFFSET $5"
-    ))
+    )))
     .bind(like(&q.q))
     .bind(&q.kind)
     .bind(&q.status)
@@ -426,9 +427,9 @@ async fn site_set(
 }
 
 async fn cleanup_preview(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Value>> {
-    let names: Vec<String> = sqlx::query_scalar(&format!(
+    let names: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT username::text FROM users WHERE {TEST_ACCOUNTS} ORDER BY created_at DESC"
-    ))
+    )))
     .fetch_all(&s.db)
     .await?;
     Ok(Json(
@@ -439,9 +440,9 @@ async fn cleanup_preview(State(s): State<AppState>, _a: AdminUser) -> AppResult<
 /// Deletes the accounts the automated tests made (emails ending in @test.com),
 /// and everything they posted. Admin accounts are kept.
 async fn cleanup(State(s): State<AppState>, AdminUser(admin): AdminUser) -> AppResult<Json<Value>> {
-    let ids: Vec<Uuid> = sqlx::query_scalar(&format!(
+    let ids: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT id FROM users WHERE {TEST_ACCOUNTS} AND id <> $1"
-    ))
+    )))
     .bind(admin.id)
     .fetch_all(&s.db)
     .await?;

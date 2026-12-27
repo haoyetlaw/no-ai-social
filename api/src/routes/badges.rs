@@ -78,10 +78,10 @@ async fn mine(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Value
     .bind(user.id)
     .fetch_one(&s.db)
     .await?;
-    let request = sqlx::query_as::<_, RequestRow>(&format!(
+    let request = sqlx::query_as::<_, RequestRow>(sqlx::AssertSqlSafe(format!(
         "SELECT {REQUEST_COLUMNS} FROM badge_requests r WHERE r.user_id = $1 AND r.status <> 'withdrawn' \
          ORDER BY r.created_at DESC LIMIT 1"
-    ))
+    )))
     .bind(user.id)
     .fetch_optional(&s.db)
     .await?;
@@ -281,7 +281,7 @@ async fn admin_requests(
     } else {
         "r.created_at DESC"
     };
-    let rows = sqlx::query_as::<_, AdminRequestRow>(&format!(
+    let rows = sqlx::query_as::<_, AdminRequestRow>(sqlx::AssertSqlSafe(format!(
         "SELECT {REQUEST_COLUMNS}, {SUMMARY_COLUMNS}, u.email::text AS email, \
            (u.email_verified_at IS NOT NULL) AS email_verified, \
            (SELECT count(*) FROM follows f WHERE f.followee_id = u.id AND f.status = 'accepted') AS followers, \
@@ -290,7 +290,7 @@ async fn admin_requests(
          FROM badge_requests r JOIN users u ON u.id = r.user_id LEFT JOIN users rv ON rv.id = r.reviewed_by \
          WHERE ($1::text IS NULL OR r.status = $1) AND r.status <> 'withdrawn' \
          ORDER BY {order} LIMIT 200"
-    ))
+    )))
     .bind(status)
     .fetch_all(&s.db)
     .await?;
@@ -398,11 +398,11 @@ async fn holders(
             .replace('%', "\\%")
             .replace('_', "\\_")
     );
-    let rows = sqlx::query_as::<_, Holder>(&format!(
+    let rows = sqlx::query_as::<_, Holder>(sqlx::AssertSqlSafe(format!(
         "SELECT {SUMMARY_COLUMNS}, {since} AS since FROM users u \
          WHERE {filter} AND u.status = 'active' AND (u.username::text ILIKE $1 OR u.display_name ILIKE $1) \
          ORDER BY {since} DESC NULLS LAST LIMIT 100"
-    ))
+    )))
     .bind(like)
     .fetch_all(&s.db)
     .await?;

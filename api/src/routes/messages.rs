@@ -195,12 +195,14 @@ async fn reply_previews(
 }
 
 async fn summaries(s: &AppState, ids: &[Uuid]) -> AppResult<Vec<UserSummary>> {
-    Ok(sqlx::query_as::<_, UserSummary>(&format!(
-        "SELECT {SUMMARY_COLUMNS} FROM users u WHERE u.id = ANY($1)"
-    ))
-    .bind(ids)
-    .fetch_all(&s.db)
-    .await?)
+    Ok(
+        sqlx::query_as::<_, UserSummary>(sqlx::AssertSqlSafe(format!(
+            "SELECT {SUMMARY_COLUMNS} FROM users u WHERE u.id = ANY($1)"
+        )))
+        .bind(ids)
+        .fetch_all(&s.db)
+        .await?,
+    )
 }
 
 async fn to_views(
@@ -371,10 +373,10 @@ async fn view_conversations(
         .into_iter()
         .map(|u| (u.id, u))
         .collect();
-    let last = sqlx::query_as::<_, MessageRow>(&format!(
+    let last = sqlx::query_as::<_, MessageRow>(sqlx::AssertSqlSafe(format!(
         "SELECT m.* FROM unnest($1::uuid[]) AS c(id) CROSS JOIN LATERAL \
            (SELECT {MSG_COLS} FROM messages WHERE conversation_id = c.id ORDER BY created_at DESC, id DESC LIMIT 1) m"
-    ))
+    )))
     .bind(ids)
     .fetch_all(&s.db)
     .await?;
@@ -764,10 +766,10 @@ async fn older_than(
     including: bool,
 ) -> AppResult<Vec<MessageRow>> {
     let op = if including { "<=" } else { "<" };
-    Ok(sqlx::query_as::<_, MessageRow>(&format!(
+    Ok(sqlx::query_as::<_, MessageRow>(sqlx::AssertSqlSafe(format!(
         "SELECT {MSG_COLS} FROM messages WHERE conversation_id = $1 AND (created_at, id) {op} ($2, $3) \
          ORDER BY created_at DESC, id DESC LIMIT $4"
-    ))
+    )))
     .bind(conv)
     .bind(at)
     .bind(id)
@@ -782,10 +784,10 @@ async fn newer_than(
     conv: Uuid,
     (at, id): (DateTime<Utc>, Uuid),
 ) -> AppResult<Vec<MessageRow>> {
-    Ok(sqlx::query_as::<_, MessageRow>(&format!(
+    Ok(sqlx::query_as::<_, MessageRow>(sqlx::AssertSqlSafe(format!(
         "SELECT {MSG_COLS} FROM messages WHERE conversation_id = $1 AND (created_at, id) > ($2, $3) \
          ORDER BY created_at, id LIMIT $4"
-    ))
+    )))
     .bind(conv)
     .bind(at)
     .bind(id)
@@ -852,11 +854,11 @@ async fn shared_media(
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
     members_of(&s, id, user.id).await?;
-    let rows = sqlx::query_as::<_, MessageRow>(&format!(
+    let rows = sqlx::query_as::<_, MessageRow>(sqlx::AssertSqlSafe(format!(
         "SELECT {MSG_COLS} FROM messages \
          WHERE conversation_id = $1 AND kind IN ('image','video','gif') AND deleted_at IS NULL \
          AND (attachment_url IS NOT NULL OR encrypted) ORDER BY created_at DESC LIMIT 60"
-    ))
+    )))
     .bind(id)
     .fetch_all(&s.db)
     .await?;
@@ -1065,10 +1067,10 @@ pub async fn deliver(
             ));
         }
     }
-    let row = sqlx::query_as::<_, MessageRow>(&format!(
+    let row = sqlx::query_as::<_, MessageRow>(sqlx::AssertSqlSafe(format!(
         "INSERT INTO messages (id, conversation_id, sender_id, kind, body, attachment_url, media_id, duration_ms, post_id, story_id, reply_to, encrypted, sender_device, sealed_nonce, sealed_body) \
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING {MSG_COLS}"
-    ))
+    )))
     .bind(id)
     .bind(conv)
     .bind(sender)
@@ -1164,9 +1166,9 @@ pub async fn publish_message(
 /// Adds a call to the chat history, such as a missed video call. `body` is a small JSON
 /// object the app turns into words: {"kind": "video", "status": "missed", "seconds": 0}.
 pub async fn call_log(s: &AppState, conv: Uuid, caller: Uuid, body: &Value) -> AppResult<()> {
-    let row = sqlx::query_as::<_, MessageRow>(&format!(
+    let row = sqlx::query_as::<_, MessageRow>(sqlx::AssertSqlSafe(format!(
         "INSERT INTO messages (id, conversation_id, sender_id, kind, body) VALUES ($1,$2,$3,'call',$4) RETURNING {MSG_COLS}"
-    ))
+    )))
     .bind(Uuid::now_v7())
     .bind(conv)
     .bind(caller)
@@ -1196,9 +1198,9 @@ async fn system_message(s: &AppState, conv: Uuid, actor: Uuid, text: &str) -> Ap
         .bind(actor)
         .fetch_one(&s.db)
         .await?;
-    let row = sqlx::query_as::<_, MessageRow>(&format!(
+    let row = sqlx::query_as::<_, MessageRow>(sqlx::AssertSqlSafe(format!(
         "INSERT INTO messages (id, conversation_id, sender_id, kind, body) VALUES ($1,$2,NULL,'system',$3) RETURNING {MSG_COLS}"
-    ))
+    )))
     .bind(Uuid::now_v7())
     .bind(conv)
     .bind(format!("@{name} {text}"))
