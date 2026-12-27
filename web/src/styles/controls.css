@@ -210,13 +210,17 @@
 @keyframes drawer-in { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes dialog-in { from { transform: scale(.94); opacity: 0; } to { transform: none; opacity: 1; } }
 
+/* nothing to press on it, so it doesn't get in the way of what's underneath */
+.toast:not(.has-action) { pointer-events: none; }
 /* a toast you can answer: "Post deleted  Undo" */
 .toast.has-action { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 18px; width: max-content; max-width: calc(100vw - 24px); }
 .toast.has-action button { min-height: 40px; padding: 0 14px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .toast.has-action button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
 @media (max-width: 760px) {
   /* clear of the tab bar */
-  .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
+  .toast { bottom: calc(88px + env(safe-area-inset-bottom)); width: max-content; max-width: calc(100vw - 24px); }
+  /* in a chat, clear of the message box and the newest messages too */
+  body:has(.thread-composer) .toast { top: calc(140px + env(safe-area-inset-top)); bottom: auto; }
 }
 
 /* fields that check what you type (SignupFields.jsx) */

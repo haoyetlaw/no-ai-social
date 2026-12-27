@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
+import { copyText } from "../lib/clipboard";
 import { count, timeAgo } from "../lib/format";
 import Avatar from "./Avatar";
 import { toast } from "./PostCard";
@@ -179,7 +180,7 @@ export function UserDetail({ id, onClose, onChanged }) {
                 <button className="btn small" onClick={() => act(async () => {
                   const r = await api(`/admin/users/${id}/password-reset`, { method: "POST" });
                   if (r.dev_link && (await ask("Test mode: no email was sent", { body: `The reset link is ${r.dev_link}`, confirm: "Copy link" }))) {
-                    await navigator.clipboard?.writeText(r.dev_link).catch(() => {});
+                    await copyText(r.dev_link);
                   }
                 }, `Email @${u.username} a link to choose a new password?`, "Reset email sent")}>
                   Send password reset

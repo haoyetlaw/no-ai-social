@@ -667,6 +667,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   const input = useRef(null);
   const scroller = useRef(null);
   const stick = useRef(true);
+  const lastTop = useRef(0);
   const lastTyping = useRef(0);
   const queue = useRef(Promise.resolve()); // messages go out one after another, in order
   const unseen = useRef(false); // something arrived while this tab was in the background
@@ -782,11 +783,25 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [items, typing]);
+  }, [items, typing, keys, next]);
+
+  // The newest message stays in view when the chat gets shorter (a phone's keyboard, a banner
+  // above it) or its introduction at the top gets longer.
+  const empty = items.length === 0;
+  useEffect(() => {
+    const el = scroller.current;
+    const seen = new ResizeObserver(() => { if (stick.current) el.scrollTop = el.scrollHeight; });
+    seen.observe(el);
+    if (el.firstElementChild) seen.observe(el.firstElementChild);
+    return () => seen.disconnect();
+  }, [empty, next]);
 
   const onScroll = (e) => {
     const el = e.currentTarget;
-    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    // Only scrolling up lets go of the newest message. The page growing below doesn't.
+    const up = el.scrollTop < lastTop.current;
+    lastTop.current = el.scrollTop;
+    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80 || (stick.current && !up);
     if (stick.current && fresh) setFresh(0);
     setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 400);
     if (el.scrollTop < 60 && next) {
