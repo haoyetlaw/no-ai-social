@@ -20,6 +20,11 @@ const check = (name, ok, detail) => {
 };
 async function call(method, path, body, token) {
   const r = await fetch(`${BASE}/api${path}`, { method, headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) }, body: body && JSON.stringify(body) });
+  if (r.status === 429) {
+    // nginx's per-address limit; wait for it to refill
+    await new Promise((done) => setTimeout(done, 300));
+    return call(method, path, body, token);
+  }
   return { status: r.status, ...(await r.json().catch(() => ({}))) };
 }
 
