@@ -19,6 +19,7 @@ mod routes;
 mod sealed_proof;
 mod sign_in_alerts;
 mod state;
+mod subtitles;
 mod validate;
 mod web_push;
 mod web_session;

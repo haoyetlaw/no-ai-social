@@ -18,6 +18,7 @@ use crate::{
     models::{UserSummary, SUMMARY_COLUMNS},
     ratelimit,
     state::AppState,
+    subtitles,
 };
 
 const PAGE: i64 = 18;
@@ -54,6 +55,7 @@ pub fn router() -> Router<AppState> {
         .route("/posts/{id}/repost", post(repost).delete(unrepost))
         .route("/posts/{id}/likes", get(likers))
         .route("/posts/{id}/writing", get(writing_log))
+        .route("/posts/{id}/subtitles", get(get_subtitles))
         .route("/posts/{id}/quotes", get(quotes))
         .route("/feed", get(home_feed))
         .route("/feed/new", get(feed_new))
@@ -114,6 +116,9 @@ struct CreatePost {
     /// A description of each photo or video, in the same order as `media_ids`.
     #[serde(default)]
     alt: Vec<String>,
+    /// Subtitles of each video, in the same order as `media_ids`. Empty for none.
+    #[serde(default)]
+    subtitles: Vec<Vec<subtitles::Line>>,
     /// This post answers today's prompt (made live: camera photos or typed by hand).
     #[serde(default)]
     answer_prompt: bool,
@@ -252,6 +257,7 @@ async fn create_post(
         ));
     }
     check_alt(&b.alt, media.len())?;
+    let subs = subtitles::check(b.subtitles, &media)?;
     let writing = match (&b.writing, b.kind.as_str()) {
         (Some(log), "text") if log.to_string().len() <= 400_000 => {
             match crate::writing::verify(log, &caption) {
@@ -360,12 +366,13 @@ async fn create_post(
         .await?;
     for (i, m) in media.iter().enumerate() {
         sqlx::query(
-            "INSERT INTO post_media (post_id, media_id, position, alt) VALUES ($1,$2,$3,$4)",
+            "INSERT INTO post_media (post_id, media_id, position, alt, subtitles) VALUES ($1,$2,$3,$4,$5)",
         )
         .bind(id)
         .bind(m.id)
         .bind(i as i16)
         .bind(b.alt.get(i).map(|a| a.trim()).unwrap_or(""))
+        .bind(subs.get(i))
         .execute(&mut *tx)
         .await?;
     }
@@ -704,6 +711,8 @@ struct EditPost {
     comment_cooldown: Option<i32>,
     /// New descriptions for the photos and videos, in order.
     alt: Option<Vec<String>>,
+    /// New subtitles for the videos, in order. Empty takes them away.
+    subtitles: Option<Vec<Vec<subtitles::Line>>>,
 }
 
 async fn edit_post(
@@ -789,8 +798,44 @@ async fn edit_post(
                 .await?;
         }
     }
+    if let Some(lines) = b.subtitles {
+        let media: Vec<content::MediaView> = sqlx::query_as(
+            "SELECT m.id, m.media_type, m.url, m.thumb_url, m.width, m.height, m.duration_ms \
+             FROM post_media pm JOIN media m ON m.id = pm.media_id WHERE pm.post_id = $1 ORDER BY pm.position",
+        )
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?;
+        for (i, subs) in subtitles::check(lines, &media)?.into_iter().enumerate() {
+            sqlx::query(
+                "UPDATE post_media SET subtitles = $3 WHERE post_id = $1 AND position = $2",
+            )
+            .bind(id)
+            .bind(i as i16)
+            .bind(subs)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
     tx.commit().await?;
     Ok(Json(content::one_or_draft(&s, Some(user.id), id).await?))
+}
+
+/// The subtitles of each photo or video in a post, in order: a list of lines, empty for none.
+async fn get_subtitles(
+    State(s): State<AppState>,
+    MaybeUser(viewer): MaybeUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Vec<Value>>> {
+    // Whoever can't see the post can't read its subtitles either.
+    content::one_or_draft(&s, viewer.map(|u| u.id), id).await?;
+    let lines: Vec<Value> = sqlx::query_scalar(
+        "SELECT COALESCE(subtitles, '[]') FROM post_media WHERE post_id = $1 ORDER BY position",
+    )
+    .bind(id)
+    .fetch_all(&s.db)
+    .await?;
+    Ok(Json(lines))
 }
 
 /// The full keystroke log behind a words post, for the "watch it being written" replay.
