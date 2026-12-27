@@ -2,6 +2,8 @@ import { Fragment, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useTitle } from "../lib/nav";
+import { language } from "../lib/tr";
+
 import privacyEn from "../legal/privacy.en";
 import privacyMs from "../legal/privacy.ms";
 import terms from "../legal/terms";
@@ -49,10 +51,10 @@ function Document({ doc, ms, children }) {
 
 export function PrivacyPage() {
   const [params] = useSearchParams();
-  const ms = params.get("lang") === "ms";
+  const ms = (params.get("lang") || language) === "ms";
   return (
     <Document doc={ms ? privacyMs : privacyEn} ms={ms}>
-      <p className="small">{ms ? <Link to="/privacy" hrefLang="en" lang="en">Read in English</Link> : <Link to="/privacy?lang=ms" hrefLang="ms" lang="ms">Baca dalam Bahasa Malaysia</Link>}</p>
+      <p className="small">{ms ? <Link to="/privacy?lang=en" hrefLang="en" lang="en">Read in English</Link> : <Link to="/privacy?lang=ms" hrefLang="ms" lang="ms">Baca dalam Bahasa Malaysia</Link>}</p>
     </Document>
   );
 }

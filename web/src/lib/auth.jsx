@@ -2,7 +2,24 @@ import { createContext, startTransition, useCallback, useContext, useEffect, use
 import { sayGoodbye } from "./goodbye";
 import { api, hasSession, moveOldSession, setSession } from "./api";
 import { forgetEverything } from "./cache";
+import { accountMatched, matchAccount, showLanguage } from "./tr";
 import { keepMe, lastMe } from "./lastFeed";
+
+/** Shows the app in the language of whoever signed in, and tells the server when it doesn't know it. */
+async function inTheirLanguage(me) {
+  const news = matchAccount(me);
+  if (!news) {
+    showLanguage();
+    return me;
+  }
+  try {
+    const now = await api("/me", { method: "PATCH", body: news });
+    accountMatched();
+    return now;
+  } catch {
+    return me; // next time
+  }
+}
 
 const AuthContext = createContext(null);
 
@@ -17,7 +34,7 @@ export function AuthProvider({ children }) {
     if (!hasSession()) return setUser(null);
     try {
       await moveOldSession();
-      setUser(await api("/me"));
+      setUser(await inTheirLanguage(await api("/me")));
     } catch (e) {
       const out = e.status === 401 || e.status === 403;
       if (out) {
@@ -41,6 +58,7 @@ export function AuthProvider({ children }) {
     setSession(true);
     setJustJoined(!!res.is_new);
     setUser(res.user);
+    inTheirLanguage(res.user).then((me) => me !== res.user && setUser(me));
   };
   const settledIn = () => setJustJoined(false);
   /** `leave` goes to a page for visitors, so the next person to log in doesn't land where this one was. */

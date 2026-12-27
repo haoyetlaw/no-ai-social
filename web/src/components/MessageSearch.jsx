@@ -3,11 +3,12 @@ import { Link } from "react-router-dom";
 import { timeAgo } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
 import { snippet, useMessageSearch } from "../lib/messageSearch";
+import { locale, tr, trn } from "../lib/tr";
 import Avatar from "./Avatar";
 import Icon from "./Icon";
 import Modal from "./Modal";
 
-const day = (iso) => new Date(iso).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+const day = (iso) => new Date(iso).toLocaleDateString(locale, { month: "short", day: "numeric", year: "numeric" });
 
 /**
  * Messages containing `q`, newest first, searched on this device.
@@ -27,11 +28,11 @@ export default function MessageHits({ me, q, convId, convs, render, titleOf, onP
             {render ? render(chat, h) : <Avatar user={chat.members.find((m) => m.id === h.sender?.id) || h.sender || {}} size={36} />}
             <span className="grow hit-text">
               <span className="hit-top">
-                <span className="strong ellipsis">{titleOf ? titleOf(chat) : h.sender?.id === me.id ? "You" : h.sender?.username || "Deleted account"}</span>
+                <span className="strong ellipsis">{titleOf ? titleOf(chat) : h.sender?.id === me.id ? tr("You") : h.sender?.username || tr("Deleted account")}</span>
                 <span className="conv-time">{timeAgo(h.at)}</span>
               </span>
               <span className="hit-body">
-                {titleOf && (h.sender?.id === me.id ? "You: " : chat.is_group && h.sender ? `${h.sender.username}: ` : "")}
+                {titleOf && (h.sender?.id === me.id ? `${tr("You")}: ` : chat.is_group && h.sender ? `${h.sender.username}: ` : "")}
                 {snippet(h.text, term).map(([text, on], i) => (on ? <mark key={i}>{text}</mark> : text))}
               </span>
             </span>
@@ -40,15 +41,15 @@ export default function MessageHits({ me, q, convId, convs, render, titleOf, onP
       })}
       <div className="hits-foot muted small" role="status">
         {busy ? (
-          <><span className="spinner-dot" aria-hidden="true" /> Searching{reached ? ` back to ${day(reached)}` : ""}…</>
+          <><span className="spinner-dot" aria-hidden="true" /> {reached ? tr("Searching back to {reached}…", { reached: day(reached) }) : tr("Searching…")}</>
         ) : error ? (
-          <>{error} <button type="button" className="linkish" onClick={more}>Try again</button></>
+          <>{error} <button type="button" className="linkish" onClick={more}>{tr("Try again")}</button></>
         ) : !done && reached ? (
-          <>Searched back to {day(reached)}. <button type="button" className="linkish" onClick={more}>Search further back</button></>
+          <>{tr("Searched back to {reached}.", { reached: day(reached) })} <button type="button" className="linkish" onClick={more}>{tr("Search further back")}</button></>
         ) : done && !shown.length ? (
-          `No messages match “${term}”.`
+          tr("No messages match “{term}”.", { term })
         ) : null}
-        {!busy && missing > 0 && <span className="hits-missing">{missing === 1 ? "1 message" : `${missing} messages`} from before this browser had a key can't be searched.</span>}
+        {!busy && missing > 0 && <span className="hits-missing">{trn(missing, "{n} message from before this browser had a key can't be searched.", "{n} messages from before this browser had a key can't be searched.")}</span>}
       </div>
     </div>
   );
@@ -58,16 +59,16 @@ export default function MessageHits({ me, q, convId, convs, render, titleOf, onP
 export function ChatSearch({ me, conv, title, onClose }) {
   const [q, setQ] = useState("");
   return (
-    <Modal title={`Search ${title}`} onClose={onClose}>
+    <Modal title={tr("Search {title}", { title })} onClose={onClose}>
       <div className="chat-search">
         <label className="conv-search">
           <Icon name="search" size={16} />
-          <input type="search" autoFocus placeholder="Search messages" aria-label="Search messages" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input type="search" autoFocus placeholder={tr("Search messages")} aria-label={tr("Search messages")} value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
         {q.trim().length > 1 ? (
           <MessageHits me={me} q={q} convId={conv.id} convs={[conv]} onPick={onClose} />
         ) : (
-          <p className="muted small center pad">Messages are searched on this device, so nobody else sees what you look for.</p>
+          <p className="muted small center pad">{tr("Messages are searched on this device, so nobody else sees what you look for.")}</p>
         )}
       </div>
     </Modal>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { announce } from "./a11y";
+import { tr } from "./tr";
 
 /**
  * Goes back a page inside the app. When this page was opened straight from a link there is no
@@ -35,10 +36,10 @@ export function useTitle(title) {
 }
 
 const TITLES = {
-  "": SITE, search: "Search", explore: "Explore", reels: "Shorts", activity: "Notifications", messages: "Messages",
-  settings: "Settings", admin: "Admin", help: "Help", support: "Support", login: "Log in", signup: "Create an account", welcome: "Welcome",
-  "verify-email": "Confirm your email", "reset-password": "Choose a new password", unsubscribe: "Turn off email summaries", invite: "An invite", prompt: "Daily prompt",
-  privacy: "Privacy policy", terms: "Terms of use", p: "Post",
+  "": SITE, search: tr("Search"), explore: tr("Explore"), reels: tr("Shorts"), activity: tr("Notifications"), messages: tr("Messages"),
+  settings: tr("Settings"), admin: tr("Admin"), help: tr("Help"), support: tr("Support"), login: tr("Log in"), signup: tr("Create an account"), welcome: tr("Welcome"),
+  "verify-email": tr("Confirm your email"), "reset-password": tr("Choose a new password"), unsubscribe: tr("Turn off email summaries"), invite: tr("An invite"), prompt: tr("Daily prompt"),
+  privacy: tr("Privacy policy"), terms: tr("Terms of use"), p: tr("Post"),
 };
 
 /**

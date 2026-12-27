@@ -20,7 +20,9 @@ use crate::{
     auth::AuthUser,
     content,
     error::{AppError, AppResult},
-    guard, hub, mailer,
+    guard, hub,
+    lang::{self, put, Lang},
+    mailer,
     models::{UserSummary, SUMMARY_COLUMNS},
     state::AppState,
 };
@@ -431,26 +433,26 @@ async fn remove(
 
 /* ---------- Email summary ---------- */
 
-/// One line of the email summary, after the person's name.
-fn digest_phrase(kind: &str) -> &'static str {
+/// One line of the email summary, with room for the person's name.
+fn digest_phrase(l: Lang, kind: &str) -> &'static str {
     match kind {
-        "like" => "liked your post",
-        "comment" => "commented on your post",
-        "reply" => "replied to your comment",
-        "comment_like" => "liked your comment",
-        "follow" => "started following you",
-        "follow_request" => "asked to follow you",
-        "follow_accept" => "accepted your follow request",
-        "mention" => "mentioned you",
-        "tag" => "tagged you in a post",
-        "repost" => "reposted your post",
-        "vouch" => "vouched that you're a real person",
-        "credit" => "credited you on a post",
-        "credit_accept" => "accepted your credit",
-        "met" => "confirmed you met in person",
-        "quote" => "quoted your post",
-        "post" => "shared a new post",
-        _ => "did something on your posts",
+        "like" => l.tr("@{name} liked your post"),
+        "comment" => l.tr("@{name} commented on your post"),
+        "reply" => l.tr("@{name} replied to your comment"),
+        "comment_like" => l.tr("@{name} liked your comment"),
+        "follow" => l.tr("@{name} started following you"),
+        "follow_request" => l.tr("@{name} asked to follow you"),
+        "follow_accept" => l.tr("@{name} accepted your follow request"),
+        "mention" => l.tr("@{name} mentioned you"),
+        "tag" => l.tr("@{name} tagged you in a post"),
+        "repost" => l.tr("@{name} reposted your post"),
+        "vouch" => l.tr("@{name} vouched that you're a real person"),
+        "credit" => l.tr("@{name} credited you on a post"),
+        "credit_accept" => l.tr("@{name} accepted your credit"),
+        "met" => l.tr("@{name} confirmed you met in person"),
+        "quote" => l.tr("@{name} quoted your post"),
+        "post" => l.tr("@{name} shared a new post"),
+        _ => l.tr("@{name} did something on your posts"),
     }
 }
 
@@ -465,76 +467,85 @@ pub struct Digest {
     pub posters: i64,
 }
 
-fn people_posted(posts: &[(String, i64)], posters: i64) -> String {
+fn people_posted(l: Lang, posts: &[(String, i64)], posters: i64) -> String {
     let names: Vec<String> = posts.iter().take(3).map(|(w, _)| format!("@{w}")).collect();
     let others = posters - names.len() as i64;
     match (names.as_slice(), others) {
-        (names, n) if n > 0 => format!(
-            "{} and {n} {}",
-            names.join(", "),
-            if n == 1 { "other" } else { "others" }
+        (names, n) if n > 0 => l.fill(
+            if n == 1 {
+                "{names} and {n} other"
+            } else {
+                "{names} and {n} others"
+            },
+            &[("names", &names.join(", ")), ("n", &n.to_string())],
         ),
         ([one], _) => one.clone(),
-        ([rest @ .., last], _) => format!("{} and {last}", rest.join(", ")),
+        ([rest @ .., last], _) => l.fill(
+            "{names} and {last}",
+            &[("names", &rest.join(", ")), ("last", last)],
+        ),
         ([], _) => String::new(),
     }
 }
 
 /// Builds the summary email: what happened to you, then who you follow has posted.
-pub fn digest_template(d: &Digest, period: &str) -> mailer::Template {
-    let when = if period == "daily" {
-        " today"
-    } else {
-        " this week"
-    };
-    let mut intro = String::new();
+pub fn digest_template(l: Lang, d: &Digest, period: &str) -> mailer::Template {
+    let mut intro: Vec<String> = Vec::new();
     if !d.lines.is_empty() {
         let shown: Vec<String> = d
             .lines
             .iter()
             .take(6)
-            .map(|(who, kind)| format!("@{who} {}.", digest_phrase(kind)))
+            .map(|(who, kind)| format!("{}.", put(digest_phrase(l, kind), &[("name", who)])))
             .collect();
-        intro = format!("Here's what you missed on Human{when}: {}", shown.join(" "));
+        intro.push(l.fill(
+            if period == "daily" {
+                "Here's what you missed on Human today: {list}"
+            } else {
+                "Here's what you missed on Human this week: {list}"
+            },
+            &[("list", &shown.join(" "))],
+        ));
         let more = d.total - shown.len() as i64;
         if more > 0 {
-            intro.push_str(&format!(" And {more} more."));
+            intro.push(l.fill("And {n} more.", &[("n", &more.to_string())]));
         }
     }
+    let who = people_posted(l, &d.posts, d.posters);
     if !d.posts.is_empty() {
-        if !intro.is_empty() {
-            intro.push(' ');
-        }
         let count: i64 = d.posts.iter().map(|(_, n)| n).sum();
-        intro.push_str(&format!(
-            "{} shared {} since you were last here.",
-            people_posted(&d.posts, d.posters),
+        intro.push(l.fill(
             if d.posters == 1 && count == 1 {
-                "a new post"
+                "{who} shared a new post since you were last here."
             } else {
-                "new posts"
-            }
+                "{who} shared new posts since you were last here."
+            },
+            &[("who", &who)],
         ));
     }
     let only_posts = d.lines.is_empty();
     mailer::Template {
         kind: "notification_digest",
+        lang: l,
         subject: Cow::Owned(if only_posts {
-            format!("{} posted on Human", people_posted(&d.posts, d.posters))
+            l.fill("{who} posted on Human", &[("who", &who)])
         } else if d.total == 1 {
-            "You have 1 new notification on Human".into()
+            l.tr("You have 1 new notification on Human").into()
         } else {
-            format!("You have {} new notifications on Human", d.total)
+            l.fill(
+                "You have {n} new notifications on Human",
+                &[("n", &d.total.to_string())],
+            )
         }),
-        intro: Cow::Owned(intro),
+        intro: Cow::Owned(intro.join(" ")),
         button: Cow::Borrowed(if only_posts {
-            "See what's new"
+            l.tr("See what's new")
         } else {
-            "See your notifications"
+            l.tr("See your notifications")
         }),
-        outro: Cow::Borrowed(
+        outro: Cow::Borrowed(l.tr(
             "You get this because email summaries are on. Change how often, or turn them off, in Settings, Notifications.",
-        ),
+        )),
     }
 }
 
@@ -630,7 +641,7 @@ async fn send_due_digests(s: &AppState) -> AppResult<()> {
                 .collect(),
             posts: posts.into_iter().map(|(who, n, _)| (who, n)).collect(),
         };
-        let t = digest_template(&digest, &d.email_digest);
+        let t = digest_template(lang::of(s, d.id).await, &digest, &d.email_digest);
         let page = if digest.lines.is_empty() {
             ""
         } else {
@@ -692,7 +703,11 @@ mod tests {
             .flat_map(|f| filter_kinds(f).unwrap().iter().copied())
             .collect();
         for k in &all {
-            assert_ne!(digest_phrase(k), "did something on your posts", "{k}");
+            assert_ne!(
+                digest_phrase(Lang::EN, k),
+                digest_phrase(Lang::EN, "?"),
+                "{k}"
+            );
         }
         // No kind sits in two tabs.
         let mut sorted = all.clone();
@@ -710,23 +725,40 @@ mod tests {
             total: 9,
             ..Default::default()
         };
-        let t = digest_template(&d, "weekly");
+        let t = digest_template(Lang::EN, &d, "weekly");
         assert_eq!(t.subject, "You have 9 new notifications on Human");
         assert!(t.intro.contains("@user0 liked your post."));
         assert!(t.intro.contains("this week"));
         assert!(t.intro.ends_with("And 3 more."));
         d.lines.truncate(1);
         d.total = 1;
-        let one = digest_template(&d, "daily");
+        let one = digest_template(Lang::EN, &d, "daily");
         assert_eq!(one.subject, "You have 1 new notification on Human");
         assert!(!one.intro.contains("more."));
         d.posts = vec![("ana".into(), 1)];
         d.posters = 1;
-        let both = digest_template(&d, "daily");
+        let both = digest_template(Lang::EN, &d, "daily");
         assert!(both
             .intro
             .ends_with("@ana shared a new post since you were last here."));
         assert_eq!(both.button, "See your notifications");
+    }
+
+    #[test]
+    fn digest_in_malay() {
+        let d = Digest {
+            lines: vec![("adam".into(), "like".into())],
+            total: 3,
+            posts: vec![("ana".into(), 1), ("ben".into(), 2)],
+            posters: 2,
+        };
+        let t = digest_template(Lang::new("ms"), &d, "daily");
+        assert_eq!(t.subject, "Anda ada 3 pemberitahuan baharu di Human");
+        assert_eq!(
+            t.intro,
+            "Ini yang anda terlepas di Human hari ini: @adam menyukai hantaran anda. Dan 2 lagi. \
+             @ana dan @ben berkongsi beberapa hantaran baharu sejak kali terakhir anda di sini."
+        );
     }
 
     #[test]
@@ -737,7 +769,7 @@ mod tests {
                 posters,
                 ..Default::default()
             };
-            digest_template(&d, "weekly")
+            digest_template(Lang::EN, &d, "weekly")
         };
         let t = posts(&["ana"], 1);
         assert_eq!(t.subject, "@ana posted on Human");

@@ -104,8 +104,8 @@ public abstract class KeepAliveService extends Service {
     }
 
     private static void createQuietChannel(Context context) {
-        NotificationChannel channel = new NotificationChannel(QUIET_CHANNEL, "Going on now", NotificationManager.IMPORTANCE_LOW);
-        channel.setDescription("Calls and uploads in progress");
+        NotificationChannel channel = new NotificationChannel(QUIET_CHANNEL, context.getString(R.string.channel_now), NotificationManager.IMPORTANCE_LOW);
+        channel.setDescription(context.getString(R.string.channel_now_about));
         channel.setShowBadge(false);
         context.getSystemService(NotificationManager.class).createNotificationChannel(channel);
     }
@@ -138,7 +138,7 @@ public abstract class KeepAliveService extends Service {
             String name = intent.getStringExtra(TITLE);
             Person other = new Person.Builder().setName(name == null || name.isEmpty() ? "Human" : name).setImportant(true).build();
             return quiet(this, name)
-                .setContentText("Call in progress")
+                .setContentText(getString(R.string.call_now))
                 .setCategory(NotificationCompat.CATEGORY_CALL)
                 .setOngoing(true)
                 .setUsesChronometer(true)
@@ -206,7 +206,7 @@ public abstract class KeepAliveService extends Service {
 
         @Override
         Notification notification(Intent intent) {
-            return quiet(this, "Ready for calls and messages").setContentText("Turn this off in Settings > Notifications").setPriority(NotificationCompat.PRIORITY_MIN).setOngoing(true).build();
+            return quiet(this, getString(R.string.standby)).setContentText(getString(R.string.standby_off)).setPriority(NotificationCompat.PRIORITY_MIN).setOngoing(true).build();
         }
 
         @Override

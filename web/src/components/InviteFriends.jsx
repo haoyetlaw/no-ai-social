@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { isNative, shareOut } from "../lib/native";
+import { tr, trn } from "../lib/tr";
 import { ask } from "./Dialogs";
 import Icon from "./Icon";
 import Modal from "./Modal";
@@ -24,36 +25,36 @@ function InviteModal({ onClose }) {
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(invite.url);
-      toast("Link copied");
+      toast(tr("Link copied"));
     } catch {
-      toast("Couldn't copy. Select the link and copy it yourself.");
+      toast(tr("Couldn't copy. Select the link and copy it yourself."));
     }
   };
   const share = async () => {
-    if (!(await shareOut({ title: "Join me on Human", text: "Join me on Human, where everything is made by people.", url: invite.url }))) copy();
+    if (!(await shareOut({ title: tr("Join me on Human"), text: tr("Join me on Human, where everything is made by people."), url: invite.url }))) copy();
   };
   const replace = async () => {
-    if (!(await ask("Make a new link?", { body: "The link you've already sent will stop working.", confirm: "Make a new link" }))) return;
-    load("POST").then(() => toast("New link ready"), (e) => toast(e.message));
+    if (!(await ask(tr("Make a new link?"), { body: tr("The link you've already sent will stop working."), confirm: tr("Make a new link") }))) return;
+    load("POST").then(() => toast(tr("New link ready")), (e) => toast(e.message));
   };
   return (
-    <Modal title="Invite friends" onClose={onClose}>
+    <Modal title={tr("Invite friends")} onClose={onClose}>
       <div className="sheet invite-sheet">
         <span className="result-icon"><Icon name="users" size={28} /></span>
-        <p>Send this link to a friend. When they join with it, you'll follow each other straight away.</p>
-        {user?.suspended_until && <p className="strong small">Your link won't work until your suspension ends.</p>}
-        {error ? <p className="error" role="alert">{error}</p> : <input readOnly aria-label="Your invite link" value={invite?.url || "Making your link…"} onFocus={(e) => e.target.select()} />}
-        {canShare && <button className="btn primary wide" disabled={!invite} onClick={share}>Share link</button>}
-        <button className={canShare ? "btn wide" : "btn primary wide"} disabled={!invite} onClick={copy}>Copy link</button>
-        {invite?.joined > 0 && <p className="muted small">{invite.joined === 1 ? "1 person has" : `${invite.joined} people have`} joined with your link.</p>}
-        <p className="muted small">Only send it to people you know. <button className="text-btn" disabled={!invite} onClick={replace}>Make a new link</button></p>
+        <p>{tr("Send this link to a friend. When they join with it, you'll follow each other straight away.")}</p>
+        {user?.suspended_until && <p className="strong small">{tr("Your link won't work until your suspension ends.")}</p>}
+        {error ? <p className="error" role="alert">{error}</p> : <input readOnly aria-label={tr("Your invite link")} value={invite?.url || tr("Making your link…")} onFocus={(e) => e.target.select()} />}
+        {canShare && <button className="btn primary wide" disabled={!invite} onClick={share}>{tr("Share link")}</button>}
+        <button className={canShare ? "btn wide" : "btn primary wide"} disabled={!invite} onClick={copy}>{tr("Copy link")}</button>
+        {invite?.joined > 0 && <p className="muted small">{trn(invite.joined, "{n} person has joined with your link.", "{n} people have joined with your link.")}</p>}
+        <p className="muted small">{tr("Only send it to people you know.")} <button className="text-btn" disabled={!invite} onClick={replace}>{tr("Make a new link")}</button></p>
       </div>
     </Modal>
   );
 }
 
 /** A button that opens your personal invite link. */
-export default function InviteFriends({ className = "btn", children = "Invite friends" }) {
+export default function InviteFriends({ className = "btn", children = tr("Invite friends") }) {
   const [open, setOpen] = useState(false);
   return (
     <>

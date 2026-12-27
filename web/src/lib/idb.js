@@ -1,9 +1,10 @@
+import { tr } from "./tr";
 /** A small store in IndexedDB: things that must outlive the page and don't fit in localStorage. */
 export function openStore(name) {
   let db = null;
   const opened = () =>
     (db ||= new Promise((resolve, reject) => {
-      if (!window.indexedDB) return reject(new Error("This browser can't keep files"));
+      if (!window.indexedDB) return reject(new Error(tr("This browser can't keep files")));
       const r = indexedDB.open(name, 1);
       r.onupgradeneeded = () => r.result.createObjectStore("kept");
       r.onsuccess = () => resolve(r.result);

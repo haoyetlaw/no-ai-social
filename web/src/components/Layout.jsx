@@ -28,6 +28,7 @@ import GroupCallScreen from "./GroupCallScreen";
 import { LinkPrompt } from "./LinkDevice";
 import { startGroupCalls } from "../lib/groupCalls";
 import { myDevice } from "../lib/e2ee";
+import { tr } from "../lib/tr";
 
 export default function Layout() {
   const { user } = useAuth();
@@ -40,22 +41,22 @@ function GuestLayout() {
   const location = useLocation();
   const wideContent = location.pathname.startsWith("/reels");
   const items = [
-    { to: "/", label: "Home", icon: "home", end: true, cls: "nav-home" },
-    { to: "/search", label: "Search", icon: "search", desktopOnly: true },
-    { to: "/explore", label: "Explore", icon: "explore", cls: "nav-explore" },
-    { to: "/reels", label: "Shorts", icon: "reels", cls: "nav-reels" },
+    { to: "/", label: tr("Home"), icon: "home", end: true, cls: "nav-home" },
+    { to: "/search", label: tr("Search"), icon: "search", desktopOnly: true },
+    { to: "/explore", label: tr("Explore"), icon: "explore", cls: "nav-explore" },
+    { to: "/reels", label: tr("Shorts"), icon: "reels", cls: "nav-reels" },
   ];
   const remember = () => rememberReturnPath(location.pathname + location.search);
   return (
     <div className="shell guest">
       <SkipLink />
-      <header className="topbar glass" aria-label="Top bar">
+      <header className="topbar glass" aria-label={tr("Top bar")}>
         <Brand size={26} />
         <span className="grow" />
-        <Link to="/login" className="btn small" onClick={remember}>Log in</Link>
-        <Link to="/signup" className="btn primary small" onClick={remember}>Sign up</Link>
+        <Link to="/login" className="btn small" onClick={remember}>{tr("Log in")}</Link>
+        <Link to="/signup" className="btn primary small" onClick={remember}>{tr("Sign up")}</Link>
       </header>
-      <nav className="sidebar glass" aria-label="Main">
+      <nav className="sidebar glass" aria-label={tr("Main")}>
         <div className="sidebar-brand"><Brand size={30} /></div>
         {items.map((i) => (
           <NavLink key={i.to} to={i.to} end={i.end} aria-label={i.label} className={["nav-item", i.cls, i.desktopOnly && "hide-mobile"].filter(Boolean).join(" ")}>
@@ -67,18 +68,18 @@ function GuestLayout() {
             )}
           </NavLink>
         ))}
-        <NavLink to="/login" className="nav-item nav-profile" aria-label="Log in" onClick={remember}>
+        <NavLink to="/login" className="nav-item nav-profile" aria-label={tr("Log in")} onClick={remember}>
           <span className="nav-icon"><Icon name="user" /></span>
-          <span className="nav-label">Log in</span>
+          <span className="nav-label">{tr("Log in")}</span>
         </NavLink>
         <span className="grow hide-mobile" />
-        <NavLink to="/help" className="nav-item hide-mobile" aria-label="Help">
+        <NavLink to="/help" className="nav-item hide-mobile" aria-label={tr("Help")}>
           <span className="nav-icon"><Icon name="help" /></span>
-          <span className="nav-label">Help</span>
+          <span className="nav-label">{tr("Help")}</span>
         </NavLink>
         <div className="guest-join hide-mobile">
-          <p className="small">New here? Join to like, comment, follow and post.</p>
-          <Link to="/signup" className="btn primary wide" onClick={remember}>Create an account</Link>
+          <p className="small">{tr("New here? Join to like, comment, follow and post.")}</p>
+          <Link to="/signup" className="btn primary wide" onClick={remember}>{tr("Create an account")}</Link>
         </div>
       </nav>
       <main id="content" tabIndex={-1} className={wideContent ? "content wide fit" : "content"}>
@@ -97,11 +98,11 @@ function SkipLink() {
     e.preventDefault(); // the address stays as it is
     document.getElementById("content")?.focus();
   };
-  return <a className="skip-link" href="#content" onClick={skip}>Skip to content</a>;
+  return <a className="skip-link" href="#content" onClick={skip}>{tr("Skip to content")}</a>;
 }
 
 /** What a screen reader calls a link with a number on it. */
-const withNew = (label, n) => (n > 0 ? `${label}, ${n} new` : label);
+const withNew = (label, n) => (n > 0 ? tr("{label}, {n} new", { label, n }) : label);
 
 function MemberLayout({ user }) {
   const { setUser } = useAuth();
@@ -125,7 +126,7 @@ function MemberLayout({ user }) {
       return true;
     };
     if (take()) return;
-    toast("Finish or close this post to use what you shared");
+    toast(tr("Finish or close this post to use what you shared"));
     const t = setInterval(() => take() && clearInterval(t), 500);
     return () => clearInterval(t);
   }, [shared]);
@@ -192,12 +193,12 @@ function MemberLayout({ user }) {
   }, [loadUnread, loadAlerts, loadDecisions]);
 
   const items = [
-    { to: "/", label: "Home", icon: "home", end: true, cls: "nav-home" },
-    { to: "/search", label: "Search", icon: "search", desktopOnly: true },
-    { to: "/explore", label: "Explore", icon: "explore", cls: "nav-explore" },
-    { to: "/reels", label: "Shorts", icon: "reels", cls: "nav-reels" },
-    { to: "/messages", label: "Messages", icon: "messages", badge: unread, cls: "nav-messages" },
-    { to: "/activity", label: "Notifications", icon: "heart", badge: alerts, desktopOnly: true },
+    { to: "/", label: tr("Home"), icon: "home", end: true, cls: "nav-home" },
+    { to: "/search", label: tr("Search"), icon: "search", desktopOnly: true },
+    { to: "/explore", label: tr("Explore"), icon: "explore", cls: "nav-explore" },
+    { to: "/reels", label: tr("Shorts"), icon: "reels", cls: "nav-reels" },
+    { to: "/messages", label: tr("Messages"), icon: "messages", badge: unread, cls: "nav-messages" },
+    { to: "/activity", label: tr("Notifications"), icon: "heart", badge: alerts, desktopOnly: true },
   ];
   // Tapping the tab you're on goes back to its top; at the top of Home, it looks for new posts.
   const onTab = (e, to) => {
@@ -216,11 +217,11 @@ function MemberLayout({ user }) {
   return (
     <div className="shell">
       <SkipLink />
-      <header className="topbar glass" aria-label="Top bar">
+      <header className="topbar glass" aria-label={tr("Top bar")}>
         <BackButton />
         <Brand size={26} />
         <span className="grow" />
-        <NavLink to="/activity" className="icon-btn plain topbar-alerts" aria-label={withNew("Notifications", alerts)}>
+        <NavLink to="/activity" className="icon-btn plain topbar-alerts" aria-label={withNew(tr("Notifications"), alerts)}>
           {({ isActive }) => (
             <>
               <Icon name="heart" filled={isActive} />
@@ -228,7 +229,7 @@ function MemberLayout({ user }) {
             </>
           )}
         </NavLink>
-        <NavLink to="/messages" className="icon-btn plain" aria-label={withNew("Messages", unread)}>
+        <NavLink to="/messages" className="icon-btn plain" aria-label={withNew(tr("Messages"), unread)}>
           {({ isActive }) => (
             <>
               <Icon name="messages" filled={isActive} />
@@ -237,15 +238,15 @@ function MemberLayout({ user }) {
           )}
         </NavLink>
         {isAdmin && (
-          <NavLink to="/admin" className="icon-btn plain" aria-label="Admin dashboard">
+          <NavLink to="/admin" className="icon-btn plain" aria-label={tr("Admin dashboard")}>
             <Icon name="admin" />
           </NavLink>
         )}
-        <NavLink to="/settings" className="icon-btn plain" aria-label="Settings">
+        <NavLink to="/settings" className="icon-btn plain" aria-label={tr("Settings")}>
           <Icon name="settings" />
         </NavLink>
       </header>
-      <nav className="sidebar glass" aria-label="Main">
+      <nav className="sidebar glass" aria-label={tr("Main")}>
         <div className="sidebar-brand"><Brand size={30} /></div>
         {items.map((i) => (
           <NavLink key={i.to} to={i.to} onClick={(e) => onTab(e, i.to)} end={i.end} aria-label={withNew(i.label, i.badge)} className={["nav-item", i.cls, i.desktopOnly && "hide-mobile"].filter(Boolean).join(" ")}>
@@ -260,28 +261,28 @@ function MemberLayout({ user }) {
             )}
           </NavLink>
         ))}
-        <button className="nav-item nav-create" onClick={() => setCreating(true)} aria-label="Create">
+        <button className="nav-item nav-create" onClick={() => setCreating(true)} aria-label={tr("Create")}>
           <span className="nav-icon"><Icon name="create" /></span>
-          <span className="nav-label">Create</span>
+          <span className="nav-label">{tr("Create")}</span>
         </button>
-        <NavLink to={`/${user.username}`} className="nav-item nav-profile" aria-label="Profile">
+        <NavLink to={`/${user.username}`} className="nav-item nav-profile" aria-label={tr("Profile")}>
           <span className="nav-icon"><Avatar user={user} size={26} /></span>
-          <span className="nav-label">Profile</span>
+          <span className="nav-label">{tr("Profile")}</span>
         </NavLink>
         <span className="grow hide-mobile" />
         {isAdmin && (
-          <NavLink to="/admin" className="nav-item hide-mobile" aria-label="Admin">
+          <NavLink to="/admin" className="nav-item hide-mobile" aria-label={tr("Admin")}>
             <span className="nav-icon"><Icon name="admin" /></span>
-            <span className="nav-label">Admin</span>
+            <span className="nav-label">{tr("Admin")}</span>
           </NavLink>
         )}
-        <NavLink to="/help" aria-label="Help and support" className={({ isActive }) => (isActive || location.pathname.startsWith("/support") ? "nav-item hide-mobile active" : "nav-item hide-mobile")}>
+        <NavLink to="/help" aria-label={tr("Help and support")} className={({ isActive }) => (isActive || location.pathname.startsWith("/support") ? "nav-item hide-mobile active" : "nav-item hide-mobile")}>
           <span className="nav-icon"><Icon name="help" /></span>
-          <span className="nav-label">Help</span>
+          <span className="nav-label">{tr("Help")}</span>
         </NavLink>
-        <NavLink to="/settings" className="nav-item hide-mobile" aria-label="Settings">
+        <NavLink to="/settings" className="nav-item hide-mobile" aria-label={tr("Settings")}>
           <span className="nav-icon"><Icon name="settings" /></span>
-          <span className="nav-label">Settings</span>
+          <span className="nav-label">{tr("Settings")}</span>
         </NavLink>
       </nav>
       <main id="content" tabIndex={-1} className={wideContent ? "content wide fit" : "content"}>
@@ -313,7 +314,7 @@ function BackButton() {
   const back = useGoBack();
   const tabs = ["/", "/explore", "/reels", `/${user.username}`];
   if (!isInstalled || tabs.includes(pathname) || pathname.startsWith("/messages/")) return null;
-  return <button type="button" className="icon-btn plain topbar-back" onClick={back} aria-label="Back"><Icon name="back" /></button>;
+  return <button type="button" className="icon-btn plain topbar-back" onClick={back} aria-label={tr("Back")}><Icon name="back" /></button>;
 }
 
 /** The admin's site-wide announcement, if there is one. Dismissed per message. */
@@ -333,7 +334,7 @@ function Announcement() {
   return (
     <div className="announce-bar" role="status">
       {text}
-      <button aria-label="Dismiss" onClick={() => { sessionStorage.setItem("announce-hidden", text); setHidden(true); }}>×</button>
+      <button aria-label={tr("Dismiss")} onClick={() => { sessionStorage.setItem("announce-hidden", text); setHidden(true); }}>×</button>
     </div>
   );
 }

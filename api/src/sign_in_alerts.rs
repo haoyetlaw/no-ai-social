@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::{
     auth::ClientInfo,
     error::AppResult,
+    lang::{self, Lang},
     mailer::{self, Template},
     ratelimit,
     routes::admin::audit,
@@ -57,7 +58,7 @@ async fn look(s: &AppState, user: Uuid, client: &ClientInfo) -> AppResult<Option
             .execute(&s.db)
             .await?;
     }
-    let device = device_name(&client.user_agent);
+    let device = device_name(Lang::EN, &client.user_agent);
     let note = format!("{device} at {}", client.ip);
     audit(s, user, "new_device_sign_in", "user", user, &note).await?;
     // Signing in over and over can't flood the inbox: the first few emails say enough.
@@ -65,9 +66,8 @@ async fn look(s: &AppState, user: Uuid, client: &ClientInfo) -> AppResult<Option
         .await
         .is_ok();
     if let (Some(email), true) = (email, few) {
-        let when = Utc::now().format("%-d %B %Y at %H:%M UTC").to_string();
         let link = format!("{}/settings?s=sessions", s.config.public_url);
-        let mail = template(&device, &client.ip, &when);
+        let mail = template(lang::of(s, user).await, &client.user_agent, &client.ip);
         mailer::send(s, Some(user), &email, &name, &mail, &link).await?;
     }
     Ok(token)
@@ -83,23 +83,33 @@ pub async fn forget(s: &AppState, user: Uuid) -> AppResult<()> {
     Ok(())
 }
 
-fn template(device: &str, ip: &str, when: &str) -> Template {
+fn template(l: Lang, user_agent: &str, ip: &str) -> Template {
+    let now = Utc::now();
+    let when = l.fill(
+        "{date} at {time} UTC",
+        &[
+            ("date", &l.date(now)),
+            ("time", &now.format("%H:%M").to_string()),
+        ],
+    );
     Template {
         kind: "new_sign_in",
-        subject: "New sign-in to your Human account".into(),
-        intro: format!(
-            "Someone signed in to your account from a browser we haven't seen before: {device}, from {ip}, on {when}. If that was you, there's nothing to do."
+        lang: l,
+        subject: l.tr("New sign-in to your Human account").into(),
+        intro: l.fill(
+            "Someone signed in to your account from a browser we haven't seen before: {device}, from {ip}, on {when}. If that was you, there's nothing to do.",
+            &[("device", &device_name(l, user_agent)), ("ip", ip), ("when", &when)],
         )
         .into(),
-        button: "See where you're signed in".into(),
-        outro: "If it wasn't you, change your password right away. That signs out every other device. Then turn on the second sign-in step, so a password alone isn't enough.".into(),
+        button: l.tr("See where you're signed in").into(),
+        outro: l.tr("If it wasn't you, change your password right away. That signs out every other device. Then turn on the second sign-in step, so a password alone isn't enough.").into(),
     }
 }
 
 /// "Chrome on Windows" from a user agent. Only words from this list, so nothing a stranger
 /// sends ends up in the email.
-fn device_name(ua: &str) -> String {
-    let pick = |list: &[(&str, &str)], other: &str| {
+fn device_name(l: Lang, ua: &str) -> String {
+    let pick = |list: &[(&str, &str)], other: &'static str| {
         list.iter()
             .find(|(sign, _)| ua.contains(sign))
             .map_or(other, |(_, name)| name)
@@ -112,7 +122,7 @@ fn device_name(ua: &str) -> String {
             ("Chrome/", "Chrome"),
             ("Safari/", "Safari"),
         ],
-        "An unknown app",
+        l.tr("An unknown app"),
     );
     let os = pick(
         &[
@@ -123,9 +133,9 @@ fn device_name(ua: &str) -> String {
             ("Windows", "Windows"),
             ("Linux", "Linux"),
         ],
-        "an unknown device",
+        l.tr("an unknown device"),
     );
-    format!("{app} on {os}")
+    l.fill("{app} on {os}", &[("app", &app), ("os", &os)])
 }
 
 #[cfg(test)]
@@ -135,13 +145,13 @@ mod tests {
     #[test]
     fn devices_get_plain_names() {
         let chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
-        assert_eq!(device_name(chrome), "Chrome on Windows");
+        assert_eq!(device_name(Lang::EN, chrome), "Chrome on Windows");
         assert_eq!(
-            device_name(&format!("{chrome} Edg/143.0")),
+            device_name(Lang::EN, &format!("{chrome} Edg/143.0")),
             "Edge on Windows"
         );
         assert_eq!(
-            device_name("Click http://evil.example"),
+            device_name(Lang::EN, "Click http://evil.example"),
             "An unknown app on an unknown device"
         );
     }

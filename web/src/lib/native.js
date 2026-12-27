@@ -7,6 +7,7 @@ import { api } from "./api";
 import { level as LEVEL } from "./android-level.json";
 import { isApple, isInstalled } from "./device";
 import { live } from "./live";
+import { tr } from "./tr";
 
 export const isNative = Capacitor.isNativePlatform();
 
@@ -110,7 +111,7 @@ export async function startGoogleSignIn() {
   try {
     await HumanApp.startGoogleSignIn();
   } catch (e) {
-    throw outdated(e) ? new Error("Update the Human app to sign in with Google, or use your email") : e;
+    throw outdated(e) ? new Error(tr("Update the Human app to sign in with Google, or use your email")) : e;
   }
 }
 
@@ -121,9 +122,9 @@ const PUSH_TOKEN = "human.pushToken";
 
 /** What people see and can tune one by one in Android's settings. Ids match api/src/push.rs. */
 const CHANNELS = [
-  { id: "messages", name: "Messages", description: "New chat messages", importance: 4, vibration: true },
-  { id: "calls", name: "Calls", description: "Someone is calling you", importance: 5, vibration: true },
-  { id: "activity", name: "Activity", description: "Likes, comments, follows and mentions", importance: 3 },
+  { id: "messages", name: tr("Messages"), description: tr("New chat messages"), importance: 4, vibration: true },
+  { id: "calls", name: tr("Calls"), description: tr("Someone is calling you"), importance: 5, vibration: true },
+  { id: "activity", name: tr("Activity"), description: tr("Likes, comments, follows and mentions"), importance: 3 },
 ];
 
 export async function createChannels() {
@@ -251,7 +252,7 @@ export async function saveFile(blob, name) {
     ({ id } = await HumanApp.saveStart({ name, mime: blob.type || "application/octet-stream" }));
   } catch (e) {
     if (e?.code === "CANCELLED") return false;
-    throw outdated(e) ? new Error("Update the Human app to download files") : e;
+    throw outdated(e) ? new Error(tr("Update the Human app to download files")) : e;
   }
   try {
     for (let at = 0; at < blob.size; at += PIECE) {
@@ -273,7 +274,7 @@ export async function shareOut({ title, text, url }) {
   if (isNative) {
     const { Share } = await import("@capacitor/share");
     try {
-      await Share.share({ title, text, url, dialogTitle: "Share" });
+      await Share.share({ title, text, url, dialogTitle: tr("Share") });
       return true;
     } catch (e) {
       // Closing the sheet isn't an error.

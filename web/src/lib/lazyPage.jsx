@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import LoadError from "../components/LoadError";
 import { toast } from "./toast";
+import { tr } from "./tr";
 
 // Pages load on first visit instead of all up front, so the first screen appears sooner.
 // Each page waits inside its own boundary, so the sidebar and header stay put while it loads.
@@ -10,7 +11,7 @@ export function lazyPage(load) {
   const Page = lazy(() => load().catch(() => ({ default: CantLoadPage })));
   function LazyPage(props) {
     return (
-      <Suspense fallback={<div className="page-loading" aria-busy="true" aria-label="Loading" />}>
+      <Suspense fallback={<div className="page-loading" aria-busy="true" aria-label={tr("Loading")} />}>
         <Page {...props} />
       </Suspense>
     );
@@ -28,7 +29,7 @@ async function startOver() {
   window.location.reload();
 }
 
-const CantLoadPage = () => <LoadError message="This page couldn't load" onRetry={startOver} />;
+const CantLoadPage = () => <LoadError message={tr("This page couldn't load")} onRetry={startOver} />;
 
 /**
  * The same for a window opened with a button, which needs an `onClose`. `preload()` gets it
@@ -46,7 +47,7 @@ export function lazyWindow(load) {
       get().then((W) => {
         if (!open) return;
         if (W) return setWindow(() => W);
-        toast("That couldn't open. Check your connection, or reload the page");
+        toast(tr("That couldn't open. Check your connection, or reload the page"));
         close.current();
       });
       return () => (open = false);

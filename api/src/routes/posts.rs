@@ -546,11 +546,11 @@ async fn drafts(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Vec
 
 /// Which pin group a post belongs to: reels are pinned on the Reels tab, everything
 /// else on the Posts tab, and each group has its own limit.
-fn pin_group(kind: &str) -> (&'static str, &'static str) {
+fn pin_group(kind: &str) -> &'static str {
     if kind == "reel" {
-        ("kind = 'reel'", "reels")
+        "kind = 'reel'"
     } else {
-        ("kind <> 'reel'", "posts")
+        "kind <> 'reel'"
     }
 }
 
@@ -564,7 +564,7 @@ async fn set_pin(s: &AppState, user: &AuthUser, id: Uuid, on: bool) -> AppResult
     .await?;
     let kind = kind.ok_or_else(|| AppError::NotFound("That post isn't yours or is gone".into()))?;
     if on {
-        let (group, noun) = pin_group(&kind);
+        let group = pin_group(&kind);
         let pinned: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT count(*) FROM posts WHERE author_id = $1 AND status = 'active' AND pinned_at IS NOT NULL AND id <> $2 AND {group}"
         )))
@@ -573,9 +573,11 @@ async fn set_pin(s: &AppState, user: &AuthUser, id: Uuid, on: bool) -> AppResult
         .fetch_one(&s.db)
         .await?;
         if pinned >= MAX_PINNED {
-            return Err(AppError::BadRequest(format!(
-                "You can pin up to {MAX_PINNED} {noun}. Unpin one first."
-            )));
+            return Err(AppError::BadRequest(if kind == "reel" {
+                format!("You can pin up to {MAX_PINNED} reels. Unpin one first.")
+            } else {
+                format!("You can pin up to {MAX_PINNED} posts. Unpin one first.")
+            }));
         }
     }
     sqlx::query(
@@ -668,8 +670,8 @@ async fn pinned_posts(
     Query(q): Query<PinnedQuery>,
 ) -> AppResult<Json<Vec<PostView>>> {
     let group = match q.tab.as_deref().unwrap_or("posts") {
-        "posts" => pin_group("post").0,
-        "reels" => pin_group("reel").0,
+        "posts" => pin_group("post"),
+        "reels" => pin_group("reel"),
         _ => return Err(AppError::BadRequest("Unknown tab".into())),
     };
     let viewer = v.map(|v| v.id);
@@ -1664,9 +1666,9 @@ mod tests {
 
     #[test]
     fn reels_and_posts_are_pinned_separately() {
-        assert_eq!(pin_group("reel"), ("kind = 'reel'", "reels"));
+        assert_eq!(pin_group("reel"), "kind = 'reel'");
         for kind in ["photo", "carousel", "video", "text"] {
-            assert_eq!(pin_group(kind), ("kind <> 'reel'", "posts"));
+            assert_eq!(pin_group(kind), "kind <> 'reel'");
         }
     }
 }

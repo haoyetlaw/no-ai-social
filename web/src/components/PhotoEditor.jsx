@@ -3,11 +3,12 @@ import { createPortal } from "react-dom";
 import Icon from "./Icon";
 import { useDialog } from "../lib/layers";
 import { ADJUSTMENTS, ASPECTS, BLANK, FILTERS, clampPan, exportPhoto, geometry, isBlank, loadImage, render } from "../lib/photoEdit";
+import { tr } from "../lib/tr";
 
 const TABS = [
-  { key: "crop", label: "Crop", icon: "crop" },
-  { key: "filters", label: "Filters", icon: "filters" },
-  { key: "adjust", label: "Adjust", icon: "adjust" },
+  { key: "crop", label: tr("Crop"), icon: "crop" },
+  { key: "filters", label: tr("Filters"), icon: "filters" },
+  { key: "adjust", label: tr("Adjust"), icon: "adjust" },
 ];
 
 /**
@@ -15,7 +16,7 @@ const TABS = [
  * Starts from `initial` (an earlier edit of the same file) and calls onSave(file, edit).
  * With `ratio`, the crop is fixed to that shape (a video's cover). Plain darkroom tools, no AI.
  */
-export default function PhotoEditor({ file, initial, ratio = null, title = "Edit photo", saveLabel = "Done", onCancel, onSave }) {
+export default function PhotoEditor({ file, initial, ratio = null, title = tr("Edit photo"), saveLabel = tr("Done"), onCancel, onSave }) {
   const [img, setImg] = useState(null);
   const [failed, setFailed] = useState("");
   const [edit, setEdit] = useState(() => ({ ...BLANK, ...(initial || {}) }));
@@ -126,21 +127,21 @@ export default function PhotoEditor({ file, initial, ratio = null, title = "Edit
     <div className="ed-backdrop" onMouseDown={(e) => e.stopPropagation()}>
       <div className="ed" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title}>
         <div className="ed-head">
-          <button className="btn small" onClick={onCancel}>Cancel</button>
+          <button className="btn small" onClick={onCancel}>{tr("Cancel")}</button>
           <b className="ed-title">{title}</b>
-          <button className="btn primary small" disabled={!img || saving} onClick={save}>{saving ? "Saving…" : saveLabel}</button>
+          <button className="btn primary small" disabled={!img || saving} onClick={save}>{saving ? tr("Saving…") : saveLabel}</button>
         </div>
         <div className="ed-main">
           <div className="ed-stage" ref={stage} onWheel={wheel}>
             {failed && <p role="alert" className="error small">{failed}</p>}
-            {!img && !failed && <p className="muted small">Opening the photo…</p>}
+            {!img && !failed && <p className="muted small">{tr("Opening the photo…")}</p>}
             {img && (
               <div
                 className={dragging ? "ed-canvas grabbing" : "ed-canvas"}
                 style={{ width: shown, height: g ? (shown * g.fh) / g.fw : 0 }}
                 tabIndex={0}
                 role="group"
-                aria-label="Photo. Arrow keys move it inside the frame"
+                aria-label={tr("Photo. Arrow keys move it inside the frame")}
                 onKeyDown={nudge}
                 onPointerDown={down}
                 onPointerMove={move}
@@ -148,7 +149,7 @@ export default function PhotoEditor({ file, initial, ratio = null, title = "Edit
                 onPointerCancel={up}
               >
                 <canvas ref={canvas} aria-hidden="true" />
-                {comparing && <img className="ed-original" src={src} alt="The photo before your edits" />}
+                {comparing && <img className="ed-original" src={src} alt={tr("The photo before your edits")} />}
                 {(tab === "crop" || dragging) && !comparing && <div className="ed-grid" aria-hidden="true" />}
               </div>
             )}
@@ -161,12 +162,12 @@ export default function PhotoEditor({ file, initial, ratio = null, title = "Edit
                 onKeyDown={(e) => e.key === " " && setComparing(true)}
                 onKeyUp={() => setComparing(false)}
               >
-                Hold to see the original
+                {tr("Hold to see the original")}
               </button>
             )}
           </div>
           <aside className="ed-side">
-            <div className="ed-tabs" role="tablist" aria-label="Edit">
+            <div className="ed-tabs" role="tablist" aria-label={tr("Edit")}>
               {TABS.map((t) => (
                 <button key={t.key} role="tab" aria-selected={tab === t.key} className={tab === t.key ? "ed-tab on" : "ed-tab"} onClick={() => setTab(t.key)}>
                   <Icon name={t.icon} size={18} /> {t.label}
@@ -178,7 +179,7 @@ export default function PhotoEditor({ file, initial, ratio = null, title = "Edit
                 <>
                   {aspects.length > 0 && (
                     <div className="ed-group">
-                      <span className="ed-label">Shape</span>
+                      <span className="ed-label">{tr("Shape")}</span>
                       <div className="chips">
                         {aspects.map((a) => (
                           <button key={a.key} aria-pressed={edit.aspect === a.key} className={edit.aspect === a.key ? "chip on" : "chip"} onClick={() => change({ aspect: a.key, pan: { x: 0, y: 0 } })}>
@@ -190,15 +191,15 @@ export default function PhotoEditor({ file, initial, ratio = null, title = "Edit
                   )}
                   <div className="ed-group row gap">
                     <button className="btn small" onClick={() => change({ rotate: (edit.rotate + 270) % 360, pan: { x: 0, y: 0 } })}>
-                      <Icon name="rotate" size={16} /> Rotate
+                      <Icon name="rotate" size={16} /> {tr("Rotate")}
                     </button>
                     <button className={edit.flip ? "btn small on" : "btn small"} aria-pressed={edit.flip} onClick={() => change({ flip: !edit.flip })}>
-                      <Icon name="flip" size={16} /> Flip
+                      <Icon name="flip" size={16} /> {tr("Flip")}
                     </button>
                   </div>
-                  <Slider label="Straighten" min={-45} max={45} step={0.5} value={edit.straighten} unit="°" onChange={(v) => change({ straighten: v })} />
-                  <Slider label="Zoom" min={1} max={4} step={0.01} value={edit.zoom} format={(v) => `${v.toFixed(1)}×`} reset={1} onChange={(v) => change({ zoom: v })} />
-                  <p className="muted tiny">Drag the photo to move it inside the frame, or use the arrow keys on it.</p>
+                  <Slider label={tr("Straighten")} min={-45} max={45} step={0.5} value={edit.straighten} unit="°" onChange={(v) => change({ straighten: v })} />
+                  <Slider label={tr("Zoom")} min={1} max={4} step={0.01} value={edit.zoom} format={(v) => `${v.toFixed(1)}×`} reset={1} onChange={(v) => change({ zoom: v })} />
+                  <p className="muted tiny">{tr("Drag the photo to move it inside the frame, or use the arrow keys on it.")}</p>
                 </>
               )}
               {tab === "filters" && (
@@ -212,7 +213,7 @@ export default function PhotoEditor({ file, initial, ratio = null, title = "Edit
                     ))}
                   </div>
                   {edit.filter !== "none" && (
-                    <Slider label="Strength" min={0} max={100} step={1} value={edit.strength} reset={100} unit="%" onChange={(v) => setEdit((e) => ({ ...e, strength: v }))} />
+                    <Slider label={tr("Strength")} min={0} max={100} step={1} value={edit.strength} reset={100} unit="%" onChange={(v) => setEdit((e) => ({ ...e, strength: v }))} />
                   )}
                 </>
               )}
@@ -222,8 +223,8 @@ export default function PhotoEditor({ file, initial, ratio = null, title = "Edit
                 ))}
             </div>
             <div className="ed-foot">
-              {changed && <button className="btn link small" onClick={() => setEdit({ ...BLANK, aspect: ratio ? "original" : BLANK.aspect })}>Start over</button>}
-              <span className="muted tiny">Light, color and framing only. Nothing here is generated.</span>
+              {changed && <button className="btn link small" onClick={() => setEdit({ ...BLANK, aspect: ratio ? "original" : BLANK.aspect })}>{tr("Start over")}</button>}
+              <span className="muted tiny">{tr("Light, color and framing only. Nothing here is generated.")}</span>
             </div>
           </aside>
         </div>
@@ -238,7 +239,7 @@ export function Slider({ label, min, max, step, value, onChange, unit = "", form
   const shownValue = format ? format(value) : `${value > 0 && min < 0 ? "+" : ""}${Math.round(value * 10) / 10}${unit}`;
   return (
     <label className="ed-slider">
-      <span className="ed-slider-head" onDoubleClick={() => onChange(reset)} title="Double-click to reset">
+      <span className="ed-slider-head" onDoubleClick={() => onChange(reset)} title={tr("Double-click to reset")}>
         <span>{label}</span>
         <span className={value !== reset ? "ed-value on" : "ed-value"}>{shownValue}</span>
       </span>

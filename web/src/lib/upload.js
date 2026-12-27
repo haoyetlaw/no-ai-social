@@ -2,6 +2,7 @@ import { ApiError, api } from "./api";
 import { keepUploading } from "./phone";
 import { KEEP, sendInPieces, WORTH_PIECES } from "./pieces";
 import { cancelled, retryable, send, sleep } from "./sending";
+import { listOf, tr, trServer } from "./tr";
 
 export { retryable };
 
@@ -24,10 +25,10 @@ export function formatBytes(n) {
 }
 
 function formatLeft(s) {
-  if (s < 10) return "a few seconds left";
-  if (s < 60) return `${Math.round(s / 5) * 5} sec left`;
-  if (s < 3600) return `about ${Math.round(s / 60)} min left`;
-  return `about ${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min left`;
+  if (s < 10) return tr("a few seconds left");
+  if (s < 60) return tr("{n} sec left", { n: Math.round(s / 5) * 5 });
+  if (s < 3600) return tr("about {m} min left", { m: Math.round(s / 60) });
+  return tr("about {h} h {m} min left", { h: Math.floor(s / 3600), m: Math.round((s % 3600) / 60) });
 }
 
 const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.round((ms % 60000) / 1000)).padStart(2, "0")}`;
@@ -69,20 +70,20 @@ export function videoDuration(file) {
 export async function checkFile(file, { kinds = ["image", "video"], maxVideoMs = MAX_VIDEO_MS, tooLongHint = "" } = {}) {
   const kind = kindOf(file);
   if (!kind || !kinds.includes(kind)) {
-    const names = { image: "photo", video: "video", audio: "audio clip" };
-    return `${file.name || "That file"} isn't a ${kinds.map((k) => names[k]).join(" or ")}`;
+    const names = { image: tr("photo"), video: tr("video"), audio: tr("audio clip") };
+    return tr("{name} isn't a {kinds}", { name: file.name || tr("That file"), kinds: listOf(kinds.map((k) => names[k]), "disjunction") });
   }
-  if (!file.size) return `${file.name || "That file"} is empty`;
+  if (!file.size) return tr("{name} is empty", { name: file.name || tr("That file") });
   // Photos are shrunk before upload, so only refuse ones far beyond what shrinking can fix.
   const limit = kind === "image" ? 4 * LIMITS.image : LIMITS[kind];
   if (file.size > limit) {
-    const label = { image: "Photos", video: "Videos", audio: "Audio clips" }[kind];
-    return `${file.name} is ${formatBytes(file.size)}. ${label} can be up to ${formatBytes(LIMITS[kind])}`;
+    const label = { image: tr("Photos"), video: tr("Videos"), audio: tr("Audio clips") }[kind];
+    return tr("{name} is {n}. {label} can be up to {limit}", { name: file.name, n: formatBytes(file.size), label, limit: formatBytes(LIMITS[kind]) });
   }
   if (kind === "video") {
     const ms = await videoDuration(file);
     if (ms && ms > maxVideoMs + 999) {
-      return `This video is ${clock(ms)} long. ${maxVideoMs < MAX_VIDEO_MS ? `Shorts can be up to ${clock(maxVideoMs)}` : "Videos can be up to 1 hour"}.${tooLongHint ? ` ${tooLongHint}` : ""}`;
+      return `${maxVideoMs < MAX_VIDEO_MS ? tr("This video is {length} long. Shorts can be up to {max}.", { length: clock(ms), max: clock(maxVideoMs) }) : tr("This video is {length} long. Videos can be up to 1 hour.", { length: clock(ms) })}${tooLongHint ? ` ${tooLongHint}` : ""}`;
     }
   }
   return "";
@@ -158,7 +159,7 @@ function meter(update) {
       progress: loaded / total,
       loaded,
       total,
-      detail: total > 2 * 1024 * 1024 ? `${formatBytes(loaded)} of ${formatBytes(total)}${left ? ` · ${left}` : ""}` : "",
+      detail: total > 2 * 1024 * 1024 ? `${tr("{done} of {total}", { done: formatBytes(loaded), total: formatBytes(total) })}${left ? ` · ${left}` : ""}` : "",
     });
   };
 }
@@ -196,7 +197,7 @@ export async function upload(file, { capture, signal, onUpdate, sealed } = {}) {
           background.progress(loaded / total);
           show(loaded, total);
         },
-        onWait: (progress) => update({ phase: "retrying", progress, detail: "Waiting for a connection. It goes on where it stopped" }),
+        onWait: (progress) => update({ phase: "retrying", progress, detail: tr("Waiting for a connection. It goes on where it stopped") }),
       }));
     }
     for (let attempt = 1; !media; attempt++) {
@@ -216,7 +217,7 @@ export async function upload(file, { capture, signal, onUpdate, sealed } = {}) {
         // A camera ticket works once, so a camera shot isn't resent.
         if (capture || attempt >= RETRIES || !retryable(e)) throw e;
         const wait = 1000 * 2 ** attempt;
-        update({ phase: "retrying", progress: 0, detail: `Connection trouble. Trying again (${attempt + 1} of ${RETRIES})…` });
+        update({ phase: "retrying", progress: 0, detail: tr("Connection trouble. Trying again ({i} of {tries})…", { i: attempt + 1, tries: RETRIES }) });
         await sleep(wait, signal);
       }
     }
@@ -256,7 +257,7 @@ export async function follow(media, { signal, onUpdate } = {}) {
       if (e.name === "AbortError" || !retryable(e) || ++misses > 20) throw e;
     }
   }
-  if (media.status === "failed") throw new ApiError(media.error || "We couldn't process that file", 400);
+  if (media.status === "failed") throw new ApiError(trServer(media.error) || tr("We couldn't process that file"), 400);
   return media;
 }
 
@@ -283,17 +284,17 @@ export function describe(u) {
   const pct = `${Math.round((u.progress || 0) * 100)}%`;
   switch (u.phase) {
     case "preparing":
-      return "Getting it ready…";
+      return tr("Getting it ready…");
     case "uploading":
-      return u.progress >= 1 ? "Processing…" : `Uploading ${pct}`;
+      return u.progress >= 1 ? tr("Processing…") : tr("Uploading {pct}", { pct });
     case "retrying":
       return u.detail;
     case "processing":
-      return u.progress > 0 ? `Processing ${pct}` : "Waiting to process…";
+      return u.progress > 0 ? tr("Processing {pct}", { pct }) : tr("Waiting to process…");
     case "editing":
-      return u.progress > 0 ? `Applying your edits ${pct}` : "Applying your edits…";
+      return u.progress > 0 ? tr("Applying your edits {pct}", { pct }) : tr("Applying your edits…");
     case "cover":
-      return "Saving the cover…";
+      return tr("Saving the cover…");
     default:
       return "";
   }

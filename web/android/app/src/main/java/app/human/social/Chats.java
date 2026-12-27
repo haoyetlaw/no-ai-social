@@ -52,7 +52,7 @@ final class Chats {
 
     /** Ends the "sending" Android shows on the notification, and offers another try. */
     static void notSent(Context context, Chat chat, String text) {
-        String body = "Your reply wasn't sent: " + text;
+        String body = context.getString(R.string.reply_not_sent, text);
         Chat again = new Chat(chat.id(), chat.title(), body);
         post(
             context,
@@ -67,7 +67,7 @@ final class Chats {
      */
     static void sent(Context context, Chat chat) {
         if (Build.VERSION.SDK_INT >= 35) {
-            post(context, chat.tag(), builder(context, CHANNEL, chat.tag(), chat.path(), chat.title(), "Your reply was sent").setSilent(true).setTimeoutAfter(SENT_MS));
+            post(context, chat.tag(), builder(context, CHANNEL, chat.tag(), chat.path(), chat.title(), context.getString(R.string.reply_sent)).setSilent(true).setTimeoutAfter(SENT_MS));
         } else {
             NotificationManagerCompat.from(context).cancel(chat.tag(), 0);
         }
@@ -111,8 +111,8 @@ final class Chats {
         // Android writes the words into this intent, so it can't be immutable. It names our own service.
         int writable = Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0;
         PendingIntent send = PendingIntent.getForegroundService(context, chat.tag().hashCode(), chat.into(new Intent(context, ReplyService.class)), writable | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new NotificationCompat.Action.Builder(R.drawable.ic_notification, "Reply", send)
-            .addRemoteInput(new RemoteInput.Builder(REPLY).setLabel("Message").build())
+        return new NotificationCompat.Action.Builder(R.drawable.ic_notification, context.getString(R.string.reply), send)
+            .addRemoteInput(new RemoteInput.Builder(REPLY).setLabel(context.getString(R.string.reply_label)).build())
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
             // Words here come from people: no replies made up by the phone.
             .setAllowGeneratedReplies(false)

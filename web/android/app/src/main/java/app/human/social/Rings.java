@@ -44,8 +44,10 @@ final class Rings {
             return new Ring(b.getString("id"), b.getString("conversation", ""), b.getString("name", ""), b.getBoolean("video"), b.getBoolean("group"), b.getString("decline", ""));
         }
 
-        String kind() {
-            return (group ? "Group " : "") + (video ? (group ? "video" : "Video") : (group ? "voice" : "Voice")) + " call";
+        /** "Incoming voice call" */
+        int incoming() {
+            if (group) return video ? R.string.ring_group_video : R.string.ring_group_voice;
+            return video ? R.string.ring_video : R.string.ring_voice;
         }
     }
 
@@ -73,7 +75,7 @@ final class Rings {
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(ContextCompat.getColor(context, R.color.notification_accent))
             .setContentTitle(ring.name())
-            .setContentText("Incoming " + ring.kind().toLowerCase(java.util.Locale.ROOT))
+            .setContentText(context.getString(ring.incoming()))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -117,8 +119,8 @@ final class Rings {
     }
 
     private static void createChannel(Context context) {
-        NotificationChannel channel = new NotificationChannel(CHANNEL, "Incoming calls", NotificationManager.IMPORTANCE_HIGH);
-        channel.setDescription("Rings when someone calls you");
+        NotificationChannel channel = new NotificationChannel(CHANNEL, context.getString(R.string.channel_calls), NotificationManager.IMPORTANCE_HIGH);
+        channel.setDescription(context.getString(R.string.channel_calls_about));
         channel.setSound(
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
             new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()

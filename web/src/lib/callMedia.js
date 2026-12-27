@@ -4,6 +4,7 @@
  */
 import { api, WEB_HEADERS } from "./api";
 import { chatKeys, openLarge, sealLarge } from "./e2ee";
+import { tr } from "./tr";
 
 /** Tells the server something while the tab closes, when normal requests are cut off. */
 export const lastWords = (path, body = {}) =>
@@ -86,7 +87,7 @@ export const VIDEO = { width: { ideal: 1280 }, height: { ideal: 720 } };
 
 export async function getMedia({ audio = true, video = false }) {
   if (!navigator.mediaDevices?.getUserMedia) {
-    throw new Error(location.protocol === "https:" || location.hostname === "localhost" ? "This browser can't make calls" : "Calls need the site to be opened over https");
+    throw new Error(location.protocol === "https:" || location.hostname === "localhost" ? tr("This browser can't make calls") : tr("Calls need the site to be opened over https"));
   }
   try {
     return await navigator.mediaDevices.getUserMedia({
@@ -94,10 +95,9 @@ export async function getMedia({ audio = true, video = false }) {
       video: video && { ...VIDEO, facingMode: "user" },
     });
   } catch (e) {
-    const what = !audio ? "camera" : video ? "camera and microphone" : "microphone";
-    if (e.name === "NotAllowedError") throw new Error(audio ? `Allow ${what} access to call` : "Allow camera access to turn it on");
-    if (e.name === "NotFoundError") throw new Error(`No ${what.replace(" and ", " or ")} found`);
-    throw new Error(`Couldn't start your ${what.replace(" and ", " or ")}`);
+    if (e.name === "NotAllowedError") throw new Error(audio ? (video ? tr("Allow camera and microphone access to call") : tr("Allow microphone access to call")) : tr("Allow camera access to turn it on"));
+    if (e.name === "NotFoundError") throw new Error(!audio ? tr("No camera found") : video ? tr("No camera or microphone found") : tr("No microphone found"));
+    throw new Error(!audio ? tr("Couldn't start your camera") : video ? tr("Couldn't start your camera or microphone") : tr("Couldn't start your microphone"));
   }
 }
 

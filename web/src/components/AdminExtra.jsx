@@ -11,6 +11,7 @@ import Decide from "./Decide";
 import { toast } from "./PostCard";
 import { ask } from "./Dialogs";
 import { FEATURES } from "../lib/features";
+import { locale } from "../lib/tr";
 import CardTable from "./CardTable";
 import { EMAIL_KIND } from "./AdminSecurity";
 
@@ -166,7 +167,7 @@ export function UserDetail({ id, onClose, onChanged }) {
               <dt>Signs in with</dt><dd>{[u.has_password && "password", u.google_linked && "Google", u.phone && "phone code"].filter(Boolean).join(", ") || "—"}</dd>
               <dt>Birthday</dt><dd>{u.birth_date || "—"}</dd>
               <dt>Country</dt><dd>{countryName(u.country) || "—"}</dd>
-              <dt>Joined</dt><dd>{new Date(u.created_at).toLocaleDateString()}</dd>
+              <dt>Joined</dt><dd>{new Date(u.created_at).toLocaleDateString(locale)}</dd>
             </dl>
             <div className="mini-tiles">
               <div><b>{count(u.posts)}</b><span>posts</span></div>
@@ -378,7 +379,7 @@ function PromptPlanner() {
         const draft = drafts[d.day];
         return (
           <div key={d.day} className="planner-row">
-            <span className="planner-day">{new Date(`${d.day}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}</span>
+            <span className="planner-day">{new Date(`${d.day}T12:00:00Z`).toLocaleDateString(locale, { weekday: "short", month: "short", day: "numeric" })}</span>
             <input value={draft ?? d.text} maxLength={140} onChange={(e) => setDrafts({ ...drafts, [d.day]: e.target.value })} aria-label={`Prompt for ${d.day}`} />
             {draft !== undefined && draft !== d.text ? (
               <button className="btn small primary" disabled={!draft.trim()} onClick={() => save(d.day, draft)}>Save</button>

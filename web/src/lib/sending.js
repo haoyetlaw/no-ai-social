@@ -1,4 +1,5 @@
 import { ApiError, WEB_HEADERS, hasSession } from "./api";
+import { tr, trServer } from "./tr";
 
 /** Connection trouble or a busy server is worth another try; a refused file is not. */
 export const retryable = (e) => e instanceof ApiError && (e.status === 0 || e.status === 408 || e.status === 429 || e.status >= 500);
@@ -47,10 +48,10 @@ export function send(path, body, { signal, onBytes } = {}) {
       }
       if (xhr.status >= 200 && xhr.status < 300) return resolve(data);
       if (xhr.status === 401 && hasSession()) window.dispatchEvent(new Event("session-expired"));
-      const message = data.error || (xhr.status === 413 ? "That file is too large" : xhr.status === 429 ? "Too many uploads. Wait a moment and try again" : "Upload failed");
+      const message = trServer(data.error) || (xhr.status === 413 ? tr("That file is too large") : xhr.status === 429 ? tr("Too many uploads. Wait a moment and try again") : tr("Upload failed"));
       reject(new ApiError(message, xhr.status));
     };
-    xhr.onerror = () => reject(new ApiError("Upload failed. Check your connection", 0));
+    xhr.onerror = () => reject(new ApiError(tr("Upload failed. Check your connection"), 0));
     xhr.ontimeout = xhr.onerror;
     xhr.onabort = () => reject(cancelled());
     signal?.addEventListener("abort", stop);

@@ -14,7 +14,9 @@ use uuid::Uuid;
 use crate::{
     auth::{AdminUser, AuthUser, ClientInfo},
     error::{AppError, AppResult},
-    hub, mailer,
+    hub,
+    lang::Lang,
+    mailer,
     models::{UserSummary, SUMMARY_COLUMNS},
     ratelimit,
     routes::{admin::audit, media::owned_media},
@@ -192,14 +194,15 @@ async fn tell_team(s: &AppState, ticket: Uuid) {
 /// Lets the person know about a reply or a status change: in the app for members, by
 /// email for guests. Never fails the request that caused it.
 async fn tell_requester(s: &AppState, ticket: Uuid, admin: Uuid, kind: &str) {
-    let row: Option<(Option<Uuid>, Option<String>, String, i64)> = sqlx::query_as(
-        "SELECT user_id, guest_email::text, guest_name, number FROM support_tickets WHERE id = $1",
+    type Requester = (Option<Uuid>, Option<String>, String, i64, String);
+    let row: Option<Requester> = sqlx::query_as(
+        "SELECT user_id, guest_email::text, guest_name, number, guest_language FROM support_tickets WHERE id = $1",
     )
     .bind(ticket)
     .fetch_optional(&s.db)
     .await
     .unwrap_or(None);
-    let Some((user, guest_email, guest_name, number)) = row else {
+    let Some((user, guest_email, guest_name, number, language)) = row else {
         return;
     };
     if let Some(user) = user {
@@ -235,9 +238,8 @@ async fn tell_requester(s: &AppState, ticket: Uuid, admin: Uuid, kind: &str) {
             return;
         }
         let link = guest_link(s, ticket, &key);
-        if let Err(e) =
-            mailer::send(s, None, &email, &guest_name, &mailer::SUPPORT_REPLY, &link).await
-        {
+        let mail = mailer::SUPPORT_REPLY.to(Lang::new(&language));
+        if let Err(e) = mailer::send(s, None, &email, &guest_name, &mail, &link).await {
             tracing::warn!(ticket = number, "support email not sent: {e:?}");
         }
     }
@@ -455,8 +457,8 @@ async fn guest_open(
         "normal"
     };
     let number: i64 = sqlx::query_scalar(
-        "INSERT INTO support_tickets (id, guest_email, guest_name, guest_key_hash, subject, category, priority) \
-         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING number",
+        "INSERT INTO support_tickets (id, guest_email, guest_name, guest_key_hash, subject, category, priority, guest_language) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING number",
     )
     .bind(id)
     .bind(&email)
@@ -465,11 +467,13 @@ async fn guest_open(
     .bind(&subject)
     .bind(&b.category)
     .bind(priority)
+    .bind(client.lang.code())
     .fetch_one(&s.db)
     .await?;
     insert_message(&s, id, None, false, false, &body, None).await?;
     let link = guest_link(&s, id, &key);
-    let dev_link = mailer::send(&s, None, &email, &name, &mailer::SUPPORT_RECEIVED, &link).await?;
+    let mail = mailer::SUPPORT_RECEIVED.to(client.lang);
+    let dev_link = mailer::send(&s, None, &email, &name, &mail, &link).await?;
     tell_team(&s, id).await;
     Ok(Json(
         json!({ "id": id, "number": number, "dev_link": dev_link }),

@@ -18,6 +18,7 @@ import { api } from "./api";
 import { heldKeys, holdKeys, myDevice } from "./e2ee";
 import { dec, enc, forget, load, save, sodium } from "./keyStore";
 import { live } from "./live";
+import { tr } from "./tr";
 
 /* ---------- The recovery code ---------- */
 
@@ -40,9 +41,9 @@ async function readCode(text) {
   const s = await sodium();
   const code = text.toUpperCase().replace(/[\s\-–—_.]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
   const length = SECRET + CHECK;
-  if (code.length !== length) throw new Error(`A recovery code has ${length} letters and numbers. This one has ${code.length}`);
+  if (code.length !== length) throw new Error(tr("A recovery code has {length} letters and numbers. This one has {n}", { length, n: code.length }));
   const secret = code.slice(0, SECRET);
-  if ([...code].some((c) => !LETTERS.includes(c)) || checkOf(s, secret) !== code.slice(SECRET)) throw new Error("There's a typo in that code. Check it and try again");
+  if ([...code].some((c) => !LETTERS.includes(c)) || checkOf(s, secret) !== code.slice(SECRET)) throw new Error(tr("There's a typo in that code. Check it and try again"));
   return secret;
 }
 
@@ -91,7 +92,7 @@ export function onRestored(fn) {
 
 async function everyKey(user) {
   const device = await myDevice(user);
-  if (!device) throw new Error("Encryption isn't ready on this device. Reload and try again");
+  if (!device) throw new Error(tr("Encryption isn't ready on this device. Reload and try again"));
   const held = await heldKeys(user);
   return [device, ...held.filter((k) => k.id !== device.id)];
 }
@@ -115,8 +116,8 @@ export async function startBackup(user, code, replaces = null) {
 export async function restoreBackup(user, code) {
   const [s, keys] = await Promise.all([sodium(), readCode(code).then(keysFrom)]);
   const backup = await fetchBackup();
-  if (!backup) throw new Error("There's no backup to restore. It may have been turned off");
-  if (backup.public_key !== keys.publicKey) throw new Error("That code doesn't open your backup. If you made a new code since, use the newest one");
+  if (!backup) throw new Error(tr("There's no backup to restore. It may have been turned off"));
+  if (backup.public_key !== keys.publicKey) throw new Error(tr("That code doesn't open your backup. If you made a new code since, use the newest one"));
   const had = new Set((await everyKey(user)).map((k) => k.id));
   const found = backup.keys.map((e) => openKey(s, user, keys, e)).filter((k) => k && !had.has(k.id));
   if (found.length) await holdKeys(user, found);
@@ -140,7 +141,7 @@ export async function exportKeys(user) {
 
 /** Takes in what exportKeys gave. Only for keys known to come from one's own device. */
 export async function importKeys(user, { user: owner, devices, backup }) {
-  if (owner !== user.id) throw new Error("Those keys belong to another account");
+  if (owner !== user.id) throw new Error(tr("Those keys belong to another account"));
   const s = await sodium();
   const had = new Set((await everyKey(user)).map((k) => k.id));
   const found = devices.filter((d) => !had.has(d.id)).map((d) => {

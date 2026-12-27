@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { access, onAccess, setAccess } from "./a11y";
 import { api } from "./api";
+import { tr } from "./tr";
 
 export const MAX_TEXT = 200;
 export const MAX_LINES = 3000;
@@ -67,7 +68,7 @@ export function parseSubtitles(file) {
 }
 
 export async function readSubtitles(file) {
-  if (file.size > 2_000_000) throw new Error("That file is too big to be subtitles.");
+  if (file.size > 2_000_000) throw new Error(tr("That file is too big to be subtitles."));
   const bytes = await file.arrayBuffer();
   const [a, b] = new Uint8Array(bytes);
   let text;
@@ -81,8 +82,8 @@ export async function readSubtitles(file) {
     }
   }
   const lines = parseSubtitles(text);
-  if (!lines.length) throw new Error("No subtitles were found in that file. Pick an .srt or .vtt file.");
-  if (lines.length > MAX_LINES) throw new Error(`A video can have up to ${MAX_LINES} lines of subtitles.`);
+  if (!lines.length) throw new Error(tr("No subtitles were found in that file. Pick an .srt or .vtt file."));
+  if (lines.length > MAX_LINES) throw new Error(tr("A video can have up to {max} lines of subtitles.", { max: MAX_LINES }));
   return lines;
 }
 
@@ -115,7 +116,7 @@ export function useSubtitlesOn() {
 
 const tracks = new WeakMap();
 function trackOf(el) {
-  if (!tracks.has(el)) tracks.set(el, el.addTextTrack("subtitles", "Subtitles"));
+  if (!tracks.has(el)) tracks.set(el, el.addTextTrack("subtitles", tr("Subtitles")));
   return tracks.get(el);
 }
 

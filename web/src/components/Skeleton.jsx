@@ -1,6 +1,7 @@
 // Grey placeholders shaped like the content that's on its way, so the page keeps its
 // layout while loading instead of jumping when the real thing arrives.
 import Brand from "./Brand";
+import { tr } from "../lib/tr";
 
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 
@@ -10,7 +11,7 @@ export function Sk({ w, h, circle, className = "", style }) {
 }
 
 /** Screen-reader text plus the busy flag, wrapped round any skeleton. */
-function Busy({ label = "Loading", className = "", children }) {
+function Busy({ label = tr("Loading"), className = "", children }) {
   return (
     <div className={className} role="status" aria-busy="true" aria-live="polite">
       <span className="sr-only">{label}…</span>
@@ -45,7 +46,7 @@ export function PostSkeleton({ text = false }) {
 
 export function FeedSkeleton({ count = 2 }) {
   return (
-    <Busy label="Loading posts">
+    <Busy label={tr("Loading posts")}>
       {range(count).map((i) => <PostSkeleton key={i} text={i % 3 === 2} />)}
     </Busy>
   );
@@ -54,7 +55,7 @@ export function FeedSkeleton({ count = 2 }) {
 /** A square grid of thumbnails, like a profile or tag page. */
 export function GridSkeleton({ count = 9 }) {
   return (
-    <Busy label="Loading posts" className="sk-grid">
+    <Busy label={tr("Loading posts")} className="sk-grid">
       {range(count).map((i) => <Sk key={i} />)}
     </Busy>
   );
@@ -63,7 +64,7 @@ export function GridSkeleton({ count = 9 }) {
 /** Taller tiles, like Explore's mixed results. */
 export function TileSkeleton({ count = 8 }) {
   return (
-    <Busy label="Loading" className="sk-tiles">
+    <Busy label={tr("Loading")} className="sk-tiles">
       {range(count).map((i) => <Sk key={i} />)}
     </Busy>
   );
@@ -72,7 +73,7 @@ export function TileSkeleton({ count = 8 }) {
 /** Rows with an avatar and two lines: people, notifications, chats, comments. */
 export function RowsSkeleton({ count = 5, avatar = 44, thumb = false }) {
   return (
-    <Busy label="Loading" className="sk-list">
+    <Busy label={tr("Loading")} className="sk-list">
       {range(count).map((i) => (
         <div key={i} className="sk-row">
           <Sk circle w={avatar} />
@@ -90,7 +91,7 @@ export function RowsSkeleton({ count = 5, avatar = 44, thumb = false }) {
 /** A profile header with its grid underneath. */
 export function ProfileSkeleton() {
   return (
-    <Busy label="Loading profile">
+    <Busy label={tr("Loading profile")}>
       <div className="sk-profile">
         <Sk circle w="clamp(84px, 18vw, 150px)" />
         <div className="sk-stack" style={{ gap: 12 }}>
@@ -108,7 +109,7 @@ export function ProfileSkeleton() {
 /** Message bubbles in a conversation. */
 export function ChatSkeleton() {
   return (
-    <Busy label="Loading messages" className="sk-chat">
+    <Busy label={tr("Loading messages")} className="sk-chat">
       {range(6).map((i) => <Sk key={i} />)}
     </Busy>
   );

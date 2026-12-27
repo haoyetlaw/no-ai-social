@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { plural } from "../lib/format";
 import { announce } from "../lib/a11y";
+import { tr, trn } from "../lib/tr";
 import { clock, MAX_LINES, MAX_TEXT, parseClock, readSubtitles, useSubtitlesOn } from "../lib/subtitles";
 import { ask } from "./Dialogs";
 import Icon from "./Icon";
@@ -16,7 +16,7 @@ export function SubtitlesButton({ media, className, size, tabIndex, hint = "" })
   const [on, flip] = useSubtitlesOn();
   if (!media.subtitles) return null;
   return (
-    <button type="button" className={className} onClick={(e) => { e.stopPropagation(); flip(); }} aria-pressed={on} aria-label={`Subtitles${hint}`} title={`${on ? "Hide" : "Show"} subtitles${hint}`} tabIndex={tabIndex}>
+    <button type="button" className={className} onClick={(e) => { e.stopPropagation(); flip(); }} aria-pressed={on} aria-label={tr("Subtitles") + hint} title={(on ? tr("Hide subtitles") : tr("Show subtitles")) + hint} tabIndex={tabIndex}>
       <Icon name="cc" size={size} filled={on} />
     </button>
   );
@@ -27,13 +27,13 @@ export function SubtitlesRows({ items, onOpen }) {
   const several = items.length > 1;
   return (
     <div className="subs-rows">
-      <p className="muted tiny">For people who are deaf or hard of hearing, and anyone watching without sound. Written by you, never generated.</p>
+      <p className="muted tiny">{tr("For people who are deaf or hard of hearing, and anyone watching without sound. Written by you, never generated.")}</p>
       {items.map((v) => (
         <div key={v.key} className="subs-row">
           <video src={v.src} poster={v.poster} muted preload="metadata" aria-hidden="true" tabIndex={-1} />
-          <span className="grow small">{several && <b>Video {v.number} </b>}<span className="muted">{v.wait || (v.count == null ? "Has subtitles" : v.count ? plural(v.count, "line") : "No subtitles yet")}</span></span>
-          <button type="button" className="btn small" disabled={!!v.wait} onClick={() => onOpen(v)} aria-label={several ? `${v.count === 0 ? "Add" : "Edit"} subtitles of video ${v.number}` : undefined}>
-            {v.count === 0 ? "Add subtitles" : "Edit subtitles"}
+          <span className="grow small">{several && <b>{tr("Video {n}", { n: v.number })} </b>}<span className="muted">{v.wait || (v.count == null ? tr("Has subtitles") : v.count ? trn(v.count, "{n} line", "{n} lines") : tr("No subtitles yet"))}</span></span>
+          <button type="button" className="btn small" disabled={!!v.wait} onClick={() => onOpen(v)} aria-label={several ? (v.count === 0 ? tr("Add subtitles of video {n}", { n: v.number }) : tr("Edit subtitles of video {n}", { n: v.number })) : undefined}>
+            {v.count === 0 ? tr("Add subtitles") : tr("Edit subtitles")}
           </button>
         </div>
       ))}
@@ -90,7 +90,7 @@ export function SubtitleEditor({ src, fallback, value, onSave, onClose }) {
   const patch = (id, p) => { setError(""); setLines((old) => old.map((l) => (l.id === id ? { ...l, ...p } : l))); };
 
   const close = async () => {
-    if (!same(finished, value) && !(await ask("Discard these changes?", { body: "The subtitles you changed here will be lost.", confirm: "Discard", cancel: "Keep editing", danger: true }))) return;
+    if (!same(finished, value) && !(await ask(tr("Discard these changes?"), { body: tr("The subtitles you changed here will be lost."), confirm: tr("Discard"), cancel: tr("Keep editing"), danger: true }))) return;
     onClose();
   };
 
@@ -103,7 +103,7 @@ export function SubtitleEditor({ src, fallback, value, onSave, onClose }) {
   }, [lines]);
 
   const addAt = (start, from = lines) => {
-    if (from.length >= MAX_LINES) return setError(`A video can have up to ${MAX_LINES} lines of subtitles.`);
+    if (from.length >= MAX_LINES) return setError(tr("A video can have up to {max} lines of subtitles.", { max: MAX_LINES }));
     const from0 = Math.max(0, Math.min(start, length() - 500));
     const next = from.filter((l) => l.start > from0).sort(byStart)[0];
     const end = Math.max(from0 + 300, Math.min(from0 + LINE_MS, length(), next?.start ?? Infinity));
@@ -132,11 +132,11 @@ export function SubtitleEditor({ src, fallback, value, onSave, onClose }) {
     try {
       const all = await readSubtitles(file);
       const fits = all.filter((l) => l.start < length());
-      if (!fits.length) throw new Error("Those subtitles all start after this video ends. Is it the right file?");
-      if (finished.length && !(await ask("Replace the subtitles you have?", { body: `The ${plural(finished.length, "line")} here will be replaced by ${plural(fits.length, "line")} from the file.`, confirm: "Replace" }))) return;
+      if (!fits.length) throw new Error(tr("Those subtitles all start after this video ends. Is it the right file?"));
+      if (finished.length && !(await ask(tr("Replace the subtitles you have?"), { body: trn(finished.length, "The {n} line here will be replaced by {lines} from the file.", "The {n} lines here will be replaced by {lines} from the file.", { lines: trn(fits.length, "{n} line", "{n} lines") }), confirm: tr("Replace") }))) return;
       setLines(withIds(fits));
-      setError(fits.length < all.length ? `${plural(all.length - fits.length, "line")} after the end of the video were left out.` : "");
-      announce(`${plural(fits.length, "line")} added`);
+      setError(fits.length < all.length ? trn(all.length - fits.length, "{n} line after the end of the video were left out.", "{n} lines after the end of the video were left out.") : "");
+      announce(trn(fits.length, "{n} line added", "{n} lines added"));
     } catch (e) {
       setError(e.message);
     }
@@ -144,7 +144,7 @@ export function SubtitleEditor({ src, fallback, value, onSave, onClose }) {
 
   const save = () => {
     const wrong = finished.find((l) => l.end <= l.start) || finished.find((l) => l.start >= length());
-    if (wrong) return setError(wrong.end <= wrong.start ? `“${wrong.text.slice(0, 40)}” has to end after it starts.` : `“${wrong.text.slice(0, 40)}” starts after the video ends.`);
+    if (wrong) return setError(wrong.end <= wrong.start ? tr("“{text}” has to end after it starts.", { text: wrong.text.slice(0, 40) }) : tr("“{text}” starts after the video ends.", { text: wrong.text.slice(0, 40) }));
     onSave(finished);
   };
 
@@ -158,14 +158,14 @@ export function SubtitleEditor({ src, fallback, value, onSave, onClose }) {
     <Modal
       wide
       layer="over-create"
-      title="Subtitles"
+      title={tr("Subtitles")}
       onClose={close}
       footer={
         <div className="row gap">
           {error && <span role="alert" className="error small grow">{error}</span>}
           <span className="grow" />
-          <button type="button" className="btn" onClick={close}>Cancel</button>
-          <button type="button" className="btn primary" onClick={save}>Done</button>
+          <button type="button" className="btn" onClick={close}>{tr("Cancel")}</button>
+          <button type="button" className="btn primary" onClick={save}>{tr("Done")}</button>
         </div>
       }
     >
@@ -177,7 +177,7 @@ export function SubtitleEditor({ src, fallback, value, onSave, onClose }) {
           controlsList="nofullscreen"
           disablePictureInPicture
           playsInline
-          aria-label="Your video"
+          aria-label={tr("Your video")}
           onError={() => fallback && url !== fallback && setUrl(fallback)}
           onTimeUpdate={() => setNow(at())}
           onSeeked={() => setNow(at())}
@@ -185,27 +185,27 @@ export function SubtitleEditor({ src, fallback, value, onSave, onClose }) {
         <SubtitleText text={shown} />
       </div>
       <div className="row gap subs-tools">
-        <button type="button" className="btn small" onClick={() => addAt(at())}><Icon name="plus" size={16} /> Add a line here</button>
-        <button type="button" className="btn small" onClick={() => picker.current.click()}>Upload a file</button>
+        <button type="button" className="btn small" onClick={() => addAt(at())}><Icon name="plus" size={16} /> {tr("Add a line here")}</button>
+        <button type="button" className="btn small" onClick={() => picker.current.click()}>{tr("Upload a file")}</button>
         <input ref={picker} type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" hidden onChange={(e) => bring(e.target.files[0])} />
-        {lines.length > 0 && <button type="button" className="btn link small" onClick={() => { setLines([]); setError(""); }}>Remove all</button>}
+        {lines.length > 0 && <button type="button" className="btn link small" onClick={() => { setLines([]); setError(""); }}>{tr("Remove all")}</button>}
       </div>
       {lines.length ? (
         <>
-          <p className="muted tiny">Press Enter to end a line and start the next. Include sounds that matter, like [laughter].</p>
+          <p className="muted tiny">{tr("Press Enter to end a line and start the next. Include sounds that matter, like [laughter].")}</p>
           <ol className="subs-list" ref={list}>
             {lines.map((l, i) => (
               <li key={l.id} data-line={l.id} className={l.start <= now && now < l.end ? "on" : ""}>
                 <div className="subs-times">
-                  <TimeInput label={`Line ${i + 1} starts`} value={l.start} onChange={(start) => patch(l.id, { start, end: l.end > start ? l.end : start + LINE_MS })} />
-                  <TimeInput label={`Line ${i + 1} ends`} value={l.end} onChange={(end) => patch(l.id, { end })} />
+                  <TimeInput label={tr("Line {n} starts", { n: i + 1 })} value={l.start} onChange={(start) => patch(l.id, { start, end: l.end > start ? l.end : start + LINE_MS })} />
+                  <TimeInput label={tr("Line {n} ends", { n: i + 1 })} value={l.end} onChange={(end) => patch(l.id, { end })} />
                 </div>
                 <textarea
                   rows={2}
                   maxLength={MAX_TEXT}
                   dir="auto"
-                  aria-label={`Line ${i + 1}`}
-                  placeholder="What is said"
+                  aria-label={tr("Line {n}", { n: i + 1 })}
+                  placeholder={tr("What is said")}
                   value={l.text}
                   onChange={(e) => patch(l.id, { text: e.target.value })}
                   onKeyDown={(e) => {
@@ -214,14 +214,14 @@ export function SubtitleEditor({ src, fallback, value, onSave, onClose }) {
                     if (l.text.trim()) finish(l);
                   }}
                 />
-                <button type="button" className="icon-btn" onClick={() => play(l)} aria-label={`Play line ${i + 1}`} title="Play from here"><Icon name="play" size={16} /></button>
-                <button type="button" className="icon-btn" onClick={() => setLines(lines.filter((x) => x.id !== l.id))} aria-label={`Remove line ${i + 1}`} title="Remove"><Icon name="close" size={16} /></button>
+                <button type="button" className="icon-btn" onClick={() => play(l)} aria-label={tr("Play line {n}", { n: i + 1 })} title={tr("Play from here")}><Icon name="play" size={16} /></button>
+                <button type="button" className="icon-btn" onClick={() => setLines(lines.filter((x) => x.id !== l.id))} aria-label={tr("Remove line {n}", { n: i + 1 })} title={tr("Remove")}><Icon name="close" size={16} /></button>
               </li>
             ))}
           </ol>
         </>
       ) : (
-        <p className="muted small">Play the video and stop where someone speaks. Then add a line and type what they say. Or upload an .srt or .vtt file if you have one.</p>
+        <p className="muted small">{tr("Play the video and stop where someone speaks. Then add a line and type what they say. Or upload an .srt or .vtt file if you have one.")}</p>
       )}
     </Modal>
   );

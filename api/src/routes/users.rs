@@ -11,6 +11,7 @@ use crate::routes::notifications::{notify, retract, Target as Notice};
 use crate::{
     auth::{suspended, AuthUser, MaybeUser},
     error::{AppError, AppResult},
+    lang,
     models::{Me, Profile, UserSummary, SUMMARY_COLUMNS},
     ratelimit,
     routes::{auth::load_me, calls},
@@ -90,6 +91,9 @@ struct UpdateMe {
     mention_policy: Option<String>,
     show_in_suggestions: Option<bool>,
     gender: Option<String>,
+    /// "" goes by the device.
+    language: Option<String>,
+    device_language: Option<String>,
 }
 
 const NOTIFY_KINDS: &[&str] = &[
@@ -177,6 +181,8 @@ async fn update_me(
         &["off", "daily", "weekly"],
         "email summary",
     )?;
+    one_of(&b.language, &[&[""], lang::CODES].concat(), "language")?;
+    one_of(&b.device_language, lang::CODES, "language")?;
     for list in [&b.notify_off, &b.notify_push_off, &b.notify_email_off]
         .into_iter()
         .flatten()
@@ -203,6 +209,7 @@ async fn update_me(
          notify_push_off = COALESCE($14, notify_push_off), notify_email_off = COALESCE($15, notify_email_off), \
          email_digest = COALESCE($16, email_digest), mention_policy = COALESCE($17, mention_policy), \
          show_in_suggestions = COALESCE($18, show_in_suggestions), \
+         language = COALESCE($20, language), device_language = COALESCE($21, device_language), \
          notify_paused_until = CASE WHEN $19::bigint IS NULL THEN notify_paused_until \
                                     WHEN $19 = 0 THEN NULL ELSE now() + make_interval(mins => $19::int) END, \
          updated_at = now() WHERE id = $1",
@@ -226,6 +233,8 @@ async fn update_me(
     .bind(&b.mention_policy)
     .bind(b.show_in_suggestions)
     .bind(b.pause_minutes)
+    .bind(&b.language)
+    .bind(&b.device_language)
     .execute(&mut *tx)
     .await?;
     // Going public accepts everyone who was waiting.

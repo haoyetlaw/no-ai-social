@@ -18,6 +18,7 @@ use crate::{
     auth::{AuthUser, ClientInfo, ModUser},
     error::{AppError, AppResult},
     hub,
+    lang::{self, Lang},
     mailer::{self, Template},
     ratelimit,
     routes::{admin, calls, comments},
@@ -470,45 +471,59 @@ async fn restore(s: &AppState, target_type: &str, id: Uuid) -> AppResult<()> {
 
 // ---------- email ----------
 
-fn why(reason: &str) -> &'static str {
+fn why(l: Lang, reason: &str) -> &'static str {
     match reason {
-        "spam" => "spam",
-        "nudity" => "nudity or sexual content",
-        "hate" => "hate speech or symbols",
-        "violence" => "violence or dangerous groups",
-        "harassment" => "bullying or harassment",
-        "false_information" => "false information",
-        "ai_generated" => "AI-generated content",
-        "scam" => "a scam or fraud",
-        "self_harm" => "content about suicide or self-harm",
-        _ => "breaking the rules",
+        "spam" => l.tr("spam"),
+        "nudity" => l.tr("nudity or sexual content"),
+        "hate" => l.tr("hate speech or symbols"),
+        "violence" => l.tr("violence or dangerous groups"),
+        "harassment" => l.tr("bullying or harassment"),
+        "false_information" => l.tr("false information"),
+        "ai_generated" => l.tr("AI-generated content"),
+        "scam" => l.tr("a scam or fraud"),
+        "self_harm" => l.tr("content about suicide or self-harm"),
+        _ => l.tr("breaking the rules"),
     }
 }
 
-fn template(kind: &str, reason: &str, message: &str, until: Option<DateTime<Utc>>) -> Template {
+/// What a moderator wrote stays in the language they wrote it in.
+fn quoted(l: Lang, message: &str) -> String {
+    l.fill("A moderator wrote: \"{message}\"", &[("message", message)])
+}
+
+fn template(
+    l: Lang,
+    kind: &str,
+    reason: &str,
+    message: &str,
+    until: Option<DateTime<Utc>>,
+) -> Template {
     let what = match until {
-        Some(t) => format!(
-            "Your Human account is suspended until {} for {}. You can still sign in and read, but not post, comment or write to people.",
-            t.format("%-d %B %Y"),
-            why(reason)
+        Some(t) => l.fill(
+            "Your Human account is suspended until {date} for {reason}. You can still sign in and read, but not post, comment or write to people.",
+            &[("date", &l.date(t)), ("reason", why(l, reason))],
         ),
-        None => format!("Your Human account was banned for {}. You can't sign in any more.", why(reason)),
+        None => l.fill(
+            "Your Human account was banned for {reason}. You can't sign in any more.",
+            &[("reason", why(l, reason))],
+        ),
     };
     let intro = if message.is_empty() {
         what
     } else {
-        format!("{what} A moderator wrote: \"{message}\"")
+        format!("{what} {}", quoted(l, message))
     };
     Template {
         kind: "moderation",
+        lang: l,
         subject: if kind == "ban" {
-            "Your Human account was banned".into()
+            l.tr("Your Human account was banned").into()
         } else {
-            "Your Human account is suspended".into()
+            l.tr("Your Human account is suspended").into()
         },
         intro: intro.into(),
-        button: "See details or appeal".into(),
-        outro: "If you think this is a mistake, you can appeal once. A person on our team will read it.".into(),
+        button: l.tr("See details or appeal").into(),
+        outro: l.tr("If you think this is a mistake, you can appeal once. A person on our team will read it.").into(),
     }
 }
 
@@ -542,21 +557,26 @@ async fn email_answer(
     let Some((email, name)) = address(s, user).await? else {
         return Ok(());
     };
+    let l = lang::of(s, user).await;
     let mut intro = if reversed {
-        "We looked at your appeal and lifted the ban on your Human account. You can sign in again."
+        l.tr("We looked at your appeal and lifted the ban on your Human account. You can sign in again.")
     } else {
-        "We looked at your appeal. The ban on your Human account stays."
+        l.tr("We looked at your appeal. The ban on your Human account stays.")
     }
     .to_string();
     if !answer.is_empty() {
-        intro.push_str(&format!(" A moderator wrote: \"{answer}\""));
+        intro.push(' ');
+        intro.push_str(&quoted(l, answer));
     }
     let mail = Template {
         kind: "moderation",
-        subject: "The answer to your appeal".into(),
+        lang: l,
+        subject: l.tr("The answer to your appeal").into(),
         intro: intro.into(),
-        button: "See the decision".into(),
-        outro: "You get this email because you appealed a decision about your account.".into(),
+        button: l.tr("See the decision").into(),
+        outro: l
+            .tr("You get this email because you appealed a decision about your account.")
+            .into(),
     };
     mailer::send(s, Some(user), &email, &name, &mail, &link(s, id)).await?;
     Ok(())
@@ -590,7 +610,7 @@ pub async fn send_emails(s: &AppState) -> AppResult<()> {
         let Some((email, name)) = address(s, user).await? else {
             continue;
         };
-        let mail = template(&kind, &reason, &message, until);
+        let mail = template(lang::of(s, user).await, &kind, &reason, &message, until);
         if let Err(e) = mailer::send(s, Some(user), &email, &name, &mail, &link(s, id)).await {
             tracing::warn!("a moderation email wasn't sent: {e}");
         }

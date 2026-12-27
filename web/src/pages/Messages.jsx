@@ -32,10 +32,11 @@ import { openFile, uploadSealed } from "../lib/sealedFiles";
 import { SealedCell, SealedPhoto, SealedVideo, SealedVoice } from "../components/SealedMedia";
 import { startCall, useCall } from "../lib/calls";
 import { checkChat, joinGroupCall, useGroupCall } from "../lib/groupCalls";
+import { locale, tr, trn } from "../lib/tr";
 import { GroupCallBanner } from "../components/GroupCallScreen";
 
 const others = (c, me) => c.members.filter((m) => m.id !== me.id);
-const chatTitle = (c, me) => c.title || others(c, me).map((m) => m.username).join(", ") || "Just you";
+const chatTitle = (c, me) => c.title || others(c, me).map((m) => m.username).join(", ") || tr("Just you");
 
 const two = (n) => String(n).padStart(2, "0");
 const callLength = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`);
@@ -48,24 +49,24 @@ export function callText(m, me) {
   } catch {
     /* old or odd entry */
   }
-  const what = c.kind === "video" ? "video call" : "voice call";
+  const video = c.kind === "video";
   const mine = m.sender?.id === me.id;
   if (c.group) {
-    if (c.status === "missed") return `Nobody joined · group ${what}`;
-    return `Group ${what} · ${c.people} people · ${callLength(c.seconds || 0)}`;
+    if (c.status === "missed") return `${tr("Nobody joined")} · ${video ? tr("group video call") : tr("group voice call")}`;
+    return [video ? tr("Group video call") : tr("Group voice call"), tr("{n} people", { n: c.people }), callLength(c.seconds || 0)].join(" · ");
   }
-  if (c.status === "missed") return mine ? `No answer · ${what}` : `Missed ${what}`;
-  if (c.status === "declined") return mine ? `Declined ${what}` : `You declined a ${what}`;
-  return `${what[0].toUpperCase()}${what.slice(1)} · ${callLength(c.seconds || 0)}`;
+  if (c.status === "missed") return mine ? `${tr("No answer")} · ${video ? tr("video call") : tr("voice call")}` : video ? tr("Missed video call") : tr("Missed voice call");
+  if (c.status === "declined") return mine ? (video ? tr("Declined video call") : tr("Declined voice call")) : video ? tr("You declined a video call") : tr("You declined a voice call");
+  return `${video ? tr("Video call") : tr("Voice call")} · ${callLength(c.seconds || 0)}`;
 }
 
 function preview(m, me) {
   if (!m) return "";
-  if (m.deleted) return "Message unsent";
+  if (m.deleted) return tr("Message unsent");
   if (m.kind === "call") return callText(m, me);
-  const who = m.sender?.id === me.id ? "You: " : "";
-  if (m.encrypted && m.kind === "text" && m.e2ee !== "ok") return `${who}Encrypted message`;
-  const text = { text: m.body, sticker: m.attachment_url || !m.body ? "sent a sticker" : m.body, gif: "sent a GIF", image: "sent a photo", video: "sent a video", voice: "sent a voice message", post: "shared a post", system: m.body }[m.kind];
+  const who = m.sender?.id === me.id ? `${tr("You")}: ` : "";
+  if (m.encrypted && m.kind === "text" && m.e2ee !== "ok") return who + tr("Encrypted message");
+  const text = { text: m.body, sticker: m.attachment_url || !m.body ? tr("sent a sticker") : m.body, gif: tr("sent a GIF"), image: tr("sent a photo"), video: tr("sent a video"), voice: tr("sent a voice message"), post: tr("shared a post"), system: m.body }[m.kind];
   return m.kind === "system" ? text : who + text;
 }
 
@@ -73,7 +74,7 @@ function preview(m, me) {
 export function ChatAvatar({ conv, me, size = 48 }) {
   if (!conv.is_group) return <Avatar user={others(conv, me)[0] || me} size={size} />;
   const faces = others(conv, me).slice(0, 2);
-  if (faces.length < 2) return <Avatar user={{ display_name: conv.title || "Group" }} size={size} />;
+  if (faces.length < 2) return <Avatar user={{ display_name: conv.title || tr("Group") }} size={size} />;
   const s = Math.round(size * 0.72);
   return (
     <span className="group-avatar" style={{ width: size, height: size }}>
@@ -84,9 +85,9 @@ export function ChatAvatar({ conv, me, size = 48 }) {
 }
 
 const FILTERS = [
-  ["all", "All"],
-  ["unread", "Unread"],
-  ["groups", "Groups"],
+  ["all", tr("All")],
+  ["unread", tr("Unread")],
+  ["groups", tr("Groups")],
 ];
 
 function ConvRow({ c, me, on, typing, onPrefs }) {
@@ -104,25 +105,25 @@ function ConvRow({ c, me, on, typing, onPrefs }) {
           </div>
           <div className="conv-bottom">
             {typing ? (
-              <span className="conv-typing"><TypingDots /> {c.is_group ? `${typing} is typing` : "typing"}</span>
+              <span className="conv-typing"><TypingDots /> {c.is_group ? tr("{typing} is typing", { typing }) : tr("typing")}</span>
             ) : (
-              <span className="conv-preview ellipsis">{preview(c.last_message, me) || "Say hello"}</span>
+              <span className="conv-preview ellipsis">{preview(c.last_message, me) || tr("Say hello")}</span>
             )}
             <span className="conv-marks">
-              {onCall && <Icon name="phone" size={14} filled label="Call going on" />}
-              {c.muted && <Icon name="bellOff" size={14} label="Muted" />}
-              {c.pinned && <Icon name="pinFill" size={13} label="Pinned" />}
-              {unread && <span className={c.muted ? "unread-pill quiet" : "unread-pill"}>{c.unread_count > 9 ? "9+" : c.unread_count}<span className="sr-only"> unread</span></span>}
+              {onCall && <Icon name="phone" size={14} filled label={tr("Call going on")} />}
+              {c.muted && <Icon name="bellOff" size={14} label={tr("Muted")} />}
+              {c.pinned && <Icon name="pinFill" size={13} label={tr("Pinned")} />}
+              {unread && <span className={c.muted ? "unread-pill quiet" : "unread-pill"}>{c.unread_count > 9 ? "9+" : c.unread_count}<span className="sr-only"> {tr("unread")}</span></span>}
             </span>
           </div>
         </div>
       </Link>
       <div className="conv-menu">
         <Menu
-          label={`Options for ${chatTitle(c, me)}`}
+          label={tr("Options for {name}", { name: chatTitle(c, me) })}
           items={[
-            { label: c.pinned ? "Unpin chat" : "Pin to top", onClick: () => onPrefs(c, { pinned: !c.pinned }) },
-            { label: c.muted ? "Unmute" : "Mute", onClick: () => onPrefs(c, { muted: !c.muted }) },
+            { label: c.pinned ? tr("Unpin chat") : tr("Pin to top"), onClick: () => onPrefs(c, { pinned: !c.pinned }) },
+            { label: c.muted ? tr("Unmute") : tr("Mute"), onClick: () => onPrefs(c, { muted: !c.muted }) },
           ]}
         />
       </div>
@@ -168,7 +169,7 @@ export default function Messages() {
       if (["message", "read", "unsend", "restore", "reconnected"].includes(ev.type)) soon ||= setTimeout(() => { soon = null; load(); }, 250);
       if (ev.type === "message") setTypingIn((t) => ({ ...t, [ev.conversation_id]: null }));
       if (ev.type === "typing" && ev.user_id !== me.id) {
-        setTypingIn((t) => ({ ...t, [ev.conversation_id]: ev.username || "Someone" }));
+        setTypingIn((t) => ({ ...t, [ev.conversation_id]: ev.username || tr("Someone") }));
         clearTimeout(timers[ev.conversation_id]);
         timers[ev.conversation_id] = setTimeout(() => setTypingIn((t) => ({ ...t, [ev.conversation_id]: null })), 4000);
       }
@@ -185,7 +186,7 @@ export default function Messages() {
       const updated = await api(`/conversations/${c.id}/prefs`, { method: "PUT", body });
       setConvs((all) => all.map((x) => (x.id === c.id ? updated : x)));
       load();
-      toast(body.pinned === true ? "Pinned to the top" : body.pinned === false ? "Unpinned" : body.muted ? "Muted. It won't count toward your badge" : "Unmuted");
+      toast(body.pinned === true ? tr("Pinned to the top") : body.pinned === false ? tr("Unpinned") : body.muted ? tr("Muted. It won't count toward your badge") : tr("Unmuted"));
     } catch (e) {
       toast(e.message);
     }
@@ -210,20 +211,20 @@ export default function Messages() {
       <aside className="conv-list">
         <div className="conv-head">
           <div>
-            <h1>Messages</h1>
+            <h1>{tr("Messages")}</h1>
             <div className="muted small">@{me.username}</div>
           </div>
           <span className="row gap-s">
-            <button className="icon-btn" onClick={() => setNewChat("group")} aria-label="New group" title="New group"><Icon name="users" /></button>
-            <button className="icon-btn ink" onClick={() => setNewChat("dm")} aria-label="New message" title="New message"><Icon name="compose" /></button>
+            <button className="icon-btn" onClick={() => setNewChat("group")} aria-label={tr("New group")} title={tr("New group")}><Icon name="users" /></button>
+            <button className="icon-btn ink" onClick={() => setNewChat("dm")} aria-label={tr("New message")} title={tr("New message")}><Icon name="compose" /></button>
           </span>
         </div>
         <div className="conv-tools">
           <label className="conv-search">
             <Icon name="search" size={16} />
-            <input type="search" placeholder="Search chats and messages" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search chats and messages" />
+            <input type="search" placeholder={tr("Search chats and messages")} value={q} onChange={(e) => setQ(e.target.value)} aria-label={tr("Search chats and messages")} />
           </label>
-          <div className="conv-filters" role="tablist" aria-label="Which chats">
+          <div className="conv-filters" role="tablist" aria-label={tr("Which chats")}>
             {FILTERS.map(([k, label]) => (
               <button key={k} role="tab" aria-selected={filter === k} className={filter === k ? "chip on" : "chip"} onClick={() => setFilter(k)}>
                 {label}{k === "unread" && unreadChats > 0 && <span className="chip-count">{unreadChats}</span>}
@@ -236,20 +237,20 @@ export default function Messages() {
           {convs === null && Array.from({ length: 6 }, (_, i) => <div key={i} className="conv-skel"><span className="skeleton round" /><span className="grow"><span className="skeleton line" /><span className="skeleton line short" /></span></div>)}
           {convs?.length === 0 && (
             <div className="conv-empty">
-              <p className="strong">No chats yet</p>
-              <p className="muted small">Message someone you follow, or start a group.</p>
-              <button className="btn primary small" onClick={() => setNewChat("dm")}>New message</button>
+              <p className="strong">{tr("No chats yet")}</p>
+              <p className="muted small">{tr("Message someone you follow, or start a group.")}</p>
+              <button className="btn primary small" onClick={() => setNewChat("dm")}>{tr("New message")}</button>
             </div>
           )}
-          {convs?.length > 0 && shown.length === 0 && !inMessages && <p className="muted small pad center">{needle ? `No chats match “${q.trim()}”.` : filter === "unread" ? "You're all caught up." : "No group chats yet."}</p>}
-          {inMessages && shown.length > 0 && <div className="conv-section">Chats</div>}
-          {pinned.length > 0 && !inMessages && <div className="conv-section"><Icon name="pin" size={12} /> Pinned</div>}
+          {convs?.length > 0 && shown.length === 0 && !inMessages && <p className="muted small pad center">{needle ? tr("No chats match “{q}”.", { q: q.trim() }) : filter === "unread" ? tr("You're all caught up.") : tr("No group chats yet.")}</p>}
+          {inMessages && shown.length > 0 && <div className="conv-section">{tr("Chats")}</div>}
+          {pinned.length > 0 && !inMessages && <div className="conv-section"><Icon name="pin" size={12} /> {tr("Pinned")}</div>}
           {pinned.map(row)}
-          {pinned.length > 0 && rest.length > 0 && !inMessages && <div className="conv-section">All chats</div>}
+          {pinned.length > 0 && rest.length > 0 && !inMessages && <div className="conv-section">{tr("All chats")}</div>}
           {rest.map(row)}
           {inMessages && (
             <>
-              <div className="conv-section">Messages</div>
+              <div className="conv-section">{tr("Messages")}</div>
               <MessageHits me={me} q={q} convs={convs} render={(c) => <ChatAvatar conv={c} me={me} size={40} />} titleOf={(c) => chatTitle(c, me)} />
             </>
           )}
@@ -257,16 +258,16 @@ export default function Messages() {
       </aside>
       <section className="thread">
         {id && current && <Thread key={`${id} ${restored}`} conv={current} typingName={typingIn[id]} onChanged={load} onPrefs={setPrefs} onLeft={() => { load(); navigate("/messages"); }} />}
-        {id && convs && !current && <div className="center muted pad">This chat doesn't exist or you left it.</div>}
+        {id && convs && !current && <div className="center muted pad">{tr("This chat doesn't exist or you left it.")}</div>}
         {!id && (
           <div className="thread-empty">
             <div className="empty-art" aria-hidden="true">
-              <span className="b1">Hey! Are you around?</span>
-              <span className="b2">Yes, just got back 👋</span>
+              <span className="b1">{tr("Hey! Are you around?")}</span>
+              <span className="b2">{tr("Yes, just got back 👋")}</span>
             </div>
-            <h2>Talk to real people</h2>
-            <p className="muted">Every message here is from a person. Send photos, voice notes, GIFs and stickers to a friend or a group.</p>
-            <div className="row gap center-row"><button className="btn primary" onClick={() => setNewChat("dm")}>Send message</button><button className="btn" onClick={() => setNewChat("group")}>New group</button></div>
+            <h2>{tr("Talk to real people")}</h2>
+            <p className="muted">{tr("Every message here is from a person. Send photos, voice notes, GIFs and stickers to a friend or a group.")}</p>
+            <div className="row gap center-row"><button className="btn primary" onClick={() => setNewChat("dm")}>{tr("Send message")}</button><button className="btn" onClick={() => setNewChat("group")}>{tr("New group")}</button></div>
           </div>
         )}
       </section>
@@ -316,15 +317,15 @@ function NewChat({ onClose, onCreated, group: startAsGroup = false }) {
   const canStart = group ? picked.length >= 2 : picked.length === 1;
   return (
     <Modal
-      title={group ? "New group" : "New message"}
+      title={group ? tr("New group") : tr("New message")}
       onClose={onClose}
       footer={
         <div className="stack">
           {group && (
-            <input placeholder={picked.length >= 2 ? "Name the group (optional)" : "Pick at least 2 people"} value={title} maxLength={60} disabled={picked.length < 2} onChange={(e) => setTitle(e.target.value)} />
+            <input placeholder={picked.length >= 2 ? tr("Name the group (optional)") : tr("Pick at least 2 people")} value={title} maxLength={60} disabled={picked.length < 2} onChange={(e) => setTitle(e.target.value)} />
           )}
           <button className="btn primary" disabled={!canStart || busy} onClick={start}>
-            {group ? `Create group${picked.length >= 2 ? ` with ${picked.length}` : ""}` : "Chat"}
+            {group ? (picked.length >= 2 ? tr("Create group with {n}", { n: picked.length }) : tr("Create group")) : tr("Chat")}
           </button>
           {error && <p role="alert" className="error small">{error}</p>}
         </div>
@@ -332,33 +333,33 @@ function NewChat({ onClose, onCreated, group: startAsGroup = false }) {
     >
       <div className="newchat">
         <div className="seg full">
-          <button type="button" aria-pressed={!group} className={!group ? "on" : ""} onClick={() => { setGroup(false); setPicked(picked.slice(0, 1)); }}><Icon name="messages" size={16} /> Message</button>
-          <button type="button" aria-pressed={group} className={group ? "on" : ""} onClick={() => setGroup(true)}><Icon name="users" size={16} /> Group</button>
+          <button type="button" aria-pressed={!group} className={!group ? "on" : ""} onClick={() => { setGroup(false); setPicked(picked.slice(0, 1)); }}><Icon name="messages" size={16} /> {tr("Message")}</button>
+          <button type="button" aria-pressed={group} className={group ? "on" : ""} onClick={() => setGroup(true)}><Icon name="users" size={16} /> {tr("Group")}</button>
         </div>
         <div className="to-field">
-          <span className="muted">To:</span>
+          <span className="muted">{tr("To:")}</span>
           {picked.map((u) => (
             <span key={u.id} className="to-chip">
               <Avatar user={u} size={20} /> {u.username}
-              <button type="button" aria-label={`Remove ${u.username}`} onClick={() => setPicked(picked.filter((x) => x.id !== u.id))}><Icon name="close" size={12} /></button>
+              <button type="button" aria-label={tr("Remove {name}", { name: u.username })} onClick={() => setPicked(picked.filter((x) => x.id !== u.id))}><Icon name="close" size={12} /></button>
             </span>
           ))}
-          <input autoFocus placeholder="Search name or @username" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input autoFocus placeholder={tr("Search name or @username")} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <div className="tiny muted section-label" role="status">{results ? `${results.length} ${results.length === 1 ? "person" : "people"}` : "People you follow"}</div>
+        <div className="tiny muted section-label" role="status">{results ? trn(results.length, "{n} person", "{n} people") : tr("People you follow")}</div>
         <div className="people-list">
           {list.map((u) => (
             <button type="button" key={u.id} aria-pressed={isPicked(u)} className={isPicked(u) ? "person on" : "person"} onClick={() => toggle(u)}>
               <Avatar user={u} size={44} />
               <span className="grow">
                 <span className="strong">{u.display_name || u.username}<HumanBadge user={u} size={13} /></span>
-                <span className="muted small">@{u.username}{u.is_private ? " · private" : ""}</span>
+                <span className="muted small">@{u.username}{u.is_private ? ` · ${tr("private")}` : ""}</span>
               </span>
               <span className={group ? "pick-box" : "pick-dot"} aria-hidden="true">{isPicked(u) && <Icon name="check" size={14} stroke={3} />}</span>
             </button>
           ))}
-          {results?.length === 0 && <p className="muted small pad">No one matches “{q}”.</p>}
-          {!results && suggested.length === 0 && <p className="muted small pad">Search for anyone by name or username.</p>}
+          {results?.length === 0 && <p className="muted small pad">{tr("No one matches “{q}”.", { q })}</p>}
+          {!results && suggested.length === 0 && <p className="muted small pad">{tr("Search for anyone by name or username.")}</p>}
         </div>
       </div>
     </Modal>
@@ -367,13 +368,13 @@ function NewChat({ onClose, onCreated, group: startAsGroup = false }) {
 
 /** The story a message replies or reacts to, shown above the bubble. */
 function StoryRef({ story, mine, reaction }) {
-  const what = reaction ? "Reacted to" : "Replied to";
-  const whose = mine ? `${story.author ? `@${story.author}'s` : "their"} story` : "your story";
+  const name = story.author;
+  const theirs = name ? (reaction ? tr("Reacted to @{name}'s story", { name }) : tr("Replied to @{name}'s story", { name })) : reaction ? tr("Reacted to their story") : tr("Replied to their story");
   return (
     <div className={mine ? "story-ref mine" : "story-ref"}>
-      <span className="tiny muted">{what} {whose}</span>
+      <span className="tiny muted">{mine ? theirs : reaction ? tr("Reacted to your story") : tr("Replied to your story")}</span>
       {story.unavailable ? (
-        <div className="story-ref-gone tiny muted">Story unavailable</div>
+        <div className="story-ref-gone tiny muted">{tr("Story unavailable")}</div>
       ) : (
         <img src={story.thumb_url || story.url} alt="" className={story.expired ? "expired" : ""} loading="lazy" />
       )}
@@ -397,13 +398,13 @@ const GROUP_GAP = 5 * 60_000;
 /** "Today 2:14 PM", "Yesterday 9:02 AM", "Mon 9:02 AM" or "Dec 3, 9:02 AM". */
 function stamp(iso) {
   const d = new Date(iso);
-  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const time = d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
   const today = new Date();
   const yesterday = new Date(Date.now() - 86_400_000);
-  if (d.toDateString() === today.toDateString()) return `Today ${time}`;
-  if (d.toDateString() === yesterday.toDateString()) return `Yesterday ${time}`;
-  if (today - d < 6 * 86_400_000) return `${d.toLocaleDateString([], { weekday: "long" })} ${time}`;
-  return `${d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" })}, ${time}`;
+  if (d.toDateString() === today.toDateString()) return tr("Today {time}", { time });
+  if (d.toDateString() === yesterday.toDateString()) return tr("Yesterday {time}", { time });
+  if (today - d < 6 * 86_400_000) return `${d.toLocaleDateString(locale, { weekday: "long" })} ${time}`;
+  return `${d.toLocaleDateString(locale, { month: "short", day: "numeric", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" })}, ${time}`;
 }
 
 /** Where each message sits in a run of messages from the same person, and where time breaks go. */
@@ -426,10 +427,10 @@ const HOLD_KNOWN = "chat:hold-known";
 const QUICK_REACTIONS = ["❤️", "😂", "😮", "😢", "😡", "👍", "🔥", "🙌"];
 
 function describe(m) {
-  if (m.deleted) return "Message unsent";
-  if (m.encrypted && m.e2ee !== "ok") return "Encrypted message";
+  if (m.deleted) return tr("Message unsent");
+  if (m.encrypted && m.e2ee !== "ok") return tr("Encrypted message");
   if (m.kind === "text") return m.body;
-  return { image: "Photo", video: "Video", gif: "GIF", voice: "Voice message", post: "Shared post", sticker: m.attachment_url ? "Sticker" : m.body }[m.kind] || "Message";
+  return { image: tr("Photo"), video: tr("Video"), gif: "GIF", voice: tr("Voice message"), post: tr("Shared post"), sticker: m.attachment_url ? tr("Sticker") : m.body }[m.kind] || tr("Message");
 }
 
 /** Scrolls to a message and lights it up. False when it isn't loaded. */
@@ -444,11 +445,11 @@ function showMessage(id, behavior = glide()) {
 }
 
 function ReplyQuote({ r, mine, meName, source, onJump }) {
-  const who = r.sender === meName ? "yourself" : r.sender ? `@${r.sender}` : "a message";
+  const who = r.sender === meName ? tr("yourself") : r.sender ? `@${r.sender}` : tr("a message");
   return (
     <button type="button" className={mine ? "reply-quote mine" : "reply-quote"} onClick={() => onJump(r.id)}>
-      <span className="tiny muted"><Icon name="reply" size={12} /> {mine ? "You replied to" : "Replied to"} {who}</span>
-      <span className="reply-quote-body">{r.deleted ? <i>Message unsent</i> : describe(source || r)}</span>
+      <span className="tiny muted"><Icon name="reply" size={12} /> {mine ? tr("You replied to {who}", { who }) : tr("Replied to {who}", { who })}</span>
+      <span className="reply-quote-body">{r.deleted ? <i>{tr("Message unsent")}</i> : describe(source || r)}</span>
     </button>
   );
 }
@@ -471,7 +472,7 @@ function Reactions({ list, meId, onToggle }) {
             type="button"
             className={mineToo ? "reaction-chip mine" : "reaction-chip"}
             title={g.people.map((p) => p.username).join(", ")}
-            aria-label={`${g.emoji} from ${g.people.map((p) => (p.user_id === meId ? "you" : p.username)).join(", ")}`}
+            aria-label={tr("{emoji} from {names}", { emoji: g.emoji, names: g.people.map((p) => (p.user_id === meId ? tr("you") : p.username)).join(", ") })}
             aria-pressed={mineToo}
             onClick={() => onToggle(g.emoji)}
           >
@@ -501,7 +502,7 @@ function CallLog({ m, me, onCall }) {
         <span className="call-log-icon"><Icon name={c.kind === "video" ? "videoCam" : "phone"} size={18} /></span>
         <span className="grow">
           <span className="strong small">{callText(m, me)}</span>
-          <span className="tiny muted">{mine ? "You" : m.sender?.username} started it · {new Date(m.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+          <span className="tiny muted">{mine ? tr("You started it") : tr("{name} started it", { name: m.sender?.username })} · {new Date(m.created_at).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}</span>
         </span>
       </div>
     );
@@ -512,9 +513,9 @@ function CallLog({ m, me, onCall }) {
       <span className="call-log-icon"><Icon name={c.kind === "video" ? "videoCam" : icon} size={18} /></span>
       <span className="grow">
         <span className="strong small">{callText(m, me)}</span>
-        <span className="tiny muted">{new Date(m.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+        <span className="tiny muted">{new Date(m.created_at).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}</span>
       </span>
-      {onCall && <button type="button" className="btn small" onClick={() => onCall(c.kind === "video" ? "video" : "audio")}>Call back</button>}
+      {onCall && <button type="button" className="btn small" onClick={() => onCall(c.kind === "video" ? "video" : "audio")}>{tr("Call back")}</button>}
     </div>
   );
 }
@@ -555,13 +556,13 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
   if (m.kind === "call") return <CallLog m={m} me={me} onCall={onCall} />;
   const caption = !m.deleted && ["image", "video"].includes(m.kind) && m.body;
   const body = m.deleted ? (
-    <span className="muted"><i>Message unsent</i></span>
+    <span className="muted"><i>{tr("Message unsent")}</i></span>
   ) : m.encrypted && m.e2ee !== "ok" ? (
-    <span className="muted e2ee-failed"><Icon name="e2ee" size={14} /> <i>{m.e2eeNote || "Decrypting…"}</i></span>
+    <span className="muted e2ee-failed"><Icon name="e2ee" size={14} /> <i>{m.e2eeNote || tr("Decrypting…")}</i></span>
   ) : m.kind === "text" ? (
     <span className="pre"><MessageText text={m.body} /></span>
   ) : m.kind === "sticker" ? (
-    m.attachment_url ? <img src={m.attachment_url} alt="Sticker" className="sticker-img" loading="lazy" /> : <span className="sticker-big">{m.body}</span>
+    m.attachment_url ? <img src={m.attachment_url} alt={tr("Sticker")} className="sticker-img" loading="lazy" /> : <span className="sticker-big">{m.body}</span>
   ) : m.media && m.kind === "image" ? (
     <SealedPhoto m={m} caption={caption} />
   ) : m.media && m.kind === "video" ? (
@@ -569,11 +570,11 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
   ) : m.media && m.kind === "voice" ? (
     <SealedVoice m={m} />
   ) : m.kind === "gif" || m.kind === "image" ? (
-    <button type="button" className="media-open" onClick={() => setViewing("image")} aria-label="Open photo">
+    <button type="button" className="media-open" onClick={() => setViewing("image")} aria-label={tr("Open photo")}>
       <img src={m.attachment_url} alt="" className="msg-img" loading="lazy" />
     </button>
   ) : m.kind === "video" ? (
-    <button type="button" className="media-open" onClick={() => setViewing("video")} aria-label="Play video">
+    <button type="button" className="media-open" onClick={() => setViewing("video")} aria-label={tr("Play video")}>
       <video src={firstFrame(m.attachment_url)} className="msg-img" preload="metadata" muted playsInline />
       <span className="media-play"><Icon name="play" size={22} /></span>
       {m.duration_ms ? <span className="media-len">{duration(m.duration_ms)}</span> : null}
@@ -588,7 +589,7 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
         {m.post.caption && <div className="small ellipsis2">{m.post.caption}</div>}
       </Link>
     ) : (
-      <span className="muted small">This post is unavailable</span>
+      <span className="muted small">{tr("This post is unavailable")}</span>
     )
   ) : null;
   const unread = m.encrypted && m.e2ee !== "ok";
@@ -596,10 +597,10 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
   const plain = !unread && ((!m.deleted && ["sticker", "gif", "image", "video", "post"].includes(m.kind) && !caption) || jumbo);
   // One list of actions for the "…" menu (mouse) and the sheet (touch).
   const actions = [
-    { label: "Reply", icon: "reply", onClick: () => onReply(m) },
-    m.kind === "text" && m.body && !unread && { label: "Copy text", icon: "copy", onClick: async () => toast((await copyText(m.body)) ? "Copied" : "Couldn't copy that") },
-    mine && { label: "Unsend", icon: "trash", danger: true, onClick: () => onUnsend(m) },
-    !mine && { label: "Report", icon: "flag", danger: true, onClick: () => onReport(m) },
+    { label: tr("Reply"), icon: "reply", onClick: () => onReply(m) },
+    m.kind === "text" && m.body && !unread && { label: tr("Copy text"), icon: "copy", onClick: async () => toast((await copyText(m.body)) ? tr("Copied") : tr("Couldn't copy that")) },
+    mine && { label: tr("Unsend"), icon: "trash", danger: true, onClick: () => onUnsend(m) },
+    !mine && { label: tr("Report"), icon: "flag", danger: true, onClick: () => onReport(m) },
   ];
   const showAvatar = !mine && (pos === "last" || pos === "single");
   const myReaction = m.reactions?.find((r) => r.user_id === me.id)?.emoji;
@@ -612,28 +613,28 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
       {!mine && (showAvatar ? <Link to={`/${m.sender?.username}`} className="plain msg-avatar" tabIndex={-1} aria-hidden="true"><Avatar user={m.sender} size={28} /></Link> : <span className="msg-avatar-gap" />)}
       <div className="msg-col">
         {/* Others see who wrote it by the side it's on. */}
-        {showName && !mine ? <div className="tiny muted">{m.sender?.username}</div> : <span className="sr-only">{mine ? "You" : m.sender?.username}, {new Date(m.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}:</span>}
+        {showName && !mine ? <div className="tiny muted">{m.sender?.username}</div> : <span className="sr-only">{mine ? tr("You") : m.sender?.username}, {new Date(m.created_at).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}:</span>}
         {m.reply_to && <ReplyQuote r={m.reply_to} mine={mine} meName={me.username} source={replySource} onJump={onJump} />}
         {m.story && !m.deleted && <StoryRef story={m.story} mine={mine} reaction={m.kind === "sticker"} />}
         <div className="bubble-wrap">
           {picking && (
-            <div className="react-bar" ref={bar} role="group" aria-label="React">
+            <div className="react-bar" ref={bar} role="group" aria-label={tr("React")}>
               {QUICK_REACTIONS.map((e, i) => (
-                <button key={e} type="button" style={{ animationDelay: `${i * 22}ms` }} className={myReaction === e ? "on" : ""} aria-label={`React ${e}`} aria-pressed={myReaction === e} onClick={() => toggle(e)}>{e}</button>
+                <button key={e} type="button" style={{ animationDelay: `${i * 22}ms` }} className={myReaction === e ? "on" : ""} aria-label={tr("React {emoji}", { emoji: e })} aria-pressed={myReaction === e} onClick={() => toggle(e)}>{e}</button>
               ))}
-              <button type="button" className="react-more" aria-label="More emoji" onClick={() => setAllEmoji(true)}><Icon name="plus" size={16} /></button>
+              <button type="button" className="react-more" aria-label={tr("More emoji")} onClick={() => setAllEmoji(true)}><Icon name="plus" size={16} /></button>
             </div>
           )}
           <div
             {...hold}
             className={`bubble${plain ? " plain-bubble" : ""}${jumbo ? " jumbo" : ""}`}
-            title={new Date(m.created_at).toLocaleString()}
+            title={new Date(m.created_at).toLocaleString(locale)}
             onDoubleClick={() => !m.deleted && toggle("❤️")}
           >
             {body}
             {caption && <div className="msg-caption pre">{caption}</div>}
             {e2eeChat && !m.deleted && !m.encrypted && (
-              <span className="not-e2ee" title={m.kind === "post" ? "Not end-to-end encrypted. Our server fetches shared posts, so it knows which post this is." : "Not end-to-end encrypted. This was sent before encryption was on, or from an older app."} aria-label="Not end-to-end encrypted"><Icon name="unlocked" size={11} /></span>
+              <span className="not-e2ee" title={m.kind === "post" ? tr("Not end-to-end encrypted. Our server fetches shared posts, so it knows which post this is.") : tr("Not end-to-end encrypted. This was sent before encryption was on, or from an older app.")} aria-label={tr("Not end-to-end encrypted")}><Icon name="unlocked" size={11} /></span>
             )}
           </div>
           {allEmoji && (
@@ -648,12 +649,12 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
       </div>
       {!m.deleted && (
         <div className="msg-actions">
-          <button type="button" ref={reactButton} className="icon-btn" aria-label="React" aria-expanded={picking} onClick={() => setPicking(!picking)}><Icon name="smile" size={18} /></button>
-          <button type="button" className="icon-btn" aria-label="Reply" onClick={() => onReply(m)}><Icon name="reply" size={18} /></button>
+          <button type="button" ref={reactButton} className="icon-btn" aria-label={tr("React")} aria-expanded={picking} onClick={() => setPicking(!picking)}><Icon name="smile" size={18} /></button>
+          <button type="button" className="icon-btn" aria-label={tr("Reply")} onClick={() => onReply(m)}><Icon name="reply" size={18} /></button>
           <Menu items={actions} />
         </div>
       )}
-      {canAct && <button type="button" className="msg-options" onClick={openSheet}>Message options</button>}
+      {canAct && <button type="button" className="msg-options" onClick={openSheet}>{tr("Message options")}</button>}
       {sheet && <MessageSheet preview={describe(m)} reactions={QUICK_REACTIONS} myReaction={myReaction} onReact={toggle} actions={actions} onClose={() => setSheet(false)} />}
     </div>
   );
@@ -666,19 +667,19 @@ function E2eeNote({ conv, keys }) {
   if (keys.end_to_end) {
     return (
       <p className="e2ee-note on">
-        <Icon name="e2ee" size={14} /> <span>Messages, photos, voice notes and calls are end-to-end encrypted. Only people in this chat can open them.{waiting && ` ${waiting} can't read along until they open the app.`}</span>
+        <Icon name="e2ee" size={14} /> <span>{tr("Messages, photos, voice notes and calls are end-to-end encrypted. Only people in this chat can open them.")}{waiting && " "}{waiting && tr("{waiting} can't read along until they open the app.", { waiting })}</span>
       </p>
     );
   }
-  return <p className="e2ee-note"><Icon name="unlocked" size={14} /> <span>Not end-to-end encrypted yet: {waiting || "someone here"} hasn't opened an up-to-date app.</span></p>;
+  return <p className="e2ee-note"><Icon name="unlocked" size={14} /> <span>{tr("Not end-to-end encrypted yet: {name} hasn't opened an up-to-date app.", { name: waiting || tr("someone here") })}</span></p>;
 }
 
 /** "@ann, @bo and 2 others" from user ids. */
 function namesOf(conv, ids) {
   const names = conv.members.filter((m) => ids.includes(m.id)).map((m) => `@${m.username}`);
   if (names.length <= 1) return names[0] || "";
-  if (names.length <= 3) return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-  return `${names.slice(0, 2).join(", ")} and ${names.length - 2} others`;
+  if (names.length <= 3) return tr("{names} and {last}", { names: names.slice(0, -1).join(", "), last: names.at(-1) });
+  return tr("{names} and {n} others", { names: names.slice(0, 2).join(", "), n: names.length - 2 });
 }
 
 /** The top of a chat: who you're talking to, before the first message. */
@@ -692,10 +693,10 @@ function ChatIntro({ conv, me, keys }) {
       {other ? (
         <>
           <div className="muted small">@{other.username}</div>
-          <Link to={`/${other.username}`} className="btn small">View profile</Link>
+          <Link to={`/${other.username}`} className="btn small">{tr("View profile")}</Link>
         </>
       ) : (
-        <div className="muted small">{conv.members.length} people · {others(conv, me).map((m) => m.username).slice(0, 4).join(", ")}{conv.members.length > 5 ? "…" : ""}</div>
+        <div className="muted small">{tr("{n} people", { n: conv.members.length })} · {others(conv, me).map((m) => m.username).slice(0, 4).join(", ")}{conv.members.length > 5 ? "…" : ""}</div>
       )}
       <E2eeNote conv={conv} keys={keys} />
     </div>
@@ -792,7 +793,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       if (!conv.is_group) return await startCall(me, conv, kind);
       if (!liveCall && conv.members.length <= 12) {
         const n = conv.members.length - 1;
-        const ok = await ask(`Start a ${kind === "video" ? "video" : "voice"} call?`, { body: `This rings ${n === 1 ? "1 person" : `${n} people`} in ${chatTitle(conv, me)}.`, confirm: "Call" });
+        const ok = await ask(kind === "video" ? tr("Start a video call?") : tr("Start a voice call?"), { body: trn(n, "This rings {n} person in {chat}.", "This rings {n} people in {chat}.", { chat: chatTitle(conv, me) }), confirm: tr("Call|ring") });
         if (!ok) return;
       }
       const note = await joinGroupCall(me, conv, liveCall?.kind || kind, { camera: kind === "video" });
@@ -949,7 +950,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
         if (ev.type === "unsend") setItems((old) => old.map((m) => (m.id === ev.message_id ? emptied(m) : m)));
         if (ev.type === "restore") putBack(ev.message);
         if (ev.type === "typing" && ev.user_id !== me.id) {
-          setTyping(conv.members.find((m) => m.id === ev.user_id) || { username: ev.username || "Someone" });
+          setTyping(conv.members.find((m) => m.id === ev.user_id) || { username: ev.username || tr("Someone") });
           clearTimeout(setTyping.t);
           setTyping.t = setTimeout(() => setTyping(null), 4000);
         }
@@ -1082,7 +1083,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       const file = await uploadSealed(recording, { voice: about });
       msg = { kind: "voice", file };
     } else msg = { kind: "voice", media_id: (await upload(recording)).id };
-    if (!(await send(msg))) throw new Error("Not sent. Try again");
+    if (!(await send(msg))) throw new Error(tr("Not sent. Try again"));
   };
 
   const onType = (v) => {
@@ -1117,7 +1118,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       api(`/messages/${m.id}/restore`, { method: "POST" })
         .then(putBack)
         .catch((e) => toast(e.message));
-    toast("Message unsent", { action: "Undo", onAction: undo });
+    toast(tr("Message unsent"), { action: tr("Undo"), onAction: undo });
   };
 
   // Nothing on screen says a message can be held, so say it once.
@@ -1125,7 +1126,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   useEffect(() => {
     if (!hasMessages || localStorage.getItem(HOLD_KNOWN) || !window.matchMedia("(hover: none)").matches) return;
     localStorage.setItem(HOLD_KNOWN, "1");
-    toast("Hold a message to reply or react");
+    toast(tr("Hold a message to reply or react"));
   }, [hasMessages]);
 
   const other = others(conv, me)[0];
@@ -1137,34 +1138,34 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   let receipt = null;
   if (lastMine && lastMineIsLatest) {
     const seers = others(conv, me).filter((m) => m.last_read_at && new Date(m.last_read_at) >= new Date(lastMine.created_at));
-    receipt = !seers.length ? "Sent" : conv.is_group ? (seers.length === others(conv, me).length ? "Seen by everyone" : `Seen by ${seers.map((m) => m.username).slice(0, 3).join(", ")}${seers.length > 3 ? ` +${seers.length - 3}` : ""}`) : `Seen ${timeAgo(seers[0].last_read_at)} ago`;
+    receipt = !seers.length ? tr("Sent") : conv.is_group ? (seers.length === others(conv, me).length ? tr("Seen by everyone") : tr("Seen by {names}", { names: `${seers.map((m) => m.username).slice(0, 3).join(", ")}${seers.length > 3 ? ` +${seers.length - 3}` : ""}` })) : tr("Seen {last_read_at} ago", { last_read_at: timeAgo(seers[0].last_read_at) });
   }
 
   return (
     <>
-      <h1 className="sr-only">Chat with {chatTitle(conv, me)}</h1>
+      <h1 className="sr-only">{tr("Chat with {name}", { name: chatTitle(conv, me) })}</h1>
       <div className="thread-head">
-        <Link to="/messages" className="icon-btn back plain" aria-label="Back"><Icon name="back" /></Link>
-        <button type="button" className="thread-who plain" onClick={() => setInfo(true)} aria-label="Chat details">
+        <Link to="/messages" className="icon-btn back plain" aria-label={tr("Back")}><Icon name="back" /></Link>
+        <button type="button" className="thread-who plain" onClick={() => setInfo(true)} aria-label={tr("Chat details")}>
           <ChatAvatar conv={conv} me={me} size={40} />
           <span className="grow ellipsis">
             <span className="strong row-inline">{chatTitle(conv, me)}{!conv.is_group && other && <HumanBadge user={other} size={13} />}{conv.muted && <Icon name="bellOff" size={13} />}</span>
             <span className={typing ? "tiny thread-sub typing-now" : "muted tiny thread-sub"}>
-              {typing ? <>{conv.is_group ? `${typing.username} is typing` : "typing"} <TypingDots /></> : conv.is_group ? <>{keys?.end_to_end && <Icon name="e2ee" size={11} label="End-to-end encrypted" />}{conv.members.length} people</> : other ? <>{keys?.end_to_end && <Icon name="e2ee" size={11} label="End-to-end encrypted" />}{`@${other.username}${other.display_name ? ` · ${other.display_name}` : ""}`}</> : ""}
+              {typing ? <>{conv.is_group ? tr("{name} is typing", { name: typing.username }) : tr("typing")} <TypingDots /></> : conv.is_group ? <>{keys?.end_to_end && <Icon name="e2ee" size={11} label={tr("End-to-end encrypted")} />}{tr("{n} people", { n: conv.members.length })}</> : other ? <>{keys?.end_to_end && <Icon name="e2ee" size={11} label={tr("End-to-end encrypted")} />}{`@${other.username}${other.display_name ? ` · ${other.display_name}` : ""}`}</> : ""}
             </span>
           </span>
         </button>
         {other && !liveCall && ["audio", "video"].map((kind) => {
-          const label = kind === "video" ? "Video call" : "Voice call";
-          return <button key={kind} type="button" className="icon-btn" onClick={() => call(kind)} disabled={!canCall} aria-label={`${label} ${conv.is_group ? "the group" : other.username}`} title={label}><Icon name={kind === "video" ? "videoCam" : "phone"} /></button>;
+          const label = kind === "video" ? tr("Video call") : tr("Voice call");
+          return <button key={kind} type="button" className="icon-btn" onClick={() => call(kind)} disabled={!canCall} aria-label={`${label} ${conv.is_group ? tr("the group") : other.username}`} title={label}><Icon name={kind === "video" ? "videoCam" : "phone"} /></button>;
         })}
-        <button className="icon-btn" onClick={() => setInfo(true)} aria-label="Chat details" title="Details"><Icon name="info" /></button>
+        <button className="icon-btn" onClick={() => setInfo(true)} aria-label={tr("Chat details")} title={tr("Details")}><Icon name="info" /></button>
       </div>
       {liveCall && <GroupCallBanner call={liveCall} me={me} canJoin={canCall} onJoin={call} />}
       <div
         className={dragging ? "thread-body dragging" : "thread-body"}
         role="region"
-        aria-label="Conversation"
+        aria-label={tr("Conversation")}
         tabIndex={0}
         ref={scroller}
         onScroll={onScroll}
@@ -1177,13 +1178,13 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
         {loadError && items.length === 0 && (
           <div className="say-hi" role="alert">
             <p className="muted small">{loadError}</p>
-            <button type="button" className="btn small" onClick={latest}>Try again</button>
+            <button type="button" className="btn small" onClick={latest}>{tr("Try again")}</button>
           </div>
         )}
         {next === null && items.length === 0 && (
           <div className="say-hi">
-            <p className="muted small">No messages yet. Say hello.</p>
-            <button type="button" className="wave-btn" onClick={() => send({ kind: "sticker", body: "👋" })}><span>👋</span> Wave</button>
+            <p className="muted small">{tr("No messages yet. Say hello.")}</p>
+            <button type="button" className="wave-btn" onClick={() => send({ kind: "sticker", body: "👋" })}><span>👋</span> {tr("Wave")}</button>
           </div>
         )}
         {rows.map(({ m, pos, breakBefore }) => (
@@ -1210,13 +1211,13 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
         {typing && (
           <div className="msg pos-single typing-row">
             <Avatar user={typing} size={28} />
-            <div className="bubble typing-bubble" role="img" aria-label={`${typing.username} is typing`}><TypingDots /></div>
+            <div className="bubble typing-bubble" role="img" aria-label={tr("{name} is typing", { name: typing.username })}><TypingDots /></div>
           </div>
         )}
       </div>
       {(away || newer || fresh > 0) && (
-        <button type="button" className={fresh ? "jump-latest has-new" : "jump-latest"} onClick={toBottom} aria-label="Jump to latest">
-          <Icon name="down" size={16} />{fresh > 0 && <span>{fresh} new</span>}
+        <button type="button" className={fresh ? "jump-latest has-new" : "jump-latest"} onClick={toBottom} aria-label={tr("Jump to latest")}>
+          <Icon name="down" size={16} />{fresh > 0 && <span>{tr("{fresh} new", { fresh })}</span>}
         </button>
       )}
       {picker === "emoji" && <EmojiPanel onPick={(e) => { setText((t) => t + e); input.current?.focus(); }} onClose={() => setPicker(null)} />}
@@ -1231,11 +1232,11 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
         <div className="key-notice" role="status">
           <Icon name="fingerprint" size={18} />
           {conv.is_group ? (
-            <span className="grow small">{namesOf(conv, keyNotice)} signed in on a new device. If that's unexpected, compare safety numbers in your one-to-one chat.</span>
+            <span className="grow small">{tr("{names} signed in on a new device. If that's unexpected, compare safety numbers in your one-to-one chat.", { names: namesOf(conv, keyNotice) })}</span>
           ) : (
-            <span className="grow small">@{other?.username} signed in on a new device, so your safety number changed. <button type="button" className="linkish" onClick={() => setInfo(true)}>Verify it</button> if you want to be sure it's them.</span>
+            <span className="grow small">{tr("@{name} signed in on a new device, so your safety number changed. <a>Verify it</a> if you want to be sure it's them.", { name: other?.username, a: (c) => <button type="button" className="linkish" onClick={() => setInfo(true)}>{c}</button> })}</span>
           )}
-          <button type="button" className="icon-btn" aria-label="Dismiss" onClick={() => setKeyNotice([])}><Icon name="close" size={16} /></button>
+          <button type="button" className="icon-btn" aria-label={tr("Dismiss")} onClick={() => setKeyNotice([])}><Icon name="close" size={16} /></button>
         </div>
       )}
       {error && <p role="alert" className="error small pad">{error}</p>}
@@ -1243,14 +1244,14 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
         <div className="reply-banner">
           <Icon name="reply" size={16} />
           <div className="grow ellipsis">
-            <div className="tiny strong">Replying to {replyTo.sender?.id === me.id ? "yourself" : replyTo.sender?.username}</div>
+            <div className="tiny strong">{tr("Replying to {name}", { name: replyTo.sender?.id === me.id ? tr("yourself") : replyTo.sender?.username })}</div>
             <div className="tiny muted ellipsis">{describe(replyTo)}</div>
           </div>
-          <button type="button" className="icon-btn" aria-label="Cancel reply" onClick={() => setReplyTo(null)}><Icon name="close" size={16} /></button>
+          <button type="button" className="icon-btn" aria-label={tr("Cancel reply")} onClick={() => setReplyTo(null)}><Icon name="close" size={16} /></button>
         </div>
       )}
       {pending.length > 0 && (
-        <div className="pending-tray" role="group" aria-label="Ready to send">
+        <div className="pending-tray" role="group" aria-label={tr("Ready to send")}>
           {pending.map((p) => (
             <div key={p.key} className={p.error ? "pending-item failed" : "pending-item"}>
               {p.kind === "video" ? <video src={firstFrame(p.preview)} preload="metadata" muted playsInline /> : <img src={p.preview} alt="" />}
@@ -1258,28 +1259,28 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
                 <div className="pending-progress" title={describeUpload(p.u)}><span style={{ width: `${Math.round(barValue(p.u) * 100)}%` }} /></div>
               )}
               {p.error && (p.canRetry
-                ? <button type="button" className="pending-error" title={`${p.error}. Tap to try again`} aria-label={`${p.error}. Try again`} onClick={() => startPending(p)}>↻</button>
+                ? <button type="button" className="pending-error" title={tr("{error}. Tap to try again", { error: p.error })} aria-label={tr("{error}. Try again", { error: p.error })} onClick={() => startPending(p)}>↻</button>
                 : <div className="pending-error" title={p.error}>!</div>)}
               {p.kind === "video" && <span className="pending-kind"><Icon name="play" size={12} /></span>}
-              <button type="button" className="pending-x" aria-label="Remove" onClick={() => dropPending(p.key)}><Icon name="close" size={12} /></button>
+              <button type="button" className="pending-x" aria-label={tr("Remove")} onClick={() => dropPending(p.key)}><Icon name="close" size={12} /></button>
             </div>
           ))}
-          <button type="button" className="pending-add" onClick={() => fileRef.current.click()} aria-label="Add more"><Icon name="plus" size={20} /></button>
+          <button type="button" className="pending-add" onClick={() => fileRef.current.click()} aria-label={tr("Add more")}><Icon name="plus" size={20} /></button>
         </div>
       )}
       <form className={recording ? "thread-composer recording" : "thread-composer"} onSubmit={(e) => { e.preventDefault(); submit(); }}>
         {!recording && (
           <>
-            <button type="button" className={picker === "emoji" ? "icon-btn on" : "icon-btn"} onClick={() => setPicker(picker === "emoji" ? null : "emoji")} aria-expanded={picker === "emoji"} aria-label="Emoji" title="Emoji"><Icon name="smile" /></button>
-            <button type="button" className={picker === "media" ? "icon-btn on" : "icon-btn"} onClick={() => setPicker(picker === "media" ? null : "media")} aria-expanded={picker === "media"} aria-label="Stickers and GIFs" title="Stickers and GIFs"><Icon name="sticker" /></button>
-            <button type="button" className="icon-btn" onClick={() => fileRef.current.click()} aria-label="Photos and videos" title="Photos and videos"><Icon name="image" /></button>
+            <button type="button" className={picker === "emoji" ? "icon-btn on" : "icon-btn"} onClick={() => setPicker(picker === "emoji" ? null : "emoji")} aria-expanded={picker === "emoji"} aria-label={tr("Emoji")} title={tr("Emoji")}><Icon name="smile" /></button>
+            <button type="button" className={picker === "media" ? "icon-btn on" : "icon-btn"} onClick={() => setPicker(picker === "media" ? null : "media")} aria-expanded={picker === "media"} aria-label={tr("Stickers and GIFs")} title={tr("Stickers and GIFs")}><Icon name="sticker" /></button>
+            <button type="button" className="icon-btn" onClick={() => fileRef.current.click()} aria-label={tr("Photos and videos")} title={tr("Photos and videos")}><Icon name="image" /></button>
             <input ref={fileRef} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
             <textarea
               ref={input}
               rows={1}
               className="composer-input"
-              aria-label={replyTo ? `Reply to ${replyTo.sender?.id === me.id ? "yourself" : replyTo.sender?.username}` : `Message to ${chatTitle(conv, me)}`}
-              placeholder={pending.length ? "Add a caption…" : replyTo ? "Reply…" : "Message…"}
+              aria-label={replyTo ? tr("Reply to {name}", { name: replyTo.sender?.id === me.id ? tr("yourself") : replyTo.sender?.username }) : tr("Message to {conv}", { conv: chatTitle(conv, me) })}
+              placeholder={pending.length ? tr("Add a caption…") : replyTo ? tr("Reply…") : tr("Message…")}
               value={text}
               onChange={(e) => onType(e.target.value)}
               onKeyDown={(e) => {
@@ -1292,7 +1293,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
           </>
         )}
         {text.trim() || pending.length ? (
-          <button className="send-round" disabled={!ready} aria-label="Send"><Icon name="send" size={18} /></button>
+          <button className="send-round" disabled={!ready} aria-label={tr("Send")}><Icon name="send" size={18} /></button>
         ) : (
           <VoiceRecorder onActive={setRecording} send={sendVoice} />
         )}
@@ -1315,9 +1316,9 @@ function Encryption({ conv, keys, me }) {
   if (conv.is_group) {
     return (
       <section>
-        <div className="info-label">Encryption</div>
+        <div className="info-label">{tr("Encryption")}</div>
         <E2eeNote conv={conv} keys={keys} />
-        {keys?.end_to_end && <p className="tiny muted">New people can't read what was sent before they joined, and people who leave can't read what comes after. To check that someone is who they say they are, compare safety numbers in your one-to-one chat with them.</p>}
+        {keys?.end_to_end && <p className="tiny muted">{tr("New people can't read what was sent before they joined, and people who leave can't read what comes after. To check that someone is who they say they are, compare safety numbers in your one-to-one chat with them.")}</p>}
       </section>
     );
   }
@@ -1325,8 +1326,8 @@ function Encryption({ conv, keys, me }) {
   if (!keys.end_to_end) {
     return (
       <section>
-        <div className="info-label">Encryption</div>
-        <p className="e2ee-note"><Icon name="unlocked" size={14} /> Not end-to-end encrypted yet. It turns on by itself once you've both opened Messages on an up-to-date app.</p>
+        <div className="info-label">{tr("Encryption")}</div>
+        <p className="e2ee-note"><Icon name="unlocked" size={14} /> {tr("Not end-to-end encrypted yet. It turns on by itself once you've both opened Messages on an up-to-date app.")}</p>
       </section>
     );
   }
@@ -1339,16 +1340,16 @@ function Encryption({ conv, keys, me }) {
   const devices = keys.members.find((m) => m.user_id === other.id)?.devices.length || 0;
   return (
     <section>
-      <div className="info-label">Encryption</div>
-      <p className="e2ee-note on"><Icon name="e2ee" size={14} /> Messages and calls with @{other.username} are end-to-end encrypted: only your devices and theirs can open them. That covers photos, videos, voice messages and GIFs. Shared posts aren't covered.</p>
+      <div className="info-label">{tr("Encryption")}</div>
+      <p className="e2ee-note on"><Icon name="e2ee" size={14} /> {tr("Messages and calls with @{name} are end-to-end encrypted: only your devices and theirs can open them. That covers photos, videos, voice messages and GIFs. Shared posts aren't covered.", { name: other.username })}</p>
       <div className="safety">
-        <div className="tiny muted">Safety number{devices > 1 ? ` · they use ${devices} devices` : ""}</div>
+        <div className="tiny muted">{tr("Safety number")}{devices > 1 ? ` · ${tr("they use {devices} devices", { devices })}` : ""}</div>
         <code className="safety-number">{number || "…"}</code>
-        <p className="tiny muted">Compare this with @{other.username}, in person or on a call. If it matches on both screens, nobody is listening in between. It changes when either of you adds a device.</p>
+        <p className="tiny muted">{tr("Compare this with @{name}, in person or on a call. If it matches on both screens, nobody is listening in between. It changes when either of you adds a device.", { name: other.username })}</p>
         <button type="button" className={isVerified ? "btn small ok" : "btn small"} onClick={toggle} disabled={!number}>
-          <Icon name={isVerified ? "ok" : "fingerprint"} size={16} /> {isVerified ? "Verified" : "Mark as verified"}
+          <Icon name={isVerified ? "ok" : "fingerprint"} size={16} /> {isVerified ? tr("Verified") : tr("Mark as verified")}
         </button>
-        {verified && !isVerified && <p className="tiny error">Your safety number changed since you verified it.</p>}
+        {verified && !isVerified && <p className="tiny error">{tr("Your safety number changed since you verified it.")}</p>}
       </div>
     </section>
   );
@@ -1381,35 +1382,35 @@ function ChatInfo({ conv, keys, onClose, onChanged, onPrefs, onLeft, onSearch })
     }
   };
   return (
-    <Modal title="Details" onClose={onClose}>
+    <Modal title={tr("Details")} onClose={onClose}>
       <div className="chat-info">
         <div className="chat-info-head">
           <ChatAvatar conv={conv} me={me} size={72} />
           <div className="strong big">{other ? other.display_name || other.username : chatTitle(conv, me)}{other && <HumanBadge user={other} size={14} />}</div>
-          <div className="muted small">{other ? `@${other.username}` : `${conv.members.length} people`}</div>
+          <div className="muted small">{other ? `@${other.username}` : tr("{n} people", { n: conv.members.length })}</div>
         </div>
         <div className="chat-info-actions">
-          {other && <Link to={`/${other.username}`} className="info-action plain" onClick={onClose}><Icon name="tag" /><span>Profile</span></Link>}
-          <button type="button" className="info-action" onClick={onSearch}><Icon name="search" /><span>Search</span></button>
-          <button type="button" className={conv.pinned ? "info-action on" : "info-action"} onClick={() => onPrefs(conv, { pinned: !conv.pinned })}><Icon name={conv.pinned ? "pinOff" : "pin"} /><span>{conv.pinned ? "Unpin" : "Pin"}</span></button>
-          <button type="button" className={conv.muted ? "info-action on" : "info-action"} onClick={() => onPrefs(conv, { muted: !conv.muted })}><Icon name={conv.muted ? "bell" : "bellOff"} /><span>{conv.muted ? "Unmute" : "Mute"}</span></button>
+          {other && <Link to={`/${other.username}`} className="info-action plain" onClick={onClose}><Icon name="tag" /><span>{tr("Profile")}</span></Link>}
+          <button type="button" className="info-action" onClick={onSearch}><Icon name="search" /><span>{tr("Search")}</span></button>
+          <button type="button" className={conv.pinned ? "info-action on" : "info-action"} onClick={() => onPrefs(conv, { pinned: !conv.pinned })}><Icon name={conv.pinned ? "pinOff" : "pin"} /><span>{conv.pinned ? tr("Unpin") : tr("Pin")}</span></button>
+          <button type="button" className={conv.muted ? "info-action on" : "info-action"} onClick={() => onPrefs(conv, { muted: !conv.muted })}><Icon name={conv.muted ? "bell" : "bellOff"} /><span>{conv.muted ? tr("Unmute") : tr("Mute")}</span></button>
         </div>
         {conv.is_group && (
           <div className="row gap">
-            <input value={title} maxLength={60} placeholder="Group name" onChange={(e) => setTitle(e.target.value)} />
-            <button className="btn" disabled={title === conv.title} onClick={() => run(() => api(`/conversations/${conv.id}`, { method: "PATCH", body: { title } }))}>Rename</button>
+            <input value={title} maxLength={60} placeholder={tr("Group name")} onChange={(e) => setTitle(e.target.value)} />
+            <button className="btn" disabled={title === conv.title} onClick={() => run(() => api(`/conversations/${conv.id}`, { method: "PATCH", body: { title } }))}>{tr("Rename")}</button>
           </div>
         )}
         <section>
-          <div className="info-label">Shared photos and videos{media?.length ? ` · ${media.length}` : ""}</div>
+          <div className="info-label">{tr("Shared photos and videos")}{media?.length ? ` · ${media.length}` : ""}</div>
           {media === null ? (
             <div className="shared-grid">{Array.from({ length: 3 }, (_, i) => <span key={i} className="skeleton" />)}</div>
           ) : media.length === 0 ? (
-            <p className="muted small">Photos and videos you send each other will collect here.</p>
+            <p className="muted small">{tr("Photos and videos you send each other will collect here.")}</p>
           ) : (
             <div className="shared-grid">
               {media.map((x) => x.message ? <SealedCell key={x.id} m={x.message} onOpen={setViewing} /> : (
-                <button key={x.id} type="button" className="shared-cell" onClick={() => setViewing(x)} aria-label={x.kind === "video" ? "Play video" : "Open photo"}>
+                <button key={x.id} type="button" className="shared-cell" onClick={() => setViewing(x)} aria-label={x.kind === "video" ? tr("Play video") : tr("Open photo")}>
                   {x.kind === "video" ? <video src={firstFrame(x.url)} muted playsInline preload="metadata" /> : <img src={x.url} alt="" loading="lazy" />}
                   {x.kind === "video" && <span className="pending-kind"><Icon name="play" size={12} /></span>}
                 </button>
@@ -1420,28 +1421,28 @@ function ChatInfo({ conv, keys, onClose, onChanged, onPrefs, onLeft, onSearch })
         {viewing && <Lightbox src={viewing.url} kind={viewing.kind === "video" ? "video" : "image"} onClose={() => setViewing(null)} />}
         <Encryption conv={conv} keys={keys} me={me} />
         <section>
-          <div className="info-label">{conv.is_group ? `Members · ${conv.members.length}` : "In this chat"}</div>
+          <div className="info-label">{conv.is_group ? tr("Members · {n}", { n: conv.members.length }) : tr("In this chat")}</div>
           {conv.members.map((m) => (
             <div key={m.id} className="user-row">
               <Link to={`/${m.username}`} className="user-row-link" onClick={onClose}>
                 <Avatar user={m} size={36} />
-                <div><div className="strong">{m.username}{m.id === me.id && <span className="muted"> (you)</span>}<HumanBadge user={m} size={12} /></div><div className="muted tiny">{m.role === "admin" && conv.is_group ? "Admin" : m.display_name}</div></div>
+                <div><div className="strong">{m.username}{m.id === me.id && <span className="muted"> {tr("(you)")}</span>}<HumanBadge user={m} size={12} /></div><div className="muted tiny">{m.role === "admin" && conv.is_group ? tr("Admin") : m.display_name}</div></div>
               </Link>
               {conv.is_group && amAdmin && m.id !== me.id && (
-                <button className="btn small" onClick={() => run(() => api(`/conversations/${conv.id}/members/${m.username}`, { method: "DELETE" }))}>Remove</button>
+                <button className="btn small" onClick={() => run(() => api(`/conversations/${conv.id}/members/${m.username}`, { method: "DELETE" }))}>{tr("Remove")}</button>
               )}
             </div>
           ))}
         </section>
         {conv.is_group && amAdmin && (
           <div className="row gap">
-            <input placeholder="Add by username" value={add} onChange={(e) => setAdd(e.target.value)} />
-            <button className="btn" disabled={!add.trim()} onClick={() => run(async () => { await api(`/conversations/${conv.id}/members`, { method: "POST", body: { usernames: [add] } }); setAdd(""); })}>Add</button>
+            <input placeholder={tr("Add by username")} value={add} onChange={(e) => setAdd(e.target.value)} />
+            <button className="btn" disabled={!add.trim()} onClick={() => run(async () => { await api(`/conversations/${conv.id}/members`, { method: "POST", body: { usernames: [add] } }); setAdd(""); })}>{tr("Add")}</button>
           </div>
         )}
         {conv.is_group && (
-          <button className="btn danger" onClick={async () => (await ask("Leave this group?", { confirm: "Leave", danger: true })) && api(`/conversations/${conv.id}/members/${me.username}`, { method: "DELETE" }).then(() => { onClose(); onLeft(); })}>
-            Leave group
+          <button className="btn danger" onClick={async () => (await ask(tr("Leave this group?"), { confirm: tr("Leave"), danger: true })) && api(`/conversations/${conv.id}/members/${me.username}`, { method: "DELETE" }).then(() => { onClose(); onLeft(); })}>
+            {tr("Leave group")}
           </button>
         )}
         {error && <p role="alert" className="error small">{error}</p>}

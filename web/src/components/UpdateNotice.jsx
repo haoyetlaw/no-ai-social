@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { DOWNLOAD_URL, updateAvailable } from "../lib/native";
+import { tr } from "../lib/tr";
 
 const LATER = "human.updateLater";
 const DAYS = 3;
@@ -21,9 +22,9 @@ export default function UpdateNotice() {
   };
   return (
     <div className="announce-bar update-bar" role="status">
-      <span>There's a new version of the Human app.</span>{" "}
-      <a href={DOWNLOAD_URL} target="_blank" rel="noreferrer">Update</a>
-      <button type="button" aria-label="Later" onClick={later}>×</button>
+      <span>{tr("There's a new version of the Human app.")}</span>{" "}
+      <a href={DOWNLOAD_URL} target="_blank" rel="noreferrer">{tr("Update")}</a>
+      <button type="button" aria-label={tr("Later")} onClick={later}>×</button>
     </div>
   );
 }

@@ -22,7 +22,7 @@ use rand::RngCore;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::{config::Smtp, error::AppResult, state::AppState};
+use crate::{config::Smtp, error::AppResult, lang::Lang, state::AppState};
 
 /// How long a link works.
 pub const VERIFY_TTL_SECS: u64 = 48 * 3600;
@@ -119,17 +119,37 @@ pub async fn take_token(
 }
 
 /// The words of an email, with `{link}` where the one-time link goes.
-/// Fixed emails use borrowed text; the notification summary builds its own.
+/// Fixed emails use borrowed text, in English until `to` translates it; the others build their own.
 pub struct Template {
     pub kind: &'static str,
+    pub lang: Lang,
     pub subject: Cow<'static, str>,
     pub intro: Cow<'static, str>,
     pub button: Cow<'static, str>,
     pub outro: Cow<'static, str>,
 }
 
+impl Template {
+    /// A fixed email in the reader's language.
+    pub fn to(self, lang: Lang) -> Self {
+        let tr = |text| match text {
+            Cow::Borrowed(english) => Cow::Borrowed(lang.tr(english)),
+            own => own,
+        };
+        Self {
+            kind: self.kind,
+            lang,
+            subject: tr(self.subject),
+            intro: tr(self.intro),
+            button: tr(self.button),
+            outro: tr(self.outro),
+        }
+    }
+}
+
 pub const VERIFY: Template = Template {
     kind: "verify_email",
+    lang: Lang::EN,
     subject: Cow::Borrowed("Confirm your email for Human"),
     intro: Cow::Borrowed("Tap the button to confirm this is your email address. It keeps your account yours: we use it to help you back in if you forget your password."),
     button: Cow::Borrowed("Confirm my email"),
@@ -138,6 +158,7 @@ pub const VERIFY: Template = Template {
 
 pub const RESET: Template = Template {
     kind: "password_reset",
+    lang: Lang::EN,
     subject: Cow::Borrowed("Reset your Human password"),
     intro: Cow::Borrowed("Someone (hopefully you) asked to reset the password for your Human account. Tap the button to choose a new one."),
     button: Cow::Borrowed("Choose a new password"),
@@ -147,6 +168,7 @@ pub const RESET: Template = Template {
 /// To someone who wrote to support without signing in. The link is their private way back.
 pub const SUPPORT_RECEIVED: Template = Template {
     kind: "support_received",
+    lang: Lang::EN,
     subject: Cow::Borrowed("We got your message to Human support"),
     intro: Cow::Borrowed("Thanks for writing to us. A person on the Human team will read your message and reply, usually within a day. You can add details or read our reply any time from your ticket."),
     button: Cow::Borrowed("Open my ticket"),
@@ -155,16 +177,26 @@ pub const SUPPORT_RECEIVED: Template = Template {
 
 pub const SUPPORT_REPLY: Template = Template {
     kind: "support_reply",
+    lang: Lang::EN,
     subject: Cow::Borrowed("Human support replied to your ticket"),
     intro: Cow::Borrowed("There's news on your support ticket. Open it to read the latest from the team and answer if you need to."),
     button: Cow::Borrowed("Read the reply"),
     outro: Cow::Borrowed("This link replaces the ones in earlier emails about this ticket. Keep it private."),
 };
 
+fn hello(lang: Lang, name: &str) -> String {
+    let name = greeting(name).unwrap_or(lang.tr("there"));
+    lang.fill("Hi {name},", &[("name", name)])
+}
+
 pub fn render_text(t: &Template, name: &str, link: &str) -> String {
     format!(
-        "Hi {name},\n\n{}\n\n{}: {link}\n\n{}\n\nHuman, made by hand for humans\n",
-        t.intro, t.button, t.outro
+        "{}\n\n{}\n\n{}: {link}\n\n{}\n\n{}\n",
+        hello(t.lang, name),
+        t.intro,
+        t.button,
+        t.outro,
+        t.lang.tr("Human, made by hand for humans"),
     )
 }
 
@@ -176,17 +208,22 @@ fn esc(s: &str) -> String {
 }
 
 pub fn render_html(t: &Template, name: &str, link: &str) -> String {
-    let (name, link) = (esc(name), esc(link));
+    let link = esc(link);
     format!(
-        r#"<!doctype html><html><body style="margin:0;padding:24px;background:#f5f3ee;font-family:Helvetica,Arial,sans-serif;color:#111">
+        r#"<!doctype html><html lang="{lang}"><body style="margin:0;padding:24px;background:#f5f3ee;font-family:Helvetica,Arial,sans-serif;color:#111">
 <div style="max-width:480px;margin:0 auto;background:#fff;border:1px solid #e6e2d8;border-radius:14px;padding:28px">
 <div style="font-size:22px;font-weight:700;letter-spacing:-0.5px;margin-bottom:18px">Human</div>
-<p style="margin:0 0 12px">Hi {name},</p>
+<p style="margin:0 0 12px">{hello}</p>
 <p style="margin:0 0 22px;line-height:1.5">{intro}</p>
 <p style="margin:0 0 22px"><a href="{link}" style="display:inline-block;background:#111;color:#fff;text-decoration:none;padding:12px 20px;border-radius:999px;font-weight:600">{button}</a></p>
 <p style="margin:0 0 8px;font-size:13px;color:#555;line-height:1.5">{outro}</p>
-<p style="margin:0;font-size:12px;color:#888;word-break:break-all">Or paste this link: {link}</p>
+<p style="margin:0;font-size:12px;color:#888;word-break:break-all">{paste}</p>
 </div></body></html>"#,
+        lang = t.lang.code(),
+        hello = esc(&hello(t.lang, name)),
+        paste = t
+            .lang
+            .fill("Or paste this link: {link}", &[("link", &link)]),
         intro = esc(&t.intro),
         button = esc(&t.button),
         outro = esc(&t.outro),
@@ -299,7 +336,6 @@ pub async fn send_with(
     unsubscribe: Option<Unsubscribe>,
 ) -> AppResult<Option<String>> {
     let id = Uuid::now_v7();
-    let name = greeting(name);
     sqlx::query(
         "INSERT INTO email_outbox (id, user_id, to_email, kind, subject, body) VALUES ($1, $2, $3, $4, $5, $6)",
     )
@@ -342,7 +378,7 @@ pub async fn send_with(
 
 /// The name after "Hi". Anyone can type any name next to someone else's address, so a name
 /// that could carry a link, an address or a sentence isn't repeated in an email from us.
-fn greeting(name: &str) -> &str {
+fn greeting(name: &str) -> Option<&str> {
     let name = name.trim();
     let looks_like_a_name = !name.is_empty()
         && name.chars().count() <= 40
@@ -354,11 +390,7 @@ fn greeting(name: &str) -> &str {
         && !name
             .split_whitespace()
             .any(|w| w.trim_end_matches('.').contains('.'));
-    if looks_like_a_name {
-        name
-    } else {
-        "there"
-    }
+    looks_like_a_name.then_some(name)
 }
 
 async fn mark(s: &AppState, id: Uuid, status: &str, error: &str) {
@@ -394,11 +426,12 @@ pub fn build_message(
         builder = builder
             .header(ListUnsubscribe(format!("<{}>", u.one_click)))
             .header(ListUnsubscribePost("List-Unsubscribe=One-Click".into()));
-        text.push_str(&format!("\nTurn off these emails: {}\n", u.page));
+        let off = t.lang.tr("Turn off these emails");
+        text.push_str(&format!("\n{off}: {}\n", u.page));
         html = html.replace(
             "</div></body></html>",
             &format!(
-                r#"<p style="margin:14px 0 0;font-size:12px"><a href="{}" style="color:#555">Turn off these emails</a></p></div></body></html>"#,
+                r#"<p style="margin:14px 0 0;font-size:12px"><a href="{}" style="color:#555">{off}</a></p></div></body></html>"#,
                 esc(&u.page)
             ),
         );
@@ -483,7 +516,7 @@ mod tests {
             "李小龍",
             "Anne-Marie",
         ] {
-            assert_eq!(greeting(ok), ok);
+            assert_eq!(greeting(ok), Some(ok));
         }
         for bad in [
             "",
@@ -494,20 +527,20 @@ mod tests {
             "your account closes today unless you call",
             "Ana\nsecond line",
         ] {
-            assert_eq!(greeting(bad), "there", "{bad}");
+            assert_eq!(greeting(bad), None, "{bad}");
         }
     }
 
     #[test]
     fn html_email_escapes_names() {
-        let html = render_html(
-            &VERIFY,
-            "<script>x</script>",
-            "https://h.example/verify-email?token=a&b",
-        );
-        assert!(!html.contains("<script>"));
-        assert!(html.contains("&lt;script&gt;"));
+        let link = "https://h.example/verify-email?token=a&b";
+        let html = render_html(&VERIFY, "Ana & Ben", link);
+        assert!(html.contains("Hi Ana &amp; Ben,"));
         assert!(html.contains("token=a&amp;b"));
+        // Not a name at all, so it isn't repeated.
+        let html = render_html(&VERIFY, "<script>x</script>", link);
+        assert!(!html.contains("script"));
+        assert!(html.contains("Hi there,"));
     }
 
     #[test]
@@ -515,6 +548,22 @@ mod tests {
         let t = render_text(&RESET, "Ana", "https://h.example/reset-password?token=abc");
         assert!(t.starts_with("Hi Ana,"));
         assert!(t.contains("https://h.example/reset-password?token=abc"));
+    }
+
+    #[test]
+    fn emails_come_in_the_readers_language() {
+        let mail = VERIFY.to(Lang::new("ms"));
+        assert_eq!(mail.subject, "Sahkan e-mel anda untuk Human");
+        let text = render_text(&mail, "Siti", "https://h.example/x");
+        assert!(text.starts_with("Hai Siti,"));
+        let html = render_html(&mail, "Siti", "https://h.example/x");
+        assert!(html.contains(r#"<html lang="ms">"#));
+        for english in ["Hi ", "Or paste", "Tap the", "works for"] {
+            assert!(
+                !text.contains(english) && !html.contains(english),
+                "{english}"
+            );
+        }
     }
 
     #[test]

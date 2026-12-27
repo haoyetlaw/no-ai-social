@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { duration } from "../lib/format";
 import { openFile } from "../lib/sealedFiles";
 import { formatBytes } from "../lib/upload";
+import { tr } from "../lib/tr";
 import { Lightbox, VoicePlayer } from "./Chat";
 import Icon from "./Icon";
 
@@ -25,7 +26,7 @@ function useSealedFile(m, auto) {
         url = URL.createObjectURL(blob);
         setState({ url, error: "", progress: 1 });
       })
-      .catch((e) => !gone && setState({ url: null, error: e.message || "Couldn't open this file", progress: 0 }));
+      .catch((e) => !gone && setState({ url: null, error: e.message || tr("Couldn't open this file"), progress: 0 }));
     return () => {
       gone = true;
       if (url) URL.revokeObjectURL(url);
@@ -49,7 +50,7 @@ function box(media) {
 function Failed({ error, onRetry }) {
   return (
     <span className="sealed-failed small">
-      <Icon name="e2ee" size={16} /> {error} <button type="button" className="linkish" onClick={onRetry}>Try again</button>
+      <Icon name="e2ee" size={16} /> {error} <button type="button" className="linkish" onClick={onRetry}>{tr("Try again")}</button>
     </span>
   );
 }
@@ -61,7 +62,7 @@ export function SealedPhoto({ m, caption }) {
   if (file.error) return <Failed error={file.error} onRetry={file.start} />;
   return (
     <>
-      <button type="button" className="media-open" onClick={() => file.url && setOpen(true)} aria-label="Open photo" aria-busy={!file.url}>
+      <button type="button" className="media-open" onClick={() => file.url && setOpen(true)} aria-label={tr("Open photo")} aria-busy={!file.url}>
         {file.url ? <img src={file.url} alt="" className="msg-img" style={box(m.media)} /> : <span className="msg-img skeleton sealed-wait" style={box(m.media)} />}
       </button>
       {open && <Lightbox src={file.url} type={m.media.type} caption={caption} onClose={() => setOpen(false)} />}
@@ -78,7 +79,7 @@ export function SealedVideo({ m, caption }) {
   const busy = file.on && !file.url;
   return (
     <>
-      <button type="button" className="media-open" aria-label="Play video" aria-busy={busy} onClick={() => { file.start(); setOpen(true); }}>
+      <button type="button" className="media-open" aria-label={tr("Play video")} aria-busy={busy} onClick={() => { file.start(); setOpen(true); }}>
         {cover(media) ? <img src={cover(media)} alt="" className="msg-img" style={box(media)} /> : <span className="msg-img sealed-wait" style={box(media)} />}
         <span className="media-play">{busy ? <span className="sealed-progress">{Math.round(file.progress * 100)}%</span> : <Icon name="play" size={22} />}</span>
         <span className="media-len">{media?.ms ? duration(media.ms) : ""}{!file.url && media?.size ? ` · ${formatBytes(media.size)}` : ""}</span>
@@ -108,7 +109,7 @@ export function SealedCell({ m, onOpen }) {
       <button
         type="button"
         className="shared-cell"
-        aria-label={video ? "Play video" : "Open photo"}
+        aria-label={video ? tr("Play video") : tr("Open photo")}
         aria-busy={video && file.on && !file.url}
         onClick={() => {
           if (m.kind === "gif") return onOpen({ url: src, kind: "gif" });

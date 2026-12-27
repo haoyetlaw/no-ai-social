@@ -222,8 +222,8 @@ async fn create(
         .await?;
         if !allowed {
             return Err(AppError::Forbidden(format!(
-                "Only people who follow @{} can comment",
-                post.author.username
+                "Only people who follow @{name} can comment",
+                name = post.author.username
             )));
         }
     }

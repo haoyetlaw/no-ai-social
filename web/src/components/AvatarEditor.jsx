@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import Modal from "./Modal";
+import { tr } from "../lib/tr";
 
 const VIEW = 300; // size of the crop circle on screen
 const OUT = 1024; // size of the saved picture
@@ -89,13 +90,13 @@ export default function AvatarEditor({ file, onCancel, onSave }) {
 
   return (
     <Modal
-      title="Edit photo"
+      title={tr("Edit photo")}
       onClose={onCancel}
       footer={
         <div className="row gap">
-          <button className="btn" onClick={onCancel}>Cancel</button>
+          <button className="btn" onClick={onCancel}>{tr("Cancel")}</button>
           <span className="grow" />
-          <button className="btn primary" disabled={!img || saving} onClick={save}>{saving ? "Saving…" : "Save"}</button>
+          <button className="btn primary" disabled={!img || saving} onClick={save}>{saving ? tr("Saving…") : tr("Save")}</button>
         </div>
       }
     >
@@ -124,10 +125,10 @@ export default function AvatarEditor({ file, onCancel, onSave }) {
         <div className="crop-mask" />
       </div>
       <label className="zoom-row">
-        <span className="muted small">Zoom</span>
+        <span className="muted small">{tr("Zoom")}</span>
         <input type="range" min="1" max="4" step="0.01" value={zoom} onChange={(e) => setZoomClamped(Number(e.target.value))} />
       </label>
-      <p className="muted small center">Drag to move. Scroll or pinch to zoom.</p>
+      <p className="muted small center">{tr("Drag to move. Scroll or pinch to zoom.")}</p>
     </Modal>
   );
 }

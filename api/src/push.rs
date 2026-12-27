@@ -16,6 +16,7 @@ use axum::{
     routing::{delete, get, post},
     Json, Router,
 };
+use futures::future::join_all;
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use redis::AsyncCommands;
 use serde::Deserialize;
@@ -26,6 +27,7 @@ use uuid::Uuid;
 use crate::{
     auth::AuthUser,
     error::{AppError, AppResult},
+    lang::{self, put, Lang},
     ratelimit,
     routes::notifications::Target,
     state::AppState,
@@ -211,23 +213,23 @@ fn channel(tag: &str) -> &'static str {
 }
 
 /// The line shown under "Human" for an activity notification.
-pub fn activity_text(kind: &str) -> &'static str {
+pub fn activity_text(l: Lang, kind: &str) -> &'static str {
     match kind {
-        "like" => "liked your post",
-        "comment" => "commented on your post",
-        "reply" => "replied to your comment",
-        "comment_like" => "liked your comment",
-        "follow" => "started following you",
-        "follow_request" => "asked to follow you",
-        "follow_accept" => "accepted your follow request",
-        "mention" => "mentioned you",
-        "tag" => "tagged you in a post",
-        "repost" => "reposted your post",
-        "met" => "says you met in person",
-        "vouch" => "vouched that you're a real person",
-        "credit" => "credited you on a post",
-        "post" => "shared a new post",
-        _ => "has something new for you",
+        "like" => l.tr("@{name} liked your post"),
+        "comment" => l.tr("@{name} commented on your post"),
+        "reply" => l.tr("@{name} replied to your comment"),
+        "comment_like" => l.tr("@{name} liked your comment"),
+        "follow" => l.tr("@{name} started following you"),
+        "follow_request" => l.tr("@{name} asked to follow you"),
+        "follow_accept" => l.tr("@{name} accepted your follow request"),
+        "mention" => l.tr("@{name} mentioned you"),
+        "tag" => l.tr("@{name} tagged you in a post"),
+        "repost" => l.tr("@{name} reposted your post"),
+        "met" => l.tr("@{name} says you met in person"),
+        "vouch" => l.tr("@{name} vouched that you're a real person"),
+        "credit" => l.tr("@{name} credited you on a post"),
+        "post" => l.tr("@{name} shared a new post"),
+        _ => l.tr("@{name} has something new for you"),
     }
 }
 
@@ -251,7 +253,8 @@ pub fn activity(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target) {
             }
             None => "/activity".into(),
         };
-        let body = format!("@{name} {}", activity_text(&kind));
+        let l = lang::of(&s, user).await;
+        let body = put(activity_text(l, &kind), &[("name", &name)]);
         send_to_users(
             &s,
             &[user],
@@ -300,39 +303,48 @@ pub fn message(s: &AppState, conversation: Uuid, sender: Uuid) {
         let Some((name, title, group)) = row else {
             return;
         };
-        let (title, body) = if group {
-            (
-                named(title, "Group chat"),
-                format!("@{name} sent a message"),
-            )
-        } else {
-            (format!("@{name}"), "Sent you a message".into())
-        };
-        let url = format!("/messages/{conversation}");
-        let tag = format!("chat-{conversation}");
-        let data = json!({
-            "type": "message",
-            "conversation": conversation,
-            "title": title,
-            "body": body,
-        });
-        // Android shows ordinary notifications itself, and those can't be answered. Apps that know
-        // how get the message as data and show it with Reply.
-        tokio::join!(
-            async {
-                let tokens = devices(&s, &to, Shows::Replies(true)).await;
-                send(&s, tokens, |t| {
-                    data_message(t, data.clone(), MESSAGE_TTL_SECS)
-                })
-                .await;
-            },
-            async {
-                let tokens = devices(&s, &to, Shows::Replies(false)).await;
-                send(&s, tokens, |t| notification(t, &title, &body, &url, &tag)).await;
-            },
-            web_push::send(&s, &to, &title, &body, &url, &tag),
-        );
+        let groups = lang::groups(&s, &to).await;
+        let (s, name, title) = (&s, &name, &title);
+        join_all(groups.into_iter().map(|(l, to)| async move {
+            let (title, body) = if group {
+                (
+                    named(title.clone(), l.tr("Group chat")),
+                    l.fill("@{name} sent a message", &[("name", name)]),
+                )
+            } else {
+                (format!("@{name}"), l.tr("Sent you a message").into())
+            };
+            push_message(s, &to, conversation, &title, &body).await;
+        }))
+        .await;
     });
+}
+
+async fn push_message(s: &AppState, to: &[Uuid], conversation: Uuid, title: &str, body: &str) {
+    let url = format!("/messages/{conversation}");
+    let tag = format!("chat-{conversation}");
+    let data = json!({
+        "type": "message",
+        "conversation": conversation,
+        "title": title,
+        "body": body,
+    });
+    // Android shows ordinary notifications itself, and those can't be answered. Apps that know
+    // how get the message as data and show it with Reply.
+    tokio::join!(
+        async {
+            let tokens = devices(s, to, Shows::Replies(true)).await;
+            send(s, tokens, |t| {
+                data_message(t, data.clone(), MESSAGE_TTL_SECS)
+            })
+            .await;
+        },
+        async {
+            let tokens = devices(s, to, Shows::Replies(false)).await;
+            send(s, tokens, |t| notification(t, title, body, &url, &tag)).await;
+        },
+        web_push::send(s, to, title, body, &url, &tag),
+    );
 }
 
 /// Rings a phone whose app is closed: "@name is calling you", with Answer and Decline.
@@ -347,7 +359,8 @@ pub fn call(s: &AppState, call: Uuid, conversation: Uuid, caller: Uuid, callee: 
         else {
             return;
         };
-        let title = format!("@{name} is calling you");
+        let l = lang::of(&s, callee).await;
+        let title = l.fill("@{name} is calling you", &[("name", &name)]);
         let decline = decline_ticket(&s, call, callee).await.unwrap_or_default();
         ring(
             &s,
@@ -361,7 +374,11 @@ pub fn call(s: &AppState, call: Uuid, conversation: Uuid, caller: Uuid, callee: 
                 decline: &decline,
             },
             &title,
-            if video { "Video call" } else { "Voice call" },
+            if video {
+                l.tr("Video call")
+            } else {
+                l.tr("Voice call")
+            },
         )
         .await;
     });
@@ -388,22 +405,33 @@ pub fn group_call(
         else {
             return;
         };
-        let what = if video { "video" } else { "voice" };
-        let title = named(title, "Group call");
-        ring(
-            &s,
-            &to,
-            Ring {
-                call,
-                conversation,
-                name: &title,
-                video,
-                group: true,
-                decline: "",
-            },
-            &title,
-            &format!("@{name} started a {what} call"),
-        )
+        let groups = lang::groups(&s, &to).await;
+        let (s, name, title) = (&s, &name, &title);
+        join_all(groups.into_iter().map(|(l, to)| async move {
+            let title = named(title.clone(), l.tr("Group call"));
+            ring(
+                s,
+                &to,
+                Ring {
+                    call,
+                    conversation,
+                    name: &title,
+                    video,
+                    group: true,
+                    decline: "",
+                },
+                &title,
+                &l.fill(
+                    if video {
+                        "@{name} started a video call"
+                    } else {
+                        "@{name} started a voice call"
+                    },
+                    &[("name", name)],
+                ),
+            )
+            .await;
+        }))
         .await;
     });
 }
@@ -699,8 +727,8 @@ mod tests {
             "post",
         ] {
             assert_ne!(
-                activity_text(kind),
-                activity_text("something-new"),
+                activity_text(Lang::EN, kind),
+                activity_text(Lang::EN, "something-new"),
                 "{kind}"
             );
         }

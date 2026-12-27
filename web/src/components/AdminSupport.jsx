@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { live } from "../lib/live";
 import { count, timeAgo } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
+import { locale } from "../lib/tr";
 import Avatar from "./Avatar";
 import Icon from "./Icon";
 import HelpText from "./HelpText";
@@ -295,7 +296,7 @@ function TicketDesk({ id, onClose, onChanged }) {
               <dl className="desk-facts small">
                 <dt>Email</dt><dd>{r.email || "none"} {r.email && (r.email_verified ? <span className="pill ok">verified</span> : <span className="pill warn">unverified</span>)}</dd>
                 <dt>Account</dt><dd>{r.status === "banned" ? <span className="pill bad">Suspended</span> : "Active"}</dd>
-                <dt>Joined</dt><dd>{new Date(r.created_at).toLocaleDateString()}</dd>
+                <dt>Joined</dt><dd>{new Date(r.created_at).toLocaleDateString(locale)}</dd>
                 <dt>Posts</dt><dd>{count(r.posts)}</dd>
                 <dt>Open reports</dt><dd>{r.open_reports}</dd>
               </dl>

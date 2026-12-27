@@ -9,6 +9,7 @@ mod google;
 mod guard;
 mod housekeeping;
 mod hub;
+mod lang;
 mod mailer;
 mod media_links;
 mod media_scrub;

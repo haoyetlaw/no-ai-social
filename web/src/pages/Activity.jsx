@@ -7,6 +7,7 @@ import { timeAgo } from "../lib/format";
 import { usePaged, useOnScreen } from "../lib/hooks";
 import { live } from "../lib/live";
 import { FILTERS, KIND_LABEL, TEXT, actorNames, groupNotifications } from "../lib/notifications";
+import { locale, tr, trn } from "../lib/tr";
 import Avatar from "../components/Avatar";
 import Icon from "../components/Icon";
 import Menu from "../components/Menu";
@@ -17,12 +18,12 @@ const BADGE = { like: "heartFill", comment_like: "heartFill", comment: "comment"
 
 /** The words after the names in a grouped row: "liked your post." */
 const GROUP_TEXT = {
-  like: "liked your post.",
-  comment_like: "liked your comment:",
-  repost: "reposted your post.",
-  follow: "started following you.",
-  follow_accept: "accepted your follow requests.",
-  vouch: "vouched that you're a real person.",
+  like: tr("liked your post."),
+  comment_like: tr("liked your comment:"),
+  repost: tr("reposted your post."),
+  follow: tr("started following you."),
+  follow_accept: tr("accepted your follow requests."),
+  vouch: tr("vouched that you're a real person."),
 };
 
 function FollowButton({ n }) {
@@ -41,7 +42,7 @@ function FollowButton({ n }) {
   };
   return (
     <button className={status === "none" ? "btn primary small" : "btn small"} disabled={busy} onClick={toggle}>
-      {status === "accepted" ? "Following" : status === "pending" ? "Requested" : "Follow back"}
+      {status === "accepted" ? tr("Following") : status === "pending" ? tr("Requested") : tr("Follow back")}
     </button>
   );
 }
@@ -57,11 +58,11 @@ function RequestButtons({ n, onDone }) {
       toast(e.message);
     }
   };
-  if (done) return <span className="muted small">{done === "accept" ? "Accepted" : "Removed"}</span>;
+  if (done) return <span className="muted small">{done === "accept" ? tr("Accepted") : tr("Removed")}</span>;
   return (
     <>
-      <button className="btn primary small" onClick={() => act("accept")}>Confirm</button>
-      <button className="btn small" onClick={() => act("decline")}>Delete</button>
+      <button className="btn primary small" onClick={() => act("accept")}>{tr("Confirm")}</button>
+      <button className="btn small" onClick={() => act("decline")}>{tr("Delete")}</button>
     </>
   );
 }
@@ -76,17 +77,17 @@ function SupportRow({ n, onRead, onRemove }) {
       <Link to={`/support/${t.id}`} className="notif-avatar support-avatar plain" aria-hidden tabIndex={-1} onClick={read}><Icon name="support" size={22} /></Link>
       <div className="notif-text">
         <Link to={`/support/${t.id}`} className="plain" onClick={read}>
-          <b>Human support</b> {solved ? (t.status === "closed" ? "closed your ticket:" : "marked your ticket solved:") : TEXT[n.kind]}{" "}
+          <b>{tr("Human support")}</b> {solved ? (t.status === "closed" ? tr("closed your ticket:") : tr("marked your ticket solved:")) : TEXT[n.kind]}{" "}
           <span className="notif-snippet">#{t.number} {t.subject}</span> <span className="muted">{timeAgo(n.created_at)}</span>
         </Link>
       </div>
       <div className="notif-end">
         <Menu
-          label="Notification options"
+          label={tr("Notification options")}
           triggerClass="icon-btn notif-menu"
           items={[
-            { label: n.read ? "Mark as unread" : "Mark as read", icon: "check", onClick: () => onRead([n.id], !n.read) },
-            { label: "Remove", icon: "trash", onClick: () => onRemove([n.id]) },
+            { label: n.read ? tr("Mark as unread") : tr("Mark as read"), icon: "check", onClick: () => onRead([n.id], !n.read) },
+            { label: tr("Remove"), icon: "trash", onClick: () => onRemove([n.id]) },
           ]}
         />
       </div>
@@ -112,7 +113,7 @@ function Row({ row, onRead, onRemove, onMuteKind }) {
 
   return (
     <div className={unread ? "notif unread" : "notif"}>
-      <Link to={`/${n.actor.username}`} className={many && people.length > 1 ? "notif-avatar stacked plain" : "notif-avatar plain"} aria-label={`${n.actor.username}'s profile`} onClick={read}>
+      <Link to={`/${n.actor.username}`} className={many && people.length > 1 ? "notif-avatar stacked plain" : "notif-avatar plain"} aria-label={tr("{name}'s profile", { name: n.actor.username })} onClick={read}>
         {many && people.length > 1 ? (
           <>
             <Avatar user={people[1]} size={32} />
@@ -126,15 +127,15 @@ function Row({ row, onRead, onRemove, onMuteKind }) {
       <div className="notif-text">
         <Link to={link} className="plain" onClick={read}>
           {names.map((u, i) => (
-            <span key={u}>{i > 0 && (i === names.length - 1 && !others ? " and " : ", ")}<b>{u}</b></span>
+            <span key={u}>{i > 0 && (i === names.length - 1 && !others ? ` ${tr("and")} ` : ", ")}<b>{u}</b></span>
           ))}
-          {others > 0 && <> and <b>{others} {others === 1 ? "other" : "others"}</b></>}{" "}
+          {others > 0 && <> {trn(others, "and <b>{n} other</b>", "and <b>{n} others</b>", { b: (c) => <b>{c}</b> })}</>}{" "}
           {many ? GROUP_TEXT[n.kind] || TEXT[n.kind] : TEXT[n.kind]} {snippet && <span className="notif-snippet">{snippet}</span>}{" "}
           <span className="muted">{timeAgo(n.created_at)}</span>
         </Link>
         {people.length > 2 && (
           <button className="notif-more" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? "Hide" : `See all ${people.length}`}
+            {open ? tr("Hide") : tr("See all {n}", { n: people.length })}
           </button>
         )}
         {open && (
@@ -158,12 +159,12 @@ function Row({ row, onRead, onRemove, onMuteKind }) {
           <Link to={link} className="notif-thumb text" onClick={read}>{(n.post.caption || "").slice(0, 30)}</Link>
         ) : null}
         <Menu
-          label="Notification options"
+          label={tr("Notification options")}
           triggerClass="icon-btn notif-menu"
           items={[
-            { label: unread ? "Mark as read" : "Mark as unread", icon: "check", onClick: () => onRead(ids, unread) },
-            { label: many ? "Remove these" : "Remove", icon: "trash", onClick: () => onRemove(ids) },
-            { label: `Turn off ${(KIND_LABEL[n.kind] || "these").toLowerCase()} notifications`, icon: "bellOff", onClick: () => onMuteKind(n.kind) },
+            { label: unread ? tr("Mark as read") : tr("Mark as unread"), icon: "check", onClick: () => onRead(ids, unread) },
+            { label: many ? tr("Remove these") : tr("Remove"), icon: "trash", onClick: () => onRemove(ids) },
+            { label: tr("Turn off {kind} notifications", { kind: (KIND_LABEL[n.kind] || tr("these")).toLowerCase() }), icon: "bellOff", onClick: () => onMuteKind(n.kind) },
           ]}
         />
       </div>
@@ -172,11 +173,11 @@ function Row({ row, onRead, onRemove, onMuteKind }) {
 }
 
 const EMPTY = {
-  all: ["Activity on your posts", "When someone likes, comments, follows or mentions you, you'll see it here."],
-  unread: ["You're all caught up", "Nothing unread. Enjoy your day."],
-  mentions: ["No comments or mentions yet", "Replies, comments, quotes and @mentions show up here."],
-  likes: ["No likes yet", "Likes and reposts of your posts show up here."],
-  people: ["No one new yet", "New followers, requests, vouches, credits and posts you asked to hear about show up here."],
+  all: [tr("Activity on your posts"), tr("When someone likes, comments, follows or mentions you, you'll see it here.")],
+  unread: [tr("You're all caught up"), tr("Nothing unread. Enjoy your day.")],
+  mentions: [tr("No comments or mentions yet"), tr("Replies, comments, quotes and @mentions show up here.")],
+  likes: [tr("No likes yet"), tr("Likes and reposts of your posts show up here.")],
+  people: [tr("No one new yet"), tr("New followers, requests, vouches, credits and posts you asked to hear about show up here.")],
 };
 
 export default function Activity() {
@@ -259,7 +260,7 @@ export default function Activity() {
     const off = [...new Set([...(user.notify_off || []), kind])];
     try {
       setUser(await api("/me", { method: "PATCH", body: { notify_off: off } }));
-      toast(`${KIND_LABEL[kind] || "These"} turned off. Change it in Settings.`);
+      toast(tr("{kind} turned off. Change it in Settings.", { kind: KIND_LABEL[kind] || tr("These") }));
     } catch (e) {
       toast(e.message);
     }
@@ -274,18 +275,18 @@ export default function Activity() {
   return (
     <div className="page narrow notif-page">
       <header className="notif-head">
-        <h1 className="large-title">Notifications</h1>
+        <h1 className="large-title">{tr("Notifications")}</h1>
         <div className="row gap">
           <button className="btn small" disabled={!unreadTotal} onClick={markAll}>
-            <Icon name="check" size={16} /> Mark all as read
+            <Icon name="check" size={16} /> {tr("Mark all as read")}
           </button>
-          <Link className="icon-btn plain" to="/settings?s=notifications" aria-label="Notification settings" title="Notification settings">
+          <Link className="icon-btn plain" to="/settings?s=notifications" aria-label={tr("Notification settings")} title={tr("Notification settings")}>
             <Icon name="settings" size={20} />
           </Link>
         </div>
       </header>
 
-      <div className="notif-filters" role="tablist" aria-label="Show">
+      <div className="notif-filters" role="tablist" aria-label={tr("Show")}>
         {FILTERS.map(([k, label]) => (
           <button
             key={k}
@@ -303,14 +304,14 @@ export default function Activity() {
       {user.notify_paused_until && new Date(user.notify_paused_until) > new Date() && (
         <div className="notif-paused">
           <Icon name="bellOff" size={18} />
-          <span className="grow">Paused until {new Date(user.notify_paused_until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}. They still collect here.</span>
-          <button className="btn small" onClick={async () => setUser(await api("/me", { method: "PATCH", body: { pause_minutes: 0 } }))}>Resume</button>
+          <span className="grow">{tr("Paused until {until}. They still collect here.", { until: new Date(user.notify_paused_until).toLocaleString(locale, { weekday: "short", hour: "numeric", minute: "2-digit" }) })}</span>
+          <button className="btn small" onClick={async () => setUser(await api("/me", { method: "PATCH", body: { pause_minutes: 0 } }))}>{tr("Resume")}</button>
         </div>
       )}
 
       {fresh && (
         <button className="notif-fresh" onClick={showNew}>
-          <Icon name="up" size={16} /> New notifications
+          <Icon name="up" size={16} /> {tr("New notifications")}
         </button>
       )}
 
@@ -332,13 +333,13 @@ export default function Activity() {
           <div className="empty-icon"><Icon name={filter === "unread" ? "ok" : "bell"} size={40} stroke={1.4} /></div>
           <p className="strong">{emptyTitle}</p>
           <p>{emptyText}</p>
-          {filter !== "all" && <button className="btn small" onClick={() => setParams({}, { replace: true })}>Show everything</button>}
+          {filter !== "all" && <button className="btn small" onClick={() => setParams({}, { replace: true })}>{tr("Show everything")}</button>}
         </div>
       )}
       {feed.error && (
         <div className="empty">
           <p className="error">{feed.error}</p>
-          <button className="btn small" onClick={feed.reload}>Try again</button>
+          <button className="btn small" onClick={feed.reload}>{tr("Try again")}</button>
         </div>
       )}
       <div ref={sentinel} />

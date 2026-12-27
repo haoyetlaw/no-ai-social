@@ -6,6 +6,7 @@ import { listenForShares, useShared } from "../lib/phone";
 import { tell } from "./Dialogs";
 import PhoneCalls from "./PhoneCalls";
 import { toast } from "../lib/toast";
+import { tr } from "../lib/tr";
 
 /** Hooks the Android app into the page: back button, notification taps, push and browser sign-in. */
 export default function NativeBridge() {
@@ -28,9 +29,9 @@ export default function NativeBridge() {
         // The person may have wandered off the login page; it knows where to go next.
         now.current.navigate("/login", { replace: true });
       },
-      onSignInError: (message) => tell("Couldn't sign you in", message),
+      onSignInError: (message) => tell(tr("Couldn't sign you in"), message),
     });
-    listenForShares((message) => tell("Couldn't open what you shared", message));
+    listenForShares((message) => tell(tr("Couldn't open what you shared"), message));
   }, []);
 
   useEffect(() => {
@@ -46,7 +47,7 @@ export default function NativeBridge() {
   useEffect(() => {
     if (!signInFirst) return;
     now.current.navigate("/login");
-    toast("Log in to post what you shared");
+    toast(tr("Log in to post what you shared"));
   }, [signInFirst]);
 
   return isNative && userId ? <PhoneCalls navigate={(to) => now.current.navigate(to)} /> : null;

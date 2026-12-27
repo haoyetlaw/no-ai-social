@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
+import { tr } from "../lib/tr";
 import Brand from "../components/Brand";
 import { GoogleAuth } from "./AuthPage";
 
@@ -40,18 +41,18 @@ export default function AppSignIn() {
         <div className="auth-card glass-card">
           <Brand as="h1" size="44px" />
           {!challenge ? (
-            <p className="muted center">Open the Human app and tap Continue with Google to sign in.</p>
+            <p className="muted center">{tr("Open the Human app and tap Continue with Google to sign in.")}</p>
           ) : code ? (
             <div className="stack">
-              <h2 className="auth-title">You're signed in</h2>
-              <a className="btn primary" href={appLink(code)}>Go back to the app</a>
-              <p className="muted small center">Then you can close this page. The button works for two minutes.</p>
+              <h2 className="auth-title">{tr("You're signed in")}</h2>
+              <a className="btn primary" href={appLink(code)}>{tr("Go back to the app")}</a>
+              <p className="muted small center">{tr("Then you can close this page. The button works for two minutes.")}</p>
             </div>
           ) : (
             <div className="stack">
-              <h2 className="auth-title">Sign in to the Human app</h2>
-              <p className="muted small center">Only continue if you just tapped Continue with Google in the app on this phone.</p>
-              {config && (config.google_enabled ? <GoogleAuth config={config} send={send} /> : <p className="muted center">Google sign-in isn't set up on this server. Use your email in the app.</p>)}
+              <h2 className="auth-title">{tr("Sign in to the Human app")}</h2>
+              <p className="muted small center">{tr("Only continue if you just tapped Continue with Google in the app on this phone.")}</p>
+              {config && (config.google_enabled ? <GoogleAuth config={config} send={send} /> : <p className="muted center">{tr("Google sign-in isn't set up on this server. Use your email in the app.")}</p>)}
               {error && <p role="alert" className="error">{error}</p>}
             </div>
           )}

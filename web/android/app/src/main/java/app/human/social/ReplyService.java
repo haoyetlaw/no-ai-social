@@ -44,7 +44,7 @@ public class ReplyService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         lastStart = startId;
         try {
-            ServiceCompat.startForeground(this, NOTIFICATION, KeepAliveService.quiet(this, "Sending your reply").build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            ServiceCompat.startForeground(this, NOTIFICATION, KeepAliveService.quiet(this, getString(R.string.reply_sending)).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         } catch (RuntimeException e) {
             // It usually still gets sent in the seconds Android leaves a service like this.
             Logger.error("Couldn't send a reply in the foreground", e);

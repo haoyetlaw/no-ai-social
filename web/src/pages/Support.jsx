@@ -6,33 +6,34 @@ import { useDebounced } from "../lib/hooks";
 import { live } from "../lib/live";
 import { timeAgo } from "../lib/format";
 import { checkFile, uploadMedia } from "../lib/upload";
+import { tr } from "../lib/tr";
 import Icon from "../components/Icon";
 import HelpText from "../components/HelpText";
 import { toast } from "../components/PostCard";
 
 export const CATEGORIES = [
-  ["login", "Signing in", "key"],
-  ["account", "My account", "tag"],
-  ["bug", "Something's broken", "alert"],
-  ["safety", "Safety or harassment", "shield"],
-  ["content", "A post or comment", "image"],
-  ["appeal", "Appeal a decision", "hammer"],
-  ["feedback", "Idea or feedback", "sparkles"],
-  ["other", "Something else", "help"],
+  ["login", tr("Signing in"), "key"],
+  ["account", tr("My account"), "tag"],
+  ["bug", tr("Something's broken"), "alert"],
+  ["safety", tr("Safety or harassment"), "shield"],
+  ["content", tr("A post or comment"), "image"],
+  ["appeal", tr("Appeal a decision"), "hammer"],
+  ["feedback", tr("Idea or feedback"), "sparkles"],
+  ["other", tr("Something else"), "help"],
 ];
 export const CATEGORY_LABEL = Object.fromEntries(CATEGORIES.map(([k, l]) => [k, l]));
 
 export const STATUS = {
-  open: ["Waiting on support", "warn"],
-  pending: ["Waiting on you", "ok"],
-  resolved: ["Solved", ""],
-  closed: ["Closed", ""],
+  open: [tr("Waiting on support"), "warn"],
+  pending: [tr("Waiting on you"), "ok"],
+  resolved: [tr("Solved"), ""],
+  closed: [tr("Closed"), ""],
 };
 
 export function StatusPill({ status, staff }) {
   const [label, tone] = STATUS[status] || [status, ""];
   // The team reads "open" as theirs to answer, and "pending" as waiting on the person.
-  const text = staff ? { open: "Open", pending: "Waiting on them", resolved: "Solved", closed: "Closed" }[status] : label;
+  const text = staff ? { open: tr("Open|ticket"), pending: tr("Waiting on them"), resolved: tr("Solved"), closed: tr("Closed") }[status] : label;
   return <span className={`pill ${tone} status-${status}`}>{text}</span>;
 }
 
@@ -48,10 +49,10 @@ export function SupportList() {
   return (
     <div className="page narrow support-page">
       <div className="row help-head">
-        <h1 className="large-title grow">Your tickets</h1>
-        <Link className="btn primary small" to="/support/new"><Icon name="plus" size={16} /> New ticket</Link>
+        <h1 className="large-title grow">{tr("Your tickets")}</h1>
+        <Link className="btn primary small" to="/support/new"><Icon name="plus" size={16} /> {tr("New ticket")}</Link>
       </div>
-      <p className="muted small">Conversations with the Human team. <Link to="/help">Browse Help</Link> for quick answers.</p>
+      <p className="muted small">{tr("Conversations with the Human team. <a>Browse Help</a> for quick answers.", { a: (c) => <Link to="/help">{c}</Link> })}</p>
       {error && <p role="alert" className="error">{error}</p>}
       {items === null && !error && (
         <div className="ticket-list" aria-hidden>
@@ -61,9 +62,9 @@ export function SupportList() {
       {items?.length === 0 && (
         <div className="empty">
           <div className="empty-icon"><Icon name="support" size={40} stroke={1.4} /></div>
-          <p className="strong">No tickets yet</p>
-          <p>If something isn't working or you need a hand, write to us and a person will reply.</p>
-          <Link className="btn primary small" to="/support/new">Contact support</Link>
+          <p className="strong">{tr("No tickets yet")}</p>
+          <p>{tr("If something isn't working or you need a hand, write to us and a person will reply.")}</p>
+          <Link className="btn primary small" to="/support/new">{tr("Contact support")}</Link>
         </div>
       )}
       <div className="ticket-list">
@@ -74,10 +75,10 @@ export function SupportList() {
               <StatusPill status={t.status} />
             </div>
             <div className="muted small ellipsis">
-              {t.last_from_staff ? "Support: " : "You: "}
+              {t.last_from_staff ? `${tr("Support")}: ` : `${tr("You")}: `}
               {t.preview}
             </div>
-            <div className="muted tiny">#{t.number} · {CATEGORY_LABEL[t.category]} · updated {timeAgo(t.updated_at)} ago</div>
+            <div className="muted tiny">{tr("#{number} · {category} · updated {updated_at} ago", { number: t.number, category: CATEGORY_LABEL[t.category], updated_at: timeAgo(t.updated_at) })}</div>
           </Link>
         ))}
       </div>
@@ -101,7 +102,7 @@ function Suggestions({ text }) {
   if (!hits.length) return null;
   return (
     <div className="ticket-suggest" role="note">
-      <b className="small">These might answer it right away</b>
+      <b className="small">{tr("These might answer it right away")}</b>
       {hits.map((h) => (
         <Link key={h.slug} to={`/help/${h.slug}`} target="_blank" className="small">
           <Icon name="book" size={14} /> {h.title}
@@ -144,12 +145,12 @@ function AttachButton({ a }) {
       <input ref={input} type="file" accept="image/*" hidden onChange={(e) => { a.pick(e.target.files[0]); e.target.value = ""; }} />
       {a.file ? (
         <span className="ticket-attach">
-          <img src={a.file} alt="Attached screenshot" />
+          <img src={a.file} alt={tr("Attached screenshot")} />
           {a.busy && <span className="tiny muted">{Math.round(a.progress * 100)}%</span>}
-          <button type="button" className="icon-btn plain" aria-label="Remove screenshot" onClick={a.clear}><Icon name="close" size={16} /></button>
+          <button type="button" className="icon-btn plain" aria-label={tr("Remove screenshot")} onClick={a.clear}><Icon name="close" size={16} /></button>
         </span>
       ) : (
-        <button type="button" className="btn small" onClick={() => input.current.click()}><Icon name="clip" size={16} /> Add a screenshot</button>
+        <button type="button" className="btn small" onClick={() => input.current.click()}><Icon name="clip" size={16} /> {tr("Add a screenshot")}</button>
       )}
     </>
   );
@@ -173,7 +174,7 @@ export function NewTicket() {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!category) return setError("Pick what it's about");
+    if (!category) return setError(tr("Pick what it's about"));
     setBusy(true);
     setError("");
     try {
@@ -198,10 +199,10 @@ export function NewTicket() {
       <div className="page narrow support-page">
         <div className="empty">
           <div className="empty-icon"><Icon name="mail" size={40} stroke={1.4} /></div>
-          <p className="strong">We got it. Your ticket is #{sent.number}</p>
-          <p>We sent a private link to {email}. Use it to read our reply and add details. Check your spam folder if it doesn't arrive.</p>
-          {sent.dev_link && <p className="small">Test mode: <a href={sent.dev_link}>open the ticket</a></p>}
-          <Link className="btn small" to="/help">Back to Help</Link>
+          <p className="strong">{tr("We got it. Your ticket is #{number}", { number: sent.number })}</p>
+          <p>{tr("We sent a private link to {email}. Use it to read our reply and add details. Check your spam folder if it doesn't arrive.", { email })}</p>
+          {sent.dev_link && <p className="small">{tr("Test mode: <a>open the ticket</a>", { a: (c) => <a href={sent.dev_link}>{c}</a> })}</p>}
+          <Link className="btn small" to="/help">{tr("Back to Help")}</Link>
         </div>
       </div>
     );
@@ -209,15 +210,15 @@ export function NewTicket() {
 
   return (
     <div className="page narrow support-page">
-      <nav className="help-crumbs small" aria-label="Breadcrumb">
-        <Link to="/help">Help</Link>
-        {user && <><span aria-hidden>/</span><Link to="/support">Your tickets</Link></>}
+      <nav className="help-crumbs small" aria-label={tr("Breadcrumb")}>
+        <Link to="/help">{tr("Help")}</Link>
+        {user && <><span aria-hidden>/</span><Link to="/support">{tr("Your tickets")}</Link></>}
       </nav>
-      <h1 className="large-title">Contact support</h1>
-      <p className="muted">A person on the team reads every message, usually within a day.</p>
+      <h1 className="large-title">{tr("Contact support")}</h1>
+      <p className="muted">{tr("A person on the team reads every message, usually within a day.")}</p>
       <form className="ticket-form" onSubmit={submit}>
         <fieldset>
-          <legend className="strong">What's it about?</legend>
+          <legend className="strong">{tr("What's it about?")}</legend>
           <div className="ticket-cats">
             {CATEGORIES.map(([k, label, icon]) => (
               <label key={k} className={category === k ? "ticket-cat on" : "ticket-cat"}>
@@ -230,35 +231,35 @@ export function NewTicket() {
         </fieldset>
         {category === "safety" && (
           <p className="ticket-note small" role="note">
-            <Icon name="alert" size={16} /> If someone is in immediate danger, contact your local emergency services first.
+            <Icon name="alert" size={16} /> {tr("If someone is in immediate danger, contact your local emergency services first.")}
           </p>
         )}
         {!user && (
           <div className="row gap wrap">
             <label className="field grow">
-              <span>Your email</span>
-              <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="The address we should reply to" autoComplete="email" />
+              <span>{tr("Your email")}</span>
+              <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={tr("The address we should reply to")} autoComplete="email" />
             </label>
             <label className="field grow">
-              <span>Your name or username <span className="muted">(optional)</span></span>
+              <span>{tr("Your name or username")} <span className="muted">{tr("(optional)")}</span></span>
               <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoComplete="name" />
             </label>
           </div>
         )}
         <label className="field">
-          <span>Subject</span>
-          <input required minLength={3} maxLength={120} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="For example: I can't upload a video" />
+          <span>{tr("Subject")}</span>
+          <input required minLength={3} maxLength={120} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={tr("For example: I can't upload a video")} />
         </label>
         <Suggestions text={subject} />
         <label className="field">
-          <span>Tell us what happened</span>
-          <textarea required rows={6} maxLength={5000} value={body} onChange={(e) => setBody(e.target.value)} placeholder="What did you try, what did you expect, and what happened instead?" />
+          <span>{tr("Tell us what happened")}</span>
+          <textarea required rows={6} maxLength={5000} value={body} onChange={(e) => setBody(e.target.value)} placeholder={tr("What did you try, what did you expect, and what happened instead?")} />
         </label>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="row gap wrap">
           {user && <AttachButton a={a} />}
           <span className="grow" />
-          <button className="btn primary" disabled={busy || a.busy}>{busy ? "Sending…" : "Send to support"}</button>
+          <button className="btn primary" disabled={busy || a.busy}>{busy ? tr("Sending…") : tr("Send to support")}</button>
         </div>
       </form>
     </div>
@@ -273,15 +274,15 @@ export function Thread({ messages, staffView }) {
         <li key={m.id} className={`ticket-msg ${m.from_staff ? "from-staff" : "from-person"}${m.internal ? " internal" : ""}`}>
           <div className="ticket-msg-head small">
             <b>
-              {m.internal ? <><Icon name="note" size={14} /> Internal note</> : m.from_staff ? <><Icon name="support" size={14} /> Human support</> : staffView ? "Them" : "You"}
+              {m.internal ? <><Icon name="note" size={14} /> {tr("Internal note")}</> : m.from_staff ? <><Icon name="support" size={14} /> {tr("Human support")}</> : staffView ? tr("Them") : tr("You")}
             </b>
             {staffView && m.author && <span className="muted">@{m.author}</span>}
-            <span className="muted">{timeAgo(m.created_at)} ago</span>
+            <span className="muted">{tr("{when} ago", { when: timeAgo(m.created_at) })}</span>
           </div>
           <HelpText text={m.body} className="ticket-body" heading="h3" />
           {m.media_url && (
             <a href={m.media_url} target="_blank" rel="noreferrer" className="ticket-shot">
-              <img src={m.media_url} alt="Attached screenshot" width={m.media_width || undefined} height={m.media_height || undefined} loading="lazy" />
+              <img src={m.media_url} alt={tr("Attached screenshot")} width={m.media_width || undefined} height={m.media_height || undefined} loading="lazy" />
             </a>
           )}
         </li>
@@ -323,41 +324,41 @@ function TicketView({ data, base, guestKey, reload }) {
       <header className="ticket-head">
         <div className="row gap wrap">
           <StatusPill status={t.status} />
-          <span className="muted small">#{t.number} · {CATEGORY_LABEL[t.category]} · opened {timeAgo(t.created_at)} ago</span>
+          <span className="muted small">{tr("#{number} · {category} · opened {when} ago", { number: t.number, category: CATEGORY_LABEL[t.category], when: timeAgo(t.created_at) })}</span>
         </div>
         <h1 className="large-title">{t.subject}</h1>
       </header>
-      {t.status === "pending" && <p className="ticket-note small" role="status"><Icon name="info" size={16} /> The team replied and is waiting for your answer.</p>}
+      {t.status === "pending" && <p className="ticket-note small" role="status"><Icon name="info" size={16} /> {tr("The team replied and is waiting for your answer.")}</p>}
       <Thread messages={messages} />
       {t.status === "closed" ? (
         <div className="ticket-closed muted small">
-          This ticket is closed. {guestKey ? <Link to="/support/new">Open a new one</Link> : <Link to={`/support/new?subject=${encodeURIComponent(`Follow-up to #${t.number}`)}`}>Open a new one</Link>} if you need more help.
+          {tr("This ticket is closed. <a>Open a new one</a> if you need more help.", { a: (c) => <Link to={guestKey ? "/support/new" : `/support/new?subject=${encodeURIComponent(tr("Follow-up to #{number}", { number: t.number }))}`}>{c}</Link> })}
         </div>
       ) : (
         <>
           {t.status === "resolved" && !guestKey && (
-            <div className="ticket-rate" role="group" aria-label="Did this solve it?">
+            <div className="ticket-rate" role="group" aria-label={tr("Did this solve it?")}>
               {t.helpful === null ? (
                 <>
-                  <span>Did this solve it?</span>
-                  <button className="btn small" onClick={() => rate(true)}><Icon name="thumbUp" size={16} /> Yes</button>
-                  <button className="btn small" onClick={() => rate(false)}><Icon name="thumbDown" size={16} /> No</button>
+                  <span>{tr("Did this solve it?")}</span>
+                  <button className="btn small" onClick={() => rate(true)}><Icon name="thumbUp" size={16} /> {tr("Yes")}</button>
+                  <button className="btn small" onClick={() => rate(false)}><Icon name="thumbDown" size={16} /> {tr("No")}</button>
                 </>
               ) : (
-                <span className="muted small">{t.helpful ? "Glad it's sorted. Reply below if anything else comes up." : "Sorry about that. Reply below and tell us what's still wrong."}</span>
+                <span className="muted small">{t.helpful ? tr("Glad it's sorted. Reply below if anything else comes up.") : tr("Sorry about that. Reply below and tell us what's still wrong.")}</span>
               )}
             </div>
           )}
           <form className="ticket-reply" onSubmit={send}>
-            <label className="sr-only" htmlFor="ticket-reply">Your reply</label>
-            <textarea id="ticket-reply" rows={3} maxLength={5000} required value={body} onChange={(e) => setBody(e.target.value)} placeholder={t.status === "resolved" ? "Reply to reopen this ticket" : "Add a reply"} />
+            <label className="sr-only" htmlFor="ticket-reply">{tr("Your reply")}</label>
+            <textarea id="ticket-reply" rows={3} maxLength={5000} required value={body} onChange={(e) => setBody(e.target.value)} placeholder={t.status === "resolved" ? tr("Reply to reopen this ticket") : tr("Add a reply")} />
             <div className="row gap wrap">
               {!guestKey && <AttachButton a={a} />}
               <span className="grow" />
               {!guestKey && (t.status === "open" || t.status === "pending") && (
-                <button type="button" className="btn small" onClick={solved}><Icon name="check" size={16} /> It's solved</button>
+                <button type="button" className="btn small" onClick={solved}><Icon name="check" size={16} /> {tr("It's solved")}</button>
               )}
-              <button className="btn primary small" disabled={busy || a.busy || !body.trim()}>{busy ? "Sending…" : "Send"}</button>
+              <button className="btn primary small" disabled={busy || a.busy || !body.trim()}>{busy ? tr("Sending…") : tr("Send")}</button>
             </div>
           </form>
         </>
@@ -378,8 +379,8 @@ export function TicketPage() {
   }, [id, load]);
   return (
     <div className="page narrow support-page">
-      <nav className="help-crumbs small" aria-label="Breadcrumb">
-        <Link to="/help">Help</Link><span aria-hidden>/</span><Link to="/support">Your tickets</Link>
+      <nav className="help-crumbs small" aria-label={tr("Breadcrumb")}>
+        <Link to="/help">{tr("Help")}</Link><span aria-hidden>/</span><Link to="/support">{tr("Your tickets")}</Link>
       </nav>
       {error && <p role="alert" className="error">{error}</p>}
       {!data && !error && <TicketSkeleton />}
@@ -404,11 +405,11 @@ export function GuestTicketPage() {
   }, [load]);
   return (
     <div className="page narrow support-page">
-      <nav className="help-crumbs small" aria-label="Breadcrumb"><Link to="/help">Help</Link></nav>
+      <nav className="help-crumbs small" aria-label={tr("Breadcrumb")}><Link to="/help">{tr("Help")}</Link></nav>
       {error && (
         <div className="empty">
           <p className="strong">{error}</p>
-          <Link className="btn small" to="/support/new">Contact support</Link>
+          <Link className="btn small" to="/support/new">{tr("Contact support")}</Link>
         </div>
       )}
       {!data && !error && <TicketSkeleton />}

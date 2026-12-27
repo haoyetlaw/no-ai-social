@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "lint": "eslint src e2e playwright.config.js",
+    "lint": "eslint src e2e scripts playwright.config.js && node scripts/lang.mjs",
+    "lang": "node scripts/lang.mjs",
     "e2e": "playwright test --project=desktop --project=phone"
   },
   "dependencies": {
