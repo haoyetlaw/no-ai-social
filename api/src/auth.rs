@@ -2,8 +2,11 @@ use argon2::{
     password_hash::{phc::PasswordHash, PasswordHasher, PasswordVerifier},
     Argon2,
 };
-use axum::{extract::FromRequestParts, http::request::Parts};
-use chrono::Utc;
+use axum::{
+    extract::{FromRequestParts, OriginalUri},
+    http::{request::Parts, Method},
+};
+use chrono::{DateTime, Utc};
 use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -107,6 +110,15 @@ pub struct AuthUser {
     pub id: Uuid,
     pub role: String,
     pub sid: Uuid,
+    /// Until when they can only read, set while that is in the future.
+    pub suspended_until: Option<DateTime<Utc>>,
+}
+
+impl AuthUser {
+    /// Admins and moderators.
+    pub fn is_team(&self) -> bool {
+        self.role == "admin" || self.role == "moderator"
+    }
 }
 
 /// Like AuthUser, but lets anonymous requests through.
@@ -114,6 +126,9 @@ pub struct MaybeUser(pub Option<AuthUser>);
 
 /// An admin. Everyone else gets 403.
 pub struct AdminUser(pub AuthUser);
+
+/// A moderator or an admin. Everyone else gets 403.
+pub struct ModUser(pub AuthUser);
 
 /// Who is calling, for session records and rate limits.
 pub struct ClientInfo {
@@ -174,8 +189,10 @@ pub fn bearer(parts: &Parts) -> Option<String> {
 
 pub async fn user_from_token(state: &AppState, token: &str) -> Result<AuthUser, AppError> {
     let (id, sid) = read_token(&state.config.jwt_secret, token).ok_or(AppError::Unauthorized)?;
-    let row: Option<(String, String, bool, bool)> = sqlx::query_as(
-        "SELECT u.role, u.status, s.revoked_at IS NULL, s.last_seen < now() - interval '5 minutes' FROM users u JOIN sessions s ON s.user_id = u.id \
+    type Row = (String, String, bool, bool, Option<DateTime<Utc>>);
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT u.role, u.status, s.revoked_at IS NULL, s.last_seen < now() - interval '5 minutes', \
+           CASE WHEN u.suspended_until > now() THEN u.suspended_until END FROM users u JOIN sessions s ON s.user_id = u.id \
          WHERE u.id = $1 AND s.id = $2",
     )
     .bind(id)
@@ -183,11 +200,11 @@ pub async fn user_from_token(state: &AppState, token: &str) -> Result<AuthUser, 
     .fetch_optional(&state.db)
     .await?;
     match row {
-        None | Some((_, _, false, _)) => Err(AppError::Unauthorized),
-        Some((_, status, _, _)) if status == "banned" => Err(AppError::Forbidden(
-            "This account has been suspended".into(),
-        )),
-        Some((role, _, _, stale)) => {
+        None | Some((_, _, false, _, _)) => Err(AppError::Unauthorized),
+        Some((_, status, _, _, _)) if status == "banned" => {
+            Err(AppError::Forbidden("This account was banned".into()))
+        }
+        Some((role, _, _, stale, suspended_until)) => {
             // Cheap activity tracking for the admin dashboard: at most one write per 5 minutes.
             if stale {
                 let _ = sqlx::query("UPDATE sessions SET last_seen = now() WHERE id = $1")
@@ -195,7 +212,12 @@ pub async fn user_from_token(state: &AppState, token: &str) -> Result<AuthUser, 
                     .execute(&state.db)
                     .await;
             }
-            Ok(AuthUser { id, role, sid })
+            Ok(AuthUser {
+                id,
+                role,
+                sid,
+                suspended_until,
+            })
         }
     }
 }
@@ -208,6 +230,41 @@ impl<S: Send + Sync> FromRequestParts<S> for BearerToken {
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
         bearer(parts).map(BearerToken).ok_or(AppError::Unauthorized)
     }
+}
+
+/// What someone who is suspended can still do: read, take their own things down, look after
+/// their account and safety, and talk to the team. Everything that reaches other people is off,
+/// including routes added later.
+fn open_to_suspended(method: &Method, path: &str) -> bool {
+    if matches!(
+        *method,
+        Method::GET | Method::HEAD | Method::OPTIONS | Method::DELETE
+    ) {
+        return true;
+    }
+    let parts: Vec<&str> = path.trim_matches('/').split('/').skip(1).collect();
+    if parts == ["me", "avatar"] {
+        return false;
+    }
+    matches!(
+        parts.as_slice(),
+        ["auth" | "me" | "support" | "notifications" | "reports" | "help" | "ads" | "ws" | "push", ..]
+            // Their keys, so they can still read their chats on this and other devices.
+            | ["e2ee", ..]
+            | ["conversations", _, "read" | "prefs"]
+            | ["users", _, "block" | "mute"]
+            | ["stories", _, "view"]
+            // Hanging up, if it happens in the middle of a call.
+            | ["calls", _, "end" | "decline"]
+            | ["group-calls", _, "leave" | "decline"]
+    )
+}
+
+pub fn suspended(until: DateTime<Utc>) -> AppError {
+    AppError::Forbidden(format!(
+        "Your account is suspended until {}. You can still read, but not post or write",
+        until.format("%-d %B %Y")
+    ))
 }
 
 async fn user_from_parts(parts: &Parts, state: &AppState) -> Result<Option<AuthUser>, AppError> {
@@ -229,6 +286,15 @@ impl FromRequestParts<AppState> for AuthUser {
         let u = user_from_parts(parts, state)
             .await?
             .ok_or(AppError::Unauthorized)?;
+        if let Some(until) = u.suspended_until {
+            let path = match parts.extensions.get::<OriginalUri>() {
+                Some(OriginalUri(uri)) => uri.path(),
+                None => parts.uri.path(),
+            };
+            if !open_to_suspended(&parts.method, path) {
+                return Err(suspended(until));
+            }
+        }
         parts.extensions.insert(u.clone());
         Ok(u)
     }
@@ -260,9 +326,50 @@ impl FromRequestParts<AppState> for AdminUser {
     }
 }
 
+impl FromRequestParts<AppState> for ModUser {
+    type Rejection = AppError;
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let u = AuthUser::from_request_parts(parts, state).await?;
+        if !u.is_team() {
+            return Err(AppError::Forbidden("Moderators only".into()));
+        }
+        Ok(ModUser(u))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suspended_people_can_read_and_leave_but_not_write() {
+        let can = |m: Method, p: &str| open_to_suspended(&m, p);
+        assert!(can(Method::GET, "/api/posts"));
+        assert!(can(Method::DELETE, "/api/posts/1"));
+        assert!(can(Method::POST, "/api/me/decisions/1/appeal"));
+        assert!(can(Method::POST, "/api/users/ana/block"));
+        assert!(can(Method::POST, "/api/conversations/1/read"));
+        for path in [
+            "/api/posts",
+            "/api/posts/1/comments",
+            "/api/conversations/1/messages",
+            "/api/conversations",
+            "/api/users/ana/follow",
+            "/api/stories",
+            "/api/media",
+            "/api/meet",
+            "/api/me/avatar",
+            "/api/conversations/1/calls",
+            "/api/calls/1/accept",
+        ] {
+            assert!(!can(Method::POST, path), "{path}");
+        }
+        assert!(!can(Method::PATCH, "/api/posts/1"));
+        assert!(!can(Method::PUT, "/api/messages/1/reaction"));
+    }
 
     #[test]
     fn passwords_round_trip_with_a_new_salt_each_time() {

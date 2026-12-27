@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { VerifyBanner } from "../pages/EmailPages";
+import { DecisionBanner } from "../pages/Decisions";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api, conversations } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { live } from "../lib/live";
 import { showDeviceNotification } from "../lib/notifications";
+import { isTeam } from "../lib/moderation";
 import Avatar from "./Avatar";
 import CreateWindow from "./CreateWindow";
 import Icon from "./Icon";
@@ -86,6 +88,7 @@ function GuestLayout() {
 const withNew = (label, n) => (n > 0 ? `${label}, ${n} new` : label);
 
 function MemberLayout({ user }) {
+  const { setUser } = useAuth();
   const location = useLocation();
   // A ref, so following a device notification doesn't restart the live connection.
   const nav = useNavigate();
@@ -118,6 +121,14 @@ function MemberLayout({ user }) {
     []
   );
   const loadAlerts = useCallback(() => api("/notifications/unread").then((r) => setAlerts(r.count)).catch(() => {}), []);
+  // Everything here that listens for calls restarts when `user` changes, so it only does when there's news.
+  const loadDecisions = useCallback(
+    () =>
+      api("/me")
+        .then((now) => setUser((u) => (u && (u.new_decisions !== now.new_decisions || u.suspended_until !== now.suspended_until) ? { ...u, new_decisions: now.new_decisions, suspended_until: now.suspended_until } : u)))
+        .catch(() => {}),
+    [setUser]
+  );
   useEffect(() => startCalls(user), [user]);
   useEffect(() => startGroupCalls(user), [user]);
   useEffect(() => {
@@ -139,6 +150,8 @@ function MemberLayout({ user }) {
       // A busy chat sends many events at once: count again once for all of them.
       if (["message", "read", "reconnected"].includes(ev.type)) soon ||= setTimeout(() => { soon = null; loadUnread(); }, 250);
       if (ev.type === "reconnected") loadAlerts();
+      // A moderator's decision shows across the top.
+      if (["decision", "reconnected"].includes(ev.type)) loadDecisions();
       if (ev.type === "notification") {
         loadAlerts();
         showDeviceNotification(ev, (to) => navigate.current(to));
@@ -152,7 +165,7 @@ function MemberLayout({ user }) {
       window.removeEventListener("notifications-read", cleared);
       live.stop();
     };
-  }, [loadUnread, loadAlerts]);
+  }, [loadUnread, loadAlerts, loadDecisions]);
 
   const items = [
     { to: "/", label: "Home", icon: "home", end: true, cls: "nav-home" },
@@ -174,7 +187,7 @@ function MemberLayout({ user }) {
     }
   };
   const wideContent = location.pathname.startsWith("/messages") || location.pathname.startsWith("/reels");
-  const isAdmin = user.role === "admin";
+  const isAdmin = isTeam(user);
 
   return (
     <div className="shell">
@@ -248,6 +261,7 @@ function MemberLayout({ user }) {
       <main className={wideContent ? "content wide fit" : "content"}>
         <Announcement />
         <UpdateNotice />
+        <DecisionBanner />
         <VerifyBanner />
         <div key={location.pathname.split("/")[1]} className="page-enter">
           <Outlet />

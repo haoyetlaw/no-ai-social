@@ -65,8 +65,11 @@ test("an admin can ban someone, which signs them out", async ({ visit }) => {
   const page = await visit(boss);
   await page.goto(`/admin?user=${troll.username}`);
   const row = page.locator("tr", { hasText: troll.username });
-  await row.getByRole("button", { name: "Ban", exact: true }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Continue" }).click();
+  await row.getByRole("button", { name: "Details" }).click();
+  await page.getByRole("button", { name: "Warn, suspend or ban" }).click();
+  const decide = page.getByRole("dialog", { name: `Decide about @${troll.username}` });
+  await decide.getByLabel("Ban").check();
+  await decide.getByRole("button", { name: "Ban", exact: true }).click();
   await expect(row).toContainText("Banned");
   await theirs.reload();
   await expect(theirs.getByRole("link", { name: "Log in" }).first()).toBeVisible();

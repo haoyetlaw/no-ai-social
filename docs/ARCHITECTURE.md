@@ -52,7 +52,7 @@ Migrations in `api/migrations/` run automatically when the API starts.
   Posts keep counters (`like_count` and so on) updated in the same transaction.
 - `stories` (kept after 24 hours so highlights can hold them), `story_views`, `highlights`, `highlight_items`
 - `conversations` (one-to-one chats have a unique `dm_key`), `conversation_members`, `messages`
-- `reports`, `admin_actions` (audit log), `ads`
+- `reports`, `decisions` (what moderators decided about someone, with its appeal), `admin_actions` (audit log), `ads`
 
 The SQL function `can_see(viewer, author)` holds the privacy rule (your own posts, public
 accounts, or private accounts you follow) so every query applies it the same way.
