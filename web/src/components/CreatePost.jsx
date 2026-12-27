@@ -4,6 +4,8 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { barValue, checkFile, describe, editVideo, kindOf, retryable, setCover, upload, videoDuration } from "../lib/upload";
 import { announce } from "../lib/a11y";
+import { KEEP } from "../lib/pieces";
+import { keepUnfinished } from "../lib/unfinished";
 import { useAuth } from "../lib/auth";
 import { useDebounced } from "../lib/hooks";
 import { forgetLists } from "../lib/cache";
@@ -84,32 +86,38 @@ function Section({ title, hint, children, open: initial = false }) {
   );
 }
 
+/** A video's edit without its cover's address, which only works in the page that made it. */
+const plainEdit = (ed) => ed && { ...ed, cover: ed.cover?.blob ? { ...ed.cover, url: undefined } : ed.cover };
+const usableEdit = (ed) => ed && { ...ed, cover: ed.cover?.blob ? { ...ed.cover, url: URL.createObjectURL(ed.cover.blob) } : ed.cover };
+
 /** Nothing to drag from or paste with on a phone. */
 const TOUCH = window.matchMedia("(pointer: coarse)").matches;
 
 /**
  * Create: Instagram-style for photos and shorts, YouTube-style for long videos,
  * and a Threads/X-style composer for words.
+ *
+ * unfinished: a post from an earlier visit to carry on with (see lib/unfinished.js).
  */
-export default function CreatePost({ onClose, initialType = "photo", prompt = null, quote = null, shared = null }) {
+export default function CreatePost({ onClose, initialType = "photo", prompt = null, quote = null, shared = null, unfinished = null }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [type, setType] = useState(initialType);
   const [files, setFiles] = useState([]); // {key, name, preview, file, u (upload state), media, error, isVideo, live}
   const [active, setActive] = useState(0);
-  const [caption, setCaption] = useState((shared?.text || "").slice(0, MAX_WORDS));
-  const [title, setTitle] = useState("");
-  const [tagged, setTagged] = useState([]);
-  const [commentsOff, setCommentsOff] = useState(false);
-  const [cooldown, setCooldown] = useState(0);
-  const [credits, setCredits] = useState([]);
+  const [caption, setCaption] = useState((unfinished?.caption || shared?.text || "").slice(0, MAX_WORDS));
+  const [title, setTitle] = useState(unfinished?.title || "");
+  const [tagged, setTagged] = useState(unfinished?.tagged || []);
+  const [commentsOff, setCommentsOff] = useState(!!unfinished?.commentsOff);
+  const [cooldown, setCooldown] = useState(unfinished?.cooldown || 0);
+  const [credits, setCredits] = useState(unfinished?.credits || []);
   const [steps, setSteps] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [camera, setCamera] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [poll, setPoll] = useState(null);
-  const [alt, setAlt] = useState([]);
+  const [alt, setAlt] = useState(unfinished?.alt || []);
   const [editing, setEditing] = useState(null); // {key, tab}: the photo or video open in an editor
   const writing = useWritingLog();
   // Words from another app count as pasted, not typed.
@@ -123,6 +131,22 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   }, [markPaste, record]);
   const input = useRef(null);
   const stepInput = useRef(null);
+
+  // What's being made survives the app closing. Answers and quotes don't: they belong to a moment.
+  const keeper = useRef(null);
+  const keeps = !prompt && !quote;
+  const same = !!unfinished;
+  useEffect(() => {
+    if (!keeps) return;
+    const k = keepUnfinished(user.id, same);
+    keeper.current = k;
+    return () => k.stop();
+  }, [keeps, same, user.id]);
+  /** Closes for good: it's posted, or not wanted. */
+  const close = useCallback(() => {
+    keeper.current?.drop();
+    onClose();
+  }, [onClose]);
 
   // Closing by accident (a stray click outside, or Esc) shouldn't throw away a half-made post.
   const unsaved = useRef(false);
@@ -138,8 +162,8 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       asking.current = false;
       if (!discard) return;
     }
-    onClose();
-  }, [onClose]);
+    close();
+  }, [close]);
 
   const box = useDialog(requestClose);
 
@@ -159,7 +183,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       const ok = await ask(`Switch to ${MODES.find((m) => m.key === k).label}?`, { body: `The ${what} you picked will be removed. Your words stay.`, confirm: "Switch", cancel: "Keep editing" });
       if (!ok) return;
     }
-    files.forEach((f) => uploads.current.get(f.key)?.abort());
+    files.forEach((f) => uploads.current.get(f.key)?.abort(keep ? KEEP : undefined));
     if (keep) moving.current = files.map((f) => f.file);
     setType(k);
     setFiles([]);
@@ -249,6 +273,20 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     setFiles((old) => old.map((x) => (x.key === entry.key ? next : x)));
     runUpload(setFiles, next);
   };
+  /** A file from the unfinished post: its upload if the server still has it, otherwise the rest of it. */
+  const pickUp = (setList, entry) => {
+    const { mediaId, originId } = entry;
+    if (!mediaId) return runUpload(setList, entry);
+    track(setList, entry.key, async (signal, patch) => {
+      patch({ u: { phase: "preparing", progress: 0 } });
+      const [media, origin] = await Promise.all([mediaId, originId || mediaId].map((id) => api(`/media/${id}`, { signal }))).catch((e) => {
+        if (e.status !== 404) throw e;
+        return [];
+      });
+      if (media?.status === "ready" && origin.status === "ready") patch({ media, origin, u: null });
+      else runUpload(setList, entry);
+    });
+  };
   const startUpload = (setList, entry, capture) => {
     setList((old) => [...old, entry]);
     runUpload(setList, entry, capture);
@@ -283,6 +321,39 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       if (ms > SHORT_MS + 999) setEditing({ key: entries[0].key, tab: "trim", why: "long" });
     }
   };
+  // The unfinished post's files, and from then on keeping what's here.
+  const left = useRef(unfinished);
+  useEffect(() => {
+    const post = left.current;
+    left.current = null;
+    if (!post) return;
+    const back = (setList, list) => {
+      // A live shot can't be sent a second time, so it's only there if it had arrived.
+      const entries = list.filter((f) => !f.live || f.mediaId).map(({ file, stored: _, vedit, ...f }) => ({ ...entryFor(file, f), vedit: usableEdit(vedit) }));
+      setList(entries);
+      for (const e of entries) {
+        if (e.vedit) videoEdits.current.set(e.key, e.vedit);
+        pickUpRef.current(setList, e);
+      }
+    };
+    back(setFiles, post.files);
+    back(setSteps, post.steps);
+  }, []);
+  const pickUpRef = useRef(pickUp);
+  pickUpRef.current = pickUp;
+  const listed = (f) => ({ key: f.key, name: f.name, isVideo: f.isVideo, live: f.live, note: f.note, mediaId: f.media?.id, originId: f.origin?.id });
+  const making = { type, caption, title, tagged, credits, commentsOff, cooldown, alt, files: files.map(listed), steps: steps.map(listed) };
+  const mark = JSON.stringify([making, files.map((f) => [f.file.size, f.file.lastModified, f.vedit])]);
+  const keepNow = useRef(null);
+  keepNow.current = () => {
+    const whole = (list) => list.map((f) => ({ ...listed(f), file: f.file, vedit: plainEdit(f.vedit) }));
+    keeper.current?.save({ ...making, files: whole(files), steps: whole(steps) });
+  };
+  useEffect(() => {
+    if (left.current) return;
+    const t = setTimeout(() => keepNow.current(), 400);
+    return () => clearTimeout(t);
+  }, [mark]);
   const addRef = useRef(add);
   addRef.current = add;
   // Files from another app's share sheet.
@@ -361,7 +432,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     try {
       if (type === "story") {
         await api("/stories", { method: "POST", body: { media_id: files[0].media.id, caption } });
-        onClose();
+        close();
         toast("Added to your story");
         navigate("/");
         window.dispatchEvent(new Event("stories-changed"));
@@ -389,7 +460,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
         },
       });
       forgetLists();
-      onClose();
+      close();
       if (prompt) {
         window.dispatchEvent(new Event("prompt-changed"));
         navigate("/prompt");

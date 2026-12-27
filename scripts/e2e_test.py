@@ -182,6 +182,52 @@ check("edit caption", s == 200 and r["caption"] == "Edited #fresh", r)
 s, r = call("PATCH", f"/posts/{text_post['id']}", {"caption": "hack"}, B)
 check("can't edit someone else's post", s == 404, r)
 
+# ---------------------------------------------------------------- uploads in pieces
+PIECE = 8 * 1024 * 1024
+
+
+def send_piece(token, up, n, content):
+    return call("POST", f"/uploads/{up['id']}/{n}", token=token, raw=content, ctype="application/octet-stream")
+
+
+# An mp4 with an empty "free" box at the end is still the same video, only bigger.
+clip = fixture("clip.mp4")
+big = clip + struct.pack(">I", PIECE) + b"free" + bytes(PIECE - 8)
+s, up = call("POST", "/uploads", {"name": "big.mp4", "type": "video/mp4", "size": len(big)}, A)
+check("a big upload starts", s == 200 and up["piece_size"] == PIECE and up["next"] == 0 and up["pieces"] == 2, up)
+s, r = send_piece(A, up, 1, big[PIECE:])
+check("pieces come in order", s == 409, r)
+s, r = send_piece(A, up, 0, big[: PIECE - 5])
+check("a piece that was cut off doesn't count", s == 400, r)
+s, r = send_piece(B, up, 0, big[:PIECE])
+check("only the uploader can send pieces", s == 404, r)
+s, r = send_piece(A, up, 0, big[:PIECE])
+check("a piece arrives", s == 200 and r["next"] == 1, r)
+s, r = send_piece(A, up, 0, big[:PIECE])
+check("the same piece twice is fine", s == 200 and r["next"] == 1, r)
+s, r = call("POST", f"/uploads/{up['id']}/finish", token=A)
+check("a file can't finish early", s == 409, r)
+s, r = call("GET", f"/uploads/{up['id']}", token=A)
+check("an upload says where it stopped", s == 200 and r["next"] == 1, r)
+s, r = send_piece(A, up, 1, big[PIECE:])
+check("the last piece arrives", s == 200 and r["next"] == r["pieces"] == 2, r)
+s, whole = call("POST", f"/uploads/{up['id']}/finish?wait=0", token=A)
+check("the pieces become a video", s == 200 and whole["media_type"] == "video", whole)
+s, again = call("POST", f"/uploads/{up['id']}/finish?wait=0", token=A)
+check("finishing twice gives one video", s == 200 and again["id"] == whole["id"], again)
+whole = wait_for(A, whole)
+check("a video sent in pieces converts", whole["status"] == "ready" and whole["duration_ms"] == vid["duration_ms"], whole)
+s, up = call("POST", "/uploads", {"size": 11, "sealed": True}, A)
+send_piece(A, up, 0, b"secret file")
+s, r = call("POST", f"/uploads/{up['id']}/finish", token=A)
+check("an encrypted file can come in pieces", s == 200 and "/media/sealed/" in r["url"], r)
+s, up = call("POST", "/uploads", {"name": "a.mp4", "type": "video/mp4", "size": 5}, A)
+s, r = call("DELETE", f"/uploads/{up['id']}", token=A)
+s2, r = call("GET", f"/uploads/{up['id']}", token=A)
+check("an upload can be cancelled", s == 200 and s2 == 404, r)
+s, r = call("POST", "/uploads", {"name": "a.mp4", "type": "video/mp4", "size": 2 * 1024 ** 3}, A)
+check("a file that is too big doesn't start", s == 400, r)
+
 # ---------------------------------------------------------------- likes, saves, reposts, shares
 s, r = call("POST", f"/posts/{photo['id']}/like", token=B)
 check("like", r["liked"] and r["like_count"] == 1, r)

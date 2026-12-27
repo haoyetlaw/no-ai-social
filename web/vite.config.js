@@ -64,6 +64,8 @@ export default defineConfig({
   css: { postcss: { plugins: [textInRem()] } },
   build: {
     rollupOptions: {
+      // reply.html sends what's typed in the Android app's notifications (src/reply.js).
+      input: ["index.html", "reply.html"],
       output: {
         // React and the router change rarely: keep them in their own file so browsers
         // keep it cached across app updates.

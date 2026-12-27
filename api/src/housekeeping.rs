@@ -47,6 +47,7 @@ async fn run(s: &AppState) {
         ("device codes", routes::device_links::sweep(s).await),
         ("known devices", old_devices(s).await),
         ("encrypted files", routes::sealed::sweep(s).await),
+        ("unfinished uploads", routes::uploads::sweep(s).await),
     ] {
         match res {
             Ok(n) => done.push(format!("{what}: {n}")),

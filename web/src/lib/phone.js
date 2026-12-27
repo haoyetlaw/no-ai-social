@@ -36,6 +36,24 @@ export function onPhoneButtons({ on, open }) {
   return () => subs.forEach((s) => s.then((l) => l.remove()).catch(() => {}));
 }
 
+/**
+ * Lets the person choose where a call is heard, until `stop()`. onChange gets { now, outputs }:
+ * "speaker", "earpiece", "wired" or "bluetooth". Nothing happens where the phone can't do it.
+ */
+export function callSound({ video, onChange }) {
+  if (!onPhone) return { use() {}, stop() {} };
+  const heard = Phone.addListener("sound", onChange);
+  const tell = (p) => p.then((s) => s?.outputs && onChange(s));
+  tell(quietly(Phone.soundStart({ video })));
+  return {
+    use: (to) => tell(quietly(Phone.soundUse({ to }))),
+    stop() {
+      heard.then((l) => l.remove()).catch(() => {});
+      quietly(Phone.soundStop());
+    },
+  };
+}
+
 /* ---------- uploads ---------- */
 
 const uploads = new Map(); // id -> share of the file that's sent, 0 to 1

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import Avatar from "./Avatar";
+import CallSoundButton from "./CallSoundButton";
 import Icon from "./Icon";
 import { isHandheld, keepAwake } from "../lib/device";
 import { announce } from "../lib/a11y";
@@ -124,6 +125,7 @@ export default function CallScreen() {
           <button type="button" className={c.mic ? "call-btn" : "call-btn off"} onClick={toggleMic} aria-label={c.mic ? "Mute" : "Unmute"} title={c.mic ? "Mute" : "Unmute"}><Icon name={c.mic ? "mic" : "micOff"} /></button>
           {video && <button type="button" className={c.cam ? "call-btn" : "call-btn off"} onClick={toggleCam} aria-label={c.cam ? "Turn camera off" : "Turn camera on"} title={c.cam ? "Camera off" : "Camera on"}><Icon name={c.cam ? "videoCam" : "videoOff"} /></button>}
           {video && isHandheld && <button type="button" className="call-btn" onClick={flipCamera} aria-label="Switch camera"><Icon name="flipCam" /></button>}
+          {c.localStream && <CallSoundButton video={video} />}
           <button type="button" className="call-btn desktop-only" onClick={() => setSmall(!small)} aria-label={small ? "Full screen" : "Shrink"} title={small ? "Full screen" : "Shrink"}><Icon name={small ? "expand" : "shrink"} /></button>
           <button type="button" className="call-btn end" onClick={() => hangUp()} aria-label="End call" title="End call"><Icon name="phoneOff" /></button>
         </div>

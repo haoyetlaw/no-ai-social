@@ -20,6 +20,7 @@ import { setBadge } from "../lib/webPush";
 import { useGoBack } from "../lib/nav";
 import { rememberReturnPath } from "../lib/join";
 import CallScreen from "./CallScreen";
+import UnfinishedPost from "./UnfinishedPost";
 import UpdateNotice from "./UpdateNotice";
 import { clearShared, useShared } from "../lib/phone";
 import { startCalls } from "../lib/calls";
@@ -286,6 +287,7 @@ function MemberLayout({ user }) {
       <main id="content" tabIndex={-1} className={wideContent ? "content wide fit" : "content"}>
         <Announcement />
         <UpdateNotice />
+        <UnfinishedPost />
         <DecisionBanner />
         {location.pathname === "/" && <VerifyBanner />}
         <PhoneHint />
