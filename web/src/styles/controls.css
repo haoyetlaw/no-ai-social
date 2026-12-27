@@ -209,3 +209,23 @@
 @keyframes settings-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes drawer-in { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes dialog-in { from { transform: scale(.94); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* a toast you can answer: "Post deleted  Undo" */
+.toast.has-action { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 18px; width: max-content; max-width: calc(100vw - 24px); }
+.toast.has-action button { min-height: 40px; padding: 0 14px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.toast.has-action button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+@media (max-width: 760px) {
+  /* clear of the tab bar */
+  .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
+}
+
+/* fields that check what you type (SignupFields.jsx) */
+.checked-field { display: grid; gap: 4px; }
+.field-hint { display: flex; align-items: flex-start; gap: 5px; margin: 0; padding: 0 4px; min-height: 18px; font-size: var(--fs-sm); line-height: 18px; color: var(--text-2); text-align: left; overflow-wrap: anywhere; }
+.field-hint .icon { margin-top: 1px; }
+.field-hint.ok { color: var(--accent); }
+.field-hint.bad { color: var(--danger); }
+.field-hint.warn { color: color-mix(in srgb, var(--orange) 60%, var(--ink)); }
+.password-box { position: relative; }
+.password-box input { padding-right: 68px; }
+.password-box button { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); min-height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); cursor: pointer; }

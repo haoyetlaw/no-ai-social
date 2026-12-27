@@ -15,7 +15,10 @@ use crate::{
     error::{AppError, AppResult},
     models::UserSummary,
     ratelimit,
-    routes::{gifs::allowed_gif_url, posts::owned_media},
+    routes::{
+        gifs::allowed_gif_url,
+        posts::{owned_media, UNDO_SECONDS},
+    },
     state::AppState,
 };
 
@@ -27,6 +30,7 @@ pub fn router() -> Router<AppState> {
         .route("/posts/{id}/comments", get(list).post(create))
         .route("/comments/{id}/replies", get(replies))
         .route("/comments/{id}", axum::routing::delete(remove))
+        .route("/comments/{id}/restore", post(undo_remove))
         .route("/comments/{id}/like", post(like).delete(unlike))
 }
 
@@ -363,15 +367,28 @@ async fn remove(
     if user.id != author && user.id != post_author && user.role != "admin" {
         return Err(AppError::Forbidden("You can't delete this comment".into()));
     }
-    remove_comment(&s, id, post_id).await?;
+    remove_comment(&s, id, post_id, Some(user.id)).await?;
     Ok(Json(json!({ "deleted": true })))
 }
 
-/// Removes a comment and its replies, and fixes the post's comment count.
-pub async fn remove_comment(s: &AppState, id: Uuid, post_id: Uuid) -> AppResult<()> {
+/// Removes a comment and its replies, and fixes the post's comment count. `by` can undo it for
+/// a moment; without `by` (a moderator's decision) nobody can.
+pub async fn remove_comment(
+    s: &AppState,
+    id: Uuid,
+    post_id: Uuid,
+    by: Option<Uuid>,
+) -> AppResult<()> {
     let mut tx = s.db.begin().await?;
-    let n = sqlx::query("UPDATE comments SET status = 'removed' WHERE (id = $1 OR parent_id = $1) AND status = 'active'")
+    if by.is_none() {
+        sqlx::query("UPDATE comments SET removed_by = NULL WHERE id = $1 OR parent_id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    let n = sqlx::query("UPDATE comments SET status = 'removed', removed_by = $2, removed_at = now() WHERE (id = $1 OR parent_id = $1) AND status = 'active'")
         .bind(id)
+        .bind(by)
         .execute(&mut *tx)
         .await?
         .rows_affected();
@@ -382,6 +399,41 @@ pub async fn remove_comment(s: &AppState, id: Uuid, post_id: Uuid) -> AppResult<
         .await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// Puts back a comment you just deleted, with the replies that went with it.
+async fn undo_remove(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    let mut tx = s.db.begin().await?;
+    // Rows removed together share the same removed_at, so replies deleted earlier stay deleted.
+    let posts: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE comments c SET status = 'active', removed_by = NULL, removed_at = NULL \
+         FROM comments t \
+         WHERE t.id = $1 AND t.status = 'removed' AND t.removed_by = $2 \
+           AND t.removed_at > now() - make_interval(secs => $3) \
+           AND (t.parent_id IS NULL OR EXISTS (SELECT 1 FROM comments p WHERE p.id = t.parent_id AND p.status = 'active')) \
+           AND (c.id = t.id OR c.parent_id = t.id) \
+           AND c.status = 'removed' AND c.removed_by = $2 AND c.removed_at = t.removed_at \
+         RETURNING c.post_id",
+    )
+    .bind(id)
+    .bind(user.id)
+    .bind(UNDO_SECONDS as f64)
+    .fetch_all(&mut *tx)
+    .await?;
+    let Some(post_id) = posts.first() else {
+        return Err(AppError::NotFound("It's too late to undo that".into()));
+    };
+    sqlx::query("UPDATE posts SET comment_count = comment_count + $2 WHERE id = $1")
+        .bind(post_id)
+        .bind(posts.len() as i32)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "restored": posts.len() })))
 }
 
 async fn set_like(s: &AppState, user: &AuthUser, id: Uuid, on: bool) -> AppResult<Json<Value>> {

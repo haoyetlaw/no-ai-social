@@ -2,7 +2,7 @@
 // version of every icon, used for the active tab and for "on" states like a liked heart.
 import {
   ArrowBendUpLeft, ArrowCounterClockwise, ArrowDown, ArrowDownRight, ArrowsClockwise, ArrowUpRight, At, Bell, BellSlash,
-  BookmarkSimple, Camera, CaretLeft, CaretRight, ChartBar, ChatCircle, ChatsCircle, Check, CheckCircle, Compass,
+  BookmarkSimple, Camera, CaretLeft, CaretRight, ChartBar, ChatCircle, ChatsCircle, Check, CheckCircle, Compass, Copy,
   DotsThree, DownloadSimple, Envelope, FilmSlate, Flag, Flame, ForkKnife, GearSix, GridFour, Hammer, Handshake, Hash,
   Heart, House, Image, Info, Key, Keyboard, Lock, MagnifyingGlass, Microphone, Mountains, MusicNote, NotePencil,
   Palette, PaperPlaneTilt, Paperclip, Pause, PenNib, Play, PlayCircle, Plus, PlusSquare, PushPin, PushPinSlash, Quotes,
@@ -43,7 +43,7 @@ const MAP = {
   support: [Lifebuoy], help: [Question], ticket: [Ticket], inbox: [Tray], note: [Note], chevronDown: [CaretDown],
   book: [BookOpen], thumbUp: [ThumbsUp], thumbDown: [ThumbsDown], clock: [Clock],
   // settings
-  devices: [Devices],
+  devices: [Devices], copy: [Copy],
 };
 
 /**

@@ -11,6 +11,7 @@ import { getLimit, minutesToday, setLimit } from "../components/CalmTime";
 import { ask } from "../components/Dialogs";
 import { toast } from "../components/PostCard";
 import { RowsSkeleton } from "../components/Skeleton";
+import { UsernameField, usernameProblem } from "../components/SignupFields";
 import Icon from "../components/Icon";
 import { KINDS, deviceState, deviceSupported, setDevice } from "../lib/notifications";
 import { BadgeSettings } from "../components/Badges";
@@ -366,9 +367,9 @@ function UsernameForm({ done }) {
   const [state, run] = useSaver();
   return (
     <form className="stack" onSubmit={async (e) => { e.preventDefault(); if (await run(() => api("/me", { method: "PATCH", body: { username: name } }))) done(); }}>
-      <label>New username<input value={name} onChange={(e) => setName(e.target.value.toLowerCase())} autoFocus /></label>
+      <UsernameField value={name} onChange={setName} current={user.username} autoFocus placeholder="New username" />
       <p className="muted small">Your old links will stop working. Letters, numbers, dots and underscores only.</p>
-      <div className="row gap"><button className="btn primary" disabled={state.busy || name === user.username}>Change username</button><Status state={state} /></div>
+      <div className="row gap"><button className="btn primary" disabled={state.busy || name === user.username || !!usernameProblem(name)}>Change username</button><Status state={state} /></div>
     </form>
   );
 }

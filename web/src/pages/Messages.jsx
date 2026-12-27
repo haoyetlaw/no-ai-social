@@ -2,11 +2,14 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } f
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { copyText } from "../lib/clipboard";
 import { duration, timeAgo } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
+import { useLongPress } from "../lib/useLongPress";
 import { live } from "../lib/live";
 import Avatar from "../components/Avatar";
 import Menu from "../components/Menu";
+import MessageSheet from "../components/MessageSheet";
 import Modal from "../components/Modal";
 import { VoiceRecorder } from "../components/Pickers";
 import { EmojiPanel, Lightbox, MediaPanel, VoicePlayer } from "../components/Chat";
@@ -392,6 +395,8 @@ function layout(items) {
   });
 }
 
+/** Set once someone has held a message, so the tip about it stops. */
+const HOLD_KNOWN = "chat:hold-known";
 const QUICK_REACTIONS = ["❤️", "😂", "😮", "😢", "😡", "👍", "🔥", "🙌"];
 
 function describe(m) {
@@ -475,7 +480,14 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
   const [picking, setPicking] = useState(false);
   const [allEmoji, setAllEmoji] = useState(false);
   const [viewing, setViewing] = useState(null);
+  const [sheet, setSheet] = useState(false);
   const wrap = useRef(null);
+  const canAct = !m.deleted && m.kind !== "system" && m.kind !== "call";
+  const openSheet = () => {
+    localStorage.setItem(HOLD_KNOWN, "1");
+    setSheet(true);
+  };
+  const hold = useLongPress(openSheet, canAct);
   useEffect(() => {
     if (!picking) return;
     const close = (e) => !wrap.current?.contains(e.target) && !e.target.closest?.(".react-all") && setPicking(false);
@@ -530,6 +542,13 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
   const unread = m.encrypted && m.e2ee !== "ok";
   const jumbo = !m.deleted && m.kind === "text" && EMOJI_ONLY.test(m.body.trim());
   const plain = !unread && ((!m.deleted && ["sticker", "gif", "image", "video", "post"].includes(m.kind) && !caption) || jumbo);
+  // One list of actions for the "…" menu (mouse) and the sheet (touch).
+  const actions = [
+    { label: "Reply", icon: "reply", onClick: () => onReply(m) },
+    m.kind === "text" && m.body && !unread && { label: "Copy text", icon: "copy", onClick: async () => toast((await copyText(m.body)) ? "Copied" : "Couldn't copy that") },
+    mine && { label: "Unsend", icon: "trash", danger: true, onClick: () => onUnsend(m) },
+    !mine && { label: "Report", icon: "flag", danger: true, onClick: () => onReport(m) },
+  ];
   const showAvatar = !mine && (pos === "last" || pos === "single");
   const myReaction = m.reactions?.find((r) => r.user_id === me.id)?.emoji;
   const toggle = (emoji) => {
@@ -553,6 +572,7 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
             </div>
           )}
           <div
+            {...hold}
             className={`bubble${plain ? " plain-bubble" : ""}${jumbo ? " jumbo" : ""}`}
             title={new Date(m.created_at).toLocaleString()}
             onDoubleClick={() => !m.deleted && toggle("❤️")}
@@ -577,9 +597,11 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
         <div className="msg-actions">
           <button type="button" className="icon-btn" aria-label="React" onClick={() => setPicking(!picking)}><Icon name="smile" size={18} /></button>
           <button type="button" className="icon-btn" aria-label="Reply" onClick={() => onReply(m)}><Icon name="reply" size={18} /></button>
-          <Menu items={[{ label: "Reply", onClick: () => onReply(m) }, m.kind === "text" && m.body && { label: "Copy text", onClick: () => navigator.clipboard?.writeText(m.body).then(() => toast("Copied")) }, mine && { label: "Unsend", danger: true, onClick: () => onUnsend(m) }, !mine && { label: "Report", danger: true, onClick: () => onReport(m) }]} />
+          <Menu items={actions} />
         </div>
       )}
+      {canAct && <button type="button" className="msg-options" onClick={openSheet}>Message options</button>}
+      {sheet && <MessageSheet preview={describe(m)} reactions={QUICK_REACTIONS} myReaction={myReaction} onReact={toggle} actions={actions} onClose={() => setSheet(false)} />}
     </div>
   );
 }
@@ -897,6 +919,14 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
     }
     setItems((old) => old.map((x) => (x.id === m.id ? { ...x, deleted: true, body: "", attachment_url: null, media: undefined } : x)));
   };
+
+  // Nothing on screen says a message can be held, so say it once.
+  const hasMessages = items.length > 0;
+  useEffect(() => {
+    if (!hasMessages || localStorage.getItem(HOLD_KNOWN) || !window.matchMedia("(hover: none)").matches) return;
+    localStorage.setItem(HOLD_KNOWN, "1");
+    toast("Hold a message to reply or react");
+  }, [hasMessages]);
 
   const other = others(conv, me)[0];
   const rows = layout(items);

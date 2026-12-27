@@ -141,3 +141,24 @@
 .data-table .avatar { flex: none; }
 .admin .support-filters select { min-width: 0; width: auto; flex: 0 1 auto; }
 .admin .support-filters input[type=search] { flex: 1 1 220px; min-width: 200px; max-width: none !important; }
+
+/* on phones each row of a table is a card (CardTable.jsx) */
+.card-table .card-actions { white-space: nowrap; }
+@media (max-width: 760px) {
+  .table-scroll:has(.card-table) { overflow: visible; background: none; box-shadow: none; border-radius: 0; }
+  .card-table.full { background: none; }
+  .card-table, .card-table tbody { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+  .card-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .card-table tr { display: grid; padding: 12px 14px; border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--card-shadow); }
+  .card-table td { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 8px; max-width: none; padding: 5px 0; border: 0; text-align: right; overflow-wrap: anywhere; }
+  .card-table td[data-label]::before { content: attr(data-label); margin-right: auto; font-size: var(--fs-sm); color: var(--text-2); }
+  /* the first cell is the title of the card */
+  .card-table td:first-child { justify-content: flex-start; padding-bottom: 8px; text-align: left; }
+  .card-table td:first-child::before { display: none; }
+  .card-table td:first-child > * { min-width: 0; }
+  .card-table td.card-actions { justify-content: flex-start; gap: 8px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line); white-space: normal; }
+  .card-table .card-actions .btn:not(.link) { flex: 1 1 auto; min-height: 40px; }
+  .card-table input[type=checkbox] { width: 22px; height: 22px; }
+  .card-table tr.email-body-row { margin-top: -10px; border-radius: 0 0 var(--r-lg) var(--r-lg); }
+  .card-table tr.email-body-row td { display: block; }
+}

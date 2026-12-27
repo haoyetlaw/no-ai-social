@@ -353,7 +353,7 @@ async fn restore_post(
     AdminUser(admin): AdminUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
-    let n = sqlx::query("UPDATE posts SET status = 'active' WHERE id = $1 AND status = 'removed'")
+    let n = sqlx::query("UPDATE posts SET status = 'active', removed_by = NULL WHERE id = $1 AND status = 'removed'")
         .bind(id)
         .execute(&s.db)
         .await?

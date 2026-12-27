@@ -1,5 +1,5 @@
 use axum::{
-    extract::State,
+    extract::{Path, State},
     routing::{get, post},
     Json, Router,
 };
@@ -164,6 +164,39 @@ pub async fn email_verification(s: &AppState, id: Uuid) -> AppResult<Option<Stri
     mailer::send(s, Some(id), &email, &name, &mailer::VERIFY, &link).await
 }
 
+async fn username_taken(s: &AppState, username: &str) -> AppResult<bool> {
+    Ok(
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE username = $1)")
+            .bind(username)
+            .fetch_one(&s.db)
+            .await?,
+    )
+}
+
+/// Says whether a username can be picked, while someone is still typing it. When it's taken,
+/// suggests one that is free. Not under /auth, where nginx allows far fewer requests.
+pub async fn check_username(
+    State(s): State<AppState>,
+    client: ClientInfo,
+    Path(name): Path<String>,
+) -> AppResult<Json<Value>> {
+    ratelimit::check(&s, &format!("username:{}", client.ip), 200, 600).await?;
+    let name = match validate::username(&name) {
+        Ok(n) => n,
+        Err(AppError::BadRequest(reason)) => {
+            return Ok(Json(json!({ "available": false, "reason": reason })))
+        }
+        Err(e) => return Err(e),
+    };
+    if username_taken(&s, &name).await? {
+        let suggestion = free_username(&s, &name).await?;
+        return Ok(Json(
+            json!({ "available": false, "reason": "That username is taken", "suggestion": suggestion }),
+        ));
+    }
+    Ok(Json(json!({ "available": true })))
+}
+
 /// Picks a free username based on a hint, such as the start of an email address.
 async fn free_username(s: &AppState, hint: &str) -> AppResult<String> {
     let mut base: String = hint
@@ -181,12 +214,7 @@ async fn free_username(s: &AppState, hint: &str) -> AppResult<String> {
         } else {
             format!("{base}{}", rand::thread_rng().gen_range(100..100000))
         };
-        let taken: bool =
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE username = $1)")
-                .bind(&candidate)
-                .fetch_one(&s.db)
-                .await?;
-        if !taken {
+        if validate::username(&candidate).is_ok() && !username_taken(s, &candidate).await? {
             return Ok(candidate);
         }
     }

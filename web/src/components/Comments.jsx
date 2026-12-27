@@ -12,7 +12,7 @@ import ReportModal from "./ReportModal";
 import HumanBadge from "./HumanBadge";
 import RichText from "./RichText";
 import { cooldownLabel } from "./Credits";
-import { ask } from "./Dialogs";
+import { insertAfter } from "../lib/cache";
 import { useWritingLog } from "./HumanSignals";
 import { needAccount, signedIn } from "../lib/join";
 import { RowsSkeleton } from "./Skeleton";
@@ -64,13 +64,21 @@ function Comment({ c, post, onReply, onDeleted, onReplyDeleted, isReply }) {
   };
   const canDelete = !!user && (c.author.id === user.id || post.author.id === user.id || user.role === "admin");
   const remove = async () => {
-    if (!(await ask("Delete this comment?", { body: "Replies to it are removed too.", confirm: "Delete", danger: true }))) return;
     try {
       await api(`/comments/${c.id}`, { method: "DELETE" });
-      onDeleted(c);
     } catch (e) {
-      toast(e.message);
+      return toast(e.message);
     }
+    const putBack = onDeleted(c);
+    const undo = async () => {
+      try {
+        await api(`/comments/${c.id}/restore`, { method: "POST" });
+        putBack();
+      } catch (e) {
+        toast(e.message);
+      }
+    };
+    toast(c.reply_count > 0 ? "Comment and its replies deleted" : "Comment deleted", { action: "Undo", onAction: undo });
   };
   return (
     <div className={isReply ? "comment reply" : "comment"}>
@@ -183,13 +191,31 @@ export default function Comments({ post, onCountChange }) {
     const r = await api(`/posts/${post.id}/comments${cursor ? `?cursor=${cursor}` : ""}`);
     return { items: r.items, next: r.next_cursor };
   }, [post.id]);
+  // Undo can come after more changes, so it always adds to the count as it is by then.
+  const count = useRef(onCountChange);
+  count.current = onCountChange;
+  const remove = (c) => {
+    const before = list.items[list.items.indexOf(c) - 1];
+    list.setItems((all) => all.filter((x) => x.id !== c.id));
+    count.current?.(-1 - c.reply_count);
+    return () => {
+      list.setItems((all) => insertAfter(all, c, before));
+      count.current?.(1 + c.reply_count);
+    };
+  };
+  const removeReply = (parent) => {
+    const change = (by) => {
+      list.setItems((all) => all.map((x) => (x.id === parent.id ? { ...x, reply_count: Math.max(0, x.reply_count + by) } : x)));
+      count.current?.(by);
+    };
+    change(-1);
+    return () => change(1);
+  };
   return (
     <div className="comments">
       <div className="comment-list">
         {list.items.map((c) => (
-          <Comment key={c.id} c={c} post={post} onReply={setReplyTo} onDeleted={(x) => { list.setItems(list.items.filter((y) => y.id !== x.id)); onCountChange?.(-1 - x.reply_count); }}
-            onReplyDeleted={(parent) => { list.setItems((all) => all.map((y) => (y.id === parent.id ? { ...y, reply_count: Math.max(0, y.reply_count - 1) } : y))); onCountChange?.(-1); }}
-          />
+          <Comment key={c.id} c={c} post={post} onReply={setReplyTo} onDeleted={remove} onReplyDeleted={removeReply} />
         ))}
         {list.loading && <RowsSkeleton count={list.items.length ? 1 : 3} avatar={32} />}
         {!list.loading && !list.error && list.items.length === 0 && <p className="muted small center">No comments yet. Start the conversation.</p>}
