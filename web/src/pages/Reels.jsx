@@ -275,7 +275,7 @@ function Breath({ watched, idx, active, onActive, onNext }) {
         <div className="breath">
           <div>
             <div className="circle" aria-hidden="true" />
-            <h3>Take a breath</h3>
+            <h2>Take a breath</h2>
             <p>You've watched {watched} shorts. Breathe in as the circle grows, out as it shrinks.</p>
             <div className="row gap center">
               <Link className="btn" to="/">Back to my feed</Link>
@@ -366,7 +366,7 @@ export function ShortsFeed({ first }) {
       })}
       {feed.error && rows.length === 0 && <section className="short"><LoadError message={feed.error} onRetry={feed.retry} /></section>}
       {!feed.loading && !feed.error && rows.length === 0 && (
-        <section className="short"><div className="short-empty"><Icon name="reels" size={40} /><h3>No shorts yet</h3><p>Be the first: tap Create and choose Short.</p></div></section>
+        <section className="short"><div className="short-empty"><Icon name="reels" size={40} /><h2>No shorts yet</h2><p>Be the first: tap Create and choose Short.</p></div></section>
       )}
       {feed.loading && rows.length === 0 && <section className="short"><div className="short-stage short-skeleton" /></section>}
       <div ref={sentinel} className="shorts-sentinel" />

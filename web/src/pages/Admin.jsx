@@ -469,7 +469,7 @@ function AiDisputes() {
     }
   };
   if (!list) return <p className="muted">Loading…</p>;
-  if (!list.length) return <div className="card center"><h3>No disputes</h3><p className="muted">Posts that 3 or more people flag as AI-made show up here.</p></div>;
+  if (!list.length) return <div className="card center"><h2>No disputes</h2><p className="muted">Posts that 3 or more people flag as AI-made show up here.</p></div>;
   return (
     <div className="dispute-list">
       {list.map((d) => (

@@ -52,7 +52,7 @@ export default function Prompt() {
         {head?.locked && (
           <div className="prompt-locked card center stack">
             <Icon name="lock" size={30} />
-            <h3>{head.answer_count ? "Answer to unlock" : "Be the first to answer"}</h3>
+            <h2>{head.answer_count ? "Answer to unlock" : "Be the first to answer"}</h2>
             <p className="muted">
               {head.answer_count
                 ? `${head.answer_count === 1 ? "One person has" : `${head.answer_count} people have`} answered today. Answer too and you'll see what everyone made, untouched by anyone else's.`
