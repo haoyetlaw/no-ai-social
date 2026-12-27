@@ -656,33 +656,96 @@ async fn remove_member(
 }
 
 #[derive(Deserialize)]
-struct Before {
+struct HistoryPage {
+    /// Messages older than this cursor. Without any of these, the newest ones.
     before: Option<String>,
+    /// Messages newer than this cursor.
+    after: Option<String>,
+    /// The messages on both sides of this one, such as a search result.
+    around: Option<Uuid>,
 }
 
-/// Messages, newest first, in pages.
+/// Messages, newest first, in pages. `next_cursor` leads to older ones. Pages that may have
+/// newer ones after them (`after` and `around`) also carry `newer_cursor`.
 async fn history(
     State(s): State<AppState>,
     user: AuthUser,
     Path(id): Path<Uuid>,
-    Query(q): Query<Before>,
+    Query(q): Query<HistoryPage>,
 ) -> AppResult<Json<Value>> {
     members_of(&s, id, user.id).await?;
-    let (at, after) = decode_cursor(q.before.as_deref())?;
-    let rows = sqlx::query_as::<_, MessageRow>(&format!(
-        "SELECT {MSG_COLS} FROM messages WHERE conversation_id = $1 AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT $4"
+    let mut newer = vec![];
+    let mut older = vec![];
+    if q.after.is_some() || q.around.is_some() {
+        let from = match q.around {
+            Some(m) => sqlx::query_as(
+                "SELECT created_at, id FROM messages WHERE id = $1 AND conversation_id = $2",
+            )
+            .bind(m)
+            .bind(id)
+            .fetch_optional(&s.db)
+            .await?
+            .ok_or_else(|| AppError::NotFound("That message is gone".into()))?,
+            None => decode_cursor(q.after.as_deref())?,
+        };
+        newer = newer_than(&s, id, from).await?;
+        if q.around.is_some() {
+            older = older_than(&s, id, from, true).await?;
+        }
+    } else {
+        older = older_than(&s, id, decode_cursor(q.before.as_deref())?, false).await?;
+    }
+    let cursor = |r: Option<&MessageRow>| r.map(|r| encode_cursor(r.created_at, r.id));
+    let next = (older.len() as i64 == PAGE)
+        .then(|| cursor(older.last()))
+        .flatten();
+    let newer_cursor = (newer.len() as i64 == PAGE)
+        .then(|| cursor(newer.last()))
+        .flatten();
+    newer.reverse();
+    newer.extend(older);
+    let items = to_views(&s, user.id, newer).await?;
+    Ok(Json(
+        json!({ "items": items, "next_cursor": next, "newer_cursor": newer_cursor }),
     ))
-    .bind(id)
+}
+
+/// One page going back from a place in the chat, newest first.
+async fn older_than(
+    s: &AppState,
+    conv: Uuid,
+    (at, id): (DateTime<Utc>, Uuid),
+    including: bool,
+) -> AppResult<Vec<MessageRow>> {
+    let op = if including { "<=" } else { "<" };
+    Ok(sqlx::query_as::<_, MessageRow>(&format!(
+        "SELECT {MSG_COLS} FROM messages WHERE conversation_id = $1 AND (created_at, id) {op} ($2, $3) \
+         ORDER BY created_at DESC, id DESC LIMIT $4"
+    ))
+    .bind(conv)
     .bind(at)
-    .bind(after)
+    .bind(id)
     .bind(PAGE)
     .fetch_all(&s.db)
-    .await?;
-    let next = (rows.len() as i64 == PAGE)
-        .then(|| rows.last().map(|r| encode_cursor(r.created_at, r.id)))
-        .flatten();
-    let items = to_views(&s, user.id, rows).await?;
-    Ok(Json(json!({ "items": items, "next_cursor": next })))
+    .await?)
+}
+
+/// One page going forward from a place in the chat, oldest first.
+async fn newer_than(
+    s: &AppState,
+    conv: Uuid,
+    (at, id): (DateTime<Utc>, Uuid),
+) -> AppResult<Vec<MessageRow>> {
+    Ok(sqlx::query_as::<_, MessageRow>(&format!(
+        "SELECT {MSG_COLS} FROM messages WHERE conversation_id = $1 AND (created_at, id) > ($2, $3) \
+         ORDER BY created_at, id LIMIT $4"
+    ))
+    .bind(conv)
+    .bind(at)
+    .bind(id)
+    .bind(PAGE)
+    .fetch_all(&s.db)
+    .await?)
 }
 
 #[derive(Deserialize)]
