@@ -166,6 +166,9 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # The emulator opens network ports at random and sometimes took one the TURN server needs.
+      - name: Keep the call ports free
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=49160-49359
       - name: Start the virtual phone
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
