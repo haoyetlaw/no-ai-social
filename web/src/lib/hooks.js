@@ -6,16 +6,25 @@ import { keep as remember, keptFresh, keptRaw } from "./cache";
  * fetchPage(cursor) must resolve to { items, next } where next is null at the end.
  * Pass `keep` (a string naming the list) to remember what was loaded across page changes, and
  * `restore: false` to load it afresh this time (it's still remembered for next time).
+ * `early`: items from an earlier visit to show until the first page is here. `settle(early, page)`
+ * may then say what to show instead of just that page.
  */
-export function usePaged(fetchPage, deps, { keep, restore = true } = {}) {
+export function usePaged(fetchPage, deps, { keep, restore = true, early = null, settle } = {}) {
   const [saved] = useState(() => (restore ? keptFresh(keep) : null));
-  const [items, setItems] = useState(() => saved?.items || []);
+  const [items, setItems] = useState(() => saved?.items || early || []);
   const [next, setNext] = useState(() => (saved ? saved.next : undefined));
   // Loading from the very first render, so "nothing here" never flashes before the list arrives.
   const [loading, setLoading] = useState(!saved);
   const [error, setError] = useState("");
   const gen = useRef(0);
   const restored = useRef(!!saved);
+  // Still showing only what the last visit left.
+  const [old, setOld] = useState(!saved && !!early?.length);
+  const keepEarly = useRef(old);
+  const showing = useRef(null);
+  showing.current = old ? items : null;
+  const settled = useRef(settle);
+  settled.current = settle;
 
   const load = useCallback(
     async (cursor, reset) => {
@@ -25,7 +34,9 @@ export function usePaged(fetchPage, deps, { keep, restore = true } = {}) {
       try {
         const page = await fetchPage(cursor);
         if (my !== gen.current) return;
-        setItems((old) => (reset ? page.items : [...old, ...page.items]));
+        const first = reset && showing.current && settled.current?.(showing.current, page.items);
+        setItems((before) => (first || (reset ? page.items : [...before, ...page.items])));
+        setOld(false);
         setNext(page.next ?? null);
       } catch (e) {
         if (my === gen.current) setError(e.message);
@@ -42,7 +53,11 @@ export function usePaged(fetchPage, deps, { keep, restore = true } = {}) {
       restored.current = false;
       return;
     }
-    setItems([]);
+    if (keepEarly.current) keepEarly.current = false;
+    else {
+      setItems([]);
+      setOld(false);
+    }
     setNext(undefined);
     load(undefined, true);
   }, [load]);
@@ -58,7 +73,7 @@ export function usePaged(fetchPage, deps, { keep, restore = true } = {}) {
   // After a failure, "Try again" picks up where the list stopped instead of starting over.
   const retry = useCallback(() => load(next || undefined, !next), [load, next]);
 
-  return { items, setItems, loading, error, hasMore: next !== null, more, retry, reload: () => load(undefined, true) };
+  return { items, setItems, loading, error, old, hasMore: next !== null, more, retry, reload: () => load(undefined, true) };
 }
 
 /** Calls onVisible when the element scrolls into view. */

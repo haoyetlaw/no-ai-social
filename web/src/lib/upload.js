@@ -1,5 +1,9 @@
-import { ApiError, WEB_HEADERS, api, hasSession } from "./api";
+import { ApiError, api } from "./api";
 import { keepUploading } from "./phone";
+import { KEEP, sendInPieces, WORTH_PIECES } from "./pieces";
+import { cancelled, retryable, send, sleep } from "./sending";
+
+export { retryable };
 
 /** What the server accepts. Checked here first so nobody waits for an upload that will be refused. */
 export const LIMITS = {
@@ -123,53 +127,41 @@ window.addEventListener("beforeunload", (e) => {
   if (active > 0) e.preventDefault();
 });
 
-const sleep = (ms, signal) =>
-  new Promise((resolve, reject) => {
-    const stop = () => {
-      clearTimeout(t);
-      reject(new DOMException("Upload cancelled", "AbortError"));
-    };
-    const t = setTimeout(() => {
-      signal?.removeEventListener("abort", stop);
-      resolve();
-    }, ms);
-    signal?.addEventListener("abort", stop, { once: true });
-  });
-
-/** One attempt at sending the file. */
-function send(file, capture, signal, onBytes, sealed) {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    // Videos answer after a few seconds at most, then the app follows the conversion itself.
-    xhr.open("POST", sealed ? "/api/media/sealed" : kindOf(file) === "video" ? "/api/media?wait=3" : "/api/media");
-    for (const [k, v] of Object.entries(WEB_HEADERS)) xhr.setRequestHeader(k, v);
-    xhr.upload.onprogress = (e) => e.lengthComputable && onBytes(e.loaded, e.total);
-    xhr.onload = () => {
-      let data = {};
-      try {
-        data = JSON.parse(xhr.responseText);
-      } catch {
-        /* not JSON (a proxy error page) */
-      }
-      if (xhr.status >= 200 && xhr.status < 300) return resolve(data);
-      if (xhr.status === 401 && hasSession()) window.dispatchEvent(new Event("session-expired"));
-      const message = data.error || (xhr.status === 413 ? "That file is too large" : xhr.status === 429 ? "Too many uploads. Wait a moment and try again" : "Upload failed");
-      reject(new ApiError(message, xhr.status));
-    };
-    xhr.onerror = () => reject(new ApiError("Upload failed. Check your connection", 0));
-    xhr.ontimeout = xhr.onerror;
-    xhr.onabort = () => reject(new DOMException("Upload cancelled", "AbortError"));
-    signal?.addEventListener("abort", () => xhr.abort(), { once: true });
-    const form = new FormData();
-    // The camera ticket goes first so the server checks it before taking the file.
-    if (capture) form.append("capture", capture);
-    form.append("file", file);
-    xhr.send(form);
-  });
+/** One attempt at sending the whole file. */
+function sendWhole(file, { capture, sealed, signal, onBytes }) {
+  const form = new FormData();
+  // The camera ticket goes first so the server checks it before taking the file.
+  if (capture) form.append("capture", capture);
+  form.append("file", file);
+  // Videos answer after a few seconds at most, then the app follows the conversion itself.
+  return send(sealed ? "/media/sealed" : kindOf(file) === "video" ? "/media?wait=3" : "/media", form, { signal, onBytes });
 }
 
-/** Connection trouble or a busy server is worth another try; a refused file is not. */
-export const retryable = (e) => e instanceof ApiError && (e.status === 0 || e.status === 408 || e.status === 429 || e.status >= 500);
+/** Turns bytes sent into what the person sees: a share, sizes and the time left. */
+function meter(update) {
+  const started = performance.now();
+  let speed = 0; // bytes per second, smoothed
+  let last = null;
+  return (loaded, total) => {
+    const now = performance.now();
+    last ||= { t: now, loaded };
+    // Going back to resend something isn't speed.
+    if (loaded < last.loaded) last = { t: now, loaded };
+    if (now - last.t > 250) {
+      const s = ((loaded - last.loaded) * 1000) / (now - last.t);
+      speed = speed ? speed * 0.8 + s * 0.2 : s;
+      last = { t: now, loaded };
+    }
+    const left = speed > 0 && now - started > 1500 ? formatLeft((total - loaded) / speed) : "";
+    update({
+      phase: "uploading",
+      progress: loaded / total,
+      loaded,
+      total,
+      detail: total > 2 * 1024 * 1024 ? `${formatBytes(loaded)} of ${formatBytes(total)}${left ? ` · ${left}` : ""}` : "",
+    });
+  };
+}
 
 /**
  * Uploads a photo, video or audio file and resolves with the media once it's ready to post.
@@ -191,32 +183,35 @@ export async function upload(file, { capture, signal, onUpdate, sealed } = {}) {
       update({ phase: "preparing", progress: 0 });
       body = await shrinkPhoto(file);
     }
+    if (signal?.aborted) throw cancelled();
     let media;
-    for (let attempt = 1; ; attempt++) {
-      if (signal?.aborted) throw new DOMException("Upload cancelled", "AbortError");
-      const started = performance.now();
-      let speed = 0; // bytes per second, smoothed
-      let last = { t: started, loaded: 0 };
+    let done = null;
+    if (body.size > WORTH_PIECES && !capture) {
+      const show = meter(update);
+      update({ phase: "uploading", progress: 0, loaded: 0, total: body.size });
+      ({ answer: media, done } = await sendInPieces(body, {
+        signal,
+        sealed,
+        onBytes: (loaded, total) => {
+          background.progress(loaded / total);
+          show(loaded, total);
+        },
+        onWait: (progress) => update({ phase: "retrying", progress, detail: "Waiting for a connection. It goes on where it stopped" }),
+      }));
+    }
+    for (let attempt = 1; !media; attempt++) {
+      const show = meter(update);
       update({ phase: "uploading", progress: 0, loaded: 0, total: body.size });
       try {
-        media = await send(body, capture, signal, (loaded, total) => {
-          const now = performance.now();
-          if (now - last.t > 250) {
-            const s = ((loaded - last.loaded) * 1000) / (now - last.t);
-            speed = speed ? speed * 0.8 + s * 0.2 : s;
-            last = { t: now, loaded };
-          }
-          background.progress(loaded / total);
-          const left = speed > 0 && now - started > 1500 ? formatLeft((total - loaded) / speed) : "";
-          update({
-            phase: "uploading",
-            progress: loaded / total,
-            loaded,
-            total,
-            detail: total > 2 * 1024 * 1024 ? `${formatBytes(loaded)} of ${formatBytes(total)}${left ? ` · ${left}` : ""}` : "",
-          });
-        }, sealed);
-        break;
+        media = await sendWhole(body, {
+          capture,
+          sealed,
+          signal,
+          onBytes: (loaded, total) => {
+            background.progress(loaded / total);
+            show(loaded, total);
+          },
+        });
       } catch (e) {
         // A camera ticket works once, so a camera shot isn't resent.
         if (capture || attempt >= RETRIES || !retryable(e)) throw e;
@@ -226,9 +221,20 @@ export async function upload(file, { capture, signal, onUpdate, sealed } = {}) {
       }
     }
     background.done();
-    if (sealed) return media;
+    if (sealed) {
+      done?.();
+      return media;
+    }
     // Long videos convert in the background: follow along until they're ready.
-    return await follow(media, { signal, onUpdate });
+    try {
+      const ready = await follow(media, { signal, onUpdate });
+      done?.();
+      return ready;
+    } catch (e) {
+      // If only the connection went, trying again finds the same video.
+      if (!retryable(e) && signal?.reason !== KEEP) done?.();
+      throw e;
+    }
   } catch (e) {
     background.done(e);
     throw e;
@@ -295,7 +301,7 @@ export function describe(u) {
 
 /** How full a progress bar is: the upload, then (for videos) the conversion, each 0 to 1. */
 export function barValue(u) {
-  return u && (u.phase === "uploading" || u.phase === "processing" || u.phase === "editing") ? u.progress || 0 : 0;
+  return u && (u.phase === "uploading" || u.phase === "retrying" || u.phase === "processing" || u.phase === "editing") ? u.progress || 0 : 0;
 }
 
 /** Simple form: uploads and reports upload progress (0..1) only. */

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import Avatar from "./Avatar";
 import { clock, Media, useTick } from "./CallScreen";
+import CallSoundButton from "./CallSoundButton";
 import Icon from "./Icon";
 import { isHandheld, keepAwake } from "../lib/device";
 import { toast } from "./PostCard";
@@ -126,6 +127,7 @@ export default function GroupCallScreen() {
           <button type="button" className={s.mic ? "call-btn" : "call-btn off"} onClick={toggleGroupMic} aria-pressed={!s.mic} aria-label={s.mic ? "Mute" : "Unmute"} title={s.mic ? "Mute" : "Unmute"}><Icon name={s.mic ? "mic" : "micOff"} /></button>
           <button type="button" className={s.cam ? "call-btn" : "call-btn off"} onClick={act(toggleGroupCam)} aria-pressed={!s.cam} aria-label={s.cam ? "Turn camera off" : "Turn camera on"} title={s.cam ? "Camera off" : "Camera on"}><Icon name={s.cam ? "videoCam" : "videoOff"} /></button>
           {s.cam && isHandheld && <button type="button" className="call-btn" onClick={act(flipGroupCamera)} aria-label="Switch camera"><Icon name="flipCam" /></button>}
+          {s.phase === "in" && <CallSoundButton video={call.kind === "video"} />}
           <button type="button" className="call-btn" onClick={() => setSmall(!small)} aria-label={small ? "Full screen" : "Shrink"} title={small ? "Full screen" : "Shrink"}><Icon name={small ? "expand" : "shrink"} /></button>
           <button type="button" className="call-btn end" onClick={() => leaveGroupCall()} aria-label="Leave call" title="Leave call"><Icon name="phoneOff" /></button>
         </div>

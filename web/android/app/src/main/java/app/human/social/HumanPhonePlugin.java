@@ -1,19 +1,16 @@
 package app.human.social;
 
 import android.annotation.SuppressLint;
-import android.app.PendingIntent;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.database.Cursor;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
-import androidx.core.app.NotificationCompat;
-import androidx.core.app.NotificationManagerCompat;
-import androidx.core.content.ContextCompat;
 import androidx.core.content.IntentCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -31,18 +28,20 @@ import java.util.Set;
  * What the page needs from the phone while it isn't on screen: ringing, keeping a call or an
  * upload going, and staying connected. It also hands over what other apps share to Human.
  *
- * JavaScript: web/src/lib/phone.js. Events: "callAction" ({ action, id, ... }) and "share"
+ * JavaScript: web/src/lib/phone.js. Events: "callAction" ({ action, id, ... }), "sound" ({ now, outputs }) and "share"
  * ({ text, files: [{ uri, name, type, size }] }).
  */
 @CapacitorPlugin(name = "HumanPhone")
 public class HumanPhonePlugin extends Plugin {
 
     private static final int MAX_FILES = 10;
-    private static final int DONE_NOTIFICATION = 7005;
+    private static final String DONE = "upload-done";
 
     private static HumanPhonePlugin running;
     /** An answer tapped before the page was there. */
     private static JSObject waiting;
+
+    private CallSound sound;
 
     @Override
     public void load() {
@@ -65,6 +64,7 @@ public class HumanPhonePlugin extends Plugin {
         synchronized (HumanPhonePlugin.class) {
             if (running == this) running = null;
         }
+        endSound();
         stop(KeepAliveService.Call.class);
         stop(KeepAliveService.Upload.class);
         // When only the page is being opened again, it takes this over.
@@ -122,6 +122,55 @@ public class HumanPhonePlugin extends Plugin {
         call.resolve();
     }
 
+    /** Where the call is heard. Answers, like the "sound" event, { now, outputs }. */
+    @PluginMethod
+    public void soundStart(PluginCall call) {
+        boolean video = call.getBoolean("video", false);
+        onSound(call, () -> {
+            if (sound == null) sound = new CallSound(getContext(), () -> notifyListeners("sound", soundState()));
+            sound.start(video);
+            // The volume buttons are for the call now.
+            getActivity().setVolumeControlStream(AudioManager.STREAM_VOICE_CALL);
+        });
+    }
+
+    @PluginMethod
+    public void soundUse(PluginCall call) {
+        CallSound.Out out = CallSound.Out.of(call.getString("to"));
+        onSound(call, () -> {
+            if (sound != null && out != null) sound.use(out);
+        });
+    }
+
+    @PluginMethod
+    public void soundStop(PluginCall call) {
+        onSound(call, this::endSound);
+    }
+
+    private void onSound(PluginCall call, Runnable work) {
+        getBridge().executeOnMainThread(() -> {
+            try {
+                work.run();
+                call.resolve(soundState());
+            } catch (RuntimeException e) {
+                call.reject("This phone doesn't let the app choose where a call is heard", e);
+            }
+        });
+    }
+
+    private void endSound() {
+        if (sound == null) return;
+        sound.stop();
+        sound = null;
+        getActivity().setVolumeControlStream(AudioManager.USE_DEFAULT_STREAM_TYPE);
+    }
+
+    private JSObject soundState() {
+        JSArray outputs = new JSArray();
+        if (sound != null) for (CallSound.Out out : sound.outputs()) outputs.put(out.id());
+        return new JSObject().put("now", sound == null ? "" : sound.now().id()).put("outputs", outputs);
+    }
+
     /* ---------- uploads ---------- */
 
     @PluginMethod
@@ -142,7 +191,7 @@ public class HumanPhonePlugin extends Plugin {
         stop(KeepAliveService.Upload.class);
         String title = call.getString("title");
         if (title != null && !MainActivity.onScreen()) {
-            post(DONE_NOTIFICATION, null, KeepAliveService.quiet(getContext(), title).setContentText(call.getString("text", "")).setAutoCancel(true));
+            Chats.post(getContext(), DONE, KeepAliveService.quiet(getContext(), title).setContentText(call.getString("text", "")).setAutoCancel(true));
         }
         call.resolve();
     }
@@ -196,29 +245,12 @@ public class HumanPhonePlugin extends Plugin {
             call.resolve();
             return;
         }
-        Intent open = new Intent(getContext(), MainActivity.class).setAction(OPEN).putExtra("path", path).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        String channel = call.getString("channel", "activity");
-        NotificationCompat.Builder n = new NotificationCompat.Builder(getContext(), channel)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setColor(ContextCompat.getColor(getContext(), R.color.notification_accent))
-            .setContentTitle(call.getString("title", "Human"))
-            .setContentText(call.getString("body", ""))
-            .setAutoCancel(true)
-            .setContentIntent(PendingIntent.getActivity(getContext(), tag.hashCode(), open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
-        // Id 0 with a tag is how Firebase posts them too, so opening a chat clears either kind.
-        post(0, tag, n);
+        String title = call.getString("title", "Human");
+        String body = call.getString("body", "");
+        String chat = tag.startsWith("chat-") ? tag.substring(5) : null;
+        if (Chats.isId(chat)) Chats.show(getContext(), new Chats.Chat(chat, title, body));
+        else Chats.post(getContext(), tag, Chats.builder(getContext(), call.getString("channel", "activity"), tag, path, title, body));
         call.resolve();
-    }
-
-    private static final String OPEN = "app.human.social.OPEN";
-
-    private void post(int id, String tag, NotificationCompat.Builder n) {
-        if (!Rings.allowed(getContext())) return;
-        try {
-            NotificationManagerCompat.from(getContext()).notify(tag, id, n.build());
-        } catch (SecurityException ignored) {
-            // Notifications were just turned off.
-        }
     }
 
     private Uri packageUri() {
@@ -258,10 +290,10 @@ public class HumanPhonePlugin extends Plugin {
         if (intent == null) return;
         String action = intent.getAction();
         boolean again = (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
-        if (OPEN.equals(action) && !again) {
-            String path = intent.getStringExtra("path");
+        String path = Chats.opened(intent);
+        if (path != null && !again) {
             getActivity().setIntent(new Intent(Intent.ACTION_MAIN));
-            if (path != null && path.startsWith("/") && !path.startsWith("//")) notifyListeners("open", new JSObject().put("path", path), true);
+            if (!path.isEmpty()) notifyListeners("open", new JSObject().put("path", path), true);
             return;
         }
         if (again || !(Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action))) return;
