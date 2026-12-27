@@ -282,6 +282,7 @@
   position: absolute; left: 10px; right: 10px; bottom: 38px; z-index: 3; padding: 12px 14px; border-radius: 10px;
   background: rgba(0, 0, 0, .86); color: #fff; font-size: 14px; line-height: 1.45; text-align: left; white-space: pre-wrap;
 }
+.slide:has(.video-wrap) .alt-badge { right: auto; left: 10px; bottom: 16px; }
 .edit-alt summary { cursor: pointer; padding: 6px 0; }
 
 /* Daily prompt */

@@ -82,6 +82,7 @@ const INDEX = [
   ["access", "contrast", "Stronger contrast", "colors darker lighter low vision see"],
   ["access", "still", "Less motion", "reduce animations moving dizzy"],
   ["access", "autoplay", "Videos and stories start by themselves", "autoplay play pause"],
+  ["access", "subtitles", "Subtitles", "captions cc deaf hearing sound words"],
   ["access", "shortcuts", "Single-key shortcuts", "keyboard letters voice control"],
   ["time", "limit", "Daily time reminder", "screen time limit minutes"],
   ["data", "download", "Download your data", "export backup"],
@@ -940,6 +941,7 @@ function AccessSettings() {
           disabled={now.still || device.still}
           onChange={(autoplay) => set({ autoplay })}
         />
+        <Toggle id="subtitles" title="Subtitles" hint="Shown on every video that has them." checked={now.subtitles} onChange={(subtitles) => set({ subtitles })} />
         <Toggle
           id="shortcuts"
           title="Single-key shortcuts"
