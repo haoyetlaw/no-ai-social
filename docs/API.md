@@ -108,13 +108,13 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | GET / PATCH | `/conversations/{id}` | PATCH renames a group |
 | POST | `/conversations/{id}/members` | `{usernames}` |
 | DELETE | `/conversations/{id}/members/{username}` | Remove someone (group admins), or yourself to leave |
-| GET / POST | `/conversations/{id}/messages` | POST `{kind: text/image/video/gif/sticker/voice/post, body?, media_id?, gif_url?, post_id?}` (a sticker is either an emoji in `body` or an image `sticker_id`; image, video and voice may carry a caption in `body`); GET pages with `?before=` |
+| GET / POST | `/conversations/{id}/messages` | POST `{kind: text/image/video/gif/sticker/voice/post, body?, media_id?, gif_url?, post_id?}` (a sticker is either an emoji in `body` or an image `sticker_id`; image, video and voice may carry a caption in `body`); GET pages with `?before=`, or `?after=` for newer ones. `?around={message id}` opens the chat at that message. Those two also return `newer_cursor` |
 | POST | `/conversations/{id}/read`, `/typing` | Typing events carry `username` |
 | PUT | `/conversations/{id}/prefs` | `{pinned?, muted?}`; only changes your own list. Up to 5 pinned chats; muted chats don't count toward the badge. Conversations carry `pinned`, `muted`, and each member's `last_read_at` (for Seen) |
 | GET | `/conversations/{id}/media` | Photos, videos and GIFs sent in the chat, newest first (up to 60) |
 | DELETE | `/messages/{id}` | Unsend your own message |
 | POST | `/ws/ticket` | One-time ticket, valid 60 seconds |
-| GET | `/ws?ticket=` | WebSocket. Events (`type`): `hello`, `message`, `unsend`, `read`, `typing`, `reaction`, `call` |
+| GET | `/ws?ticket=` | WebSocket. Events (`type`): `hello`, `message`, `unsend`, `read`, `typing`, `reaction`, `call`, `key_backup` (your backup was started, replaced or turned off) |
 
 ## End-to-end encryption
 
@@ -126,6 +126,10 @@ Messages are encrypted in the browser with libsodium, in one-to-one chats and gr
 | GET / POST | `/e2ee/devices` | Your devices' public keys. POST `{public_key (base64, 32 bytes), label?}` registers this browser and returns `{id}`. Up to 10; past that, the longest-quiet one is removed |
 | POST | `/e2ee/devices/{id}/seen` | Keeps a device active. After 90 quiet days a device stops getting messages, unless it is the last one that person used. 404 means the key was removed; make a new one |
 | DELETE | `/e2ee/devices/{id}` | Remove one of your device keys |
+| GET / POST | `/e2ee/backup` | Your encrypted key backup: `{backup: null}` or `{backup: {id, public_key, created_at, keys: [{device_id, sealed, mac}]}}`. POST `{public_key, keys, replaces?}` starts one. `replaces` must be the id of the current backup when there is one, else 409 |
+| POST | `/e2ee/backup/{id}/keys` | `{keys}`: adds or updates keys of your own devices. 404 means the backup was replaced or turned off |
+| DELETE | `/e2ee/backup/{id}` | Turn the backup off |
+| GET | `/messages/searchable` | Text, photo and video messages from all your chats, newest first, for searching on the device. `?conversation=` for one chat, `?before=` for the next page. Up to 300 messages or about 2 MB a page |
 | GET | `/conversations/{id}/keys` | `{end_to_end, is_group, members: [{user_id, devices, past_devices, former?}]}`, each device `{id, public_key}`. `end_to_end` is true once everyone has a device; a group that has started stays true. `former` marks people who left |
 | POST | `/media/sealed` | Multipart `file`, already encrypted, up to 101 MB. Returns `{id, url}`. Use it in a message within a day |
 | POST | `/conversations/{id}/messages` | Sealed: `{kind, body: "", sender_device, sealed: {nonce, ciphertext}, envelopes: [{device_id, nonce, ciphertext}], file_id?}`. `kind` is text, sticker, gif, image, video or voice; the last three need `file_id`. One envelope per current device of everyone in the chat. 409 `keys_changed` means that set changed; fetch keys and seal again |

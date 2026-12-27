@@ -1,0 +1,46 @@
+/* Message backup, and searching messages. */
+
+.backup-body { display: flex; flex-direction: column; gap: 14px; }
+.backup-body p { margin: 0; }
+.backup-body > .linkish { align-self: center; }
+.backup-code { display: block; padding: 16px 12px; border-radius: 14px; background: var(--fill); color: var(--ink); font: 600 18px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .06em; text-align: center; user-select: all; text-wrap: balance; }
+.backup-code span { display: inline-block; }
+.backup-code i { font-style: normal; color: var(--text-2); }
+.backup-facts { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.backup-kept { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.backup-kept input { width: 18px; height: 18px; flex: none; margin: 0; accent-color: var(--accent); }
+.backup-input { width: 100%; font: 500 16px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .04em; resize: none; }
+.backup-buttons { display: flex; gap: 8px; flex: none; }
+@media (max-width: 560px) {
+  .backup-row { flex-wrap: wrap; }
+  .backup-row > .grow { flex-basis: calc(100% - 60px); }
+  .backup-buttons { width: 100%; }
+  .backup-buttons .btn { flex: 1; }
+}
+
+.backup-nudge { display: flex; align-items: center; gap: 12px; margin: 4px 16px 8px; padding: 10px 6px 10px 14px; border-radius: 14px; background: var(--accent-soft); }
+.backup-nudge > .icon { flex: none; color: var(--accent); }
+.backup-nudge .icon-btn { flex: none; }
+
+.hits { display: flex; flex-direction: column; }
+.hit { display: flex; align-items: flex-start; gap: 12px; margin: 1px 8px; padding: 10px 12px; border-radius: 14px; }
+.hit:hover, .hit:focus-visible { background: var(--fill); }
+.hit-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hit-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.hit-top .strong { flex: 1; min-width: 0; }
+.hit-body { font-size: 14px; line-height: 1.4; color: var(--text-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.hit-body mark { background: var(--accent-soft); color: var(--ink); font-weight: 600; border-radius: 3px; padding: 0 1px; }
+.hits-foot { padding: 10px 24px; }
+.hits-missing { display: block; margin-top: 4px; }
+.spinner-dot { display: inline-block; width: 8px; height: 8px; margin-right: 4px; border-radius: 50%; background: var(--accent); animation: hit-pulse 1s ease-in-out infinite alternate; }
+@keyframes hit-pulse { to { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .spinner-dot { animation: none; } }
+
+.chat-search { display: flex; flex-direction: column; gap: 8px; min-height: min(420px, 60vh); }
+.chat-search .hit { margin: 1px 0; padding: 10px 8px; }
+.chat-search .hits-foot { padding: 10px 8px; }
+
+/* The search box draws its own focus ring around the icon and the field together. */
+.conv-search input:focus { border: 0; background: none; box-shadow: none; }
+/* Notes inside your own, darker bubbles. */
+.msg.mine .bubble:not(.plain-bubble) > .muted { color: inherit; opacity: .85; }

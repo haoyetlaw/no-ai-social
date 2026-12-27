@@ -154,8 +154,9 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
   A malicious server could add a key of its own. Each chat's Details shows a **safety number**;
   compare it in person or on a call and mark it verified. The app also warns when the other
   person's keys change, and only accepts messages from keys listed for the sender.
-- *A new browser can't read old messages.* Keys never leave a device and there is no key backup,
-  so messages sent before a browser was set up show as "can't be read here".
+- *A new browser can only read old messages with a recovery code.* Without a message backup (below),
+  messages sent before a browser was set up show as "can't be read here", and losing your only device
+  loses its messages.
 - *A browser is a weaker vault than a phone's secure enclave.* Anyone who can run code in the page
   (a successful XSS, a malicious extension, or a compromised server sending bad JavaScript) could
   read keys. The strict CSP makes injection hard; native apps would make keys harder to reach.
@@ -170,6 +171,27 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
   so an unusual format may not play for everyone; the viewer then offers a download. MP4 metadata
   tracks are removed from the index, but their raw samples stay in the file as unlabeled bytes.
 
+**Message backup**
+
+A person can turn on a backup of their chat keys, so a new phone or browser can read older messages.
+The messages themselves already sit sealed on the server; the backup holds what opens them.
+
+- The browser makes a recovery code of 130 random bits plus 10 that catch typos. The code is shown
+  once and never sent. It is too long to guess, so it needs no slow password hashing. A password
+  people pick themselves isn't offered: the server could try guesses against the backup offline.
+- Two keys are derived from the code with keyed BLAKE2b: an X25519 key pair and a MAC key. Each device
+  seals its private key for the public half (`crypto_box_seal`) and signs the entry with the MAC key.
+- A device joins only when it is given the code. It never trusts a backup key the server names, or
+  the server could collect private keys. It keeps the public key and the MAC key, not the code.
+- Entries without a valid MAC are ignored. Otherwise the server could slip in a key it knows and forge
+  messages with it.
+- Restored keys only open old messages. New ones are sealed with the new device's own key, so safety
+  numbers work as before.
+
+What to know: someone with both the code and access to the account can read every message the
+backup covers. Making a new code replaces the backup, but can't undo what someone already copied. We
+can't recover a lost code. The server can refuse to hand over a backup or delete it, not read it.
+
 **Moderation and search**
 
 - Admins can't read encrypted messages. When someone reports one, the app offers to include the
@@ -177,4 +199,7 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
   that it is genuine (there's no message franking yet), so judge it with the account's other
   activity. Unsending a message deletes its sealed copies and its file from the server.
 - There is no server-side search of message text, for encrypted chats or otherwise; chat search
-  matches names. Any future message search for encrypted chats has to run in the browser.
+  matches names. Message search runs on the device: `/messages/searchable` hands the app sealed
+  messages in big pages, and the browser opens and searches them. The text stays in memory until the
+  app closes or you log out; it isn't written to disk, and what you search for isn't sent. The server
+  does see that you fetched your history.
