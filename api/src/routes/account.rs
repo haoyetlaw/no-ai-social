@@ -35,11 +35,10 @@ pub fn router() -> Router<AppState> {
         .route("/me/phone", delete(remove_phone))
         .route("/me/sessions", get(sessions).delete(end_other_sessions))
         .route("/me/sessions/{id}", delete(end_session))
-        .route("/me/export", get(export))
         .route("/me/delete", post(delete_account))
 }
 
-async fn load_me(s: &AppState, id: Uuid) -> AppResult<Me> {
+pub async fn load_me(s: &AppState, id: Uuid) -> AppResult<Me> {
     Ok(sqlx::query_as::<_, Me>(sqlx::AssertSqlSafe(format!(
         "SELECT {ME_COLUMNS} FROM users WHERE id = $1"
     )))
@@ -50,7 +49,7 @@ async fn load_me(s: &AppState, id: Uuid) -> AppResult<Me> {
 
 /// Checks the current password when the account has one. Accounts made with
 /// Google or a phone number have none, so there is nothing to check.
-async fn check_password(s: &AppState, user: &AuthUser, given: Option<&str>) -> AppResult<()> {
+pub async fn check_password(s: &AppState, user: &AuthUser, given: Option<&str>) -> AppResult<()> {
     ratelimit::check(s, &format!("pwcheck:{}", user.id), 10, 900).await?;
     let hash: Option<String> = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
         .bind(user.id)
@@ -250,7 +249,7 @@ async fn sessions(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<V
     Ok(Json(rows))
 }
 
-async fn revoke_others(s: &AppState, user: &AuthUser) -> AppResult<u64> {
+pub async fn revoke_others(s: &AppState, user: &AuthUser) -> AppResult<u64> {
     let n = sqlx::query(
         "UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL",
     )
@@ -280,51 +279,6 @@ async fn end_session(
         .await?;
     hub::close(&s, user.id, Ended::Only(id)).await;
     Ok(Json(json!({ "ok": true })))
-}
-
-/// Everything you've shared, as one JSON file.
-async fn export(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
-    ratelimit::check(&s, &format!("export:{}", user.id), 5, 3600).await?;
-    let me = load_me(&s, user.id).await?;
-    let posts: Vec<(Uuid, String, String, String, DateTime<Utc>, Vec<String>)> = sqlx::query_as(
-        "SELECT p.id, p.kind, p.title, p.caption, p.created_at, \
-           COALESCE(array_agg(m.url ORDER BY pm.position) FILTER (WHERE m.url IS NOT NULL), '{}') \
-         FROM posts p LEFT JOIN post_media pm ON pm.post_id = p.id LEFT JOIN media m ON m.id = pm.media_id \
-         WHERE p.author_id = $1 AND p.status IN ('active', 'draft') GROUP BY p.id ORDER BY p.created_at",
-    )
-    .bind(user.id)
-    .fetch_all(&s.db)
-    .await?;
-    let comments: Vec<(Uuid, Uuid, String, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT id, post_id, body, created_at FROM comments WHERE author_id = $1 AND status = 'active' ORDER BY created_at",
-    )
-    .bind(user.id)
-    .fetch_all(&s.db)
-    .await?;
-    let following: Vec<String> = sqlx::query_scalar(
-        "SELECT u.username::text FROM follows f JOIN users u ON u.id = f.followee_id WHERE f.follower_id = $1 AND f.status = 'accepted'",
-    )
-    .bind(user.id)
-    .fetch_all(&s.db)
-    .await?;
-    let followers: Vec<String> = sqlx::query_scalar(
-        "SELECT u.username::text FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = $1 AND f.status = 'accepted'",
-    )
-    .bind(user.id)
-    .fetch_all(&s.db)
-    .await?;
-    Ok(Json(json!({
-        "exported_at": Utc::now(),
-        "account": me,
-        "posts": posts.into_iter().map(|(id, kind, title, caption, at, media)| json!({
-            "id": id, "kind": kind, "title": title, "caption": caption, "created_at": at, "media": media
-        })).collect::<Vec<_>>(),
-        "comments": comments.into_iter().map(|(id, post, body, at)| json!({
-            "id": id, "post_id": post, "body": body, "created_at": at
-        })).collect::<Vec<_>>(),
-        "following": following,
-        "followers": followers,
-    })))
 }
 
 #[derive(Deserialize)]

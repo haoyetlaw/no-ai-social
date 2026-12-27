@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::{
     auth::{AuthUser, MaybeUser},
     error::{AppError, AppResult},
+    media_links,
     models::{UserSummary, SUMMARY_COLUMNS},
     ratelimit,
     routes::posts::owned_media,
@@ -439,7 +440,7 @@ async fn edit_highlight(
             .execute(&mut *tx)
             .await?;
     }
-    if let Some(c) = &b.cover_url {
+    if let Some(c) = b.cover_url.as_deref().map(media_links::stored) {
         // The cover must be one of the user's own uploads.
         let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM media WHERE owner_id = $1 AND (url = $2 OR thumb_url = $2))")
             .bind(user.id)

@@ -738,10 +738,10 @@ async fn history(
         };
         newer = newer_than(&s, id, from).await?;
         if q.around.is_some() {
-            older = older_than(&s, id, from, true).await?;
+            older = older_than(&s, id, from, true, PAGE).await?;
         }
     } else {
-        older = older_than(&s, id, decode_cursor(q.before.as_deref())?, false).await?;
+        older = older_than(&s, id, decode_cursor(q.before.as_deref())?, false, PAGE).await?;
     }
     let cursor = |r: Option<&MessageRow>| r.map(|r| encode_cursor(r.created_at, r.id));
     let next = (older.len() as i64 == PAGE)
@@ -758,12 +758,30 @@ async fn history(
     ))
 }
 
+/// One page of a chat for one of its members, newest first, for the data download.
+pub async fn page(
+    s: &AppState,
+    viewer: Uuid,
+    id: Uuid,
+    before: Option<&str>,
+    size: i64,
+) -> AppResult<Value> {
+    members_of(s, id, viewer).await?;
+    let rows = older_than(s, id, decode_cursor(before)?, false, size).await?;
+    let next = (rows.len() as i64 == size)
+        .then(|| rows.last().map(|r| encode_cursor(r.created_at, r.id)))
+        .flatten();
+    let items = to_views(s, viewer, rows).await?;
+    Ok(json!({ "items": items, "next_cursor": next }))
+}
+
 /// One page going back from a place in the chat, newest first.
 async fn older_than(
     s: &AppState,
     conv: Uuid,
     (at, id): (DateTime<Utc>, Uuid),
     including: bool,
+    size: i64,
 ) -> AppResult<Vec<MessageRow>> {
     let op = if including { "<=" } else { "<" };
     Ok(sqlx::query_as::<_, MessageRow>(sqlx::AssertSqlSafe(format!(
@@ -773,7 +791,7 @@ async fn older_than(
     .bind(conv)
     .bind(at)
     .bind(id)
-    .bind(PAGE)
+    .bind(size)
     .fetch_all(&s.db)
     .await?)
 }

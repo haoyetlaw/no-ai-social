@@ -3,7 +3,7 @@ use std::sync::Arc;
 use redis::aio::ConnectionManager;
 use sqlx::PgPool;
 
-use crate::{config::Config, hub::Hub};
+use crate::{config::Config, hub::Hub, media_links::Signer};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -12,4 +12,6 @@ pub struct AppState {
     pub http: reqwest::Client,
     pub config: Arc<Config>,
     pub hub: Arc<Hub>,
+    /// Signs the addresses of photos and videos.
+    pub links: Arc<Signer>,
 }

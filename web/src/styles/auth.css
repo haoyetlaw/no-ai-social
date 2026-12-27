@@ -64,3 +64,6 @@
 .auth-switch a, p.muted a:not(.btn) { text-decoration: underline; text-underline-offset: 3px; }
 
 @keyframes drift { to { transform: translate(8vmax, 6vmax) scale(1.15); } }
+
+/* The code for the second sign-in step */
+.code-field { font-variant-numeric: tabular-nums; letter-spacing: .08em; }

@@ -19,6 +19,10 @@ pub enum AppError {
     Conflict(String),
     #[error("{0}")]
     TooManyRequests(String),
+    /// The password (or phone code, or Google) was right, and the account has a second sign-in
+    /// step. Holds the ticket to finish with at `POST /auth/second-step`.
+    #[error("Enter the code from your authenticator app")]
+    SecondStep(String),
     /// Something this server depends on isn't answering right now. Trying again may work.
     #[error("{0}")]
     Unavailable(String),
@@ -31,7 +35,7 @@ impl IntoResponse for AppError {
         let status = match &self {
             AppError::BadRequest(_) => StatusCode::BAD_REQUEST,
             AppError::Unauthorized => StatusCode::UNAUTHORIZED,
-            AppError::Forbidden(_) => StatusCode::FORBIDDEN,
+            AppError::Forbidden(_) | AppError::SecondStep(_) => StatusCode::FORBIDDEN,
             AppError::NotFound(_) => StatusCode::NOT_FOUND,
             AppError::Conflict(_) => StatusCode::CONFLICT,
             AppError::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
@@ -45,7 +49,11 @@ impl IntoResponse for AppError {
             AppError::Internal(_) => "Something went wrong".to_string(),
             other => other.to_string(),
         };
-        (status, Json(json!({ "error": message }))).into_response()
+        let mut body = json!({ "error": message });
+        if let AppError::SecondStep(ticket) = self {
+            body["second_step"] = ticket.into();
+        }
+        (status, Json(body)).into_response()
     }
 }
 
