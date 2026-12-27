@@ -215,6 +215,22 @@ def upload_in_background():
     tap("^Discard$")
 
 
+# ---------------------------------------------------------------- a post that survives the app closing
+@section
+def unfinished_post():
+    before = len(posts())
+    share_file(os.path.join(HERE, "..", "web", "e2e", "fixtures", "photo.jpg"), "image/jpeg", "images")
+    check("another photo opens a new post", wait("New post", secs=60))
+    time.sleep(8)
+    for pid in sh(f"pidof {APP}").split():
+        sh(f"kill -9 {pid}")
+    time.sleep(3)
+    start()
+    check("a post the phone closed is offered again", wait("unfinished post with a photo", secs=60))
+    tap("^Carry on$")
+    check("and it can still be posted", press("^Share$", lambda: len(posts()) > before, cls="Button", last=True))
+
+
 # ---------------------------------------------------------------- staying connected without Firebase
 @section
 def stay_connected():
