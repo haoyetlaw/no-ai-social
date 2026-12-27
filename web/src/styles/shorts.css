@@ -5,7 +5,7 @@
   position: relative; height: 100%; display: grid; place-items: center; text-align: center; padding: 32px; color: var(--paper);
   background: var(--ink); border-radius: var(--r-xl);
 }
-.breath h3 { font-size: 30px; margin: 0 0 8px; color: var(--paper); }
+.breath h2 { font-size: 30px; margin: 0 0 8px; color: var(--paper); }
 .breath p { opacity: .75; margin: 0 0 22px; }
 .breath .circle { width: 120px; height: 120px; margin: 0 auto 24px; border-radius: 50%; border: 2px solid currentColor; animation: breathe 8s ease-in-out infinite; }
 .breath .btn { background: var(--paper); color: var(--ink); }
@@ -117,7 +117,7 @@
 .breath-stage { background: var(--ink); }
 .breath-stage .breath { height: 100%; border-radius: 0; }
 .short-empty { text-align: center; color: var(--text-2); }
-.short-empty h3 { margin: 12px 0 4px; color: var(--ink); }
+.short-empty h2 { font-size: 17px; margin: 12px 0 4px; color: var(--ink); }
 .short-skeleton { background: var(--fill); animation: short-pulse 1.4s ease-in-out infinite; }
 
 /* comments for a short: a side panel on wide screens, a sheet on phones */

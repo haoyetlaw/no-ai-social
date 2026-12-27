@@ -32,8 +32,12 @@ pub struct Me {
     pub show_in_suggestions: bool,
     pub gender: String,
     pub email_verified: bool,
-    /// Signing in takes a code from an authenticator app too (admins only).
+    /// Signing in takes a code from an authenticator app too (admins and moderators only).
     pub second_step: bool,
+    /// Until when they can only read (see routes/decisions.rs).
+    pub suspended_until: Option<DateTime<Utc>>,
+    /// Moderators' decisions about them that they haven't looked at.
+    pub new_decisions: i64,
 }
 
 pub const ME_COLUMNS: &str = "id, username::text AS username, display_name, bio, avatar_url, email::text AS email, phone, \
@@ -41,7 +45,9 @@ pub const ME_COLUMNS: &str = "id, username::text AS username, display_name, bio,
      website, pronouns, dm_policy, comment_policy, tag_policy, hide_like_counts, notify_off, gender, \
      notify_push_off, notify_email_off, email_digest, notify_paused_until, mention_policy, show_in_suggestions, \
      (email_verified_at IS NOT NULL) AS email_verified, \
-     EXISTS (SELECT 1 FROM second_steps WHERE user_id = users.id) AS second_step";
+     EXISTS (SELECT 1 FROM second_steps WHERE user_id = users.id) AS second_step, \
+     CASE WHEN suspended_until > now() THEN suspended_until END AS suspended_until, \
+     (SELECT count(*) FROM decisions d WHERE d.user_id = users.id AND d.seen_at IS NULL) AS new_decisions";
 
 /// A short user card for lists (followers, search results, requests).
 #[derive(Serialize, Clone, sqlx::FromRow)]
@@ -108,4 +114,7 @@ pub struct AuthResponse {
     /// Dev mode without an email provider: the verification link, so the app can show it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dev_email_link: Option<String>,
+    /// For a browser an admin hasn't used before. Moved into a cookie (see web_session.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device_token: Option<String>,
 }

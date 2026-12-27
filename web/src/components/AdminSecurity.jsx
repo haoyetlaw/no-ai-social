@@ -26,6 +26,7 @@ export function Attention({ pulse }) {
     [a.urgent_tickets, "urgent ticket", "urgent tickets", "support", "support"],
     [a.open_tickets - (a.urgent_tickets || 0), "ticket waiting for a reply", "tickets waiting for a reply", "support", "ticket"],
     [a.open_reports, "open report", "open reports", "reports", "flag"],
+    [a.open_appeals, "appeal to answer", "appeals to answer", "appeals", "hammer"],
     [a.ai_disputes, "AI dispute to settle", "AI disputes to settle", "ai", "sparkles"],
     [a.failed_uploads_24h, "upload failed today", "uploads failed today", "content", "alert"],
     [a.stuck_uploads, "video stuck converting", "videos stuck converting", "content", "alert"],
@@ -165,7 +166,7 @@ export function Security() {
   );
 }
 
-const KIND = { verify_email: "Confirm email", password_reset: "Password reset" };
+export const EMAIL_KIND = { verify_email: "Confirm email", password_reset: "Password reset", new_sign_in: "New sign-in alert", support_received: "Support ticket received", support_reply: "Support reply", moderation: "Suspension or ban" };
 const STATUS = { sent: ["ok", "Sent"], logged: ["", "Recorded"], queued: ["", "Sending"], failed: ["bad", "Failed"] };
 
 /** Every email the site sent (or, without a provider, recorded). */
@@ -219,7 +220,7 @@ function emailRows(e, open, toggle) {
   return [
     <tr key={e.id}>
       <td><b className="small">{e.to_email}</b>{e.username && <div className="muted tiny">@{e.username}</div>}</td>
-      <td className="small">{KIND[e.kind] || e.kind}</td>
+      <td className="small">{EMAIL_KIND[e.kind] || e.kind}</td>
       <td><span className={`pill ${cls}`}>{label}</span>{e.error && <div className="error tiny">{e.error}</div>}</td>
       <td className="small">{timeAgo(e.created_at)} ago</td>
       <td><button className="btn link small" onClick={toggle}>{open ? "Hide" : "Show"}</button></td>

@@ -77,7 +77,7 @@ export function SecondStepHost() {
 function QrCode({ text }) {
   const [rows, setRows] = useState(null);
   useEffect(() => {
-    import("uqr").then(({ encode }) => setRows(encode(text, { ecc: "M", border: 2 }).data)).catch(() => {});
+    import("qr").then(({ encodeQR }) => setRows(encodeQR(text, "raw", { ecc: "medium", border: 2 }))).catch(() => {});
   }, [text]);
   if (!rows) return <div className="qr" aria-hidden="true" />;
   const path = rows.flatMap((row, y) => row.map((on, x) => (on ? `M${x} ${y}h1v1h-1z` : ""))).join("");
@@ -172,7 +172,7 @@ export function SecondStepNudge() {
   return (
     <div className="attention second-step-nudge" role="note">
       <Icon name="shieldAlert" size={18} />
-      <span className="grow">Your admin account is protected by one step only. Add a code from your phone, so a stolen password isn't enough.</span>
+      <span className="grow">Your account is protected by one step only. Add a code from your phone, so a stolen password isn't enough.</span>
       <Link className="btn small primary" to="/settings?s=account&focus=second-step">Set it up</Link>
     </div>
   );

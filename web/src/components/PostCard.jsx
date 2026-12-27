@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { count, duration, plural, timeAgo } from "../lib/format";
+import { isTeam } from "../lib/moderation";
 import Avatar from "./Avatar";
 import Menu from "./Menu";
 import Modal from "./Modal";
@@ -14,7 +15,7 @@ import Icon from "./Icon";
 import HumanBadge from "./HumanBadge";
 import { ProcessStrip, ShotStamp } from "./Provenance";
 import { AltEditor, Poll, PromptLine, QuoteEmbed, TypedStamp } from "./HumanSignals";
-import CreatePost from "./CreatePost";
+import CreateWindow from "./CreateWindow";
 import { resumeAt } from "./VideoPlayer";
 import { CooldownPicker, CreditRequest, CreditsLine } from "./Credits";
 import { ask, tell } from "./Dialogs";
@@ -76,14 +77,18 @@ export function ActionBar({ a, onComment, vertical, compact, pills }) {
   const size = compact ? 19 : pills ? 20 : 26;
   // Compact rows (text posts) leave zero counts blank, like a quiet conversation.
   const n = (v) => (compact && !v ? "" : count(v || 0));
+  // Screen readers hear the count that others see beside the icon.
+  const named = (what, v) => (counts && v ? `${what}, ${count(v)}` : what);
+  const likes = p.likes_hidden && !own ? null : p.like_count;
+  const reposts = p.repost_count + (p.quote_count || 0);
   const like = (
-    <button key="like" className={p.liked ? "act act-like liked" : "act act-like"} onClick={a.like} aria-label={p.liked ? "Unlike" : "Like"}>
+    <button key="like" className={p.liked ? "act act-like liked" : "act act-like"} onClick={a.like} aria-label={named(p.liked ? "Unlike" : "Like", likes)}>
       <span className="act-icon"><Icon name={p.liked ? "heartFill" : "heart"} size={size} /></span>
-      {counts && <span className="act-n">{p.likes_hidden && !own ? "" : n(p.like_count)}</span>}
+      {counts && <span className="act-n">{likes === null ? "" : n(likes)}</span>}
     </button>
   );
   const comment = (
-    <button key="comment" className="act act-comment" onClick={onComment} aria-label="Comment" disabled={p.comments_disabled && !own}>
+    <button key="comment" className="act act-comment" onClick={onComment} aria-label={named("Comment", p.comment_count)} disabled={p.comments_disabled && !own}>
       <span className="act-icon"><Icon name="comment" size={size} /></span>
       {counts && <span className="act-n">{n(p.comment_count)}</span>}
     </button>
@@ -104,12 +109,12 @@ export function ActionBar({ a, onComment, vertical, compact, pills }) {
           toast(own ? "You can't repost your own post" : "Posts from private accounts can't be reposted");
         }
       }}
-      aria-label={p.reposted ? "Undo repost" : "Repost"}
+      aria-label={named(p.reposted ? "Undo repost" : "Repost", reposts)}
       aria-pressed={!!p.reposted}
       title={p.reposted ? "Undo repost" : "Repost"}
     >
       <span className="act-icon"><Icon name="repost" size={size} /></span>
-      {counts && <span className="act-n">{n(p.repost_count + (p.quote_count || 0))}</span>}
+      {counts && <span className="act-n">{n(reposts)}</span>}
     </button>
   );
   const share = (
@@ -134,7 +139,7 @@ export function ActionBar({ a, onComment, vertical, compact, pills }) {
       <div className={vertical ? "actions vertical" : compact ? "actions compact" : pills ? "actions pills" : "actions"} onClick={compact ? (e) => e.stopPropagation() : undefined}>
         {row}
       </div>
-      {quoting && <CreatePost initialType="text" quote={p} onClose={() => setQuoting(false)} />}
+      {quoting && <CreateWindow initialType="text" quote={p} onClose={() => setQuoting(false)} />}
       {sharing && <ShareModal post={p} onClose={() => setSharing(false)} onShared={(v) => a.setP({ ...a.p, share_count: v })} onQuote={canQuote ? () => signedIn("quote posts") && setQuoting(true) : undefined} />}
     </>
   );
@@ -347,7 +352,7 @@ export function PostMenu({ p, onDeleted, onChanged }) {
           own && p.kind === "reel" && { label: p.hidden_from_home ? "Show on home feed" : "Remove from home feed", onClick: () => setOnHome(p.hidden_from_home) },
           own && { label: "Edit", onClick: () => setEditing(true) },
           own && { label: "Delete", danger: true, onClick: remove },
-          (!own && user?.role === "admin") && { label: "Remove (admin)", danger: true, onClick: remove },
+          (!own && isTeam(user)) && { label: "Remove (moderator)", danger: true, onClick: remove },
           !own && !p.draft && (p.ai_flagged ? { label: "Withdraw AI flag", onClick: unflag } : { label: "Looks AI-made…", onClick: () => signedIn("flag posts") && setFlagging(true) }),
           !own && { label: "Report", danger: true, onClick: () => signedIn("report posts") && setReporting(true) },
         ]}
@@ -452,7 +457,7 @@ function VideoCard({ a, onDeleted }) {
         className="vc-thumb plain"
         onMouseEnter={() => setPeek(true)}
         onMouseLeave={() => setPeek(false)}
-        aria-label={`Watch ${p.title || "video"}`}
+        aria-label={`Watch ${p.title || "video"}${dur > 0 ? `, ${duration(m.duration_ms)}` : ""}`}
       >
         <img src={m?.thumb_url || ""} alt="" loading="lazy" />
         {peek && m && <video className="vc-peek" src={m.url} muted autoPlay playsInline loop preload="auto" />}

@@ -1,20 +1,19 @@
-import { useState } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "./lib/auth";
 import { lazyPage } from "./lib/lazyPage";
 import Layout from "./components/Layout";
-import AppSignIn from "./pages/AppSignIn";
 import AuthPage from "./pages/AuthPage";
 import Explore from "./pages/Explore";
 import Home from "./pages/Home";
 import Search from "./pages/Search";
 import { ResetPasswordPage, VerifyEmailPage } from "./pages/EmailPages";
-import { HelpArticle, HelpHome } from "./pages/Help";
-import { GuestTicketPage, NewTicket, SupportList, TicketPage } from "./pages/Support";
 import { LinkDevicePage } from "./components/LinkDevice";
+import { AppealPage, MyDecisions } from "./pages/Decisions";
 import NotFound from "./pages/NotFound";
 import { PageTitles, ScrollToTop } from "./lib/nav";
 import { FEATURES } from "./lib/features";
+import { isTeam } from "./lib/moderation";
 import { rememberReturnPath, takeReturnPath } from "./lib/join";
 import { SplashSkeleton } from "./components/Skeleton";
 
@@ -28,15 +27,37 @@ const Reels = lazyPage(() => import("./pages/Reels"));
 const Settings = lazyPage(() => import("./pages/Settings"));
 const TagPage = lazyPage(() => import("./pages/TagPage"));
 const Prompt = lazyPage(() => import("./pages/Prompt"));
+const AppSignIn = lazyPage(() => import("./pages/AppSignIn"));
+const oneOf = (load, name) => lazyPage(() => load().then((m) => ({ default: m[name] })));
+const help = () => import("./pages/Help");
+const HelpArticle = oneOf(help, "HelpArticle");
+const HelpHome = oneOf(help, "HelpHome");
+const support = () => import("./pages/Support");
+const GuestTicketPage = oneOf(support, "GuestTicketPage");
+const NewTicket = oneOf(support, "NewTicket");
+const SupportList = oneOf(support, "SupportList");
+const TicketPage = oneOf(support, "TicketPage");
 
 export default function App() {
   return (
     <>
       <ScrollToTop />
       <PageTitles />
+      <BannedSignIn />
       <Pages />
     </>
   );
+}
+
+/** Signing in to a banned account shows why it was banned, whichever way they signed in. */
+function BannedSignIn() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const show = (e) => navigate(`/support/appeal?key=${encodeURIComponent(e.detail)}`);
+    window.addEventListener("account-banned", show);
+    return () => window.removeEventListener("account-banned", show);
+  }, [navigate]);
+  return null;
 }
 
 function Pages() {
@@ -66,6 +87,7 @@ function Pages() {
           <Route path="help" element={<HelpHome />} />
           <Route path="help/:slug" element={<HelpArticle />} />
           <Route path="support/new" element={<NewTicket />} />
+          <Route path="support/appeal" element={<AppealPage />} />
           <Route path="support/guest/:id" element={<GuestTicketPage />} />
           <Route path=":username" element={<Profile />} />
           <Route path="*" element={<NotFound />} />
@@ -99,10 +121,12 @@ function Pages() {
         <Route path="help" element={<HelpHome />} />
         <Route path="help/:slug" element={<HelpArticle />} />
         <Route path="support" element={<SupportList />} />
+        <Route path="support/decisions" element={<MyDecisions />} />
+        <Route path="support/appeal" element={<AppealPage />} />
         <Route path="support/new" element={<NewTicket />} />
         <Route path="support/guest/:id" element={<GuestTicketPage />} />
         <Route path="support/:id" element={<TicketPage />} />
-        <Route path="admin" element={user.role === "admin" ? <Admin /> : <Navigate to="/" replace />} />
+        <Route path="admin" element={isTeam(user) ? <Admin /> : <Navigate to="/" replace />} />
         <Route path=":username" element={<Profile />} />
         <Route path="*" element={<NotFound />} />
       </Route>

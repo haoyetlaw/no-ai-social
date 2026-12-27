@@ -591,6 +591,59 @@ async def live_checks():
 
 asyncio.run(live_checks())
 
+
+# ---------------------------------------------------------------- new devices of admins
+def browser_login(name, cookies, password="password123"):
+    """Signs in like the web app: the answer's cookies are kept in `cookies`."""
+    req = urllib.request.Request(f"{BASE}/api/auth/login", data=json.dumps({"identifier": name, "password": password}).encode(), method="POST", headers={
+        "Content-Type": "application/json", "X-Human-Web": "1", "Cookie": "; ".join(f"{k}={v}" for k, v in cookies.items()),
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+    })
+    for attempt in range(8):
+        try:
+            r = urllib.request.urlopen(req, timeout=30)
+            break
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == 7:
+                raise
+            time.sleep(0.5 * (attempt + 1))  # nginx's per-address limit; wait for it to refill
+    with r:
+        for c in r.headers.get_all("Set-Cookie") or []:
+            assert "HttpOnly" in c and "SameSite=Strict" in c, c
+            k, _, v = c.split(";")[0].partition("=")
+            cookies[k] = v
+        return json.loads(r.read())
+
+
+def alerts(name):
+    return [e for e in call("GET", "/admin/emails", token=ADMIN)[1] if e["kind"] == "new_sign_in" and e["username"] == name]
+
+
+vera = f"vera_{RUN}"
+s, r = call("POST", "/auth/register", {"email": f"{vera}@test.com", "password": "password123", "username": vera, "display_name": "Vera"})
+call("POST", "/auth/email/verify", {"token": r["dev_email_link"].split("token=")[1]})
+vera_id = r["user"]["id"]
+laptop, stranger = {}, {}
+browser_login(vera, laptop)
+check("people who aren't admins get no sign-in emails", alerts(vera) == [] and "human_device" not in laptop, laptop)
+call("PATCH", f"/admin/users/{vera_id}", {"role": "admin"}, ADMIN)
+r = browser_login(vera, laptop)
+mail = alerts(vera)
+check("an admin hears about a new browser", len(mail) == 1 and "Chrome on Windows" in mail[0]["body"] and "human_device" in laptop, mail)
+check("the token for the cookie isn't in the answer", "device_token" not in r and "token" not in r, r)
+browser_login(vera, laptop)
+check("but not again from the same one", len(alerts(vera)) == 1)
+browser_login(vera, stranger)
+check("a browser that calls itself the same is still new", len(alerts(vera)) == 2)
+s, r = call("GET", "/admin/actions", token=ADMIN)
+check("other admins see it in the audit log", any(a["action"] == "new_device_sign_in" and a["target_id"] == vera_id for a in r), r[:3])
+s, r = login(vera)
+call("POST", "/me/password", {"current_password": "password123", "new_password": "password456"}, r["token"])
+n = len(alerts(vera))
+browser_login(vera, stranger, "password456")
+check("after a password change every browser is new again", len(alerts(vera)) == n + 1)
+call("PATCH", f"/admin/users/{vera_id}", {"role": "user"}, ADMIN)
+
 if failed:
     print(f"\n{len(failed)} of {passed + len(failed)} checks failed:")
     for f in failed:

@@ -29,3 +29,4 @@ metrics-exporter-prometheus = { version = "0.19", default-features = false }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
+crypto_secretbox = "0.1"

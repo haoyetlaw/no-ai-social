@@ -52,7 +52,7 @@ function add(into, m) {
 /** Keeps what was already gone through current while the app is open. */
 function listen(me) {
   stopListening ||= live.on(async (ev) => {
-    if (ev.type === "message") {
+    if (ev.type === "message" || ev.type === "restore") {
       const into = docs;
       const m = { ...ev.message }; // the chat on screen opens the original
       await openMessages(me, [m]).catch(() => {});

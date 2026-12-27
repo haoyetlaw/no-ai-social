@@ -4,11 +4,19 @@ import { defineConfig, devices } from "@playwright/test";
  * Browser tests of the main flows, against a running stack in test mode:
  *
  *   docker compose up -d --build --wait     (with DEV_MODE=true and ADMIN_EMAILS=admin@test.com)
- *   cd web && npm run e2e
+ *   cd web && npm run e2e            (Chrome; add the other engines with
+ *   npx playwright test --project=firefox --project=safari --project=iphone)
  *
  * E2E_BASE_URL is the site (default http://localhost:8080). E2E_API_URL is where test accounts
  * are made; it defaults to the API's own port, so setting up doesn't use up nginx's limits.
  */
+const viewport = { width: 1280, height: 860 };
+// Only Chrome can pretend to have a camera and a microphone, and asks before using the clipboard.
+const chrome = {
+  permissions: ["microphone", "camera", "clipboard-read", "clipboard-write"],
+  launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] },
+};
+
 export default defineConfig({
   testDir: "./e2e",
   outputDir: "./e2e-results",
@@ -23,10 +31,12 @@ export default defineConfig({
     baseURL: process.env.E2E_BASE_URL || "http://localhost:8080",
     trace: "on-first-retry",
     screenshot: "only-on-failure",
-    launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] },
   },
   projects: [
-    { name: "desktop", testIgnore: /phone\.spec/, use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 860 } } },
-    { name: "phone", testMatch: /phone\.spec/, use: { ...devices["Pixel 7"] } },
+    { name: "desktop", testIgnore: /phone\.spec/, use: { ...devices["Desktop Chrome"], ...chrome, viewport } },
+    { name: "phone", testMatch: /phone\.spec/, use: { ...devices["Pixel 7"], ...chrome } },
+    { name: "firefox", testIgnore: /phone\.spec/, use: { ...devices["Desktop Firefox"], viewport } },
+    { name: "safari", testIgnore: /phone\.spec/, use: { ...devices["Desktop Safari"], viewport } },
+    { name: "iphone", testMatch: /phone\.spec/, use: { ...devices["iPhone 15"] } },
   ],
 });

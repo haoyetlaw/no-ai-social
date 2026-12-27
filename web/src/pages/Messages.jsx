@@ -162,7 +162,7 @@ export default function Messages() {
     let soon = null;
     const off = live.on((ev) => {
       // A busy group sends many events at once: refresh the list once for all of them.
-      if (["message", "read", "unsend", "reconnected"].includes(ev.type)) soon ||= setTimeout(() => { soon = null; load(); }, 250);
+      if (["message", "read", "unsend", "restore", "reconnected"].includes(ev.type)) soon ||= setTimeout(() => { soon = null; load(); }, 250);
       if (ev.type === "message") setTypingIn((t) => ({ ...t, [ev.conversation_id]: null }));
       if (ev.type === "typing" && ev.user_id !== me.id) {
         setTypingIn((t) => ({ ...t, [ev.conversation_id]: ev.username || "Someone" }));
@@ -261,7 +261,7 @@ export default function Messages() {
               <span className="b1">Hey! Are you around?</span>
               <span className="b2">Yes, just got back 👋</span>
             </div>
-            <h3>Talk to real people</h3>
+            <h2>Talk to real people</h2>
             <p className="muted">Every message here is from a person. Send photos, voice notes, GIFs and stickers to a friend or a group.</p>
             <div className="row gap center-row"><button className="btn primary" onClick={() => setNewChat("dm")}>Send message</button><button className="btn" onClick={() => setNewChat("group")}>New group</button></div>
           </div>
@@ -687,6 +687,19 @@ function ChatIntro({ conv, me, keys }) {
   );
 }
 
+/** Up to 5 messages before a reported one, for people who want to show what led to it. */
+function leadingTo(items, reported) {
+  const at = items.findIndex((m) => m.id === reported.id);
+  return items
+    .slice(0, Math.max(at, 0))
+    .filter((m) => !m.deleted && !["system", "call"].includes(m.kind) && (!m.encrypted || m.messageKey))
+    .slice(-5)
+    .map((m) => ({ id: m.id, message_key: m.messageKey }));
+}
+
+/** What stays of a message after it's unsent. */
+const emptied = (m) => ({ ...m, deleted: true, body: "", attachment_url: null, media: undefined, messageKey: undefined });
+
 function Thread({ conv, onChanged, onPrefs, onLeft }) {
   const { user: me } = useAuth();
   const [items, setItems] = useState([]); // oldest first
@@ -773,6 +786,14 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       toast(e.message);
     }
   };
+  /** A message that was unsent and brought back takes its place again. */
+  const putBack = useCallback(
+    (m) =>
+      openMessages(me, [m])
+        .catch(() => {})
+        .then(() => setItems((old) => old.map((x) => (x.id === m.id ? m : x)))),
+    [me]
+  );
   /** Gets a page: { before }, { after }, { around: message id }, or the newest. */
   const fetchPage = useCallback(
     async (where) => {
@@ -906,14 +927,15 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
           if (ev.message.sender?.id !== me.id) markRead();
         }
         if (ev.type === "reaction") setItems((old) => old.map((m) => (m.id === ev.message_id ? { ...m, reactions: ev.reactions } : m)));
-        if (ev.type === "unsend") setItems((old) => old.map((m) => (m.id === ev.message_id ? { ...m, deleted: true, body: "", attachment_url: null, media: undefined } : m)));
+        if (ev.type === "unsend") setItems((old) => old.map((m) => (m.id === ev.message_id ? emptied(m) : m)));
+        if (ev.type === "restore") putBack(ev.message);
         if (ev.type === "typing" && ev.user_id !== me.id) {
           setTyping(conv.members.find((m) => m.id === ev.user_id) || { username: ev.username || "Someone" });
           clearTimeout(setTyping.t);
           setTyping.t = setTimeout(() => setTyping(null), 4000);
         }
       }),
-    [conv.id, conv.members, me, latest, markRead]
+    [conv.id, conv.members, me, latest, markRead, putBack]
   );
 
   useLayoutEffect(() => {
@@ -1071,7 +1093,12 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
     } catch (e) {
       return toast(e.message);
     }
-    setItems((old) => old.map((x) => (x.id === m.id ? { ...x, deleted: true, body: "", attachment_url: null, media: undefined } : x)));
+    setItems((old) => old.map((x) => (x.id === m.id ? emptied(x) : x)));
+    const undo = () =>
+      api(`/messages/${m.id}/restore`, { method: "POST" })
+        .then(putBack)
+        .catch((e) => toast(e.message));
+    toast("Message unsent", { action: "Undo", onAction: undo });
   };
 
   // Nothing on screen says a message can be held, so say it once.
@@ -1248,7 +1275,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       </form>
       {info && <ChatInfo conv={conv} keys={keys} onClose={() => setInfo(false)} onChanged={onChanged} onPrefs={onPrefs} onLeft={onLeft} onSearch={() => { setInfo(false); setFindIn(true); }} />}
       {findIn && <ChatSearch me={me} conv={conv} title={chatTitle(conv, me)} onClose={() => setFindIn(false)} />}
-      {reporting && <ReportModal targetType="message" targetId={reporting.id} sharedText={reporting.encrypted && reporting.e2ee === "ok" ? reporting.body : undefined} sharedFile={reporting.media ? () => openFile(reporting) : undefined} onClose={() => setReporting(null)} />}
+      {reporting && <ReportModal targetType="message" targetId={reporting.id} sharedText={reporting.encrypted && reporting.e2ee === "ok" ? reporting.body : undefined} sharedFile={reporting.media ? () => openFile(reporting) : undefined} messageKey={reporting.messageKey} before={leadingTo(items, reporting)} onClose={() => setReporting(null)} />}
     </>
   );
 }

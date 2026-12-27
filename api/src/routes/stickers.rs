@@ -190,7 +190,7 @@ pub async fn use_sticker(s: &AppState, viewer: Uuid, id: Uuid) -> AppResult<Stri
     url.ok_or_else(|| AppError::NotFound("That sticker is gone".into()))
 }
 
-/// Delete your own sticker (or, for admins, anyone's).
+/// Delete your own sticker (or, for moderators, anyone's).
 async fn remove(
     State(s): State<AppState>,
     user: AuthUser,
@@ -199,7 +199,7 @@ async fn remove(
     let n = sqlx::query("DELETE FROM stickers WHERE id = $1 AND (owner_id = $2 OR $3)")
         .bind(id)
         .bind(user.id)
-        .bind(user.role == "admin")
+        .bind(user.is_team())
         .execute(&s.db)
         .await?
         .rows_affected();

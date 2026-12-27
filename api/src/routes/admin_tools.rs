@@ -13,10 +13,12 @@ use uuid::Uuid;
 
 use crate::{
     accounts,
-    auth::AdminUser,
+    auth::{AdminUser, ModUser},
     error::{AppError, AppResult},
-    hub,
-    routes::{admin::audit, site},
+    routes::{
+        admin::{audit, sign_out},
+        decisions, site,
+    },
     state::AppState,
 };
 
@@ -33,7 +35,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/auto-follow/apply", post(auto_follow_apply))
 }
 
-const TEST_ACCOUNTS: &str = "email::text LIKE '%@test.com' AND role <> 'admin'";
+const TEST_ACCOUNTS: &str = "email::text LIKE '%@test.com' AND role = 'user'";
 
 fn like(q: &str) -> String {
     format!(
@@ -201,10 +203,7 @@ async fn user_detail(
                 (SELECT count(*) FROM comments WHERE author_id = $1 AND status = 'active'), \
                 (SELECT count(*) FROM follows WHERE followee_id = $1 AND status = 'accepted'), \
                 (SELECT count(*) FROM follows WHERE follower_id = $1 AND status = 'accepted'), \
-                (SELECT count(*) FROM reports WHERE status = 'open' AND ( \
-                   (target_type = 'user' AND target_id = $1) OR \
-                   (target_type = 'post' AND target_id IN (SELECT id FROM posts WHERE author_id = $1)) OR \
-                   (target_type = 'comment' AND target_id IN (SELECT id FROM comments WHERE author_id = $1))))",
+                (SELECT count(DISTINCT target_id) FROM reports WHERE status = 'open' AND owner_id = $1)",
     )
     .bind(id)
     .fetch_one(&s.db)
@@ -230,7 +229,22 @@ async fn user_detail(
     .bind(id)
     .fetch_all(&s.db)
     .await?;
+    let decisions: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object('id', id, 'kind', kind, 'target_type', target_type, 'reason', reason, 'message', message, \
+           'until', until, 'created_at', created_at, 'reversed_at', reversed_at, 'appealed_at', appealed_at, 'outcome', outcome) \
+         FROM decisions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 20",
+    )
+    .bind(id)
+    .fetch_all(&s.db)
+    .await?;
+    let (suspended_until, vouched): (Option<DateTime<Utc>>, bool) = sqlx::query_as(
+        "SELECT CASE WHEN suspended_until > now() THEN suspended_until END, vouched_at IS NOT NULL FROM users WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&s.db)
+    .await?;
     Ok(Json(json!({
+        "decisions": decisions, "suspended_until": suspended_until, "vouched": vouched,
         "id": id, "username": u.0, "display_name": u.1, "bio": u.2, "avatar_url": u.3,
         "email": u.4, "phone": u.5, "role": u.6, "status": u.7, "is_private": u.8,
         "has_password": u.9, "google_linked": u.10, "created_at": u.11,
@@ -261,16 +275,8 @@ async fn force_logout(
     Path(id): Path<Uuid>,
     body: Option<Json<Note>>,
 ) -> AppResult<Json<Value>> {
-    let n = sqlx::query(
-        "UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
-    )
-    .bind(id)
-    .execute(&s.db)
-    .await?
-    .rows_affected();
-    hub::close(&s, id, hub::Ended::All).await;
     let note = body.map(|b| b.0.note).unwrap_or_default();
-    audit(&s, admin.id, "force_logout", "user", id, &note).await?;
+    let n = sign_out(&s, admin.id, id, &note).await?;
     Ok(Json(json!({ "ended": n })))
 }
 
@@ -294,8 +300,8 @@ async fn delete_user(
     let Some((username, role)) = row else {
         return Err(AppError::NotFound("That account is gone".into()));
     };
-    if role == "admin" {
-        return Err(AppError::BadRequest("Remove their admin role first".into()));
+    if role != "user" {
+        return Err(AppError::BadRequest("Take them off the team first".into()));
     }
     accounts::delete(&s, &[id]).await?;
     let note = body.map(|b| b.0.note).unwrap_or_default();
@@ -328,7 +334,7 @@ struct PostQuery {
 /// Every post on the site, searchable by words, author, kind and status.
 async fn posts(
     State(s): State<AppState>,
-    _a: AdminUser,
+    _a: ModUser,
     Query(q): Query<PostQuery>,
 ) -> AppResult<Json<Vec<AdminPost>>> {
     let rows = sqlx::query_as::<_, AdminPost>(sqlx::AssertSqlSafe(format!(
@@ -351,7 +357,7 @@ async fn posts(
 
 async fn restore_post(
     State(s): State<AppState>,
-    AdminUser(admin): AdminUser,
+    ModUser(admin): ModUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
     let n = sqlx::query("UPDATE posts SET status = 'active', removed_by = NULL WHERE id = $1 AND status = 'removed'")
@@ -362,6 +368,7 @@ async fn restore_post(
     if n == 0 {
         return Err(AppError::NotFound("That post isn't removed".into()));
     }
+    decisions::put_back(&s, "post", id).await?;
     audit(&s, admin.id, "restore_post", "post", id, "").await?;
     Ok(Json(json!({ "ok": true })))
 }

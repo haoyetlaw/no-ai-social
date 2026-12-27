@@ -32,6 +32,9 @@ const PAGE: i64 = 40;
 const MAX_TEXT: usize = 4000;
 const MAX_VOICE_MS: i32 = 5 * 60_000;
 const MAX_PINNED: i64 = 5;
+/// How long a message can be brought back after unsending it. Short, because its sealed copies
+/// stay on the server until then.
+const UNDO_UNSEND_SECONDS: i32 = 30;
 /// Chats one post can be sent to at once.
 const MAX_SHARE: usize = 50;
 /// An encrypted message carries a sealed copy for every device of everyone in the chat.
@@ -57,6 +60,7 @@ pub fn router() -> Router<AppState> {
         .route("/conversations/{id}/prefs", put(set_prefs))
         .route("/conversations/{id}/media", get(shared_media))
         .route("/messages/{id}", delete(unsend))
+        .route("/messages/{id}/restore", post(undo_unsend))
         .route(
             "/messages/{id}/reaction",
             put(react_to_message).delete(unreact_message),
@@ -1145,15 +1149,16 @@ pub async fn deliver(
         .await?;
     tx.commit().await?;
     let view = to_views(s, sender, vec![row]).await?.remove(0);
-    publish_message(s, &members, conv, &view).await?;
+    publish_message(s, "message", &members, conv, &view).await?;
     crate::push::message(s, conv, sender);
     Ok(view)
 }
 
-/// Pushes a new message to every member. Sealed messages carry only the envelopes that
-/// member's own devices can open.
-pub async fn publish_message(
+/// Pushes a message to every member, as a new one ("message") or one that's back ("restore").
+/// Sealed messages carry only the envelopes that member's own devices can open.
+async fn publish_message(
     s: &AppState,
+    event: &str,
     members: &[Uuid],
     conv: Uuid,
     view: &MessageView,
@@ -1162,7 +1167,7 @@ pub async fn publish_message(
         hub::publish(
             s,
             members,
-            &json!({ "type": "message", "conversation_id": conv, "message": view }),
+            &json!({ "type": event, "conversation_id": conv, "message": view }),
         )
         .await;
         return Ok(());
@@ -1174,7 +1179,7 @@ pub async fn publish_message(
         hub::publish(
             s,
             &[*member],
-            &json!({ "type": "message", "conversation_id": conv, "message": v }),
+            &json!({ "type": event, "conversation_id": conv, "message": v }),
         )
         .await;
     }
@@ -1208,7 +1213,7 @@ pub async fn call_log(s: &AppState, conv: Uuid, caller: Uuid, body: &Value) -> A
             .fetch_all(&s.db)
             .await?;
     let view = to_views(s, caller, vec![row]).await?.remove(0);
-    publish_message(s, &members, conv, &view).await
+    publish_message(s, "message", &members, conv, &view).await
 }
 
 async fn system_message(s: &AppState, conv: Uuid, actor: Uuid, text: &str) -> AppResult<()> {
@@ -1296,38 +1301,102 @@ async fn typing(
     Ok(Json(json!({ "ok": true })))
 }
 
+/// Takes a message off everyone's screen at once. The sender can bring it back for a moment;
+/// after that `purge_unsent` erases what's left of an encrypted one.
 async fn unsend(
     State(s): State<AppState>,
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
     let conv: Option<Uuid> = sqlx::query_scalar(
-        "UPDATE messages SET deleted_at = now(), sealed_nonce = NULL, sealed_body = NULL WHERE id = $1 AND sender_id = $2 AND deleted_at IS NULL RETURNING conversation_id",
+        "UPDATE messages SET deleted_at = now(), undo_until = now() + make_interval(secs => $3) \
+         WHERE id = $1 AND sender_id = $2 AND deleted_at IS NULL RETURNING conversation_id",
     )
     .bind(id)
     .bind(user.id)
+    .bind(UNDO_UNSEND_SECONDS as f64)
     .fetch_optional(&s.db)
     .await?;
     let conv =
         conv.ok_or_else(|| AppError::NotFound("That message isn't yours or is gone".into()))?;
-    // Unsending an encrypted message deletes its keys and its file too.
-    sqlx::query("DELETE FROM message_envelopes WHERE message_id = $1")
-        .bind(id)
-        .execute(&s.db)
-        .await?;
-    super::sealed::forget(&s, id).await?;
+    publish_unsend(&s, conv, id).await?;
+    Ok(Json(json!({ "deleted": true })))
+}
+
+async fn publish_unsend(s: &AppState, conv: Uuid, id: Uuid) -> AppResult<()> {
     let members: Vec<Uuid> =
         sqlx::query_scalar("SELECT user_id FROM conversation_members WHERE conversation_id = $1")
             .bind(conv)
             .fetch_all(&s.db)
             .await?;
     hub::publish(
-        &s,
+        s,
         &members,
         &json!({ "type": "unsend", "conversation_id": conv, "message_id": id }),
     )
     .await;
-    Ok(Json(json!({ "deleted": true })))
+    Ok(())
+}
+
+/// Brings back a message you just unsent, for everyone.
+async fn undo_unsend(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<MessageView>> {
+    ratelimit::check(&s, &format!("restore:{}", user.id), 60, 600).await?;
+    let row = sqlx::query_as::<_, MessageRow>(sqlx::AssertSqlSafe(format!(
+        "UPDATE messages SET deleted_at = NULL, undo_until = NULL \
+         WHERE id = $1 AND sender_id = $2 AND undo_until > now() AND EXISTS (SELECT 1 FROM conversation_members cm \
+           WHERE cm.conversation_id = messages.conversation_id AND cm.user_id = $2) RETURNING {MSG_COLS}"
+    )))
+    .bind(id)
+    .bind(user.id)
+    .fetch_optional(&s.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("It's too late to undo that".into()))?;
+    let conv = row.conversation_id;
+    let members = members_of(&s, conv, user.id).await?;
+    let view = to_views(&s, user.id, vec![row]).await?.remove(0);
+    publish_message(&s, "restore", &members, conv, &view).await?;
+    Ok(Json(view))
+}
+
+/// Erases the sealed copies and files of messages that can't be brought back any more. Runs
+/// every few seconds (see housekeeping.rs).
+pub async fn purge_unsent(s: &AppState) -> AppResult<()> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "WITH due AS (UPDATE messages SET undo_until = NULL, sealed_nonce = NULL, sealed_body = NULL \
+           WHERE undo_until <= now() RETURNING id), \
+         keys AS (DELETE FROM message_envelopes WHERE message_id IN (SELECT id FROM due)) \
+         SELECT id FROM due",
+    )
+    .fetch_all(&s.db)
+    .await?;
+    for id in ids {
+        super::sealed::forget(s, id).await?;
+    }
+    Ok(())
+}
+
+/// A moderator's decision: gone from every screen at once, for good.
+pub async fn take_down(s: &AppState, id: Uuid) -> AppResult<()> {
+    let conv: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE messages SET deleted_at = COALESCE(deleted_at, now()), undo_until = NULL, sealed_nonce = NULL, sealed_body = NULL \
+         WHERE id = $1 RETURNING conversation_id",
+    )
+    .bind(id)
+    .fetch_optional(&s.db)
+    .await?;
+    let Some(conv) = conv else {
+        return Ok(());
+    };
+    sqlx::query("DELETE FROM message_envelopes WHERE message_id = $1")
+        .bind(id)
+        .execute(&s.db)
+        .await?;
+    super::sealed::forget(s, id).await?;
+    publish_unsend(s, conv, id).await
 }
 
 #[derive(Deserialize)]

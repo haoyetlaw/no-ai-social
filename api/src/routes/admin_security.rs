@@ -11,7 +11,8 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::{
-    auth::AdminUser,
+    auth::{AdminUser, ModUser},
+    backups,
     error::{AppError, AppResult},
     mailer::{self, Purpose},
     routes::admin::audit,
@@ -29,7 +30,20 @@ pub fn router() -> Router<AppState> {
 }
 
 /// This week against last week, plus the queues an admin should look at.
-async fn pulse(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Value>> {
+async fn pulse(State(s): State<AppState>, ModUser(user): ModUser) -> AppResult<Json<Value>> {
+    let (reports, disputes, appeals, bans): (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(DISTINCT target_id) FROM reports WHERE status = 'open'), \
+                (SELECT count(*) FROM posts WHERE ai_status = 'disputed' AND status = 'active'), \
+                (SELECT count(*) FROM decisions WHERE appealed_at IS NOT NULL AND outcome IS NULL), \
+                (SELECT count(*) FROM decisions WHERE appealed_at IS NOT NULL AND outcome IS NULL AND kind = 'ban')",
+    )
+    .fetch_one(&s.db)
+    .await?;
+    if user.role != "admin" {
+        return Ok(Json(json!({ "attention": {
+            "open_reports": reports, "ai_disputes": disputes, "open_appeals": appeals - bans,
+        } })));
+    }
     let week = |table: &str, extra: &str| {
         format!(
             "SELECT count(*) FILTER (WHERE created_at > now() - interval '7 days'), \
@@ -50,10 +64,8 @@ async fn pulse(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Value
             .await?;
         out.insert(name.into(), json!({ "this_week": now, "last_week": prev }));
     }
-    let attention: (i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM reports WHERE status = 'open'), \
-                (SELECT count(*) FROM posts WHERE ai_status = 'disputed' AND status = 'active'), \
-                (SELECT count(*) FROM media WHERE status = 'failed' AND created_at > now() - interval '1 day'), \
+    let attention: (i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM media WHERE status = 'failed' AND created_at > now() - interval '1 day'), \
                 (SELECT count(*) FROM media WHERE status = 'processing' AND created_at < now() - interval '1 hour'), \
                 (SELECT count(*) FROM email_outbox WHERE status = 'failed' AND created_at > now() - interval '7 days'), \
                 (SELECT count(*) FROM users WHERE email IS NOT NULL AND email_verified_at IS NULL AND created_at > now() - interval '7 days'), \
@@ -66,15 +78,16 @@ async fn pulse(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Value
     out.insert(
         "attention".into(),
         json!({
-            "open_reports": attention.0,
-            "ai_disputes": attention.1,
-            "failed_uploads_24h": attention.2,
-            "stuck_uploads": attention.3,
-            "failed_emails_7d": attention.4,
-            "unverified_new_7d": attention.5,
-            "badge_requests": attention.6,
-            "open_tickets": attention.7,
-            "urgent_tickets": attention.8,
+            "open_reports": reports,
+            "ai_disputes": disputes,
+            "open_appeals": appeals,
+            "failed_uploads_24h": attention.0,
+            "stuck_uploads": attention.1,
+            "failed_emails_7d": attention.2,
+            "unverified_new_7d": attention.3,
+            "badge_requests": attention.4,
+            "open_tickets": attention.5,
+            "urgent_tickets": attention.6,
             "config_warnings": s.config.warnings().len(),
         }),
     );
@@ -151,6 +164,15 @@ async fn security(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Va
             format!("PUBLIC_URL is {}. Links in emails use it.", c.public_url),
         )
     });
+    checks.push(match &c.turn_secret {
+        Some(t) if t.len() >= 32 && !t.contains("change-me") => {
+            check("ok", "Call server is protected", "TURN_SECRET is long and not the default.")
+        }
+        Some(_) => check("warn", "Call server secret is the default", "Anyone who knows TURN_SECRET can send traffic through your call server. Set it to the output of `openssl rand -hex 32`."),
+        None => check("warn", "Calls may not connect", "TURN_SECRET is empty, so calls fail on many mobile and office networks."),
+    });
+    let (level, title, detail) = backups::Status::read().describe(chrono::Utc::now().timestamp());
+    checks.push(check(level, title, detail));
     checks.push(if c.admin_emails.is_empty() {
         check(
             "warn",

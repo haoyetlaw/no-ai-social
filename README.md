@@ -16,7 +16,7 @@ feed with a paper-and-ink look.
 | Web server and security headers | nginx | `web/nginx.conf` |
 
 More detail: [architecture](docs/ARCHITECTURE.md), [API reference](docs/API.md),
-[running it for real](docs/OPERATIONS.md).
+[putting it on the internet](docs/LAUNCH.md), [running it for real](docs/OPERATIONS.md).
 
 ## Run it
 
@@ -67,7 +67,7 @@ With `DEV_MODE=true` (the default in `.env.example`):
 - Rate limits are relaxed.
 
 Anyone could log in as anyone in test mode. Set `DEV_MODE=false` on a real server
-(the API then also refuses to start with the default `JWT_SECRET`).
+(the app then also refuses to start with the sample secrets).
 
 ### Sample content
 
@@ -116,7 +116,7 @@ same tab removes all of it.
 - **Chat reactions and replies:** react to any message with any emoji (double-click for ❤️), reply to a specific message with a quote that jumps back to it, and see reactions arrive live.
 - **Blocking and muting:** block someone to cut contact both ways (profile, posts, stories, comments, search, follows and chats); mute someone to hide their posts and stories without unfollowing. Both lists live in Settings.
 - **Messages:** one-to-one and group chats (start a group from New group, pick people with a To: field). Text, the full emoji keyboard, stickers (make your own from any photo, or keep other people's) and GIFs behind one button, photos and videos that wait in a tray with a caption until you press send, a full-screen viewer with download, and voice messages with a live waveform, listen-back before sending and 1×/1.5×/2× playback. Live delivery, typing and read state, unsend.
-- **Admin dashboard:** a "needs attention" strip (open reports, AI disputes, failed uploads and emails, setup warnings) with counts on the tabs, this week against last week, a **Security** tab that checks the setup (test mode, secrets, Google, email, HTTPS, admins), an **Email** tab with every email sent and a settings check, user filters for admins and unverified emails, "mark email verified" and "send password reset" for support, stats and charts (sign-ups, posts, active people and messages per day), reports by reason, top tags, uploaded files, chats, stickers, database size, newest accounts, posts by kind, sign-in methods, top creators, a report queue (dismiss, remove, remove and ban), user search with a detail panel (sessions, recent posts, history, sign out everywhere, ban, delete), a content browser with remove and restore, a site-wide announcement banner, a sign-ups switch, test-account cleanup, ad management, and an audit log, and an auto-follow account that every new sign-up follows (with a button to apply it to everyone).
+- **Admin dashboard:** a "needs attention" strip (open reports, AI disputes, failed uploads and emails, setup warnings) with counts on the tabs, this week against last week, a **Security** tab that checks the setup (test mode, secrets, Google, email, HTTPS, admins), an **Email** tab with every email sent and a settings check, user filters for admins and unverified emails, "mark email verified" and "send password reset" for support, stats and charts (sign-ups, posts, active people and messages per day), reports by reason, top tags, uploaded files, chats, stickers, database size, newest accounts, posts by kind, sign-in methods, top creators, a report queue (one card for each reported thing, a check that reported encrypted messages are genuine, and dismiss, remove, warn, suspend or ban for one or many at once), appeals, moderators with fewer powers than admins, bulk ban and sign-out, emails about sign-ins from new devices, user search with a detail panel (sessions, recent posts, history, sign out everywhere, ban, delete), a content browser with remove and restore, a site-wide announcement banner, a sign-ups switch, test-account cleanup, ad management, and an audit log, and an auto-follow account that every new sign-up follows (with a button to apply it to everyone).
 - **Ads:** each login gets its own pattern: the first ad appears 3 to 6 posts in (never first), then one every 20 to 50 posts or reels. Impressions count once per login.
 - **Reporting:** anyone can report posts, comments, stories, messages or accounts, including "looks AI-generated".
 
@@ -133,6 +133,7 @@ same tab removes all of it.
 | Android APK (Node 24, Java 21, Android SDK) | `cd web && npx cap sync android && cd android && ./gradlew assembleDebug` |
 | Accounts end-to-end (stack running) | `python scripts/smoke_test.py` |
 | Everything else end-to-end (stack running, `DEV_MODE=true`, `ADMIN_EMAILS=admin@test.com`; it waits and retries if nginx rate-limits it) | `pip install websockets && python scripts/e2e_test.py` |
+| Public-server setup, backup and restore (Linux, a fresh copy; deletes the stack's data) | see the top of `scripts/production_test.py` |
 | The main flows in a real browser (same stack; the first time, also run `npx playwright install chromium`) | `cd web && npm ci && npm run e2e` |
 
 GitHub Actions runs all of these on every push (`.github/workflows/ci.yml`).

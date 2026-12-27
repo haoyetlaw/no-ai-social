@@ -168,23 +168,78 @@ fn host_of(url: &str) -> String {
     }
 }
 
+/// Only reachable from this computer.
+fn is_local(host: &str) -> bool {
+    ["localhost", "127.0.0.1", "[::1]"].contains(&host)
+}
+
+fn is_weak(secret: &str, min: usize) -> bool {
+    secret.len() < min || secret.contains("change-me")
+}
+
+/// "postgres://user:secret@host/db" -> "secret". None when the address has no password, as with
+/// databases that check who's connecting some other way.
+fn password_of(url: &str) -> Option<&str> {
+    let (login, _) = url.split_once("://")?.1.rsplit_once('@')?;
+    login.split_once(':').map(|(_, password)| password)
+}
+
 impl Config {
-    /// Refuses unsafe settings outside dev mode.
-    pub fn check(&self) -> anyhow::Result<()> {
-        if !self.dev_mode && (self.jwt_secret.len() < 32 || self.jwt_secret.contains("change-me")) {
-            anyhow::bail!(
-                "JWT_SECRET must be a random string of at least 32 characters when DEV_MODE is off"
-            );
-        }
+    /// Settings the server refuses to start with. Lists all of them, so they can be fixed in one go.
+    pub fn problems(&self) -> Vec<String> {
+        let mut p = vec![];
         if let Some(smtp) = &self.smtp {
             if !["starttls", "tls", "none"].contains(&smtp.security.as_str()) {
-                anyhow::bail!("SMTP_SECURITY must be starttls, tls or none");
-            }
-            if smtp.security == "none" && !self.dev_mode {
-                anyhow::bail!("SMTP_SECURITY=none sends passwords in the clear; use it only with DEV_MODE=true");
+                p.push("SMTP_SECURITY must be starttls, tls or none".into());
             }
         }
-        Ok(())
+        if self.dev_mode {
+            // Test mode on a public site hands every account to anyone who asks.
+            if self.public_url.starts_with("https://") && !is_local(&host_of(&self.public_url)) {
+                p.push(format!(
+                    "DEV_MODE must be false on a public site ({}): in test mode anyone can sign in as anyone",
+                    self.public_url
+                ));
+            }
+            return p;
+        }
+        if is_weak(&self.jwt_secret, 32) {
+            p.push(
+                "JWT_SECRET must be a random string of at least 32 characters when DEV_MODE is off (openssl rand -hex 32)"
+                    .into(),
+            );
+        }
+        if password_of(&self.database_url).is_some_and(|pw| pw == "social" || is_weak(pw, 12)) {
+            p.push("POSTGRES_PASSWORD (in DATABASE_URL) must be a random password of at least 12 characters when DEV_MODE is off (openssl rand -hex 24)".into());
+        }
+        if self.turn_secret.as_deref().is_some_and(|t| is_weak(t, 32)) {
+            p.push("TURN_SECRET must be a random string of at least 32 characters, or anyone can send traffic through your call server (openssl rand -hex 32)".into());
+        }
+        if !self.public_url.starts_with("https://") && !is_local(&host_of(&self.public_url)) {
+            p.push(format!(
+                "PUBLIC_URL must start with https:// when DEV_MODE is off (it is {})",
+                self.public_url
+            ));
+        }
+        if self.smtp.as_ref().is_some_and(|m| m.security == "none") {
+            p.push(
+                "SMTP_SECURITY=none sends passwords in the clear; use it only with DEV_MODE=true"
+                    .into(),
+            );
+        }
+        p
+    }
+
+    /// Refuses unsafe settings.
+    pub fn check(&self) -> anyhow::Result<()> {
+        let p = self.problems();
+        if p.is_empty() {
+            return Ok(());
+        }
+        anyhow::bail!(
+            "not starting, because of these settings:\n- {}",
+            p.join("\n- ")
+        )
     }
 
     /// Settings that work but that a real server should not run with. Shown at startup and
@@ -209,19 +264,23 @@ impl Config {
         }
         if !self.public_url.starts_with("https://") && !self.dev_mode {
             w.push(
-                "PUBLIC_URL isn't https: links in emails and sign-in cookies travel unencrypted."
+                "PUBLIC_URL isn't https: fine on this computer, but nobody else should use this site."
                     .into(),
             );
         }
         if self.admin_emails.is_empty() {
             w.push("ADMIN_EMAILS is empty: nobody new can become an admin from the config.".into());
         }
-        match &self.turn_secret {
-            None => w.push("TURN_SECRET is empty: calls only connect when both people can reach each other directly, which fails on many mobile and office networks.".into()),
-            Some(t) if !self.dev_mode && (t.len() < 32 || t.contains("change-me")) => w.push(
-                "TURN_SECRET is weak: anyone who guesses it can relay traffic through your TURN server. Use a random string of at least 32 characters.".into(),
-            ),
-            _ => {}
+        if self.smtp.is_some()
+            && (self.mail_from.contains("example.com") || self.mail_from.contains("@localhost"))
+        {
+            w.push(format!(
+                "MAIL_FROM is still {}: email providers refuse mail from a domain that isn't yours.",
+                self.mail_from
+            ));
+        }
+        if self.turn_secret.is_none() {
+            w.push("TURN_SECRET is empty: calls only connect when both people can reach each other directly, which fails on many mobile and office networks.".into());
         }
         w
     }
@@ -233,7 +292,7 @@ mod tests {
 
     fn base() -> Config {
         Config {
-            database_url: String::new(),
+            database_url: format!("postgres://social:{}@db:5432/social", "p".repeat(24)),
             redis_url: String::new(),
             jwt_secret: "x".repeat(40),
             worker_url: String::new(),
@@ -267,12 +326,63 @@ mod tests {
     }
 
     #[test]
-    fn weak_turn_secret_is_warned() {
+    fn turn_secret_is_strong_or_missing() {
         let mut c = base();
         c.turn_secret = Some("dev-turn-secret-change-me".into());
-        assert!(c.warnings().join(" ").contains("TURN_SECRET"));
+        assert!(c.check().is_err());
         c.turn_secret = None;
+        assert!(c.check().is_ok());
         assert!(c.warnings().join(" ").contains("TURN_SECRET"));
+    }
+
+    #[test]
+    fn test_mode_refused_on_a_public_site() {
+        let mut c = base();
+        c.dev_mode = true;
+        assert!(c.problems().join(" ").contains("DEV_MODE"));
+        for local in [
+            "http://localhost:8080",
+            "https://localhost",
+            "http://192.168.1.20:8080",
+        ] {
+            c.public_url = local.into();
+            assert!(c.check().is_ok(), "{local}");
+        }
+    }
+
+    #[test]
+    fn default_database_password_refused() {
+        let mut c = base();
+        c.database_url = "postgres://social:social@db:5432/social".into();
+        assert!(c.problems().join(" ").contains("POSTGRES_PASSWORD"));
+        assert!(!c.problems().join(" ").contains("social:social"));
+        c.database_url = "postgres://db/social".into();
+        assert!(c.check().is_ok());
+    }
+
+    #[test]
+    fn plain_http_refused_outside_dev() {
+        let mut c = base();
+        c.public_url = "http://human.example".into();
+        assert!(c.check().is_err());
+        c.public_url = "http://localhost:8080".into();
+        assert!(c.check().is_ok());
+    }
+
+    #[test]
+    fn every_problem_is_listed_at_once() {
+        let mut c = base();
+        c.jwt_secret = "short".into();
+        c.public_url = "http://human.example".into();
+        let e = c.check().unwrap_err().to_string();
+        assert!(e.contains("JWT_SECRET") && e.contains("PUBLIC_URL"), "{e}");
+    }
+
+    #[test]
+    fn sample_sender_is_warned() {
+        let mut c = base();
+        c.mail_from = "Human <no-reply@example.com>".into();
+        assert!(c.warnings().join(" ").contains("MAIL_FROM"));
     }
 
     #[test]
@@ -288,6 +398,7 @@ mod tests {
         c.jwt_secret = "dev-secret-change-me".into();
         assert!(c.check().is_err());
         c.dev_mode = true;
+        c.public_url = "http://localhost:8080".into();
         assert!(c.check().is_ok());
     }
 
@@ -297,6 +408,7 @@ mod tests {
         c.smtp.as_mut().unwrap().security = "none".into();
         assert!(c.check().is_err());
         c.dev_mode = true;
+        c.public_url = "http://localhost:8080".into();
         assert!(c.check().is_ok());
         c.smtp.as_mut().unwrap().security = "ssl3".into();
         assert!(c.check().is_err());
