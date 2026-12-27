@@ -20,7 +20,7 @@ public class RingMessagingService extends MessagingService {
         } else if ("call".equals(type)) {
             Rings.Ring ring = ringFrom(data);
             // On screen, the page rings.
-            if (ring != null && !MainActivity.onScreen) Rings.show(this, ring);
+            if (ring != null && !MainActivity.onScreen()) Rings.show(this, ring);
         } else {
             super.onMessageReceived(message);
         }

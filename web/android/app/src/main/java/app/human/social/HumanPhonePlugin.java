@@ -101,7 +101,7 @@ public class HumanPhonePlugin extends Plugin {
             return;
         }
         Rings.Ring ring = new Rings.Ring(id, call.getString("conversation", ""), call.getString("name", ""), call.getBoolean("video", false), call.getBoolean("group", false), "");
-        boolean shown = !MainActivity.onScreen && Rings.show(getContext(), ring);
+        boolean shown = !MainActivity.onScreen() && Rings.show(getContext(), ring);
         call.resolve(new JSObject().put("shown", shown));
     }
 
@@ -138,9 +138,10 @@ public class HumanPhonePlugin extends Plugin {
     /** With a title, leaves a notification behind that says how it went. */
     @PluginMethod
     public void uploadEnded(PluginCall call) {
+        KeepAliveService.Upload.going = false;
         stop(KeepAliveService.Upload.class);
         String title = call.getString("title");
-        if (title != null && !MainActivity.onScreen) {
+        if (title != null && !MainActivity.onScreen()) {
             post(DONE_NOTIFICATION, null, KeepAliveService.quiet(getContext(), title).setContentText(call.getString("text", "")).setAutoCancel(true));
         }
         call.resolve();
@@ -191,7 +192,7 @@ public class HumanPhonePlugin extends Plugin {
     public void showNotification(PluginCall call) {
         String path = call.getString("url", "/");
         String tag = call.getString("tag", "activity");
-        if (MainActivity.onScreen) {
+        if (MainActivity.onScreen()) {
             call.resolve();
             return;
         }
@@ -239,7 +240,7 @@ public class HumanPhonePlugin extends Plugin {
      */
     private void start(PluginCall call, Intent service) {
         try {
-            if (!MainActivity.onScreen) throw new IllegalStateException("not on screen");
+            if (!MainActivity.onScreen()) throw new IllegalStateException("not on screen");
             getContext().startService(service);
             call.resolve();
         } catch (RuntimeException e) {

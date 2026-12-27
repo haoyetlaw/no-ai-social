@@ -152,6 +152,8 @@ public abstract class KeepAliveService extends Service {
     public static class Upload extends KeepAliveService {
 
         static final int ID = 7003;
+        /** Off once the last upload ends, so a late update doesn't bring the notification back. */
+        static volatile boolean going;
 
         @Override
         int id() {
@@ -165,7 +167,14 @@ public abstract class KeepAliveService extends Service {
 
         @Override
         Notification notification(Intent intent) {
+            going = true;
             return progress(this, intent.getStringExtra(TITLE), 0);
+        }
+
+        @Override
+        public void onDestroy() {
+            going = false;
+            super.onDestroy();
         }
 
         static Notification progress(Context context, String title, int percent) {
@@ -173,7 +182,7 @@ public abstract class KeepAliveService extends Service {
         }
 
         static void update(Context context, String title, int percent) {
-            if (!Rings.allowed(context)) return;
+            if (!going || !Rings.allowed(context)) return;
             try {
                 NotificationManagerCompat.from(context).notify(ID, progress(context, title, percent));
             } catch (SecurityException ignored) {

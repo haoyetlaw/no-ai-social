@@ -195,11 +195,17 @@ def upload_in_background():
         out.truncate(out.tell() + size - 8)
     share_file(big, "video/mp4", "video")
     uploading = until(lambda: service("Upload"), 90, 0.3)
-    check("an upload keeps the app going", uploading)
-    sh("input keyevent KEYCODE_HOME")
-    check("it goes on after leaving the app", front() != APP and service("Upload"), front())
+    # Holds the server still, so the upload can't be over before we've looked.
+    subprocess.run(["docker", "compose", "pause", "web"], cwd=os.path.join(HERE, ".."), check=True)
+    try:
+        check("an upload keeps the app going", uploading)
+        sh("input keyevent KEYCODE_HOME")
+        time.sleep(5)
+        check("it goes on after leaving the app", front() != APP and service("Upload"), front())
+    finally:
+        subprocess.run(["docker", "compose", "unpause", "web"], cwd=os.path.join(HERE, ".."), check=True)
     check("and says when it's done", until(lambda: "Upload finished" in notifications(), 180))
-    check("without staying around", not service("Upload"))
+    check("without staying around", not service("Upload") and "|7003|" not in sh("cmd notification list"))
     start()
     wait("New post")
     shot("after-upload")
@@ -253,7 +259,7 @@ def hang_up_from_notification():
     # The caller here is only a script, so the app gives up connecting after 40 seconds. Be quick.
     sh("input keyevent KEYCODE_HOME")
     call_id = ring()
-    tap("^Answer$")
+    tap_in_notification("^Answer$")
     check("answering from the notification connects it", until(lambda: status(call_id) == "active", 30), status(call_id))
     sh("input keyevent KEYCODE_HOME")
     tap_in_notification("(?i)^hang up$|^End$")
@@ -293,7 +299,7 @@ def call_while_closed():
     api("POST", f"/calls/{call_id}/end", token=friend)
     call_id = ring()
     push(type="call", call=call_id, conversation=chat, name=f"@{FRIEND}", video="false", group="false", decline="")
-    tap("^Answer$")
+    tap_in_notification("^Answer$")
     check("answering opens the app and connects", until(lambda: status(call_id) == "active", 60), status(call_id))
     api("POST", f"/calls/{call_id}/end", token=friend)
 

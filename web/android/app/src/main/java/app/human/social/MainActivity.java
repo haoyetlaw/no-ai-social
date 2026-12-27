@@ -24,7 +24,12 @@ import com.getcapacitor.WebViewListener;
 public class MainActivity extends BridgeActivity {
 
     /** Whether the person can see the app. While they can, the page rings and shows things itself. */
-    static volatile boolean onScreen;
+    static boolean onScreen() {
+        return shown != null;
+    }
+
+    /** Opening the app anew starts the next one of these before the last one stops, so it matters which one stopped. */
+    private static volatile MainActivity shown;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -58,7 +63,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onStart() {
-        onScreen = true;
+        shown = this;
         super.onStart();
         // The page takes over the ringing.
         Rings.stop(this, null);
@@ -66,7 +71,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onStop() {
-        onScreen = false;
+        if (shown == this) shown = null;
         super.onStop();
     }
 
