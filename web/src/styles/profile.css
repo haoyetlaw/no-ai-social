@@ -1,0 +1,48 @@
+/* Profile header. */
+.username .badge-row { margin-left: 6px; vertical-align: -1px; }
+
+/* profile */
+.profile-head { display: flex; gap: 56px; align-items: center; padding: 8px 40px 32px; animation: rise .5s var(--spring) backwards; }
+.profile-head > .avatar { box-shadow: 0 0 0 4px var(--surface), 0 12px 32px rgba(0, 0, 0, .15); }
+
+/* On tablets the ⋯ button dropped onto a line of its own; on phones the buttons wrapped unevenly. Name on its own line on narrow screens, then the buttons sharing one row. */
+.profile-info { display: flex; flex-direction: column; gap: 16px; min-width: 0; flex: 1; }
+.stats { gap: 28px; font-size: 15px; }
+.stats b { font-size: 17px; }
+.bio { margin: 4px 0 0; white-space: pre-wrap; }
+
+/* Centred tabs that overflow on phones hid the first tab (Posts) where it can't be scrolled to. */
+.profile-tabs {
+  display: flex; gap: 2px; padding: 3px; border-radius: 14px; margin: 0 auto 16px; width: fit-content; max-width: 100%; overflow-x: auto;
+  justify-content: safe center;
+}
+@media (max-width: 760px) {
+  .stats { gap: 16px; }
+}
+.username .human-badge { vertical-align: -1px; margin-left: 6px; }
+.pronouns { font-weight: 400; color: var(--muted, #776d61); font-size: 14px; }
+.profile-site { overflow-wrap: anywhere; display: inline-block; font-weight: 600; margin-top: 2px; }
+@media (max-width: 640px) {
+  .profile-tabs { justify-content: flex-start; width: 100%; }
+}
+.profile-info > .row { flex-wrap: wrap; row-gap: 10px; }
+@media (max-width: 900px) {
+  .profile-head { gap: 28px; padding: 8px 8px 28px; }
+  .profile-head > .avatar { width: 112px !important; height: 112px !important; }
+}
+@media (max-width: 760px) {
+  .profile-head { gap: 18px; padding: 0 4px 22px; align-items: flex-start; }
+  .profile-head > .avatar { width: 84px !important; height: 84px !important; }
+  .profile-info { gap: 12px; }
+  .profile-info > .row .username { flex: 1 0 100%; font-size: 21px; }
+  .profile-info > .row > .btn { flex: 1 1 auto; min-width: 0; padding-left: 10px; padding-right: 10px; }
+}
+@media (max-width: 380px) {
+  /* small phones */
+  .profile-head { gap: 14px; }
+  .profile-head > .avatar { width: 72px !important; height: 72px !important; }
+  .profile-head .stats { gap: 6px 12px; font-size: var(--fs-sm); flex-wrap: wrap; }
+}
+
+/* long names and words */
+.username { font-size: 24px; margin: 0; font-weight: 600; display: flex; align-items: center; min-width: 0; }

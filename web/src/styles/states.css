@@ -1,0 +1,48 @@
+/* Rules that must win over the component files above: focus, touch sizes, liked and saved colours, errors. Keep this short. */
+.btn.on { background: var(--ink, var(--text)); color: var(--paper, var(--surface)); }
+
+/* form controls */
+input:focus, textarea:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+/* meaning colours come back, softly */
+.error { color: var(--danger); }
+
+/* a liked heart is red everywhere */
+.act.liked, .actions.compact .act.liked, .short-rail .act.liked { color: var(--heart); }
+.actions.pills .act.liked { background: var(--heart); color: #fff; }
+.short-rail .act.liked .act-icon { background: var(--heart); color: #fff; }
+.act-like:hover { color: var(--heart); }
+@media (max-width: 760px) {
+  .short-rail .act.liked .act-icon { background: none; color: var(--heart); }
+}
+
+/* a repost you made shows green */
+.act.reposted, .actions.compact .act.reposted, .short-rail .act.reposted { color: #00a36c; }
+.actions.pills .act.reposted, .short-rail .act.reposted .act-icon { background: #00a36c; color: #fff; }
+.muted, .small { line-height: 1.45; }
+
+/* counts line up and don't jiggle when they change */
+.act-n, .stats, .nav-badge, .badge, .chip-count, .media-len, .vp-time, .count { font-variant-numeric: tabular-nums; }
+
+/* focus and touch */
+:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 8px; }
+button, a, [role="button"], [role="tab"] { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.icon-btn { min-width: 40px; min-height: 40px; display: inline-grid; place-items: center; border-radius: 999px; }
+
+/* buttons */
+.btn {
+  border-radius: 10px; font-weight: 600; letter-spacing: -.005em;
+  transition: background var(--t) var(--ease), color var(--t) var(--ease), border-color var(--t) var(--ease), transform var(--t-fast) var(--ease);
+}
+.type-chips > *, .tabs > *, .profile-tabs > * { scroll-snap-align: start; flex: 0 0 auto; }
+.profile-info > .row.stats > .btn, .stats > * { flex: 0 0 auto; min-width: auto; padding-left: 0; padding-right: 0; }
+
+/* surfaces */
+.card, .post-card, .prompt-card { border-radius: var(--r-lg); }
+[aria-busy="true"] { cursor: progress; }
+
+/* a dialog holds focus itself until something inside it is picked */
+[role="dialog"]:focus, [role="alertdialog"]:focus, [role="dialog"]:focus-visible, [role="alertdialog"]:focus-visible { outline: none; }
+@media (hover: none) {
+  .act.small { min-width: 36px; min-height: 36px; justify-content: center; }
+}

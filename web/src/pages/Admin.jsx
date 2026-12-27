@@ -11,6 +11,7 @@ import { ask } from "../components/Dialogs";
 import { AdminBadges } from "../components/Badges";
 import { Attention, EmailLog, Security, WeekRow, usePulse } from "../components/AdminSecurity";
 import { HelpEditor, SupportDesk } from "../components/AdminSupport";
+import CardTable from "../components/CardTable";
 
 const TABS = [
   ["overview", "Overview"],
@@ -311,43 +312,35 @@ function Users({ initial, initialVerified }) {
           <option value="no">Unverified email</option>
         </select>
       </div>
-      <div className="table-scroll" tabIndex={0} role="region" aria-label="Table, scrolls sideways">
-        <table className="data-table full">
-          <thead>
-            <tr><th>User</th><th>Contact</th><th>Posts</th><th>Reports</th><th>Joined</th><th>Last seen</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr>
-          </thead>
-          <tbody>
-            {list?.map((u) => (
-              <tr key={u.id}>
-                <td><Link to={`/${u.username}`} className="row gap plain"><Avatar user={u} size={28} /> <span><b>{u.username}</b><HumanBadge user={u} size={13} />{u.role === "admin" && <span className="pill">admin</span>}<br /><span className="muted tiny">{u.display_name}</span></span></Link></td>
-                <td className="small">
-                  {u.email || u.phone || "—"}
-                  {u.email && !u.email_verified && <span className="pill warn" title="Email not verified">unverified</span>}
-                  {u.google_linked && <span className="pill" title="Signs in with Google">G</span>}
-                </td>
-                <td>{u.post_count}</td>
-                <td>{u.report_count}</td>
-                <td className="small">{new Date(u.created_at).toLocaleDateString()}</td>
-                <td className="small">{u.last_seen ? `${timeAgo(u.last_seen)} ago` : "—"}</td>
-                <td>{u.status === "banned" ? <span className="pill bad">⛔ Banned</span> : <span className="pill ok">✓ Active</span>}</td>
-                <td className="nowrap">
-                  <button className="btn small primary" onClick={() => setOpen(u.id)}>Details</button>{" "}
-                  {u.status === "banned" ? (
-                    <button className="btn small" onClick={() => update(u, { status: "active" })}>Unban</button>
-                  ) : (
-                    <button className="btn small danger-solid" onClick={() => update(u, { status: "banned" }, `Ban @${u.username}? They will be logged out everywhere.`)}>Ban</button>
-                  )}{" "}
-                  <button className="btn small" onClick={() => setVouched(u, !u.vouched)}>{u.vouched ? "Remove badge" : "Grant badge"}</button>{" "}
-                  <button className="btn small" onClick={() => update(u, { role: u.role === "admin" ? "user" : "admin" }, u.role === "admin" ? `Remove admin from @${u.username}?` : `Make @${u.username} an admin?`)}>
-                    {u.role === "admin" ? "Remove admin" : "Make admin"}
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {list?.length === 0 && <p className="muted center">No users found.</p>}
-      </div>
+      <CardTable label="Users" columns={["User", "Contact", "Posts", "Reports", "Joined", "Last seen", "Status", ""]} empty={list?.length === 0 && "No users found."}>
+        {list?.map((u) => (
+          <tr key={u.id}>
+            <td><Link to={`/${u.username}`} className="row gap plain"><Avatar user={u} size={28} /> <span><b>{u.username}</b><HumanBadge user={u} size={13} />{u.role === "admin" && <span className="pill">admin</span>}<br /><span className="muted tiny">{u.display_name}</span></span></Link></td>
+            <td className="small">
+              {u.email || u.phone || "—"}
+              {u.email && !u.email_verified && <span className="pill warn" title="Email not verified">unverified</span>}
+              {u.google_linked && <span className="pill" title="Signs in with Google">G</span>}
+            </td>
+            <td>{u.post_count}</td>
+            <td>{u.report_count}</td>
+            <td className="small">{new Date(u.created_at).toLocaleDateString()}</td>
+            <td className="small">{u.last_seen ? `${timeAgo(u.last_seen)} ago` : "—"}</td>
+            <td>{u.status === "banned" ? <span className="pill bad">⛔ Banned</span> : <span className="pill ok">✓ Active</span>}</td>
+            <td className="nowrap">
+              <button className="btn small primary" onClick={() => setOpen(u.id)}>Details</button>{" "}
+              {u.status === "banned" ? (
+                <button className="btn small" onClick={() => update(u, { status: "active" })}>Unban</button>
+              ) : (
+                <button className="btn small danger-solid" onClick={() => update(u, { status: "banned" }, `Ban @${u.username}? They will be logged out everywhere.`)}>Ban</button>
+              )}{" "}
+              <button className="btn small" onClick={() => setVouched(u, !u.vouched)}>{u.vouched ? "Remove badge" : "Grant badge"}</button>{" "}
+              <button className="btn small" onClick={() => update(u, { role: u.role === "admin" ? "user" : "admin" }, u.role === "admin" ? `Remove admin from @${u.username}?` : `Make @${u.username} an admin?`)}>
+                {u.role === "admin" ? "Remove admin" : "Make admin"}
+              </button>
+            </td>
+          </tr>
+        ))}
+      </CardTable>
       {open && <UserDetail id={open} onClose={() => setOpen(null)} onChanged={load} />}
     </>
   );
@@ -417,29 +410,23 @@ function Ads() {
           </div>
         </div>
       )}
-      <div className="table-scroll" tabIndex={0} role="region" aria-label="Table, scrolls sideways">
-        <table className="data-table full">
-          <thead><tr><th>Ad</th><th>Where</th><th>Impressions</th><th>Clicks</th><th>Click rate</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
-          <tbody>
-            {list?.map((a) => (
-              <tr key={a.id}>
-                <td><b>{a.headline}</b><br /><span className="muted tiny">{a.advertiser}</span></td>
-                <td className="small">{a.surfaces.join(", ")}</td>
-                <td>{count(a.impressions)}</td>
-                <td>{count(a.clicks)}</td>
-                <td>{a.impressions ? `${((a.clicks / a.impressions) * 100).toFixed(1)}%` : "—"}</td>
-                <td>{a.active ? <span className="pill ok">● Running</span> : <span className="pill">❚❚ Paused</span>}</td>
-                <td className="nowrap">
-                  <button className="btn small" onClick={() => toggle(a)}>{a.active ? "Pause" : "Run"}</button>{" "}
-                  <button className="btn small" onClick={() => setForm({ ...EMPTY_AD, ...a })}>Edit</button>{" "}
-                  <button className="btn small danger-solid" onClick={() => remove(a)}>Delete</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {list?.length === 0 && <p className="muted center">No ads yet.</p>}
-      </div>
+      <CardTable label="Ads" columns={["Ad", "Where", "Impressions", "Clicks", "Click rate", "Status", ""]} empty={list?.length === 0 && "No ads yet."}>
+        {list?.map((a) => (
+          <tr key={a.id}>
+            <td><b>{a.headline}</b><br /><span className="muted tiny">{a.advertiser}</span></td>
+            <td className="small">{a.surfaces.join(", ")}</td>
+            <td>{count(a.impressions)}</td>
+            <td>{count(a.clicks)}</td>
+            <td>{a.impressions ? `${((a.clicks / a.impressions) * 100).toFixed(1)}%` : "—"}</td>
+            <td>{a.active ? <span className="pill ok">● Running</span> : <span className="pill">❚❚ Paused</span>}</td>
+            <td className="nowrap">
+              <button className="btn small" onClick={() => toggle(a)}>{a.active ? "Pause" : "Run"}</button>{" "}
+              <button className="btn small" onClick={() => setForm({ ...EMPTY_AD, ...a })}>Edit</button>{" "}
+              <button className="btn small danger-solid" onClick={() => remove(a)}>Delete</button>
+            </td>
+          </tr>
+        ))}
+      </CardTable>
     </>
   );
 }
@@ -450,23 +437,17 @@ function Log() {
     api("/admin/actions").then(setList).catch((e) => toast(e.message));
   }, []);
   return (
-    <div className="table-scroll" tabIndex={0} role="region" aria-label="Table, scrolls sideways">
-      <table className="data-table full">
-        <thead><tr><th>When</th><th>Admin</th><th>Action</th><th>Target</th><th>Note</th></tr></thead>
-        <tbody>
-          {list?.map((a) => (
-            <tr key={a.id}>
-              <td className="small nowrap">{new Date(a.created_at).toLocaleString()}</td>
-              <td>@{a.admin || "deleted"}</td>
-              <td>{a.action.replaceAll("_", " ")}</td>
-              <td className="small mono">{a.target_type} {a.target_id.slice(0, 8)}</td>
-              <td className="small">{a.note}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {list?.length === 0 && <p className="muted center">Nothing yet.</p>}
-    </div>
+    <CardTable label="Audit log" columns={["When", "Admin", "Action", "Target", "Note"]} empty={list?.length === 0 && "Nothing yet."}>
+      {list?.map((a) => (
+        <tr key={a.id}>
+          <td className="small nowrap">{new Date(a.created_at).toLocaleString()}</td>
+          <td>@{a.admin || "deleted"}</td>
+          <td>{a.action.replaceAll("_", " ")}</td>
+          <td className="small mono">{a.target_type} {a.target_id.slice(0, 8)}</td>
+          <td className="small">{a.note}</td>
+        </tr>
+      ))}
+    </CardTable>
   );
 }
 

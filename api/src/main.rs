@@ -159,6 +159,7 @@ fn app(state: AppState, config: &Config) -> Router {
     let api = Router::new()
         .route("/health", get(health))
         .nest("/auth", routes::auth::router())
+        .route("/usernames/{name}", get(routes::auth::check_username))
         .merge(routes::users::router())
         .merge(routes::account::router())
         .merge(routes::posts::router())
