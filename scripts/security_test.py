@@ -8,6 +8,9 @@ the `websockets` package when it is installed.
 Unlike the other scripts, this one runs every check and lists the failures at the end.
 """
 import asyncio
+import base64
+import hashlib
+import hmac
 import json
 import random
 import struct
@@ -319,6 +322,229 @@ s, r = call("GET", f"/conversations/{club['id']}", token=A)
 check("a group it ran gets a new admin", [m["role"] for m in r["members"]].count("admin") == 1, r)
 
 
+# ---------------------------------------------------------------- links to photos and videos expire
+def fetch(url):
+    try:
+        with urllib.request.urlopen(BASE + url, timeout=30) as f:
+            return f.status, f.headers
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers
+
+
+def unsigned(v, at=""):
+    """Every address of an uploaded file in an answer that anyone could open forever."""
+    if isinstance(v, dict):
+        return [x for k, y in v.items() for x in unsigned(y, f"{at}.{k}")]
+    if isinstance(v, list):
+        return [x for y in v for x in unsigned(y, at)]
+    ours = isinstance(v, str) and v.startswith("/media/") and not v.startswith(("/media/gifs/", "/media/stickers/"))
+    return [f"{at} {v}"] if ours and "&s=" not in v and not at.endswith((".caption", ".body", ".preview")) else []
+
+
+erin, E = signup("serin")
+s, photo = upload(E)
+link = photo["url"]
+plain = link.split("?")[0]
+s, h = fetch(link)
+check("a signed link opens the photo", s == 200 and h["Content-Type"].startswith("image/"), [s, link])
+check("only the visitor's own browser may keep it", h["Cache-Control"].startswith("private"), h["Cache-Control"])
+s, h = fetch(plain)
+check("the bare address doesn't", s == 403 and h["Cache-Control"] == "no-store", [s, str(h)])
+expiry = int(link.split("e=")[1].split("&")[0])
+check("links last between 12 and 24 hours", 12 * 3600 - 60 <= expiry - time.time() <= 24 * 3600 + 60, expiry - time.time())
+check("a link can't be made to last longer", fetch(link.replace(f"e={expiry}", f"e={expiry + 86400}"))[0] == 403)
+other = upload(E)[1]["url"]
+check("or moved to another file", fetch(other.split("?")[0] + "?" + link.split("?")[1])[0] == 403)
+for trick in (f"/media/gifs/..{plain[6:]}", f"/media/gifs/%2e%2e{plain[6:]}", f"/media/gifs/..%2f{plain[7:]}", f"//media{plain[6:]}"):
+    s, h = fetch(trick)
+    check(f"no way round by {trick.split(plain[7:])[0]}", s != 200 or not h["Content-Type"].startswith("image/"), [s, trick])
+    s, h = fetch(trick.replace("/gifs/", "/stickers/"))
+    check("nor by way of the stickers", s != 200 or not h["Content-Type"].startswith("image/"), [s, trick])
+check("the sample GIFs stay open", fetch("/media/gifs/lol.gif")[0] == 200)
+s, p = call("POST", "/posts", {"kind": "photo", "caption": plain, "media_ids": [photo["id"]]}, E)
+check("an address typed in a caption isn't signed", s == 200 and p["caption"] == plain and "&s=" in p["media"][0]["url"], p)
+s, story = call("POST", "/stories", {"media_id": upload(E)[1]["id"], "caption": "my day"}, E)
+check("post a story", s == 200, story)
+s, hl = call("POST", "/highlights", {"title": "Best", "story_ids": [story["id"]]}, E)
+s, r = call("PATCH", f"/highlights/{hl.get('id')}", {"cover_url": link}, E)
+check("a signed link can be sent back as a highlight's cover", s == 200, [hl, r])
+follow(E, alice)
+s, dm_e = call("POST", "/conversations", {"usernames": [alice]}, E)
+s, sent = call("POST", f"/conversations/{dm_e['id']}/messages", {"kind": "image", "media_id": upload(E)[1]["id"]}, E)
+s, words = call("POST", f"/conversations/{dm_e['id']}/messages", {"kind": "text", "body": "see you at 8"}, E)
+s, gone = call("POST", f"/conversations/{dm_e['id']}/messages", {"kind": "text", "body": "sent by mistake"}, E)
+call("DELETE", f"/messages/{gone['id']}", token=E)
+call("POST", f"/posts/{p['id']}/like", token=A)
+call("POST", "/reports", {"target_type": "post", "target_id": p["id"], "reason": "spam"}, D)
+bare = []
+for path, token in [
+    ("/feed", E), (f"/posts/{p['id']}", None), (f"/users/{erin}", A), (f"/users/{erin}/posts", A), ("/explore", None), ("/stories/feed", E),
+    (f"/users/{erin}/highlights", A), (f"/users/{erin}/stories", E), ("/conversations", A), (f"/conversations/{dm_e['id']}/messages", A),
+    (f"/conversations/{dm_e['id']}/media", A), ("/notifications", E), ("/me", E), ("/me/export", E), (f"/me/export/chats/{dm_e['id']}", E),
+    ("/admin/reports", ADMIN), ("/admin/overview", ADMIN), ("/admin/posts", ADMIN), ("/admin/users", ADMIN), (f"/admin/users/{call('GET', '/me', token=E)[1]['id']}", ADMIN),
+]:
+    s, r = call("GET", path, token=token)
+    bare += [f"{path}{x}" for x in unsigned(r)]
+check("every answer signs its files", not bare, bare)
+
+# ---------------------------------------------------------------- the data download
+s, r = call("GET", "/me/export", token=E)
+check("the download has your stories", s == 200 and [(x["caption"], x["highlights"]) for x in r["stories"]] == [("my day", ["Best"])], r.get("stories"))
+check("and lists your chats", [x["members"] for x in r["chats"]] == [sorted([alice, erin])], r.get("chats"))
+week = int(r["stories"][0]["media"]["url"].split("e=")[1].split("&")[0]) - time.time()
+check("its links last a week", 6.9 * 86400 < week < 7.1 * 86400 and fetch(r["posts"][0]["media"][0]["url"])[0] == 200, week)
+s, r = call("GET", f"/me/export/chats/{dm_e['id']}", token=E)
+bodies = [m["body"] for m in r["items"] if not m["deleted"]]
+check("messages come chat by chat", s == 200 and "see you at 8" in bodies, r)
+check("without what was unsent", "sent by mistake" not in json.dumps(r), r)
+s, r = call("GET", f"/me/export/chats/{dm_e['id']}", token=C)
+check("nobody else can download your chats", s in (403, 404), r)
+
+# ---------------------------------------------------------------- AI flags
+new = [signup(f"sf{i}") for i in range(3)]
+work = post(E, "Wrote this on the train")
+for _, tok in new:
+    s, r = call("POST", f"/posts/{work['id']}/ai-flag", {"reason": "text"}, tok)
+check("three brand-new accounts can't mark a post disputed", s == 200 and r["ai_flagged"] and r["ai_status"] == "none" and r["ai_flag_count"] == 0, r)
+s, r = call("GET", "/admin/ai-disputes", token=ADMIN)
+mine = [x for x in r if x["post"]["id"] == work["id"]]
+check("moderators still see their flags", mine and mine[0]["reasons"] == {"text": 3}, r)
+ids = [call("GET", "/me", token=tok)[1]["id"] for _, tok in new]
+for i, tok in zip(ids, [tok for _, tok in new]):
+    call("POST", f"/admin/users/{i}/vouched", token=ADMIN)
+    s, r = call("POST", f"/posts/{work['id']}/ai-flag", {"reason": "text"}, tok)
+check("three vouched members can", r["ai_status"] == "disputed" and r["ai_flag_count"] == 3, r)
+call("PATCH", f"/admin/users/{ids[0]}", {"status": "banned"}, ADMIN)
+s, r = call("GET", f"/posts/{work['id']}", token=E)
+check("a banned member's flag stops counting", r["ai_status"] == "none" and r["ai_flag_count"] == 2, r)
+call("POST", f"/admin/posts/{work['id']}/ai-verdict", {"verdict": "human"}, ADMIN)
+s, r = call("DELETE", f"/posts/{work['id']}/ai-flag", token=new[1][1])
+check("a flag a moderator overruled stays on record", s == 400, r)
+
+
+# ---------------------------------------------------------------- the web app's cookie
+def web(method, path, body=None, cookie=None, header=True, origin="http://localhost:8080", token=None):
+    """Like the web app: no token in sight, only a cookie and the X-Human-Web header."""
+    h = {"Content-Type": "application/json", "Origin": origin}
+    if header:
+        h["X-Human-Web"] = "1"
+    if cookie:
+        h["Cookie"] = cookie
+    if token:
+        h["Authorization"] = f"Bearer {token}"
+    data = json.dumps(body).encode() if body is not None else None
+    for attempt in range(8):
+        req = urllib.request.Request(f"{BASE}/api{path}", data=data, method=method, headers=h)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as f:
+                return f.status, json.loads(f.read() or b"{}"), f.headers.get("Set-Cookie", "")
+        except urllib.error.HTTPError as e:
+            text = e.read()
+            try:
+                return e.code, json.loads(text or b"{}"), e.headers.get("Set-Cookie", "")
+            except ValueError:
+                if e.code != 429:  # as in call(): only nginx's per-address limit is worth waiting for
+                    raise
+                time.sleep(0.5 * (attempt + 1))
+    raise RuntimeError(f"{method} {path} kept hitting the proxy rate limit")
+
+
+creds = {"identifier": erin, "password": "password123"}
+s, r, c = web("POST", "/auth/login", creds)
+check("the web app gets no token it could leak", s == 200 and "token" not in r and r["user"]["username"] == erin, r)
+check("but a cookie scripts can't read", all(x in c for x in ("HttpOnly", "SameSite=Strict", "Path=/api")) and "Secure" not in c, c)
+check("https sites get a cookie for https only", "Secure" in web("POST", "/auth/login", creds, origin="https://human.example")[2])
+jar = c.split(";")[0]
+check("the cookie signs the web app in", web("GET", "/me", cookie=jar)[1].get("username") == erin)
+check("another website can't use it", web("GET", "/me", cookie=jar, header=False)[0] == 401 and web("POST", "/posts", {"kind": "text", "caption": "x"}, cookie=jar, header=False, origin="https://evil.example")[0] == 401)
+req = urllib.request.Request(f"{BASE}/api/posts", method="OPTIONS", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "x-human-web"})
+try:
+    allowed = urllib.request.urlopen(req, timeout=30).headers.get("Access-Control-Allow-Origin")
+except urllib.error.HTTPError as e:
+    allowed = e.headers.get("Access-Control-Allow-Origin")
+check("or get permission to", allowed is None, allowed)
+s, r, c = web("POST", "/auth/logout", cookie=jar)
+check("logging out ends the session and removes the cookie", s == 200 and "Max-Age=0" in c and web("GET", "/me", cookie=jar)[0] == 401, c)
+s, r, c = web("POST", "/auth/web-session", token=E)
+check("a browser that kept a token swaps it for the cookie", s == 200 and not r and web("GET", "/me", cookie=c.split(";")[0])[0] == 200, [r, c])
+check("which takes a valid token", web("POST", "/auth/web-session", token=E[:-3] + "abc")[2] == "")
+
+
+def app_signin(email):
+    """The Android app's Google sign-in: the browser gets a code, and the app trades it for a session."""
+    verifier = uuid.uuid4().hex * 2
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    browser = web("POST", "/auth/app/google", {"challenge": challenge, "dev_email": email, "dev_name": "Phone Person"})
+    return browser, web("POST", "/auth/app/finish", {"code": browser[1].get("code"), "verifier": verifier})
+
+
+browser, (s, r, c) = app_signin(f"ap{RUN}@gmail.com")
+check("the Android app's Google sign-in leaves the browser signed out", browser[0] == 200 and browser[2] == "", browser)
+check("and gives the app the cookie", s == 200 and "token" not in r and web("GET", "/me", cookie=c.split(";")[0])[0] == 200, [r, c])
+
+
+# ---------------------------------------------------------------- the second sign-in step
+def code_for(secret, ahead=0):
+    key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+    h = hmac.new(key, struct.pack(">Q", int(time.time()) // 30 + ahead), hashlib.sha1).digest()
+    return f"{(struct.unpack('>I', h[h[19] & 15:][:4])[0] & 0x7FFFFFFF) % 1_000_000:06}"
+
+
+boss, S = signup("sg")
+boss_id = call("GET", "/me", token=S)[1]["id"]
+s, r = call("POST", "/me/second-step/start", {"password": "password123"}, S)
+check("the second step is for admins", s == 403, r)
+call("PATCH", f"/admin/users/{boss_id}", {"role": "admin"}, ADMIN)
+s, r = call("GET", "/me", token=S)
+check("a new admin isn't locked out", s == 200 and r["role"] == "admin" and not r["second_step"] and login(boss)[0] == 200, r)
+s, r = call("POST", "/me/second-step/start", {"password": "wrong"}, S)
+check("setting it up takes the password", s == 400, r)
+s, setup = call("POST", "/me/second-step/start", {"password": "password123"}, S)
+check("then gives a secret for the app", s == 200 and setup["secret"] in setup["uri"], setup)
+check("which changes nothing yet", login(boss)[0] == 200)
+s, r = call("POST", "/me/second-step/confirm", {"code": "000000"}, S)
+check("a wrong code doesn't turn it on", s == 400, r)
+before = login(boss)[1]["token"]
+used = code_for(setup["secret"], -1)
+s, r = call("POST", "/me/second-step/confirm", {"code": used}, S)
+recovery = r.get("recovery_codes", [])
+check("a right code does, with ten recovery codes", s == 200 and len(set(recovery)) == 10, r)
+check("other devices are signed out", call("GET", "/me", token=before)[0] == 401 and call("GET", "/me", token=S)[0] == 200)
+s, r = login(boss)
+ticket = r.get("second_step")
+check("now a password alone isn't enough", s == 403 and ticket and "token" not in r and "user" not in r, r)
+check("the ticket opens nothing by itself", call("GET", "/me", token=ticket)[0] == 401)
+s, r = call("POST", "/auth/second-step", {"ticket": ticket, "code": "000000"})
+check("nor with a wrong code", s == 400, r)
+s, r = call("POST", "/auth/second-step", {"ticket": ticket, "code": used})
+check("nor with a code that was used before", s == 400, r)
+code = code_for(setup["secret"])
+s, r = call("POST", "/auth/second-step", {"ticket": ticket, "code": code})
+check("a fresh code signs in", s == 200 and call("GET", "/admin/security", token=r["token"])[0] == 200, r)
+check("a ticket works once", call("POST", "/auth/second-step", {"ticket": ticket, "code": code_for(setup["secret"], 1)})[0] == 403)
+s, r, c = web("POST", "/auth/login", {"identifier": boss, "password": "password123"})
+s, r, c = web("POST", "/auth/second-step", {"ticket": r["second_step"], "code": recovery[0].lower().replace("-", " ")})
+check("a recovery code works too, and the web app gets its cookie", s == 200 and "token" not in r and "HttpOnly" in c, [r, c])
+t2 = login(boss)[1]["second_step"]
+check("but only once", call("POST", "/auth/second-step", {"ticket": t2, "code": recovery[0]})[0] == 400)
+s, r = call("POST", "/auth/password/forgot", {"email": f"{boss}@test.com"})
+s, r = call("POST", "/auth/password/reset", {"token": r["dev_link"].split("token=")[1], "new_password": "password789"})
+check("a password reset asks for it as well", s == 403 and r.get("second_step"), r)
+s, r = call("POST", "/auth/google", {"dev_email": f"{boss}@test.com"})
+check("and so does Google", s == 403 and r.get("second_step"), r)
+_, (s2, r2, c2) = app_signin(f"{boss}@test.com")
+check("and the Android app's Google sign-in", s2 == 403 and r2.get("second_step") and c2 == "", r2)
+s, r = call("POST", "/auth/second-step", {"ticket": r["second_step"], "code": recovery[1]})
+S = r["token"]
+check("the admin list shows who has it", any(a["username"] == boss and a["second_step"] for a in call("GET", "/admin/security", token=S)[1]["admins"]))
+s, r = call("POST", "/me/second-step/recovery", {"code": recovery[2]}, S)
+fresh = r.get("recovery_codes", [])
+check("new recovery codes replace the old", s == 200 and len(fresh) == 10 and call("POST", "/me/second-step/off", {"code": recovery[3]}, S)[0] == 400, r)
+check("turning it off takes a code", call("POST", "/me/second-step/off", {"code": ""}, S)[0] == 400)
+s, r = call("POST", "/me/second-step/off", {"code": fresh[0]}, S)
+check("then a password is enough again", s == 200 and login(boss, "password789")[0] == 200, r)
+call("PATCH", f"/admin/users/{boss_id}", {"role": "user"}, ADMIN)
+
 # ---------------------------------------------------------------- live connections
 async def live_checks():
     try:
@@ -357,6 +583,10 @@ async def live_checks():
     ws = await connect(B)
     call("PATCH", f"/admin/users/{me[bob]['id']}", {"status": "banned"}, ADMIN)
     check("so does a ban", await closed(ws))
+    ws = await connect(A)
+    call("POST", f"/conversations/{dm_e['id']}/messages", {"kind": "image", "media_id": upload(E)[1]["id"]}, E)
+    ev = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    check("live events sign their files too", ev["type"] == "message" and not unsigned(ev), ev)
 
 
 asyncio.run(live_checks())

@@ -19,7 +19,9 @@
    or point the worker at a managed S3 bucket.
 7. Optional: `GIPHY_API_KEY` for full GIF search, `LOG_FORMAT=json` for log collectors.
 
-8. Open **Admin > Security**: every line should be a tick before real people use the site.
+8. Turn on the second sign-in step for your admin account: **Settings > Sign-in details > Second
+   step**. Keep the recovery codes somewhere other than your phone.
+9. Open **Admin > Security**: every line should be a tick before real people use the site.
 
 ## Set up Google sign-in
 
@@ -44,6 +46,15 @@ When someone signs in with Google and an account already has that email: if the 
 verified its email, Google is simply linked. If it hadn't, whoever made it never proved they own
 the address, so its password, phone number and sessions are removed and the account becomes the
 Google user's (this stops people from registering someone else's email and waiting).
+
+## An admin lost their phone
+
+They can type a recovery code instead of the code from the app. If those are gone too, turn the
+second step off from the server, and have them set it up again:
+
+```
+docker compose exec api api second-step-off their_username
+```
 
 ## Set up email
 
@@ -87,7 +98,7 @@ the links on screen instead.
 | Variable | Used by | Default | Meaning |
 | --- | --- | --- | --- |
 | `DEV_MODE` | api | `false` (compose: `true`) | Test shortcuts; see README |
-| `JWT_SECRET` | api | dev value | Signs login tokens; 32+ characters required outside dev mode |
+| `JWT_SECRET` | api | dev value | Signs login tokens and links to files (changing it signs everyone out); 32+ characters required outside dev mode |
 | `DATABASE_URL` | api | local | Postgres connection |
 | `REDIS_URL` | api | local | Redis connection |
 | `WORKER_URL` | api | `http://localhost:8001` | Media worker |
@@ -140,7 +151,9 @@ used to reach the database or other internal services.
   run several API instances behind nginx or a load balancer.
 - The media worker does CPU-heavy video conversion. Run more worker containers (or raise
   `--workers`) when uploads queue up.
-- Serve `/media` from a CDN in front of the bucket and set `PUBLIC_MEDIA_URL` to it.
+- nginx asks the API before it serves a file (a quick signature check, no database). For heavy
+  traffic, serve `/media` from a CDN in front of the bucket and set `PUBLIC_MEDIA_URL` to it, but
+  then links no longer expire unless you use the CDN's own signed addresses.
 - Use managed Postgres and Redis with backups and failover for a real launch.
 
 ## Backups
@@ -162,7 +175,8 @@ before you rely on it.
 See [SECURITY.md](SECURITY.md) for the latest review: what was checked, what was fixed, and what
 is left to do before launch.
 
-- Passwords are hashed with Argon2. Tokens are tied to revocable sessions.
+- Passwords are hashed with Argon2. Tokens are tied to revocable sessions, and the web app
+  keeps its token in a cookie scripts can't read.
 - All SQL uses bound parameters. Privacy is enforced in SQL with `can_see`.
 - Uploads are checked and re-encoded by the worker; only files the user uploaded can be attached.
 - GIFs are only accepted from the built-in set or GIPHY's CDN.

@@ -135,6 +135,24 @@ try {
   await ann.page.locator('.msg:not(.mine) img.msg-img[src*="/media/gifs/"]').first().waitFor();
   raw = await call("GET", `/conversations/${group.id}/messages`, null, ann.token);
   check("a GIF arrives, and the server isn't told which", raw.items.find((m) => m.kind === "gif").attachment_url === null, raw.items[0]);
+  // ---- Sticker
+  const picture = await bo.page.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 120;
+    c.getContext("2d").fillRect(20, 20, 80, 80);
+    return c.toDataURL("image/png").split(",")[1];
+  });
+  const form = new FormData();
+  form.append("file", new Blob([Buffer.from(picture, "base64")], { type: "image/png" }), "s.png");
+  form.append("name", `box${RUN}`);
+  const made = await fetch(`${BASE}/api/stickers`, { method: "POST", headers: { Authorization: `Bearer ${bo.token}` }, body: form });
+  check("make a sticker", made.ok, made.status);
+  await bo.page.click('button[aria-label="Stickers and GIFs"]');
+  await bo.page.locator(".sticker-send").first().click();
+  const sticker = ann.page.locator(".msg:not(.mine) img.sticker-img").first();
+  await sticker.waitFor();
+  await ann.page.waitForFunction(() => document.querySelector(".msg:not(.mine) img.sticker-img")?.naturalWidth > 0);
+  check("a sticker sent encrypted shows", true);
   await shot(ann, "group-chat");
   await shot(bo, "group-chat-bo");
 
