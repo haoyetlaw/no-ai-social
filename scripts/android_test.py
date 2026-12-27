@@ -41,7 +41,7 @@ def fail(name, detail=""):
     shot("FAILED")
     print("FAIL ", name, detail)
     print("On screen:", [label(n) for n in nodes() if label(n)][:60])
-    print(adb("logcat", "-d", "-t", "400", "*:W")[-6000:])
+    print(adb("logcat", "-d", "-s", "Capacitor", "Capacitor/Console", "chromium", "AndroidRuntime", "ActivityTaskManager", "DEBUG")[-6000:])
     sys.exit(1)
 
 
@@ -68,7 +68,15 @@ def label(n):
 
 
 def find(pattern, cls=None):
-    for n in nodes():
+    seen = nodes()
+    # A busy emulator complains that one of Android's own apps is slow. Only ours matters.
+    slow = [label(n) for n in seen if label(n).endswith("isn't responding")]
+    if slow and not slow[0].startswith("Human") and pattern != "^Wait$":
+        at = find("^Wait$")
+        if at:
+            sh(f"input tap {at[0]} {at[1]}")
+        return None
+    for n in seen:
         if re.search(pattern, label(n)) and (cls is None or n.get("class", "").endswith(cls)):
             x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", n.get("bounds")))
             if x2 > x1 and y2 > y1:
@@ -164,7 +172,7 @@ while time.time() < end and front() != APP:
         tap("Go back to the app")
     time.sleep(1)
 check("the browser hands back to the app", front() == APP, front())
-check("the app is signed in", wait(r"(?i)phone person|finish|your profile|skip", secs=60))
+check("the app is signed in", wait(r"^Settings$", secs=60))
 
 # ---------------------------------------------------------------- the app survives
 start()
@@ -176,7 +184,7 @@ for line in pids:
         sh(f"kill -9 {line.split()[0]}")
 time.sleep(4)
 check("losing the page's process doesn't close the app", front() == APP and sh(f"pidof {APP}") == before, f"{front()} {before} {sh(f'pidof {APP}')}")
-check("and it is still signed in", wait(r"(?i)settings", secs=60) and not find(r"^Log in$"))
+check("and it is still signed in", wait(r"^Settings$", secs=60) and not find(r"^Log in$"))
 
 sh("cmd uimode night yes")
 time.sleep(3)
@@ -184,12 +192,12 @@ shot("dark-mode")
 sh("cmd uimode night no")
 
 # ---------------------------------------------------------------- downloads and settings
-tap(r"(?i)^settings$")
-tap(r"^Notifications")
+tap(r"^Settings$")
+tap(r"^Notifications$", cls="Button")
 check("notification settings are about this phone", wait("Notifications on this phone"))
 sh("input keyevent KEYCODE_BACK")
 check("back returns to the list of settings", wait("Download or delete") and front() == APP)
-tap(r"^Download or delete")
+tap(r"^Download or delete$", cls="Button")
 tap(r"^Download$", cls="Button")
 check("your data downloads", wait("Saved to your phone"))
 saved = sh("ls /sdcard/Download | grep human-")
@@ -202,7 +210,7 @@ time.sleep(3)
 start()
 check("without a connection it says so", wait("Can.t reach Human", secs=60))
 sh("cmd connectivity airplane-mode disable")
-check("it comes back by itself", wait(r"(?i)settings", secs=90))
+check("it comes back by itself", wait(r"^Settings$", secs=90))
 
 # ---------------------------------------------------------------- back button
 for _ in range(6):
@@ -212,7 +220,7 @@ for _ in range(6):
     time.sleep(2)
 check("back leaves the app from the first page", front() != APP, front())
 start()
-check("and it opens again where it was", wait(r"(?i)settings", secs=60))
+check("and it opens again where it was", wait(r"^Settings$", secs=60))
 
 crashes = adb("logcat", "-d", "-b", "crash")
 check("nothing crashed", APP not in crashes, crashes[-3000:])
