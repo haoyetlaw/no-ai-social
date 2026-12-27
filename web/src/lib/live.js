@@ -1,4 +1,5 @@
 import { api, hasSession } from "./api";
+import { isHandheld, isWeb } from "./device";
 
 /**
  * One WebSocket per tab for chat events. Reconnects with backoff.
@@ -78,3 +79,12 @@ class Live {
 }
 
 export const live = new Live();
+
+// Phones cut the connection of a page in the background without telling it, so what came in
+// meanwhile would stay missing. (The Android app does this through native.js.)
+let left = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) left = Date.now();
+  else if (isWeb && isHandheld && left && Date.now() - left > 15000) live.wake();
+});
+window.addEventListener("online", () => live.wake());

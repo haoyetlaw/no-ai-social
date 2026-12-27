@@ -1,0 +1,7 @@
+-- How to put Human on an iPhone's or iPad's Home Screen, in Help.
+INSERT INTO help_articles (id, slug, title, summary, body, category, is_faq, position) VALUES
+(gen_random_uuid(), 'human-on-iphone', 'How do I get Human on my iPhone or iPad?',
+ 'Add it to your Home Screen from Safari. It opens full screen and can send you notifications.',
+ E'Human isn''t in the App Store yet. You can install it from Safari instead, and it works like an app.\n\n## Install it\n- Open Human in **Safari** and tap **Share**. If you don''t see it, tap the three dots next to the address first.\n- Choose **Add to Home Screen**. You may need to scroll down or tap **View More**.\n- If there''s an **Open as Web App** switch, leave it on. Then tap **Add**.\n- Open Human from its new icon and log in once more.\n\n## Turn on notifications\nOpen Human from its icon, go to [Settings, Notifications](/settings?s=notifications) and turn on **Notifications on this device**. You need iOS 16.4 or newer, and it only works from the Home Screen icon, not in Safari.\n\n## Your older messages\nThe new icon counts as a new device. To read older encrypted messages there, use your recovery code, or approve it from the browser or phone where you can already read them.\n\n## If you delete the icon\nYou''ll be signed out on that icon and its notifications stop. Your account isn''t touched.',
+ 'account', false, 20)
+ON CONFLICT (slug) DO NOTHING;

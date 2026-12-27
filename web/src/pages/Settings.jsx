@@ -16,6 +16,9 @@ import { UsernameField, usernameProblem } from "../components/SignupFields";
 import Icon from "../components/Icon";
 import { KINDS, deviceState, deviceSupported, setDevice } from "../lib/notifications";
 import { BadgeSettings } from "../components/Badges";
+import { InstallSteps } from "../components/Phone";
+import { isApple, isInstalled } from "../lib/device";
+import { pushing } from "../lib/webPush";
 import { isNative, openNotificationSettings, pushState, saveFile, setPush } from "../lib/native";
 import E2eeDevices from "../components/E2eeDevices";
 import { SecondStepForm } from "../components/SecondStep";
@@ -70,7 +73,7 @@ const INDEX = [
   ["sessions", "backup", "Add a device", "scan qr code approve link new phone browser old messages"],
   ["sessions", "keys", "Encryption keys", "encrypted messages devices"],
   ["notifications", "pause", "Pause all notifications", "quiet do not disturb snooze"],
-  ["notifications", "device", "Notifications on this device", "push browser pop up alerts"],
+  ["notifications", "device", "Notifications on this device", "push browser pop up alerts iphone home screen install app"],
   ["notifications", "email", "Email summary", "digest weekly daily newsletter"],
   ["notifications", "kinds", "Choose which notifications you get", "likes comments followers mentions tags reposts vouches credits"],
   ["time", "limit", "Daily time reminder", "screen time limit minutes"],
@@ -626,25 +629,35 @@ function Cell({ on, label, disabled, onChange }) {
   );
 }
 
-/** Pop-ups while Human is open in a browser tab. */
+/** Notifications from this browser, or from the iPhone app on the Home Screen. */
 function BrowserPopups() {
   const [device, setDeviceState] = useState(deviceState);
+  const [steps, setSteps] = useState(false);
+  const install = isApple && !isInstalled;
   return (
     <div className="setting-row" id="set-device">
       <Icon name="devices" size={22} />
       <div className="grow">
-        <div className="strong">Pop-ups on this device</div>
+        <div className="strong">Notifications on this device</div>
         <div className="muted small">
           {device === "unsupported"
-            ? "This browser can't show notifications."
+            ? install
+              ? "On an iPhone or iPad, notifications work once Human is on your Home Screen."
+              : "This browser can't show notifications."
             : device === "blocked"
-              ? "Your browser is blocking notifications from Human. Allow them in the browser's site settings, then come back."
-              : "Shows a notification while Human is open in a tab you're not looking at. Pick which kinds below, under Device."}
+              ? isApple
+                ? "Notifications are off for Human. Allow them in your device's Settings, under Notifications, then come back."
+                : "Your browser is blocking notifications from Human. Allow them in the browser's site settings, then come back."
+              : device === "on" && !pushing()
+                ? "Shows a notification while Human is open but out of sight. Pick which kinds below, under Device."
+                : "Get messages, calls and activity here, even when Human is closed. Pick which kinds below, under Device."}
         </div>
       </div>
+      {install && device === "unsupported" && <button className="btn small" onClick={() => setSteps(true)}>Show me how</button>}
+      {steps && <InstallSteps onClose={() => setSteps(false)} />}
       {deviceSupported() && device !== "blocked" && (
         <label className="switch">
-          <input type="checkbox" aria-label="Pop-ups on this device" checked={device === "on"} onChange={async (e) => setDeviceState(await setDevice(e.target.checked))} />
+          <input type="checkbox" aria-label="Notifications on this device" checked={device === "on"} onChange={async (e) => setDeviceState(await setDevice(e.target.checked))} />
           <span />
         </label>
       )}

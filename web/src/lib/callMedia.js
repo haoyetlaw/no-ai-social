@@ -22,11 +22,31 @@ export const onAnyCall = () => lines.some((busy) => busy());
 /* ---------- Sounds (made on the fly, no files) ---------- */
 
 let tone = null;
+let speaker = null;
+
+const getSpeaker = () => (speaker ||= new (window.AudioContext || window.webkitAudioContext)());
+
+// A page may only make sound after a tap. Safari remembers that per AudioContext, so the first tap
+// anywhere readies the one that rings later, when a call comes in without any tap.
+const READY = ["pointerup", "touchend", "keydown"];
+function ready() {
+  try {
+    const ctx = getSpeaker();
+    ctx.resume().then(() => {
+      READY.forEach((e) => window.removeEventListener(e, ready, true));
+      if (!tone) ctx.suspend();
+    }, () => {});
+  } catch {
+    // No sound here at all.
+  }
+}
+READY.forEach((e) => window.addEventListener(e, ready, true));
 
 export function startTone(kind) {
   stopTone();
   try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = getSpeaker();
+    ctx.resume().catch(() => {});
     const gain = ctx.createGain();
     gain.gain.value = 0;
     gain.connect(ctx.destination);
@@ -48,7 +68,7 @@ export function startTone(kind) {
     };
     beat();
     const timer = setInterval(beat, kind === "incoming" ? 2000 : 3000);
-    tone = { ctx, timer };
+    tone = { ctx, osc, gain, timer };
   } catch {
     tone = null;
   }
@@ -57,7 +77,9 @@ export function startTone(kind) {
 export function stopTone() {
   if (!tone) return;
   clearInterval(tone.timer);
-  tone.ctx.close().catch(() => {});
+  tone.osc.stop();
+  tone.gain.disconnect();
+  tone.ctx.suspend().catch(() => {});
   tone = null;
 }
 
