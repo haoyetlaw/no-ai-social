@@ -160,15 +160,26 @@ jobs:
       - if: always()
         run: docker compose down -v
 
-  # The main flows in a real browser (web/e2e). When a test fails, its screenshots and a
-  # step-by-step recording are in the "browser-test-report" file on the run's page.
+  # The main flows in real browsers (web/e2e), and encrypted chats, calls and key backup
+  # between several people (scripts/*_browser_test.mjs). When a main flow fails, its screenshots
+  # and a step-by-step recording are in the "browser-test-report" file on the run's page.
   browser:
-    name: Browser tests
+    name: Browser tests (${{ matrix.name }})
     runs-on: ubuntu-latest
     needs: [api, worker, web]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Chrome, engine: chromium, projects: --project=desktop --project=phone }
+          - { name: Firefox, engine: firefox, projects: --project=firefox }
+          - { name: Safari, engine: webkit, projects: --project=safari --project=iphone }
+          - { name: encrypted chats and calls, engine: chromium }
     env:
       DEV_MODE: "true"
       ADMIN_EMAILS: admin@test.com
+      # So the scripts outside web/ find Playwright.
+      NODE_PATH: ${{ github.workspace }}/web/node_modules
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -178,15 +189,22 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
         working-directory: web
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
         working-directory: web
       - run: docker compose up -d --build --wait --wait-timeout 600
-      - run: npm run e2e
+      - if: matrix.projects
+        run: npx playwright test ${{ matrix.projects }}
         working-directory: web
-      - if: failure()
+      - if: ${{ !matrix.projects }}
+        run: |
+          node scripts/e2ee_browser_test.mjs
+          node scripts/group_call_browser_test.mjs
+          node scripts/key_backup_browser_test.mjs
+          node scripts/device_link_browser_test.mjs
+      - if: failure() && matrix.projects
         uses: actions/upload-artifact@v7
         with:
-          name: browser-test-report
+          name: browser-test-report-${{ matrix.engine }}
           path: web/e2e-report
           retention-days: 7
           if-no-files-found: ignore

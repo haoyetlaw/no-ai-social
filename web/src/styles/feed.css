@@ -35,7 +35,7 @@
 /* ads */
 .ad-media img, .ad-media video { width: 100%; display: block; max-height: 620px; object-fit: cover; }
 .ad-cta {
-  display: flex; justify-content: space-between; align-items: center; padding: 13px 16px; font-weight: 600; color: var(--accent);
+  display: flex; justify-content: space-between; align-items: center; padding: 13px 16px; font-weight: 600; color: var(--accent-press);
   background: var(--accent-soft); transition: background .2s;
 }
 .ad-cta:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
@@ -89,7 +89,7 @@
   width: 76px; height: 76px; margin: 0 auto 14px; border-radius: 50%; display: grid; place-items: center; border: 2px dashed currentColor;
   transform: rotate(-8deg); color: var(--human);
 }
-.caught-up h3 { font-size: 24px; margin: 0 0 6px; }
+.caught-up h2 { font-size: 24px; margin: 0 0 6px; }
 .caught-up .hand { color: var(--accent); font-size: 24px; display: block; margin-top: 10px; transform: rotate(-2deg); }
 .caught-up .btn { margin-top: 16px; }
 .older-divider { display: flex; align-items: center; gap: 12px; margin: 8px 0 18px; color: var(--text-2); font-size: 13px; }
@@ -299,7 +299,7 @@
 .prompt-line-text { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prompt-line:hover .prompt-line-text { text-decoration: underline; }
 .prompt-locked { padding: 36px 24px; gap: 8px; align-items: center; }
-.prompt-locked h3 { margin: 4px 0 0; }
+.prompt-locked h2 { font-size: 17px; margin: 4px 0 0; }
 .prompt-locked p { max-width: 420px; margin: 0; }
 .prompt-day { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; margin: 0 -10px; border-radius: 10px; }
 .prompt-day:hover { background: var(--fill); }

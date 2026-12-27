@@ -539,6 +539,18 @@ check("can't unsend someone else's message", s == 404, r)
 s, r = call("DELETE", f"/messages/{last_id}", token=B)
 s, r = call("GET", f"/conversations/{dm['id']}/messages", token=A)
 check("unsend", r["items"][0]["deleted"] and r["items"][0]["body"] == "", r["items"][0])
+s, r = call("POST", f"/messages/{last_id}/restore", token=A)
+check("only the sender can undo unsending", s == 404, r)
+s, back = call("POST", f"/messages/{last_id}/restore", token=B)
+s2, r = call("GET", f"/conversations/{dm['id']}/messages", token=A)
+check("undo unsending", s == 200 and not r["items"][0]["deleted"] and r["items"][0]["body"] == back["body"], r["items"][0])
+s, r = call("POST", f"/messages/{last_id}/restore", token=B)
+check("a message can't be restored twice", s == 404, r)
+s, r = call("POST", "/reports", {"target_type": "message", "target_id": last_id, "reason": "spam"}, A)
+s, r = call("GET", "/admin/reports?type=message", token=ADMIN)
+s, r = call("POST", f"/admin/reports/{next(x['id'] for x in r if x['target_id'] == last_id)}/resolve", {"action": "remove"}, ADMIN)
+s2, r = call("POST", f"/messages/{last_id}/restore", token=B)
+check("a sender can't undo a moderator's decision", s == 200 and s2 == 404, r)
 s, r = call("GET", f"/conversations/{dm['id']}/messages", token=C)
 check("outsiders can't read a chat", s == 404, r)
 
@@ -603,6 +615,61 @@ s, r = call("GET", f"/users/{carol}", token=A)
 check("banned profile is hidden", s == 404, r)
 s, r = call("GET", "/admin/actions", token=ADMIN)
 check("audit log records admin actions", {"ban_user", "report_remove", "create_ad"} <= {a["action"] for a in r}, [a["action"] for a in r][:10])
+
+# ---------------------------------------------------------------- several reports or accounts at once
+mods = []
+for n in ("rita", "sam", "tess"):
+    s, r = call("POST", "/auth/register", {"email": f"{n}_{RUN}@test.com", "password": "password123", "username": f"{n}_{RUN}", "display_name": n})
+    mods.append((r["user"]["id"], r["token"]))
+(rita, R), (sam, S), (tess, T) = mods
+bad = [call("POST", "/posts", {"kind": "text", "caption": f"Buy followers {i} {RUN}", "media_ids": []}, S)[1]["id"] for i in range(3)]
+for token, reason in ((R, "spam"), (T, "scam")):
+    call("POST", "/reports", {"target_type": "post", "target_id": bad[0], "reason": reason, "details": f"{reason}!"}, token)
+for pid in bad[1:]:
+    call("POST", "/reports", {"target_type": "post", "target_id": pid, "reason": "spam"}, R)
+
+
+def queue(query=""):
+    s, r = call("GET", f"/admin/reports?{query}", token=ADMIN)
+    return [x for x in r if x["target_id"] in bad + [sam]]
+
+
+rows = queue()
+top = next(x for x in rows if x["target_id"] == bad[0])
+check("two people reporting one post make one row", len(rows) == 3 and top["open_on_target"] == 2 and {x["reason"] for x in top["reports"]} == {"spam", "scam"}, rows)
+check("filter reports by reason and kind", len(queue("reason=scam")) == 1 and queue("type=comment") == [], queue("reason=scam"))
+check("most reported first", queue("sort=most")[0]["target_id"] == bad[0])
+ids = [x["id"] for x in rows]
+s, r = call("POST", "/admin/reports/bulk", {"ids": ids, "action": "dismiss"}, R)
+check("only admins act on reports in bulk", s == 403, r)
+s, r = call("POST", "/admin/reports/bulk", {"ids": ids, "action": "dismiss", "note": "looked fine"}, ADMIN)
+check("dismiss several reports", s == 200 and len(r["done"]) == 3 and r["failed"] == [] and queue() == [], r)
+old = queue("status=dismissed")
+check("settled reports say who, and why", len(old) == 3 and old[0]["resolved_by"] and old[0]["note"] == "looked fine" and max(x["open_on_target"] for x in old) == 2, old)
+s, r = call("POST", "/admin/reports/bulk", {"ids": ids, "action": "reopen"}, ADMIN)
+check("undo dismissing", len(r["done"]) == 3 and len(queue()) == 3, r)
+s, r = call("POST", "/admin/reports/bulk", {"ids": ids[:2] + [ids[0], str(uuid.uuid4())], "action": "remove"}, ADMIN)
+check("remove several, and say which couldn't be done", len(r["done"]) == 2 and len(r["failed"]) == 1 and len(queue()) == 1, r)
+s, r = call("POST", f"/admin/reports/{ids[0]}/resolve", {"action": "dismiss"}, ADMIN)
+check("two moderators can't settle the same report", s == 409, r)
+check("a report shows what was acted on before", queue()[0]["owner"]["actioned"] == 2, queue())
+call("POST", "/reports", {"target_type": "user", "target_id": sam, "reason": "spam"}, T)
+rep = next(x for x in queue() if x["target_id"] == sam)
+s, r = call("POST", f"/admin/reports/{rep['id']}/resolve", {"action": "remove"}, ADMIN)
+check("an account can't be removed through a report, only banned", s == 400 and any(x["target_id"] == sam for x in queue()), r)
+s, r = call("GET", f"/admin/users/{sam}/detail", token=ADMIN)
+check("open reports count each thing once", r["open_reports"] == 2, r["open_reports"])
+my_id = call("GET", "/me", token=ADMIN)[1]["id"]
+s, r = call("POST", "/admin/users/bulk", {"ids": [rita, sam, my_id], "action": "ban", "note": "ring"}, ADMIN)
+check("ban several accounts, but never yourself", set(r["done"]) == {rita, sam} and r["failed"][0]["id"] == my_id, r)
+check("they're signed out", call("GET", "/me", token=R)[0] in (401, 403) and call("GET", "/me", token=ADMIN)[0] == 200)
+s, r = call("POST", "/admin/users/bulk", {"ids": [rita, sam], "action": "unban"}, ADMIN)
+check("unban several accounts", len(r["done"]) == 2 and call("POST", "/auth/login", {"identifier": f"rita_{RUN}", "password": "password123"})[0] == 200, r)
+s, r = call("POST", "/admin/users/bulk", {"ids": [tess], "action": "logout"}, ADMIN)
+check("sign several accounts out", len(r["done"]) == 1 and call("GET", "/me", token=T)[0] == 401, r)
+s, r = call("POST", "/admin/users/bulk", {"ids": [], "action": "ban"}, ADMIN)
+s2, r = call("POST", "/admin/users/bulk", {"ids": [tess], "action": "delete"}, ADMIN)
+check("bulk actions are checked", s == 400 and s2 == 400, r)
 
 # ---------------------------------------------------------------- drafts and pinned posts
 s, draft = call("POST", "/posts", {"kind": "text", "caption": f"Secret plan @{bob} #draft{RUN}", "draft": True}, A)

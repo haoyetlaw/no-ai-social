@@ -4,7 +4,7 @@ import { insertAfter } from "../lib/cache";
 import { api } from "../lib/api";
 import { useMedia, usePaged, useOnScreen, useScrollMemory } from "../lib/hooks";
 import AdCard from "../components/AdCard";
-import CreatePost from "../components/CreatePost";
+import CreateWindow from "../components/CreateWindow";
 import PostCard from "../components/PostCard";
 import { StoryTray } from "../components/Stories";
 import Suggested from "../components/Suggested";
@@ -44,7 +44,7 @@ function CaughtUp({ count, onOlder }) {
   return (
     <div className="caught-up" role="status">
       <div className="seal"><Icon name="check" size={34} stroke={2.2} /></div>
-      <h3>You're all caught up</h3>
+      <h2>You're all caught up</h2>
       <p className="muted">
         {count > 0 ? `That's all ${count} ${count === 1 ? "post" : "posts"} from people you follow in the last ${FRESH_DAYS} days.` : `Nothing new from the last ${FRESH_DAYS} days.`}
         {" "}No algorithm, nothing hidden, nothing extra.
@@ -88,7 +88,7 @@ function GuestHome() {
       {feed.error && <LoadError message={feed.error} onRetry={feed.retry} />}
       {!feed.loading && !feed.error && feed.items.length === 0 && (
         <div className="card center stack">
-          <h3>Nothing here yet</h3>
+          <h2>Nothing here yet</h2>
           <p className="muted">There are no public posts of this kind yet.</p>
         </div>
       )}
@@ -222,7 +222,7 @@ function MemberHome() {
       {feed.error && <LoadError message={feed.error} onRetry={feed.retry} />}
       {!feed.loading && !feed.error && feed.items.length === 0 && (
         <div className="card center stack">
-          <h3>Your feed is empty</h3>
+          <h2>Your feed is empty</h2>
           <p className="muted">Follow people to see their posts here, or share something of your own.</p>
           <div className="row gap center">
             <Link className="btn primary" to="/explore">Explore</Link>
@@ -232,8 +232,8 @@ function MemberHome() {
       )}
       {!paused && !feed.loading && !feed.hasMore && feed.items.length > 0 && (older ? <p className="muted center small">That's everything. You've reached the very first post.</p> : <CaughtUp count={freshCount} />)}
       <div ref={sentinel} />
-      {creating && <CreatePost initialType={creating} onClose={() => setCreating(null)} />}
-      {answering && <CreatePost initialType={answering} prompt={prompt} onClose={() => setAnswering(null)} />}
+      {creating && <CreateWindow initialType={creating} onClose={() => setCreating(null)} />}
+      {answering && <CreateWindow initialType={answering} prompt={prompt} onClose={() => setAnswering(null)} />}
     </div>
     {wide && <HomeRail people={few === false} />}
     </div>

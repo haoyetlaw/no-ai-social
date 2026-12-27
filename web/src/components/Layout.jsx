@@ -6,7 +6,7 @@ import { useAuth } from "../lib/auth";
 import { live } from "../lib/live";
 import { showDeviceNotification } from "../lib/notifications";
 import Avatar from "./Avatar";
-import CreatePost from "./CreatePost";
+import CreateWindow from "./CreateWindow";
 import Icon from "./Icon";
 import Brand from "./Brand";
 import CalmTime from "./CalmTime";
@@ -79,6 +79,9 @@ function GuestLayout() {
   );
 }
 
+/** What a screen reader calls a link with a number on it. */
+const withNew = (label, n) => (n > 0 ? `${label}, ${n} new` : label);
+
 function MemberLayout({ user }) {
   const location = useLocation();
   // A ref, so following a device notification doesn't restart the live connection.
@@ -108,7 +111,12 @@ function MemberLayout({ user }) {
   useEffect(() => {
     // Sets up this browser's encryption key in the background, so the first chat is quick.
     const t = setTimeout(() => myDevice(user), 1500);
-    return () => clearTimeout(t);
+    // So the first tap on Create opens it at once.
+    const c = setTimeout(CreateWindow.preload, 3000);
+    return () => {
+      clearTimeout(t);
+      clearTimeout(c);
+    };
   }, [user]);
   useEffect(() => {
     live.start();
@@ -117,7 +125,8 @@ function MemberLayout({ user }) {
     let soon = null;
     const off = live.on((ev) => {
       // A busy chat sends many events at once: count again once for all of them.
-      if (ev.type === "message" || ev.type === "read") soon ||= setTimeout(() => { soon = null; loadUnread(); }, 250);
+      if (["message", "read", "reconnected"].includes(ev.type)) soon ||= setTimeout(() => { soon = null; loadUnread(); }, 250);
+      if (ev.type === "reconnected") loadAlerts();
       if (ev.type === "notification") {
         loadAlerts();
         showDeviceNotification(ev, (to) => navigate.current(to));
@@ -160,7 +169,7 @@ function MemberLayout({ user }) {
       <header className="topbar glass" aria-label="Top bar">
         <Brand size={26} />
         <span className="grow" />
-        <NavLink to="/activity" className="icon-btn plain topbar-alerts" aria-label="Notifications">
+        <NavLink to="/activity" className="icon-btn plain topbar-alerts" aria-label={withNew("Notifications", alerts)}>
           {({ isActive }) => (
             <>
               <Icon name="heart" filled={isActive} />
@@ -168,7 +177,7 @@ function MemberLayout({ user }) {
             </>
           )}
         </NavLink>
-        <NavLink to="/messages" className="icon-btn plain" aria-label="Messages">
+        <NavLink to="/messages" className="icon-btn plain" aria-label={withNew("Messages", unread)}>
           {({ isActive }) => (
             <>
               <Icon name="messages" filled={isActive} />
@@ -188,7 +197,7 @@ function MemberLayout({ user }) {
       <nav className="sidebar glass" aria-label="Main">
         <div className="sidebar-brand"><Brand size={30} /></div>
         {items.map((i) => (
-          <NavLink key={i.to} to={i.to} onClick={(e) => onTab(e, i.to)} end={i.end} aria-label={i.label} className={["nav-item", i.cls, i.desktopOnly && "hide-mobile"].filter(Boolean).join(" ")}>
+          <NavLink key={i.to} to={i.to} onClick={(e) => onTab(e, i.to)} end={i.end} aria-label={withNew(i.label, i.badge)} className={["nav-item", i.cls, i.desktopOnly && "hide-mobile"].filter(Boolean).join(" ")}>
             {({ isActive }) => (
               <>
                 <span className="nav-icon">
@@ -231,7 +240,7 @@ function MemberLayout({ user }) {
           <Outlet />
         </div>
       </main>
-      {creating && <CreatePost initialType={creating === true ? undefined : creating} onClose={() => setCreating(false)} />}
+      {creating && <CreateWindow initialType={creating === true ? undefined : creating} onClose={() => setCreating(false)} />}
       <CalmTime />
       <CallScreen />
       <GroupCallScreen />

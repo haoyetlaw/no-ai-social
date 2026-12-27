@@ -30,6 +30,28 @@ test("start a chat from a profile, and talk both ways", async ({ visit }) => {
   await expect(bubble(a, "Just got in")).toBeVisible();
 });
 
+test("nothing sent while the app is still connecting goes missing", async ({ visit }) => {
+  const [ada, bob] = await Promise.all([signUp("ada"), signUp("bob")]);
+  const chat = await ada.call("POST", "/conversations", { usernames: [bob.username] });
+  await ada.call("POST", `/conversations/${chat.id}/messages`, { kind: "text", body: "First" });
+  const b = await visit(bob);
+  let connect;
+  const held = new Promise((r) => (connect = r));
+  await b.route("**/api/ws/ticket", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await b.goto(`/messages/${chat.id}`);
+  await expect(bubble(b, "First")).toBeVisible();
+  await expect(b.locator(".conv", { hasText: ada.username })).toContainText("First");
+  await ada.call("POST", `/conversations/${chat.id}/messages`, { kind: "text", body: "Second" });
+  await ada.follow(bob);
+  connect();
+  await expect(bubble(b, "Second")).toBeVisible();
+  await expect(b.locator(".conv", { hasText: ada.username })).toContainText("Second");
+  await expect(b.getByRole("link", { name: "Notifications" }).locator(".nav-badge")).toHaveText("1");
+});
+
 test("make a group, and everyone gets the message", async ({ visit }) => {
   const [ada, bob, cat] = await Promise.all([signUp("ada"), signUp("bob"), signUp("cat")]);
   const a = await visit(ada);

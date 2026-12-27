@@ -19,14 +19,27 @@ use serde_json::Value;
 use crate::auth::TOKEN_DAYS;
 
 const COOKIE: &str = "human_session";
+/// Tells a browser an admin has used before from a new one (see sign_in_alerts.rs). It stays
+/// when they sign out, and signs nobody in.
+const DEVICE_COOKIE: &str = "human_device";
+const DEVICE_DAYS: i64 = 365;
 const HEADER: &str = "x-human-web";
 
-fn is_web_app(headers: &HeaderMap) -> bool {
+pub fn is_web_app(headers: &HeaderMap) -> bool {
     headers.contains_key(HEADER)
 }
 
 /// The sign-in token in the cookie, if the request comes from the web app.
 pub fn token(parts: &Parts) -> Option<String> {
+    read(parts, COOKIE)
+}
+
+/// What the browser was given the first time an admin signed in on it.
+pub fn device(parts: &Parts) -> Option<String> {
+    read(parts, DEVICE_COOKIE)
+}
+
+fn read(parts: &Parts, cookie: &str) -> Option<String> {
     if !is_web_app(&parts.headers) {
         return None;
     }
@@ -37,16 +50,16 @@ pub fn token(parts: &Parts) -> Option<String> {
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .filter_map(|c| c.trim().split_once('='))
-        .find(|(name, value)| *name == COOKIE && !value.is_empty())
+        .find(|(name, value)| *name == cookie && !value.is_empty())
         .map(|(_, value)| value.to_string())
 }
 
 /// `secure` keeps the cookie off plain http. It follows the address the browser is really on, so
 /// a home server opened at http://192.168… keeps working next to an https one.
-fn cookie(token: &str, max_age: i64, secure: bool) -> Option<HeaderValue> {
+fn cookie(name: &str, token: &str, max_age: i64, secure: bool) -> Option<HeaderValue> {
     let secure = if secure { "; Secure" } else { "" };
     HeaderValue::from_str(&format!(
-        "{COOKIE}={token}; Path=/api; Max-Age={max_age}; HttpOnly; SameSite=Strict{secure}"
+        "{name}={token}; Path=/api; Max-Age={max_age}; HttpOnly; SameSite=Strict{secure}"
     ))
     .ok()
 }
@@ -63,7 +76,7 @@ pub async fn use_cookie(req: Request, next: Next) -> Response {
     let leaving = req.uri().path().contains("/logout");
     let mut res = next.run(req).await;
     if leaving {
-        if let Some(c) = cookie("", 0, secure) {
+        if let Some(c) = cookie(COOKIE, "", 0, secure) {
             res.headers_mut().append(header::SET_COOKIE, c);
         }
         return res;
@@ -82,7 +95,16 @@ pub async fn use_cookie(req: Request, next: Next) -> Response {
     let Some(Value::String(token)) = answer.remove("token") else {
         return Response::from_parts(parts, Body::from(bytes));
     };
-    if let Some(c) = cookie(&token, TOKEN_DAYS * 24 * 3600, secure) {
+    let mut set = vec![cookie(COOKIE, &token, TOKEN_DAYS * 24 * 3600, secure)];
+    if let Some(Value::String(device)) = answer.remove("device_token") {
+        set.push(cookie(
+            DEVICE_COOKIE,
+            &device,
+            DEVICE_DAYS * 24 * 3600,
+            secure,
+        ));
+    }
+    for c in set.into_iter().flatten() {
         parts.headers.append(header::SET_COOKIE, c);
     }
     parts.headers.remove(header::CONTENT_LENGTH);
@@ -124,12 +146,12 @@ mod tests {
 
     #[test]
     fn scripts_cannot_read_the_cookie() {
-        let c = cookie("t", 60, true).unwrap();
+        let c = cookie(COOKIE, "t", 60, true).unwrap();
         let c = c.to_str().unwrap();
         for part in ["HttpOnly", "SameSite=Strict", "Secure", "Path=/api"] {
             assert!(c.contains(part));
         }
-        assert!(!cookie("t", 60, false)
+        assert!(!cookie(COOKIE, "t", 60, false)
             .unwrap()
             .to_str()
             .unwrap()

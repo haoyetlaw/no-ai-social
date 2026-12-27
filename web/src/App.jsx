@@ -3,14 +3,11 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./lib/auth";
 import { lazyPage } from "./lib/lazyPage";
 import Layout from "./components/Layout";
-import AppSignIn from "./pages/AppSignIn";
 import AuthPage from "./pages/AuthPage";
 import Explore from "./pages/Explore";
 import Home from "./pages/Home";
 import Search from "./pages/Search";
 import { ResetPasswordPage, VerifyEmailPage } from "./pages/EmailPages";
-import { HelpArticle, HelpHome } from "./pages/Help";
-import { GuestTicketPage, NewTicket, SupportList, TicketPage } from "./pages/Support";
 import { LinkDevicePage } from "./components/LinkDevice";
 import NotFound from "./pages/NotFound";
 import { PageTitles, ScrollToTop } from "./lib/nav";
@@ -29,6 +26,16 @@ const Settings = lazyPage(() => import("./pages/Settings"));
 const TagPage = lazyPage(() => import("./pages/TagPage"));
 const Prompt = lazyPage(() => import("./pages/Prompt"));
 const Welcome = lazyPage(() => import("./pages/Welcome"));
+const AppSignIn = lazyPage(() => import("./pages/AppSignIn"));
+const oneOf = (load, name) => lazyPage(() => load().then((m) => ({ default: m[name] })));
+const help = () => import("./pages/Help");
+const HelpArticle = oneOf(help, "HelpArticle");
+const HelpHome = oneOf(help, "HelpHome");
+const support = () => import("./pages/Support");
+const GuestTicketPage = oneOf(support, "GuestTicketPage");
+const NewTicket = oneOf(support, "NewTicket");
+const SupportList = oneOf(support, "SupportList");
+const TicketPage = oneOf(support, "TicketPage");
 
 export default function App() {
   return (
