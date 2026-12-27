@@ -52,7 +52,7 @@ export function SupportList() {
         <Link className="btn primary small" to="/support/new"><Icon name="plus" size={16} /> New ticket</Link>
       </div>
       <p className="muted small">Conversations with the Human team. <Link to="/help">Browse Help</Link> for quick answers.</p>
-      {error && <p className="error">{error}</p>}
+      {error && <p role="alert" className="error">{error}</p>}
       {items === null && !error && (
         <div className="ticket-list" aria-hidden>
           {Array.from({ length: 3 }, (_, i) => <div key={i} className="ticket-row"><span className="skeleton sk-line" /><span className="skeleton sk-line" style={{ maxWidth: "80%", height: 10 }} /></div>)}
@@ -278,7 +278,7 @@ export function Thread({ messages, staffView }) {
             {staffView && m.author && <span className="muted">@{m.author}</span>}
             <span className="muted">{timeAgo(m.created_at)} ago</span>
           </div>
-          <HelpText text={m.body} className="ticket-body" />
+          <HelpText text={m.body} className="ticket-body" heading="h3" />
           {m.media_url && (
             <a href={m.media_url} target="_blank" rel="noreferrer" className="ticket-shot">
               <img src={m.media_url} alt="Attached screenshot" width={m.media_width || undefined} height={m.media_height || undefined} loading="lazy" />
@@ -381,7 +381,7 @@ export function TicketPage() {
       <nav className="help-crumbs small" aria-label="Breadcrumb">
         <Link to="/help">Help</Link><span aria-hidden>/</span><Link to="/support">Your tickets</Link>
       </nav>
-      {error && <p className="error">{error}</p>}
+      {error && <p role="alert" className="error">{error}</p>}
       {!data && !error && <TicketSkeleton />}
       {data && <TicketView data={data} base={`/support/tickets/${id}`} reload={load} />}
     </div>

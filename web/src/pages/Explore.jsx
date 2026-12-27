@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
-import { count, duration, plural, timeAgo } from "../lib/format";
+import { glide } from "../lib/a11y";
+import { count, duration, plural, timeAgo, describePost } from "../lib/format";
 import { useDebounced, usePaged, useOnScreen, useScrollMemory } from "../lib/hooks";
 import { Thumb } from "../components/PostMedia";
 import Avatar from "../components/Avatar";
@@ -86,6 +87,7 @@ export function Grid({ posts, mosaic, from }) {
           key={p.id}
           to={`/p/${p.id}`}
           state={{ from }}
+          aria-label={describePost(p)}
           className={`plain grid-item${mosaic && p.kind === "reel" && k % 5 === 2 ? " tall" : ""}${p.kind === "video" && mosaic ? " wide" : ""}`}
           style={{ animationDelay: `${Math.min(k % 12, 11) * 30}ms` }}
         >
@@ -118,7 +120,7 @@ export function VideoRow({ p, from }) {
 /** A photo set in a white mat, like a print pinned to the wall. */
 export function PhotoTile({ p, from, big }) {
   return (
-    <Link to={`/p/${p.id}`} state={{ from }} className={`photo-tile plain${big ? " big" : ""}`}>
+    <Link to={`/p/${p.id}`} state={{ from }} aria-label={describePost(p)} className={`photo-tile plain${big ? " big" : ""}`}>
       <Thumb post={p} />
       <span className="photo-by"><Avatar user={p.author} size={18} /> {p.author.username}</span>
     </Link>
@@ -150,7 +152,7 @@ export function VideoCard({ p, from }) {
 export function ShortCard({ p, from }) {
   const m = p.media[0];
   return (
-    <Link to={`/p/${p.id}`} state={{ from }} className="short-card plain">
+    <Link to={`/p/${p.id}`} state={{ from }} aria-label={describePost(p)} className="short-card plain">
       <img src={m?.thumb_url || m?.url} alt="" loading="lazy" />
       <span className="short-mark" aria-hidden="true"><Icon name="reels" size={14} stroke={2.2} />{m?.duration_ms ? ` ${duration(m.duration_ms)}` : ""}</span>
       <div className="short-cap">{p.caption.slice(0, 60)}</div>
@@ -263,7 +265,7 @@ function Trending({ tags }) {
 /** A row that scrolls sideways, with arrows on wide screens. */
 export function Shelf({ children, className = "" }) {
   const row = useRef(null);
-  const nudge = (dir) => row.current?.scrollBy({ left: dir * row.current.clientWidth * 0.8, behavior: "smooth" });
+  const nudge = (dir) => row.current?.scrollBy({ left: dir * row.current.clientWidth * 0.8, behavior: glide() });
   return (
     <div className="shelf-wrap">
       <div className={`shelf ${className}`} ref={row}>{children}</div>
@@ -422,7 +424,7 @@ export default function Explore() {
   const type = TYPES.some(([k]) => k === params.get("type")) ? params.get("type") : "all";
   const setType = (t) => {
     setParams(t === "all" ? {} : { type: t }, { replace: true });
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: glide() });
   };
   const term = useDebounced(q.trim());
   // The search lives in the address, so going back from a result finds it again.

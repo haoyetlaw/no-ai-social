@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { announce, playsItself } from "../lib/a11y";
 import { replyToStory } from "../lib/chat";
 import { timeAgo } from "../lib/format";
 import Avatar from "./Avatar";
@@ -27,7 +28,7 @@ export function StoryViewer({ groups, startGroup = 0, onClose, onSeen, onDeleteH
     return first > 0 ? first : 0;
   });
   const [progress, setProgress] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [paused, setPaused] = useState(() => !playsItself());
   const [held, setHeld] = useState(false); // pressed and held to pause
   const [drag, setDrag] = useState(0); // swipe-down distance
   const [panel, setPanel] = useState(null); // viewers | highlight | report
@@ -64,6 +65,13 @@ export function StoryViewer({ groups, startGroup = 0, onClose, onSeen, onDeleteH
       onSeen?.(group.user.id, story.id);
     }
   }, [story, group, me, onSeen]);
+
+  // What's on screen changes by itself, so a screen reader has to be told.
+  const count = group?.stories.length;
+  useEffect(() => {
+    if (story) announce(`${group.user.username}, story ${i + 1} of ${count}, ${story.media_type === "video" ? "video" : "photo"}${story.caption ? `: ${story.caption}` : ""}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [story?.id]);
 
   // Photos advance on a timer; videos advance when they end.
   useEffect(() => {
@@ -192,7 +200,7 @@ export function StoryViewer({ groups, startGroup = 0, onClose, onSeen, onDeleteH
       <button type="button" className="story-close-outer" onClick={onClose} aria-label="Close stories"><Icon name="close" size={28} /></button>
       <div className="story-stage">
         <div className="story-side left">{peek(g - 1)}</div>
-        {(g > 0 || i > 0) && <button type="button" className="story-arrow left" onClick={prev} aria-label="Previous"><Icon name="back" size={20} /></button>}
+        {(g > 0 || i > 0) && <button type="button" className="story-arrow left" onClick={prev} aria-label="Previous story"><Icon name="back" size={20} /></button>}
       <div className="story-frame">
         <div className="story-bars">
           {group.stories.map((s, k) => (
@@ -227,14 +235,15 @@ export function StoryViewer({ groups, startGroup = 0, onClose, onSeen, onDeleteH
             <video
               ref={videoRef}
               src={story.url}
-              autoPlay
+              autoPlay={!paused}
+              aria-label={`Video in ${group.user.username}'s story`}
               playsInline
               muted={muted}
               onTimeUpdate={(e) => setProgress(e.target.currentTime / (e.target.duration || 1))}
               onEnded={next}
             />
           ) : (
-            <img src={story.url} alt="" draggable={false} />
+            <img src={story.url} alt={`Photo in ${group.user.username}'s story`} draggable={false} />
           )}
           {story.caption && <div className="story-caption">{story.caption}</div>}
           {held && <div className="story-paused" aria-hidden="true"><Icon name="pause" size={36} /></div>}
@@ -259,7 +268,7 @@ export function StoryViewer({ groups, startGroup = 0, onClose, onSeen, onDeleteH
           )}
         </div>
       </div>
-        {(g + 1 < groups.length || i + 1 < group.stories.length) && <button type="button" className="story-arrow right" onClick={next} aria-label="Next"><Icon name="forward" size={20} /></button>}
+        {(g + 1 < groups.length || i + 1 < group.stories.length) && <button type="button" className="story-arrow right" onClick={next} aria-label="Next story"><Icon name="forward" size={20} /></button>}
         <div className="story-side right">{peek(g + 1)}</div>
       </div>
       {panel === "viewers" && <Viewers storyId={story.id} onClose={() => setPanel(null)} />}
@@ -511,7 +520,7 @@ function NewHighlight({ onClose }) {
           <input aria-label="Highlight name" placeholder="Name" value={title} maxLength={30} onChange={(e) => setTitle(e.target.value)} />
           <span className="muted small">{picked.length}/150</span>
           <button className="btn primary" disabled={!title.trim() || !picked.length} onClick={create}>Create</button>
-          {error && <span className="error small">{error}</span>}
+          {error && <span role="alert" className="error small">{error}</span>}
         </div>
       }
     >

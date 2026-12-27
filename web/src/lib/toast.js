@@ -1,4 +1,13 @@
+import { byKeyboard } from "./a11y";
+
 let last = null;
+
+// Always in the page: a screen reader only speaks up about a change inside something it already
+// knows, not about a message that arrives together with its own box.
+const host = document.createElement("div");
+host.className = "toasts";
+host.setAttribute("role", "status");
+document.body.append(host);
 
 /**
  * A short message at the bottom of the screen. With an action it stays longer and shows a
@@ -9,7 +18,6 @@ export function toast(msg, { action, onAction } = {}) {
   const el = document.createElement("div");
   last = el;
   el.className = action ? "toast has-action" : "toast";
-  el.setAttribute("role", "status");
   const text = document.createElement("span");
   text.textContent = msg;
   el.append(text);
@@ -31,6 +39,10 @@ export function toast(msg, { action, onAction } = {}) {
     el.onpointerenter = el.onfocusin = () => clearTimeout(timer);
     el.onpointerleave = el.onfocusout = () => leaveIn(3000);
   }
-  document.body.append(el);
+  host.append(el);
   leaveIn(action ? 8000 : 3000);
+  // What was deleted took the keyboard's place with it: Undo is the best place to go on from.
+  if (action && byKeyboard()) {
+    setTimeout(() => (!document.activeElement || document.activeElement === document.body) && el.querySelector("button")?.focus({ preventScroll: true }), 50);
+  }
 }

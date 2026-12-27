@@ -144,7 +144,7 @@ export function ResetPasswordPage() {
       <form className="stack" onSubmit={submit}>
         <PasswordField fresh placeholder="New password" value={pw} onChange={setPw} autoFocus />
         <input type="password" aria-label="Type it again" placeholder="Type it again" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
-        {mismatch && <p className="error">The two passwords don't match.</p>}
+        {mismatch && <p role="alert" className="error">The two passwords don't match.</p>}
         <button className="btn primary" disabled={busy || pw.length < 8 || pw !== again}>Save and log in</button>
         {error && <p className="error" role="alert">{error}</p>}
       </form>
@@ -262,7 +262,7 @@ export function EmailStatus() {
           Send link
         </button>
       )}
-      {error && <span className="error small">{error}</span>}
+      {error && <span role="alert" className="error small">{error}</span>}
     </span>
   );
 }

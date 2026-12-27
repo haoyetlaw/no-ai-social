@@ -125,7 +125,7 @@ export default function ShareModal({ post, onClose, onShared, onQuote }) {
             <button className="btn primary share-send" disabled={busy || sent} onClick={send}>
               {sent ? <><Icon name="check" size={18} /> Sent</> : `Send${picked.length > 1 ? ` separately to ${picked.length}` : ""}`}
             </button>
-            {msg && <p className="error small">{msg}</p>}
+            {msg && <p role="alert" className="error small">{msg}</p>}
           </div>
         ) : (
           <div className="stack">

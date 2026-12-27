@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import Icon from "./Icon";
-import { useEscape } from "../lib/layers";
+import { useDialog } from "../lib/layers";
 import { takeNativePhoto, prefersPhoneCamera } from "../lib/native";
 
 /**
@@ -12,15 +12,15 @@ import { takeNativePhoto, prefersPhoneCamera } from "../lib/native";
 export default function Camera(props) {
   const { onClose } = props;
   // Escape (and Android's back button) closes the camera.
-  useEscape(onClose);
-  return prefersPhoneCamera() ? <PhoneCamera {...props} /> : <LiveCamera {...props} />;
+  const box = useDialog(onClose);
+  return prefersPhoneCamera() ? <PhoneCamera {...props} box={box} /> : <LiveCamera {...props} box={box} />;
 }
 
 /**
  * In the Android app on a plain-http server, Android won't give the page the camera, so the
  * phone's own camera app takes the shot. It still can't import or edit, so it earns the stamp.
  */
-function PhoneCamera({ onShot, onClose }) {
+function PhoneCamera({ onShot, onClose, box }) {
   const [error, setError] = useState("");
   const started = useRef(false);
 
@@ -40,7 +40,7 @@ function PhoneCamera({ onShot, onClose }) {
   }, [onShot, onClose]);
 
   return (
-    <div className="camera" role="dialog" aria-label="Camera">
+    <div className="camera" ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Camera">
       <div className="camera-top">
         <button className="camera-x" onClick={onClose} aria-label="Close camera">✕</button>
         <span className="camera-title">Shot on Human</span>
@@ -53,7 +53,7 @@ function PhoneCamera({ onShot, onClose }) {
   );
 }
 
-function LiveCamera({ onShot, onClose }) {
+function LiveCamera({ onShot, onClose, box }) {
   const video = useRef(null);
   const [stream, setStream] = useState(null);
   const [facing, setFacing] = useState("environment");
@@ -112,7 +112,7 @@ function LiveCamera({ onShot, onClose }) {
   };
 
   return (
-    <div className="camera" role="dialog" aria-label="Camera">
+    <div className="camera" ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Camera">
       <div className="camera-top">
         <button className="camera-x" onClick={onClose} aria-label="Close camera">✕</button>
         <span className="camera-title">Shot on Human</span>

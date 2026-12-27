@@ -4,6 +4,7 @@ import { DecisionBanner } from "../pages/Decisions";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api, conversations } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { glide } from "../lib/a11y";
 import { live } from "../lib/live";
 import { showDeviceNotification } from "../lib/notifications";
 import { isTeam } from "../lib/moderation";
@@ -47,6 +48,7 @@ function GuestLayout() {
   const remember = () => rememberReturnPath(location.pathname + location.search);
   return (
     <div className="shell guest">
+      <SkipLink />
       <header className="topbar glass" aria-label="Top bar">
         <Brand size={26} />
         <span className="grow" />
@@ -79,7 +81,7 @@ function GuestLayout() {
           <Link to="/signup" className="btn primary wide" onClick={remember}>Create an account</Link>
         </div>
       </nav>
-      <main className={wideContent ? "content wide fit" : "content"}>
+      <main id="content" tabIndex={-1} className={wideContent ? "content wide fit" : "content"}>
         <Announcement />
         <div key={location.pathname.split("/")[1]} className="page-enter">
           <Outlet />
@@ -87,6 +89,15 @@ function GuestLayout() {
       </main>
     </div>
   );
+}
+
+/** The first thing Tab reaches: past the menu, straight to the page. */
+function SkipLink() {
+  const skip = (e) => {
+    e.preventDefault(); // the address stays as it is
+    document.getElementById("content")?.focus();
+  };
+  return <a className="skip-link" href="#content" onClick={skip}>Skip to content</a>;
 }
 
 /** What a screen reader calls a link with a number on it. */
@@ -193,7 +204,7 @@ function MemberLayout({ user }) {
     if (location.pathname !== to || e.metaKey || e.ctrlKey || e.shiftKey) return;
     if (window.scrollY > 10) {
       e.preventDefault();
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      window.scrollTo({ top: 0, behavior: glide() });
     } else if (to === "/") {
       e.preventDefault();
       window.dispatchEvent(new Event("home-again"));
@@ -204,6 +215,7 @@ function MemberLayout({ user }) {
 
   return (
     <div className="shell">
+      <SkipLink />
       <header className="topbar glass" aria-label="Top bar">
         <BackButton />
         <Brand size={26} />
@@ -272,7 +284,7 @@ function MemberLayout({ user }) {
           <span className="nav-label">Settings</span>
         </NavLink>
       </nav>
-      <main className={wideContent ? "content wide fit" : "content"}>
+      <main id="content" tabIndex={-1} className={wideContent ? "content wide fit" : "content"}>
         <Announcement />
         <UpdateNotice />
         <UnfinishedPost />

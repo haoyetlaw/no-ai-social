@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
+import { announce } from "../lib/a11y";
 import { useAuth } from "../lib/auth";
 import { duration, timeAgo } from "../lib/format";
 import { isTeam } from "../lib/moderation";
@@ -20,7 +21,7 @@ import { RowsSkeleton } from "./Skeleton";
 import LoadError from "./LoadError";
 
 function Attachment({ c }) {
-  if (c.attachment_type === "gif" || c.attachment_type === "image") return <img className="comment-img" src={c.attachment_url} alt="" loading="lazy" />;
+  if (c.attachment_type === "gif" || c.attachment_type === "image") return <img className="comment-img" src={c.attachment_url} alt={`${c.attachment_type === "gif" ? "GIF" : "Photo"} from ${c.author.username}`} loading="lazy" />;
   if (c.attachment_type === "audio")
     return (
       <div className="audio-row">
@@ -88,7 +89,7 @@ function Comment({ c, post, onReply, onDeleted, onReplyDeleted, isReply }) {
         <div>
           <Link to={`/${c.author.username}`} className="strong plain">{c.author.username}</Link><HumanBadge user={c.author} size={13} />{" "}
           {c.body && <RichText text={c.body} />}
-          {c.typed_live && <span className="typed-mark" title="Typed by hand in Human, nothing pasted"><Icon name="keyboard" size={12} /></span>}
+          {c.typed_live && <span className="typed-mark" title="Typed by hand in Human, nothing pasted"><Icon name="keyboard" size={12} label="Typed by hand" /></span>}
         </div>
         <Attachment c={c} />
         <div className="comment-meta muted tiny">
@@ -99,8 +100,8 @@ function Comment({ c, post, onReply, onDeleted, onReplyDeleted, isReply }) {
           {user && c.author.id !== user.id && <button className="btn link tiny" onClick={() => setReporting(true)}>Report</button>}
         </div>
         {!isReply && c.reply_count > 0 && (
-          <button className="btn link tiny muted" onClick={() => setShowReplies(!showReplies)}>
-            ── {showReplies ? "Hide replies" : `View replies (${c.reply_count})`}
+          <button className="btn link tiny muted" aria-expanded={showReplies} onClick={() => setShowReplies(!showReplies)}>
+            <span aria-hidden="true">── </span>{showReplies ? "Hide replies" : `View replies (${c.reply_count})`}
           </button>
         )}
         {showReplies && replies.items.map((r) => (
@@ -143,6 +144,7 @@ export function CommentComposer({ post, replyTo, clearReply, onPosted }) {
       setMedia(null);
       clearReply?.();
       onPosted(c);
+      announce(replyTo ? "Reply posted" : "Comment posted");
     } catch (e) {
       setError(e.message);
     } finally {
@@ -176,12 +178,12 @@ export function CommentComposer({ post, replyTo, clearReply, onPosted }) {
       {picker && <GifPicker onPick={(u) => { setGif(u); setMedia(null); setPicker(false); }} onClose={() => setPicker(false)} />}
       <form className="composer-row" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <input ref={input} aria-label={replyTo ? `Reply to ${replyTo.author.username}` : "Add a comment"} placeholder="Add a comment…" value={body} onChange={(e) => { writing.record(e.target.value); setBody(e.target.value); }} onPaste={writing.markPaste} onDrop={writing.markPaste} maxLength={2200} />
-        <button type="button" className="btn small" onClick={() => setPicker(!picker)}>GIF</button>
+        <button type="button" className="btn small" aria-expanded={picker} aria-label="Add a GIF" onClick={() => setPicker(!picker)}>GIF</button>
         <UploadButton accept="image/*" label={<Icon name="image" size={20} />} title="Add a photo" className="icon-btn" onUploaded={(m) => { setMedia(m); setGif(null); }} />
         <VoiceRecorder maxMs={60000} onDone={(m) => submit({ media_id: m.id, gif_url: undefined, body: "" })} />
         <button className="btn primary small" disabled={busy || (!body.trim() && !gif && !media)}>Post</button>
       </form>
-      {error && <p className="error small">{error}</p>}
+      {error && <p role="alert" className="error small">{error}</p>}
     </div>
   );
 }

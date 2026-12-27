@@ -44,7 +44,7 @@ function DraftBar({ p, onPublished }) {
       <div className="grow">
         <div className="strong small">Draft</div>
         <div className="muted tiny">Only you can see this. Publish it to share it with your followers.</div>
-        {error && <div className="error tiny">{error}</div>}
+        {error && <div role="alert" className="error tiny">{error}</div>}
       </div>
       <button className="btn primary small" onClick={publish} disabled={busy}>{busy ? "Publishing…" : "Publish"}</button>
     </div>

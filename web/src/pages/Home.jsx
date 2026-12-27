@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { insertAfter } from "../lib/cache";
 import { api } from "../lib/api";
+import { glide } from "../lib/a11y";
 import { useMedia, usePaged, useOnScreen, useScrollMemory } from "../lib/hooks";
 import AdCard from "../components/AdCard";
 import CreateWindow from "../components/CreateWindow";
@@ -194,7 +195,7 @@ function MemberHome() {
   const showWaiting = () => {
     setWaiting("");
     setOlder(false);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: glide() });
     reload();
   };
 

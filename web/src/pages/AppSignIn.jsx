@@ -52,7 +52,7 @@ export default function AppSignIn() {
               <h2 className="auth-title">Sign in to the Human app</h2>
               <p className="muted small center">Only continue if you just tapped Continue with Google in the app on this phone.</p>
               {config && (config.google_enabled ? <GoogleAuth config={config} send={send} /> : <p className="muted center">Google sign-in isn't set up on this server. Use your email in the app.</p>)}
-              {error && <p className="error">{error}</p>}
+              {error && <p role="alert" className="error">{error}</p>}
             </div>
           )}
         </div>

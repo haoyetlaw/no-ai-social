@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Icon from "./Icon";
-import { useEscape } from "../lib/layers";
+import { useDialog } from "../lib/layers";
 import PhotoEditor, { Slider } from "./PhotoEditor";
 
 export const VIDEO_ASPECTS = [
@@ -117,7 +117,7 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
     }
   }, [broken, fallback, source]);
 
-  useEscape(onCancel, !coverFile);
+  const dialog = useDialog(onCancel);
 
   useLayoutEffect(() => {
     const el = stage.current;
@@ -242,6 +242,13 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
   // ---- crop: drag the window over the picture ----
   const shownW = meta ? Math.min(box.w - 16, ((box.h - 16) * meta.w) / meta.h) : 0;
   const shownH = meta ? (shownW * meta.h) / meta.w : 0;
+  const cropNudge = (e) => {
+    const [x, y] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key] || [];
+    if (x === undefined) return;
+    e.preventDefault();
+    const within = (v) => Math.min(1, Math.max(0, v));
+    setEdit((old) => ({ ...old, center: { x: within(crop.x + crop.w / 2 + x * 0.02), y: within(crop.y + crop.h / 2 + y * 0.02) } }));
+  };
   const cropDown = (e) => {
     if (!crop) return;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -305,12 +312,12 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
 
   return createPortal(
     <div className="ed-backdrop" onMouseDown={(e) => e.stopPropagation()}>
-      <div className="ed video" role="dialog" aria-label="Edit video">
-        <header className="ed-head">
+      <div className="ed video" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Edit video">
+        <div className="ed-head">
           <button className="btn small" onClick={onCancel}>Cancel</button>
           <b className="ed-title">Edit video</b>
           <button className="btn primary small" disabled={!meta || saving || tooLong} onClick={save}>{saving ? "Saving…" : "Done"}</button>
-        </header>
+        </div>
         <div className="ed-main">
           <div className="ed-stage-col">
             <div className="ed-stage" ref={stage}>
@@ -342,6 +349,10 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
                   <div
                     className={editing ? "ve-crop live" : "ve-crop"}
                     style={{ left: `${crop.x * 100}%`, top: `${crop.y * 100}%`, width: `${crop.w * 100}%`, height: `${crop.h * 100}%` }}
+                    tabIndex={editing ? 0 : undefined}
+                    role={editing ? "group" : undefined}
+                    aria-label={editing ? "The part that stays. Arrow keys move it" : undefined}
+                    onKeyDown={editing ? cropNudge : undefined}
                     onPointerDown={editing ? cropDown : undefined}
                     onPointerMove={editing ? cropMove : undefined}
                     onPointerUp={release}
@@ -361,8 +372,8 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
                   <div className="ve-out" style={{ left: 0, width: pct(start) }} />
                   <div className="ve-out" style={{ left: pct(end), right: 0 }} />
                   <div className={tooLong ? "ve-keep over" : "ve-keep"} style={{ left: pct(start), width: pct(kept) }}>
-                    <span className="ve-handle left" role="slider" aria-label="Start" aria-valuenow={Math.round(start)} tabIndex={0} onPointerDown={grab("start")} onKeyDown={(e) => (e.key === "ArrowLeft" || e.key === "ArrowRight") && nudge("start", e.key === "ArrowLeft" ? -100 : 100)} />
-                    <span className="ve-handle right" role="slider" aria-label="End" aria-valuenow={Math.round(end)} tabIndex={0} onPointerDown={grab("end")} onKeyDown={(e) => (e.key === "ArrowLeft" || e.key === "ArrowRight") && nudge("end", e.key === "ArrowLeft" ? -100 : 100)} />
+                    <span className="ve-handle left" role="slider" aria-label="Start" aria-valuemin={0} aria-valuemax={Math.round(dur)} aria-valuenow={Math.round(start)} aria-valuetext={clock(start)} tabIndex={0} onPointerDown={grab("start")} onKeyDown={(e) => (e.key === "ArrowLeft" || e.key === "ArrowRight") && nudge("start", e.key === "ArrowLeft" ? -100 : 100)} />
+                    <span className="ve-handle right" role="slider" aria-label="End" aria-valuemin={0} aria-valuemax={Math.round(dur)} aria-valuenow={Math.round(end)} aria-valuetext={clock(end)} tabIndex={0} onPointerDown={grab("end")} onKeyDown={(e) => (e.key === "ArrowLeft" || e.key === "ArrowRight") && nudge("end", e.key === "ArrowLeft" ? -100 : 100)} />
                   </div>
                   {tab === "cover" && edit.cover.mode === "frame" && <div className="ve-cover-mark" style={{ left: pct(start + coverAt) }} />}
                   <div className="ve-head" style={{ left: pct(Math.min(Math.max(now, 0), dur)) }} />
@@ -371,13 +382,13 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
             )}
           </div>
           <aside className="ed-side">
-            <nav className="ed-tabs" role="tablist">
+            <div className="ed-tabs" role="tablist" aria-label="Edit">
               {TABS.map((t) => (
                 <button key={t.key} role="tab" aria-selected={tab === t.key} className={tab === t.key ? "ed-tab on" : "ed-tab"} onClick={() => setTab(t.key)}>
                   <Icon name={t.icon} size={18} /> {t.label}
                 </button>
               ))}
-            </nav>
+            </div>
             <div className="ed-panel">
               {!meta && <p className="muted small">Opening the video…</p>}
               {meta && tab === "trim" && (
@@ -405,7 +416,7 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
                     <span className="ed-label">Shape</span>
                     <div className="chips">
                       {VIDEO_ASPECTS.map((a) => (
-                        <button key={a.key} className={edit.aspect === a.key ? "chip on" : "chip"} onClick={() => setEdit((x) => ({ ...x, aspect: a.key }))}>
+                        <button key={a.key} aria-pressed={edit.aspect === a.key} className={edit.aspect === a.key ? "chip on" : "chip"} onClick={() => setEdit((x) => ({ ...x, aspect: a.key }))}>
                           {a.label}
                           {maxMs && a.key === "9:16" && <span className="muted tiny"> best for Shorts</span>}
                         </button>
@@ -420,7 +431,7 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
               {meta && tab === "cover" && (
                 <>
                   <p className="small">The cover is what people see before they press play.</p>
-                  <div className="ve-cover-choices" role="radiogroup">
+                  <div className="ve-cover-choices" role="radiogroup" aria-label="Cover">
                     {[
                       ["auto", "Automatic", "A frame from early in the video"],
                       ["frame", "Pick a frame", "Choose the moment yourself"],
@@ -446,7 +457,7 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
                   )}
                 </>
               )}
-              {error && <p className="error small">{error}</p>}
+              {error && <p role="alert" className="error small">{error}</p>}
             </div>
             <div className="ed-foot">
               <span className="muted tiny">Cuts and framing only. Nothing here is generated.</span>

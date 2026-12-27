@@ -25,7 +25,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 .act-n, .stats, .nav-badge, .badge, .chip-count, .media-len, .vp-time, .count { font-variant-numeric: tabular-nums; }
 
 /* focus and touch */
-:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 8px; }
+:focus-visible { box-shadow: var(--focus); border-radius: 8px; }
 button, a, [role="button"], [role="tab"] { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .icon-btn { min-width: 40px; min-height: 40px; display: inline-grid; place-items: center; border-radius: 999px; }
 

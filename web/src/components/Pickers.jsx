@@ -194,7 +194,7 @@ export function VoiceRecorder({ onDone, onCancel, onActive, send, maxMs = 300000
     return (
       <div className="recorder">
         <button type="button" className="icon-btn" onClick={start} aria-label="Record a voice message" title="Record a voice message"><Icon name="mic" /></button>
-        {error && <span className="error small">{error}</span>}
+        {error && <span role="alert" className="error small">{error}</span>}
       </div>
     );
   }
@@ -213,7 +213,7 @@ export function VoiceRecorder({ onDone, onCancel, onActive, send, maxMs = 300000
       <button type="button" className="send-round" disabled={state === "uploading"} onClick={() => (state === "recording" ? finish("send") : upload(review))} aria-label="Send voice message">
         {state === "uploading" ? <span className="spinner" /> : <Icon name="send" size={18} />}
       </button>
-      {error && <span className="error small">{error}</span>}
+      {error && <span role="alert" className="error small">{error}</span>}
     </div>
   );
 }
@@ -260,7 +260,7 @@ export function UploadButton({ accept, onUploaded, label, title, className = "bt
       <button type="button" className={className} disabled={state !== null} onClick={() => ref.current.click()} aria-label={title} title={state ? describe(state) : title}>
         {state !== null ? (state.phase === "uploading" && state.progress < 1 ? `${Math.round(state.progress * 100)}%` : "…") : label}
       </button>
-      {error && <span className="error small">{error}</span>}
+      {error && <span role="alert" className="error small">{error}</span>}
     </>
   );
 }

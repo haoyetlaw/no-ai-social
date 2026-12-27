@@ -67,9 +67,8 @@
   --t: .2s;
   --tap: 44px;
   --nav-h: 64px;
-  --focus: 0 0 0 3px var(--accent-soft), 0 0 0 1px var(--accent);
+  --focus: 0 0 0 2px var(--accent), 0 0 0 5px var(--accent-soft);
   font-family: var(--font);
-  font-size: var(--fs-base);
   line-height: 1.5;
   letter-spacing: -.006em;
   font-feature-settings: "cv11", "ss03";

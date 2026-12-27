@@ -6,7 +6,7 @@ import { Link } from "react-router-dom";
  * "## " headings, "- " bullet lines, **bold** and [links](/path). Built from React
  * elements, never raw HTML, so nothing anyone types can run in the page.
  */
-export default function HelpText({ text, className = "help-text" }) {
+export default function HelpText({ text, className = "help-text", heading: Heading = "h2" }) {
   const blocks = [];
   let list = null;
   let para = [];
@@ -37,7 +37,7 @@ export default function HelpText({ text, className = "help-text" }) {
     <div className={className}>
       {blocks.map((b, i) =>
         b.t === "h" ? (
-          <h3 key={i}>{inline(b.text)}</h3>
+          <Heading key={i}>{inline(b.text)}</Heading>
         ) : b.t === "ul" ? (
           <ul key={i}>{b.items.map((it, j) => <li key={j}>{inline(it)}</li>)}</ul>
         ) : (

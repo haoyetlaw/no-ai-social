@@ -214,7 +214,7 @@ function GoogleInApp({ config }) {
     <div className="stack">
       <button className="btn primary" disabled={busy} onClick={() => run(startGoogleSignIn)}>Continue with Google</button>
       <p className="muted small center">This opens your browser to sign in, then brings you back here.</p>
-      {error && <p className="error">{error}</p>}
+      {error && <p role="alert" className="error">{error}</p>}
     </div>
   );
 }
