@@ -15,6 +15,8 @@ await sodium.ready;
 const b64 = (bytes) => sodium.to_base64(bytes, sodium.base64_variants.ORIGINAL);
 
 const BASE = (process.argv[2] || "http://localhost:8080").replace(/\/$/, "");
+// The API itself, past the limits nginx has for one address: all the browsers here share it.
+const API = (process.env.E2E_API_URL || process.argv[2] || "http://localhost:8000").replace(/\/$/, "");
 const FILES = process.argv[3];
 const RUN = Math.random().toString(36).slice(2, 8);
 let passed = 0;
@@ -24,7 +26,7 @@ const check = (name, ok, detail) => {
   console.log(`ok    ${name}`);
 };
 async function call(method, path, body, token) {
-  const r = await fetch(`${BASE}/api${path}`, { method, headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) }, body: body && JSON.stringify(body) });
+  const r = await fetch(`${API}/api${path}`, { method, headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) }, body: body && JSON.stringify(body) });
   return { status: r.status, ...(await r.json().catch(() => ({}))) };
 }
 
@@ -145,7 +147,7 @@ try {
   const form = new FormData();
   form.append("file", new Blob([Buffer.from(picture, "base64")], { type: "image/png" }), "s.png");
   form.append("name", `box${RUN}`);
-  const made = await fetch(`${BASE}/api/stickers`, { method: "POST", headers: { Authorization: `Bearer ${bo.token}` }, body: form });
+  const made = await fetch(`${API}/api/stickers`, { method: "POST", headers: { Authorization: `Bearer ${bo.token}` }, body: form });
   check("make a sticker", made.ok, made.status);
   await bo.page.click('button[aria-label="Stickers and GIFs"]');
   await bo.page.locator(".sticker-send").first().click();
