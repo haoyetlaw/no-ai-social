@@ -135,6 +135,7 @@ async fn main() -> anyhow::Result<()> {
         ..state.clone()
     });
     routes::notifications::spawn_digest(state.clone());
+    routes::group_calls::spawn_sweeper(state.clone());
 
     // Prometheus metrics on a separate port that is not exposed to the internet.
     let metrics_addr = std::env::var("METRICS_ADDR").unwrap_or_else(|_| "0.0.0.0:9100".into());
@@ -171,6 +172,7 @@ fn app(state: AppState, config: &Config) -> Router {
         .merge(routes::e2ee::router())
         .merge(routes::key_backup::router())
         .merge(routes::calls::router())
+        .merge(routes::group_calls::router())
         .merge(push::router())
         .merge(routes::notifications::router())
         .merge(routes::gifs::router())

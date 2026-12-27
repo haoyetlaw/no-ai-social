@@ -1,0 +1,48 @@
+/* Group calls: the grid of people, the banner in the chat, and the log line. */
+.call-screen.group { display: grid; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr); justify-items: center; gap: 12px; padding: max(16px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom)); }
+.call-screen.group .call-controls { position: static; grid-row: 4; }
+.group-call-head { max-width: 100%; text-align: center; }
+.group-call-head .call-name { font-size: 18px; }
+.group-call-head .call-status { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 12px; font-size: 14px; }
+.group-call-seal { display: inline-flex; align-items: center; gap: 5px; }
+.group-call-ringing { grid-row: 3; opacity: .75; }
+
+.call-grid { display: grid; gap: 10px; width: 100%; height: 100%; max-width: 1400px; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
+.call-grid[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
+.call-grid[data-count="5"], .call-grid[data-count="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.call-tile { position: relative; display: grid; place-items: center; min-height: 0; overflow: hidden; border-radius: 20px; background: rgba(255, 255, 255, .08); }
+.call-tile::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 3px solid transparent; pointer-events: none; transition: border-color .15s; }
+.call-tile.speaking::after { border-color: #4cc38a; }
+.call-tile-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.call-tile-video.mirror { transform: scaleX(-1); }
+.call-tile-name { position: absolute; left: 10px; bottom: 10px; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 20px); padding: 4px 10px; border-radius: 999px; background: rgba(0, 0, 0, .5); font-size: 13px; font-weight: 500; }
+.call-tile-name .icon { flex: none; }
+.call-tile-status { flex: none; opacity: .75; font-weight: 400; }
+
+@media (max-width: 760px) and (orientation: portrait) {
+  .call-grid[data-count="2"], .call-grid[data-count="3"] { grid-template-columns: minmax(0, 1fr); }
+  .call-grid[data-count="5"], .call-grid[data-count="6"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .call-grid[data-count="5"] .call-tile:first-child { grid-column: span 2; }
+}
+
+/* The small window. On phones too, so you can read the chat during a call. */
+.call-screen.group.small { inset: auto 20px 20px auto; width: 320px; height: 360px; gap: 8px; padding: 12px; border-radius: 22px; }
+.call-screen.group.small .call-name { font-size: 14px; }
+.call-screen.group.small .call-grid { gap: 6px; }
+.call-screen.group.small .call-tile { border-radius: 12px; }
+.call-screen.group.small .call-tile-name { left: 5px; bottom: 5px; max-width: calc(100% - 10px); padding: 2px 7px; font-size: 11px; }
+.call-screen.group.small .call-tile-status { display: none; }
+@media (max-width: 760px) {
+  .call-screen.group.small { inset: max(66px, env(safe-area-inset-top)) 10px auto auto; width: 232px; height: 270px; }
+  .call-screen.group.small .call-btn { width: 38px; height: 38px; }
+  .call-screen.group .call-controls { gap: 10px; }
+}
+
+.call-btn:focus-visible { border-radius: 50%; }
+.call-ring .call-btn.plain { background: var(--fill-strong); color: var(--ink); }
+
+.group-call-banner { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--fill); }
+.group-call-banner .grow { min-width: 0; }
+.group-call-banner .btn { flex: none; }
+.group-call-dot { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: #30a46c; color: #fff; }
+.call-log.group { align-self: center; margin: 10px auto; }

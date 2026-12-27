@@ -1,0 +1,150 @@
+/**
+ * What one-to-one calls (calls.js) and group calls (groupCalls.js) share: this tab's id, the
+ * microphone and camera, relay logins, ring tones, and sealing the connection's keys.
+ */
+import { api, getToken } from "./api";
+import { chatKeys, openLarge, sealLarge } from "./e2ee";
+
+/** This tab's id. Signaling is addressed to one tab, not every tab of a person. */
+export const clientId = (crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`).replace(/[^a-zA-Z0-9-]/g, "").slice(0, 64);
+
+/** Tells the server something while the tab closes, when normal requests are cut off. */
+export const lastWords = (path, body = {}) =>
+  void fetch(`/api${path}`, { method: "POST", keepalive: true, headers: { Authorization: `Bearer ${getToken()}`, "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
+
+/* ---------- One call at a time ---------- */
+
+const lines = [];
+/** Each kind of call says here when it's using the line. */
+export const registerLine = (busy) => lines.push(busy);
+export const onAnyCall = () => lines.some((busy) => busy());
+
+/* ---------- Sounds (made on the fly, no files) ---------- */
+
+let tone = null;
+
+export function startTone(kind) {
+  stopTone();
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    gain.connect(ctx.destination);
+    const osc = ctx.createOscillator();
+    osc.frequency.value = kind === "incoming" ? 660 : 440;
+    osc.connect(gain);
+    osc.start();
+    // Incoming: two short rings every 2 s. Outgoing: one long tone every 3 s.
+    const beat = () => {
+      const t = ctx.currentTime;
+      const on = (a, b) => {
+        gain.gain.setValueAtTime(0.08, t + a);
+        gain.gain.setValueAtTime(0, t + b);
+      };
+      if (kind === "incoming") {
+        on(0, 0.35);
+        on(0.5, 0.85);
+      } else on(0, 1.2);
+    };
+    beat();
+    const timer = setInterval(beat, kind === "incoming" ? 2000 : 3000);
+    tone = { ctx, timer };
+  } catch {
+    tone = null;
+  }
+}
+
+export function stopTone() {
+  if (!tone) return;
+  clearInterval(tone.timer);
+  tone.ctx.close().catch(() => {});
+  tone = null;
+}
+
+/* ---------- Microphone and camera ---------- */
+
+export const VIDEO = { width: { ideal: 1280 }, height: { ideal: 720 } };
+
+export async function getMedia({ audio = true, video = false }) {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error(location.protocol === "https:" || location.hostname === "localhost" ? "This browser can't make calls" : "Calls need the site to be opened over https");
+  }
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: audio && { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: video && { ...VIDEO, facingMode: "user" },
+    });
+  } catch (e) {
+    const what = !audio ? "camera" : video ? "camera and microphone" : "microphone";
+    if (e.name === "NotAllowedError") throw new Error(audio ? `Allow ${what} access to call` : "Allow camera access to turn it on");
+    if (e.name === "NotFoundError") throw new Error(`No ${what.replace(" and ", " or ")} found`);
+    throw new Error(`Couldn't start your ${what.replace(" and ", " or ")}`);
+  }
+}
+
+/**
+ * Switches `stream` between the front and back camera. `give(track)` hands the new one to
+ * the call; `isOver()` says the call ended meanwhile. Resolves to which way the camera faces.
+ */
+export async function switchCamera(stream, { on, give, isOver }) {
+  const track = stream?.getVideoTracks()[0];
+  if (!track) return null;
+  const facing = track.getSettings().facingMode === "environment" ? "user" : "environment";
+  const turnOn = async (mode) => {
+    const s = await navigator.mediaDevices.getUserMedia({ video: { ...VIDEO, facingMode: mode } });
+    const next = s.getVideoTracks()[0];
+    if (isOver()) {
+      next.stop();
+      return null;
+    }
+    next.enabled = on;
+    await give(next);
+    stream.addTrack(next);
+    return next.getSettings().facingMode || mode;
+  };
+  // Most phones can't have both cameras on, so the first one has to stop before the second starts.
+  track.stop();
+  stream.removeTrack(track);
+  try {
+    return await turnOn(facing);
+  } catch {
+    return turnOn(facing === "user" ? "environment" : "user").catch(() => null); // only one camera: turn it back on
+  }
+}
+
+/* ---------- Finding a way through ---------- */
+
+let iceServers = null;
+
+export async function loadIceServers() {
+  if (iceServers && Date.now() < iceServers.until) return iceServers.list;
+  const r = await api("/calls/ice-servers");
+  iceServers = { list: r.ice_servers, until: Date.now() + (r.ttl - 600) * 1000 };
+  return r.ice_servers;
+}
+
+/* ---------- Offers and answers, sealed ---------- */
+
+/**
+ * Offers and answers carry the fingerprints of the keys that encrypt the call. We seal them for
+ * the other person's devices, like a message, so the server can't swap in its own and listen.
+ * Resolves to what to send. `sealed` is false when they have no key to seal for.
+ */
+export async function wrapDescription(user, convId, to, payload) {
+  const box = await sealLarge(user, convId, payload, { to }).catch(() => null);
+  return box ? { sealed: true, data: { kind: "sealed", ...box } } : { sealed: false, data: { kind: "description", ...payload } };
+}
+
+/** Opens what wrapDescription made. Throws when it isn't really from `from`. */
+export async function unwrapDescription(user, convId, from, data) {
+  if (data.kind === "description") return { sealed: false, payload: data };
+  // The sender's key comes from the chat's key list, never from the message itself.
+  const find = async (opts) => {
+    const m = (await chatKeys(convId, opts)).members.find((x) => x.user_id === from);
+    return [...(m?.devices || []), ...(m?.past_devices || [])].find((d) => d.id === data.sender_device);
+  };
+  // They may be calling from a device that's newer than our list.
+  const device = (await find()) || (await find({ fresh: true }));
+  if (!device) throw new Error("unknown device");
+  return { sealed: true, payload: await openLarge(user, convId, { senderId: from, senderKey: device.public_key, ...data }) };
+}
