@@ -73,6 +73,7 @@ function ProfileStep({ titleRef, onNext }) {
   const { user, setUser } = useAuth();
   const [name, setName] = useState(user.display_name);
   const [bio, setBio] = useState(user.bio);
+  const [weekly, setWeekly] = useState(user.email_digest !== "off");
   const [picked, setPicked] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -96,10 +97,15 @@ function ProfileStep({ titleRef, onNext }) {
     await run(() => api("/me/avatar", { method: "POST", form }));
     setPicked(null);
   };
-  const changed = name !== user.display_name || bio !== user.bio;
+  const changes = {
+    ...(name !== user.display_name && { display_name: name }),
+    ...(bio !== user.bio && { bio }),
+    ...(weekly !== (user.email_digest !== "off") && { email_digest: weekly ? "weekly" : "off" }),
+  };
+  const changed = Object.keys(changes).length > 0;
   const save = async (e) => {
     e.preventDefault();
-    if (!changed || (await run(() => api("/me", { method: "PATCH", body: { display_name: name, bio } })))) onNext();
+    if (!changed || (await run(() => api("/me", { method: "PATCH", body: changes })))) onNext();
   };
   const empty = !changed && !user.avatar_url && !user.bio;
   return (
@@ -122,6 +128,12 @@ function ProfileStep({ titleRef, onNext }) {
         <span>About you <span className="muted small">{bio.length}/{BIO_MAX}</span></span>
         <textarea rows={2} maxLength={BIO_MAX} value={bio} placeholder="What do you make, or like to look at?" onChange={(e) => setBio(e.target.value)} />
       </label>
+      {user.email && (
+        <label className="welcome-email">
+          <input type="checkbox" checked={weekly} onChange={(e) => setWeekly(e.target.checked)} />
+          <span>Email me a weekly summary of what I missed. <span className="muted">You can turn it off any time.</span></span>
+        </label>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
       <button className={empty ? "btn" : "btn primary"} disabled={busy}>{empty ? "Skip for now" : "Continue"}</button>
     </form>

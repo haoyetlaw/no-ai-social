@@ -354,6 +354,8 @@ check("the bell can be turned off again", len(post_news()) == 2, post_news())
 s, _ = call("POST", "/email/unsubscribe?token=" + "0" * 32 + "." + "0" * 64)
 check("a made-up link can't turn off someone's email summary", s == 400, s)
 
+check("nobody is emailed a summary without asking", call("GET", "/me", token=W)[1]["email_digest"] == "off")
+
 # ---------------------------------------------------------------- invite links
 s, inv = call("GET", "/me/invite", token=W)
 check("everyone has one invite link", s == 200 and inv["url"].endswith("/invite/" + inv["code"]) and call("GET", "/me/invite", token=W)[1]["code"] == inv["code"], inv)

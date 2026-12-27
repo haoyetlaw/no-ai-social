@@ -229,7 +229,7 @@ or have a block with the starter. When it's over, the chat gets a `kind: "call"`
 
 Live: each new notification is pushed on the WebSocket as `{type: "notification", id, kind, actor, post_id, push}`; `push` says whether the person wants a device notification for it right now (their per-kind choice and the pause switch).
 
-Notification preferences are fields of `PATCH /me`: `notify_off` (kinds turned off everywhere), `notify_push_off` (no device pop-up), `notify_email_off` (left out of the email summary), `email_digest` (`off`, `daily`, `weekly`) and `pause_minutes` (pause pop-ups and emails for up to 30 days; `0` resumes). Privacy adds `mention_policy` (`everyone`, `following`, `none`: whose @mentions notify you) and `show_in_suggestions`.
+Notification preferences are fields of `PATCH /me`: `notify_off` (kinds turned off everywhere), `notify_push_off` (no device pop-up), `notify_email_off` (left out of the email summary), `email_digest` (`off` until the person turns it on, `daily`, `weekly`) and `pause_minutes` (pause pop-ups and emails for up to 30 days; `0` resumes). Privacy adds `mention_policy` (`everyone`, `following`, `none`: whose @mentions notify you) and `show_in_suggestions`.
 
 The email summary also names people you follow who posted since your last visit, once you've been away a day. Leave `post` out of it with `notify_email_off`. These stop about 60 days after your last visit. Every summary has a link, and the headers mail apps use for their own Unsubscribe button, that turn summaries off without signing in.
 
