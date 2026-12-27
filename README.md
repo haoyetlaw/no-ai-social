@@ -109,6 +109,7 @@ same tab removes all of it.
 - **Messages:** search your chats, filter to Unread or Groups, pin up to 5 chats and mute any. Messages from one person group together with time breaks between conversations, and you see Seen receipts, a live typing bubble, jumbo emoji, tappable links, a jump-to-latest button, and each chat's shared photos in Details. An empty chat offers a one-tap wave.
 - **Explore:** a front page with crafts to browse by, a spotlight video, what's being talked about this week, shelves of shorts and people to know, then everything fresh.
 - **End-to-end encrypted chats:** messages, photos, videos, voice messages, GIFs and stickers are encrypted in your browser, in one-to-one chats and groups, so the server only stores scrambled data. Location details are removed from photos and videos first. Each chat shows what is and isn't encrypted, a safety number you can compare to rule out a swapped key, and a notice when someone adds a device. Settings lists your device keys so you can remove ones you don't recognise. Details and limits in [SECURITY.md](docs/SECURITY.md#end-to-end-encrypted-messages).
+- **Message backup and search:** save a recovery code, and enter it on a new phone or browser to read your older messages. Search finds words in all your chats or in one. Both work without the server being able to read anything.
 - **Voice and video calls:** call from any one-to-one chat. Ringing follows you around the app and stops on your other tabs once you pick up, with mute, camera off, front/back camera on phones, a small floating window on desktop, reconnecting after a network blip, and missed and finished calls logged in the chat with a Call back button. Calls go browser to browser, through a TURN relay (coturn, included) when needed, and their setup is sealed with the same keys as messages.
 - **Chat reactions and replies:** react to any message with any emoji (double-click for ❤️), reply to a specific message with a quote that jumps back to it, and see reactions arrive live.
 - **Blocking and muting:** block someone to cut contact both ways (profile, posts, stories, comments, search, follows and chats); mute someone to hide their posts and stories without unfollowing. Both lists live in Settings.
@@ -151,7 +152,7 @@ On Windows PowerShell, set variables with `$env:DEV_MODE="true"` on the line bef
 
 - Real SMS sending for phone sign-up (needs a provider such as Twilio).
 - An iPhone app (the Android app is in `web/android`; the web app works on iPhones).
-- Group calls, and a backup so a new device can read earlier encrypted messages.
+- Group calls.
 - "Shot on Human" raises the bar but is not proof: someone could photograph a screen. Signed camera
   metadata (C2PA) from native apps would make it much stronger.
 - Community AI flags and vouching need real moderators and a first set of trusted members to seed badges.

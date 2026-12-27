@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { duration, timeAgo } from "../lib/format";
@@ -20,6 +20,9 @@ import RichText from "../components/RichText";
 import { ask } from "../components/Dialogs";
 import { changedKeys, chatKeys, forgetAllKeys, forgetChatKeys, myDevice, openMessages, safetyNumber, setVerified, verifiedNumber, withoutKeys } from "../lib/e2ee";
 import { sendMessage, shouldEncrypt } from "../lib/chat";
+import { onRestored } from "../lib/keyBackup";
+import { BackupNudge } from "../components/KeyBackup";
+import MessageHits, { ChatSearch } from "../components/MessageSearch";
 import { openFile, uploadSealed } from "../lib/sealedFiles";
 import { SealedCell, SealedPhoto, SealedVideo, SealedVoice } from "../components/SealedMedia";
 import { startCall, useCall } from "../lib/calls";
@@ -125,6 +128,7 @@ export default function Messages() {
   const [filter, setFilter] = useState("all");
   const [q, setQ] = useState("");
   const [typingIn, setTypingIn] = useState({});
+  const [restored, setRestored] = useState(0); // goes up when older messages can be read
 
   const load = useCallback(
     () =>
@@ -140,6 +144,7 @@ export default function Messages() {
   useEffect(() => {
     load();
   }, [load]);
+  useEffect(() => onRestored(() => { setRestored((n) => n + 1); load(); }), [load]);
   useEffect(() => {
     const timers = {};
     let soon = null;
@@ -179,6 +184,7 @@ export default function Messages() {
     if (!needle) return true;
     return chatTitle(c, me).toLowerCase().includes(needle) || c.members.some((m) => (m.display_name || "").toLowerCase().includes(needle));
   });
+  const inMessages = needle.length > 1 && filter === "all" && convs?.length > 0;
   const unreadChats = (convs || []).filter((c) => c.unread_count > 0).length;
   const pinned = shown.filter((c) => c.pinned);
   const rest = shown.filter((c) => !c.pinned);
@@ -200,7 +206,7 @@ export default function Messages() {
         <div className="conv-tools">
           <label className="conv-search">
             <Icon name="search" size={16} />
-            <input type="search" placeholder="Search chats" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search chats" />
+            <input type="search" placeholder="Search chats and messages" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search chats and messages" />
           </label>
           <div className="conv-filters" role="tablist">
             {FILTERS.map(([k, label]) => (
@@ -211,6 +217,7 @@ export default function Messages() {
           </div>
         </div>
         <div className="conv-scroll">
+          {!needle && <BackupNudge user={me} encrypted={!!convs?.some((c) => c.last_message?.encrypted)} />}
           {convs === null && Array.from({ length: 6 }, (_, i) => <div key={i} className="conv-skel"><span className="skeleton round" /><span className="grow"><span className="skeleton line" /><span className="skeleton line short" /></span></div>)}
           {convs?.length === 0 && (
             <div className="conv-empty">
@@ -219,15 +226,22 @@ export default function Messages() {
               <button className="btn primary small" onClick={() => setNewChat("dm")}>New message</button>
             </div>
           )}
-          {convs?.length > 0 && shown.length === 0 && <p className="muted small pad center">{needle ? `No chats match “${q.trim()}”.` : filter === "unread" ? "You're all caught up." : "No group chats yet."}</p>}
-          {pinned.length > 0 && <div className="conv-section"><Icon name="pin" size={12} /> Pinned</div>}
+          {convs?.length > 0 && shown.length === 0 && !inMessages && <p className="muted small pad center">{needle ? `No chats match “${q.trim()}”.` : filter === "unread" ? "You're all caught up." : "No group chats yet."}</p>}
+          {inMessages && shown.length > 0 && <div className="conv-section">Chats</div>}
+          {pinned.length > 0 && !inMessages && <div className="conv-section"><Icon name="pin" size={12} /> Pinned</div>}
           {pinned.map(row)}
-          {pinned.length > 0 && rest.length > 0 && <div className="conv-section">All chats</div>}
+          {pinned.length > 0 && rest.length > 0 && !inMessages && <div className="conv-section">All chats</div>}
           {rest.map(row)}
+          {inMessages && (
+            <>
+              <div className="conv-section">Messages</div>
+              <MessageHits me={me} q={q} convs={convs} render={(c) => <ChatAvatar conv={c} me={me} size={40} />} titleOf={(c) => chatTitle(c, me)} />
+            </>
+          )}
         </div>
       </aside>
       <section className="thread">
-        {id && current && <Thread key={id} conv={current} typingName={typingIn[id]} onChanged={load} onPrefs={setPrefs} onLeft={() => { load(); navigate("/messages"); }} />}
+        {id && current && <Thread key={`${id} ${restored}`} conv={current} typingName={typingIn[id]} onChanged={load} onPrefs={setPrefs} onLeft={() => { load(); navigate("/messages"); }} />}
         {id && convs && !current && <div className="center muted pad">This chat doesn't exist or you left it.</div>}
         {!id && (
           <div className="thread-empty">
@@ -401,18 +415,21 @@ function describe(m) {
   return { image: "Photo", video: "Video", gif: "GIF", voice: "Voice message", post: "Shared post", sticker: m.attachment_url ? "Sticker" : m.body }[m.kind] || "Message";
 }
 
-function ReplyQuote({ r, mine, meName, source }) {
+/** Scrolls to a message and lights it up. False when it isn't loaded. */
+function showMessage(id, behavior = "smooth") {
+  const el = document.getElementById(`msg-${id}`);
+  if (!el) return false;
+  el.scrollIntoView({ behavior, block: "center" });
+  el.classList.remove("flash");
+  void el.offsetWidth;
+  el.classList.add("flash");
+  return true;
+}
+
+function ReplyQuote({ r, mine, meName, source, onJump }) {
   const who = r.sender === meName ? "yourself" : r.sender ? `@${r.sender}` : "a message";
-  const jump = () => {
-    const el = document.getElementById(`msg-${r.id}`);
-    if (!el) return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
-    el.classList.remove("flash");
-    void el.offsetWidth;
-    el.classList.add("flash");
-  };
   return (
-    <button type="button" className={mine ? "reply-quote mine" : "reply-quote"} onClick={jump}>
+    <button type="button" className={mine ? "reply-quote mine" : "reply-quote"} onClick={() => onJump(r.id)}>
       <span className="tiny muted"><Icon name="reply" size={12} /> {mine ? "You replied to" : "Replied to"} {who}</span>
       <span className="reply-quote-body">{r.deleted ? <i>Message unsent</i> : describe(source || r)}</span>
     </button>
@@ -471,7 +488,7 @@ function CallLog({ m, me, onCall }) {
   );
 }
 
-function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport, onReply, onReact, me, replySource, e2eeChat, onCall }) {
+function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport, onReply, onReact, me, replySource, e2eeChat, onCall, onJump }) {
   const [picking, setPicking] = useState(false);
   const [allEmoji, setAllEmoji] = useState(false);
   const [viewing, setViewing] = useState(null);
@@ -541,7 +558,7 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
       {!mine && (showAvatar ? <Link to={`/${m.sender?.username}`} className="plain msg-avatar" tabIndex={-1} aria-hidden="true"><Avatar user={m.sender} size={28} /></Link> : <span className="msg-avatar-gap" />)}
       <div className="msg-col">
         {showName && !mine && <div className="tiny muted">{m.sender?.username}</div>}
-        {m.reply_to && <ReplyQuote r={m.reply_to} mine={mine} meName={me.username} source={replySource} />}
+        {m.reply_to && <ReplyQuote r={m.reply_to} mine={mine} meName={me.username} source={replySource} onJump={onJump} />}
         {m.story && !m.deleted && <StoryRef story={m.story} mine={mine} reaction={m.kind === "sticker"} />}
         <div className="bubble-wrap">
           {picking && (
@@ -631,6 +648,13 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   const { user: me } = useAuth();
   const [items, setItems] = useState([]); // oldest first
   const [next, setNext] = useState(undefined);
+  // Set while an older part of the chat is on screen and newer messages aren't loaded.
+  const [newer, showNewer] = useState(null);
+  const newerRef = useRef(null);
+  const setNewer = (cursor) => showNewer((newerRef.current = cursor || null));
+  const [findIn, setFindIn] = useState(false);
+  const place = useLocation();
+  const target = new URLSearchParams(place.search).get("m"); // a search result to open at
   const [text, setText] = useState("");
   const [picker, setPicker] = useState(null);
   const [typing, setTyping] = useState(null);
@@ -691,27 +715,96 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       toast(e.message);
     }
   };
-  const toBottom = () => {
-    const el = scroller.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-    setFresh(0);
-  };
-
-  const loadOlder = useCallback(
-    async (cursor) => {
-      const r = await api(`/conversations/${conv.id}/messages${cursor ? `?before=${encodeURIComponent(cursor)}` : ""}`);
+  /** Gets a page: { before }, { after }, { around: message id }, or the newest. */
+  const fetchPage = useCallback(
+    async (where) => {
+      const r = await api(`/conversations/${conv.id}/messages?${new URLSearchParams(where)}`);
       await openMessages(me, r.items).catch(() => {});
-      setItems((old) => {
-        // Older pages, live messages that arrived meanwhile and a refresh all end up in order.
-        const have = new Set(r.items.map((m) => m.id));
-        return [...r.items, ...old.filter((m) => !have.has(m.id))].sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || (a.id < b.id ? -1 : 1));
-      });
-      setNext(r.next_cursor);
+      return r;
     },
     [conv.id, me]
   );
+  const merge = (page) =>
+    setItems((old) => {
+      // Older pages, live messages that arrived meanwhile and a refresh all end up in order.
+      const have = new Set(page.map((m) => m.id));
+      return [...page, ...old.filter((m) => !have.has(m.id))].sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || (a.id < b.id ? -1 : 1));
+    });
+  const loadOlder = useCallback(
+    async (cursor) => {
+      const r = await fetchPage(cursor ? { before: cursor } : {});
+      merge(r.items);
+      // The newest page says nothing about how far back we already are.
+      setNext((now) => (cursor || now === undefined ? r.next_cursor : now));
+    },
+    [fetchPage]
+  );
 
-  const latest = useCallback(() => loadOlder().then(() => setLoadError("")).catch((e) => setLoadError(e.message)), [loadOlder]);
+  // Newer messages aren't loaded while an older part is on screen; scrolling down gets them.
+  const latest = useCallback(() => (newerRef.current ? Promise.resolve() : loadOlder().then(() => setLoadError("")).catch((e) => setLoadError(e.message))), [loadOlder]);
+
+  const gettingNewer = useRef(false);
+  const loadNewer = async () => {
+    const cursor = newerRef.current;
+    if (!cursor || gettingNewer.current) return;
+    gettingNewer.current = true;
+    try {
+      const r = await fetchPage({ after: cursor });
+      if (newerRef.current !== cursor) return; // jumped somewhere else meanwhile
+      merge(r.items);
+      setNewer(r.newer_cursor);
+      if (!r.newer_cursor) await latest(); // what arrived while this page was loading
+    } catch {
+      /* scrolling down again retries */
+    } finally {
+      gettingNewer.current = false;
+    }
+  };
+
+  const [jumpTo, setJumpTo] = useState(null); // scrolled to once it's on screen
+  /** Opens the chat at one message, loading that part if needed. */
+  const goTo = async (id) => {
+    stick.current = false;
+    if (showMessage(id)) return;
+    try {
+      const r = await fetchPage({ around: id });
+      setNewer(r.newer_cursor);
+      setItems([...r.items].reverse());
+      setNext(r.next_cursor);
+      setJumpTo(id);
+      setLoadError("");
+      if (!r.newer_cursor) latest();
+    } catch (e) {
+      toast(e.message);
+      if (!items.length) {
+        stick.current = true;
+        latest();
+      }
+    }
+  };
+  useLayoutEffect(() => {
+    if (jumpTo && showMessage(jumpTo, "instant")) setJumpTo(null);
+  }, [jumpTo, items]);
+
+  const toBottom = async () => {
+    setFresh(0);
+    if (newerRef.current) {
+      try {
+        const r = await fetchPage({});
+        stick.current = true;
+        setNewer(null);
+        setItems([...r.items].reverse());
+        setNext(r.next_cursor);
+        latest(); // what arrived while this page was loading
+      } catch (e) {
+        toast(e.message);
+      }
+      return;
+    }
+    const el = scroller.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  };
+
   /** Only counts as seen while the chat is really on screen. */
   const markRead = useCallback(() => {
     if (document.visibilityState !== "visible") return void (unseen.current = true);
@@ -720,14 +813,21 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   }, [conv.id]);
 
   useEffect(() => {
-    stick.current = true;
-    latest();
+    if (!target) {
+      stick.current = true;
+      latest();
+    }
     markRead()?.then(onChanged);
     const back = () => document.visibilityState === "visible" && unseen.current && markRead()?.then(onChanged);
     document.addEventListener("visibilitychange", back);
     return () => document.removeEventListener("visibilitychange", back);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conv.id]);
+  useEffect(() => {
+    if (target) goTo(target);
+    // A new key means the link was followed again, even to the same message.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target, place.key]);
 
   useEffect(
     () =>
@@ -741,7 +841,8 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
         if (ev.type === "message") {
           openMessages(me, [ev.message])
             .catch(() => {})
-            .then(() => setItems((old) => (old.some((m) => m.id === ev.message.id) ? old : [...old, ev.message])));
+            // With an older part on screen it would leave a hole; it loads when you scroll down.
+            .then(() => newerRef.current || setItems((old) => (old.some((m) => m.id === ev.message.id) ? old : [...old, ev.message])));
           setTyping(null);
           if (!stick.current && ev.message.sender?.id !== me.id) setFresh((n) => n + 1);
           if (ev.message.sender?.id !== me.id) markRead();
@@ -764,7 +865,9 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
 
   const onScroll = (e) => {
     const el = e.currentTarget;
-    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    const nearEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    stick.current = nearEnd && !newerRef.current;
+    if (nearEnd) loadNewer();
     if (stick.current && fresh) setFresh(0);
     setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 400);
     if (el.scrollTop < 60 && next) {
@@ -780,13 +883,14 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   /** Sends one message. Resolves to false (with the reason shown) when it didn't go out. */
   const send = async (msg) => {
     setError("");
-    stick.current = true;
+    if (!newerRef.current) stick.current = true;
     const reply = replyTo;
     setReplyTo(null);
     try {
       const m = await sendMessage(me, conv.id, reply ? { ...msg, reply_to: reply.id } : msg);
       await openMessages(me, [m]);
-      setItems((old) => (old.some((x) => x.id === m.id) ? old : [...old, m]));
+      if (newerRef.current) await toBottom();
+      else setItems((old) => (old.some((x) => x.id === m.id) ? old : [...old, m]));
       onChanged();
       return true;
     } catch (e) {
@@ -903,7 +1007,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   const byId = new Map(items.map((m) => [m.id, m]));
   // "Seen" goes under your latest message, once the others have opened the chat since.
   const lastMine = [...items].reverse().find((m) => m.sender?.id === me.id && !m.deleted);
-  const lastMineIsLatest = lastMine && items.slice(items.indexOf(lastMine) + 1).every((m) => m.kind === "system");
+  const lastMineIsLatest = lastMine && !newer && items.slice(items.indexOf(lastMine) + 1).every((m) => m.kind === "system");
   let receipt = null;
   if (lastMine && lastMineIsLatest) {
     const seers = others(conv, me).filter((m) => m.last_read_at && new Date(m.last_read_at) >= new Date(lastMine.created_at));
@@ -968,6 +1072,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
               onUnsend={unsend}
               onReport={setReporting}
               onReply={startReply}
+              onJump={goTo}
               onReact={react}
               me={me}
             />
@@ -980,7 +1085,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
           </div>
         )}
       </div>
-      {(away || fresh > 0) && (
+      {(away || newer || fresh > 0) && (
         <button type="button" className={fresh ? "jump-latest has-new" : "jump-latest"} onClick={toBottom} aria-label="Jump to latest">
           <Icon name="down" size={16} />{fresh > 0 && <span>{fresh} new</span>}
         </button>
@@ -1062,7 +1167,8 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
           <VoiceRecorder onActive={setRecording} send={sendVoice} />
         )}
       </form>
-      {info && <ChatInfo conv={conv} keys={keys} onClose={() => setInfo(false)} onChanged={onChanged} onPrefs={onPrefs} onLeft={onLeft} />}
+      {info && <ChatInfo conv={conv} keys={keys} onClose={() => setInfo(false)} onChanged={onChanged} onPrefs={onPrefs} onLeft={onLeft} onSearch={() => { setInfo(false); setFindIn(true); }} />}
+      {findIn && <ChatSearch me={me} conv={conv} title={chatTitle(conv, me)} onClose={() => setFindIn(false)} />}
       {reporting && <ReportModal targetType="message" targetId={reporting.id} sharedText={reporting.encrypted && reporting.e2ee === "ok" ? reporting.body : undefined} sharedFile={reporting.media ? () => openFile(reporting) : undefined} onClose={() => setReporting(null)} />}
     </>
   );
@@ -1118,7 +1224,7 @@ function Encryption({ conv, keys, me }) {
   );
 }
 
-function ChatInfo({ conv, keys, onClose, onChanged, onPrefs, onLeft }) {
+function ChatInfo({ conv, keys, onClose, onChanged, onPrefs, onLeft, onSearch }) {
   const { user: me } = useAuth();
   const [title, setTitle] = useState(conv.title);
   const [add, setAdd] = useState("");
@@ -1154,6 +1260,7 @@ function ChatInfo({ conv, keys, onClose, onChanged, onPrefs, onLeft }) {
         </div>
         <div className="chat-info-actions">
           {other && <Link to={`/${other.username}`} className="info-action plain" onClick={onClose}><Icon name="tag" /><span>Profile</span></Link>}
+          <button type="button" className="info-action" onClick={onSearch}><Icon name="search" /><span>Search</span></button>
           <button type="button" className={conv.pinned ? "info-action on" : "info-action"} onClick={() => onPrefs(conv, { pinned: !conv.pinned })}><Icon name={conv.pinned ? "pinOff" : "pin"} /><span>{conv.pinned ? "Unpin" : "Pin"}</span></button>
           <button type="button" className={conv.muted ? "info-action on" : "info-action"} onClick={() => onPrefs(conv, { muted: !conv.muted })}><Icon name={conv.muted ? "bell" : "bellOff"} /><span>{conv.muted ? "Unmute" : "Mute"}</span></button>
         </div>

@@ -5,6 +5,7 @@ import { timeAgo } from "../lib/format";
 import { myDevice, resetDevice } from "../lib/e2ee";
 import { ask } from "./Dialogs";
 import Icon from "./Icon";
+import { BackupCard } from "./KeyBackup";
 
 /** Devices holding a key for end-to-end encrypted chats, in Settings. */
 export default function E2eeDevices() {
@@ -19,7 +20,7 @@ export default function E2eeDevices() {
     const here = d.id === mine;
     const ok = await ask(here ? "Remove this browser's key?" : `Remove ${d.label || "this device"}?`, {
       body: here
-        ? "Encrypted messages you already have here can't be read anymore. A new key is made the next time you open Messages."
+        ? "Encrypted messages you already have here can't be read anymore, unless you have a message backup and its recovery code. A new key is made the next time you open Messages."
         : "It stops getting new encrypted messages. Messages it already has stay on it.",
       confirm: "Remove",
       danger: true,
@@ -31,9 +32,10 @@ export default function E2eeDevices() {
   };
   return (
     <>
-      <h3 className="settings-sub"><Icon name="e2ee" size={18} /> Encryption keys</h3>
+      <BackupCard />
+      <h3 className="settings-sub" id="set-keys"><Icon name="e2ee" size={18} /> Encryption keys</h3>
       <p className="muted small">
-        Each browser or app you use for chats has its own key, which never leaves it. Remove any you don't recognise; your contacts will see that your safety number changed.
+        Each browser or app you use for chats has its own key. It only leaves the device locked inside your message backup, if you turn that on. Remove any you don't recognise; your contacts will see that your safety number changed.
       </p>
       <div className="card list-card">
         {!list && <p className="muted">Loading…</p>}

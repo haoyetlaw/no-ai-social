@@ -47,8 +47,13 @@ export function forgetLists() {
   kept.clear();
 }
 
+const forgetters = new Set();
+/** Runs `fn` whenever someone logs in or out, for things kept in memory elsewhere. */
+export const onForget = (fn) => forgetters.add(fn);
+
 /** Forget everything: someone logged in or out. */
 export function forgetEverything() {
   kept.clear();
   followCache.clear();
+  forgetters.forEach((fn) => fn());
 }

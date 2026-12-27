@@ -28,6 +28,7 @@ import "./actions.css";
 import "./design.css";
 import "./support.css";
 import "./settings.css";
+import "./backup.css";
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
