@@ -68,10 +68,8 @@ test("a long encrypted chat opens again after a reload", async ({ visit }) => {
   const a = await visit(ada);
   const b = await visit(bob);
   // Both browsers need a key before the chat can be encrypted.
-  for (const page of [a, b]) {
-    await page.goto(`/messages/${chat.id}`);
-    await expect(page.locator(".e2ee-note.on")).toBeVisible();
-  }
+  for (const page of [a, b]) await page.goto(`/messages/${chat.id}`);
+  for (const page of [a, b]) await expect(page.locator(".e2ee-note.on")).toBeVisible();
   for (let i = 1; i <= 12; i++) {
     await send(a, `Line ${i}.`);
     await expect(bubble(a, `Line ${i}.`)).toBeVisible();
