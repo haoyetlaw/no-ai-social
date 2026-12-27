@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { redeemInvite } from "../lib/invite";
 import { takeReturnPath } from "../lib/join";
+import { tr } from "../lib/tr";
 import Avatar from "../components/Avatar";
 import AvatarEditor from "../components/AvatarEditor";
 import Brand from "../components/Brand";
@@ -15,14 +16,14 @@ const BIO_MAX = 150;
 
 /** What people are into, and the tags they tend to use for it. */
 const INTERESTS = [
-  ["Photography", "camera", ["photography", "photo", "sunset", "city", "night", "portrait", "analog"]],
-  ["Film", "reels", ["film", "video", "shorts", "cinema", "documentary"]],
-  ["Writing", "pen", ["writing", "poetry", "books", "reading", "journal"]],
-  ["Handmade", "hammer", ["handmade", "woodworking", "collage", "diy", "ceramics", "knitting"]],
-  ["Music", "music", ["music", "guitar", "piano", "song", "singing"]],
-  ["Food", "food", ["food", "cooking", "baking", "recipe", "coffee"]],
-  ["Outdoors", "mountain", ["landscape", "outside", "hiking", "forest", "coast", "nature", "travel"]],
-  ["Art", "palette", ["art", "drawing", "painting", "sketchbook", "illustration", "process"]],
+  [tr("Photography"), "camera", ["photography", "photo", "sunset", "city", "night", "portrait", "analog"]],
+  [tr("Film"), "reels", ["film", "video", "shorts", "cinema", "documentary"]],
+  [tr("Writing"), "pen", ["writing", "poetry", "books", "reading", "journal"]],
+  [tr("Handmade"), "hammer", ["handmade", "woodworking", "collage", "diy", "ceramics", "knitting"]],
+  [tr("Music"), "music", ["music", "guitar", "piano", "song", "singing"]],
+  [tr("Food"), "food", ["food", "cooking", "baking", "recipe", "coffee"]],
+  [tr("Outdoors"), "mountain", ["landscape", "outside", "hiking", "forest", "coast", "nature", "travel"]],
+  [tr("Art"), "palette", ["art", "drawing", "painting", "sketchbook", "illustration", "process"]],
 ];
 
 /** Right after signing up: a face and a line about you, then people to follow. Both can be skipped. */
@@ -53,12 +54,12 @@ export default function Welcome() {
       <section className="auth-panel">
         <div className="welcome-top">
           <Brand size={34} />
-          <span className="muted small">Step {step + 1} of 2</span>
+          <span className="muted small">{tr("Step {i} of 2", { i: step + 1 })}</span>
         </div>
         {friend && (
           <p className="welcome-friend" role="status">
             <Avatar user={friend} size={32} />
-            <span>You and <b>{friend.display_name || friend.username}</b> now follow each other.</span>
+            <span>{tr("You and <a>{name}</a> now follow each other.", { name: friend.display_name || friend.username, a: (c) => <b>{c}</b> })}</span>
           </p>
         )}
         <div className="auth-card glass-card fade-in" key={step}>
@@ -111,31 +112,31 @@ function ProfileStep({ titleRef, onNext }) {
   return (
     <form className="stack" onSubmit={save}>
       <div>
-        <h1 className="auth-title" ref={titleRef} tabIndex={-1}>Welcome, {user.display_name || user.username}</h1>
-        <p className="muted center small">Show people there's a person here. You can change this any time.</p>
+        <h1 className="auth-title" ref={titleRef} tabIndex={-1}>{tr("Welcome, {name}", { name: user.display_name || user.username })}</h1>
+        <p className="muted center small">{tr("Show people there's a person here. You can change this any time.")}</p>
       </div>
-      <input ref={file} type="file" accept="image/*" hidden aria-label="Profile photo" onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) setPicked(f); }} />
+      <input ref={file} type="file" accept="image/*" hidden aria-label={tr("Profile photo")} onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) setPicked(f); }} />
       <button type="button" className="welcome-photo" disabled={busy} onClick={() => file.current.click()}>
         <span className="welcome-face">
           <Avatar user={user} size={104} />
           <span className="welcome-cam"><Icon name="camera" size={18} /></span>
         </span>
-        <span className="strong small">{user.avatar_url ? "Change photo" : "Add a photo"}</span>
+        <span className="strong small">{user.avatar_url ? tr("Change photo") : tr("Add a photo")}</span>
       </button>
       {picked && <AvatarEditor file={picked} onCancel={() => setPicked(null)} onSave={upload} />}
-      <label className="welcome-label">Name<input value={name} maxLength={50} autoComplete="name" onChange={(e) => setName(e.target.value)} /></label>
+      <label className="welcome-label">{tr("Name")}<input value={name} maxLength={50} autoComplete="name" onChange={(e) => setName(e.target.value)} /></label>
       <label className="welcome-label">
-        <span>About you <span className="muted small">{bio.length}/{BIO_MAX}</span></span>
-        <textarea rows={2} maxLength={BIO_MAX} value={bio} placeholder="What do you make, or like to look at?" onChange={(e) => setBio(e.target.value)} />
+        <span>{tr("About you")} <span className="muted small">{bio.length}/{BIO_MAX}</span></span>
+        <textarea rows={2} maxLength={BIO_MAX} value={bio} placeholder={tr("What do you make, or like to look at?")} onChange={(e) => setBio(e.target.value)} />
       </label>
       {user.email && (
         <label className="welcome-email">
           <input type="checkbox" checked={weekly} onChange={(e) => setWeekly(e.target.checked)} />
-          <span>Email me a weekly summary of what I missed. <span className="muted">You can turn it off any time.</span></span>
+          <span>{tr("Email me a weekly summary of what I missed.")} <span className="muted">{tr("You can turn it off any time.")}</span></span>
         </label>
       )}
       {error && <p className="error" role="alert">{error}</p>}
-      <button className={empty ? "btn" : "btn primary"} disabled={busy}>{empty ? "Skip for now" : "Continue"}</button>
+      <button className={empty ? "btn" : "btn primary"} disabled={busy}>{empty ? tr("Skip for now") : tr("Continue")}</button>
     </form>
   );
 }
@@ -160,10 +161,10 @@ function PeopleStep({ titleRef, onNext, onBack, hasFriend }) {
   return (
     <div className="stack">
       <div>
-        <h1 className="auth-title" ref={titleRef} tabIndex={-1}>Follow a few people</h1>
-        <p className="muted center small">Your home feed shows only people you follow, newest first. Pick what you like and we'll put those people on top.</p>
+        <h1 className="auth-title" ref={titleRef} tabIndex={-1}>{tr("Follow a few people")}</h1>
+        <p className="muted center small">{tr("Your home feed shows only people you follow, newest first. Pick what you like and we'll put those people on top.")}</p>
       </div>
-      <div className="welcome-likes" role="group" aria-label="What do you like?">
+      <div className="welcome-likes" role="group" aria-label={tr("What do you like?")}>
         {INTERESTS.map(([label, icon]) => (
           <button key={label} type="button" className={liked.includes(label) ? "chip on" : "chip"} aria-pressed={liked.includes(label)} onClick={() => toggle(label)}>
             <Icon name={icon} size={15} stroke={2} /> {label}
@@ -172,13 +173,13 @@ function PeopleStep({ titleRef, onNext, onBack, hasFriend }) {
       </div>
       <div className="welcome-people">
         {!people && <RowsSkeleton count={4} avatar={52} />}
-        {people?.length === 0 && <p className="muted center small">You're one of the first here, so there's nobody to suggest yet. Explore shows new people as they post.</p>}
+        {people?.length === 0 && <p className="muted center small">{tr("You're one of the first here, so there's nobody to suggest yet. Explore shows new people as they post.")}</p>}
         {people?.map((u) => <PersonRow key={u.id} user={u} compact onStatus={(s) => onStatus(u, s)} />)}
       </div>
       <button type="button" className={followed.length || hasFriend ? "btn primary" : "btn"} onClick={onNext}>
-        {followed.length || hasFriend ? "Go to your feed" : people?.length === 0 ? "Look around" : "Skip for now"}
+        {followed.length || hasFriend ? tr("Go to your feed") : people?.length === 0 ? tr("Look around") : tr("Skip for now")}
       </button>
-      <button type="button" className="btn link small" onClick={onBack}>Back</button>
+      <button type="button" className="btn link small" onClick={onBack}>{tr("Back")}</button>
     </div>
   );
 }

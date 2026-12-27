@@ -7,4 +7,21 @@
     <string name="ring_answer">Answer</string>
     <string name="ring_decline">Decline</string>
     <string name="ring_unlock">Unlock your phone to answer</string>
+    <string name="ring_voice">Incoming voice call</string>
+    <string name="ring_video">Incoming video call</string>
+    <string name="ring_group_voice">Incoming group voice call</string>
+    <string name="ring_group_video">Incoming group video call</string>
+    <string name="ring_someone">Someone</string>
+    <string name="call_now">Call in progress</string>
+    <string name="channel_calls">Incoming calls</string>
+    <string name="channel_calls_about">Rings when someone calls you</string>
+    <string name="channel_now">Going on now</string>
+    <string name="channel_now_about">Calls and uploads in progress</string>
+    <string name="standby">Ready for calls and messages</string>
+    <string name="standby_off">Turn this off in Settings &gt; Notifications</string>
+    <string name="reply">Reply</string>
+    <string name="reply_label">Message</string>
+    <string name="reply_sending">Sending your reply</string>
+    <string name="reply_sent">Your reply was sent</string>
+    <string name="reply_not_sent">Your reply wasn\'t sent: %1$s</string>
 </resources>

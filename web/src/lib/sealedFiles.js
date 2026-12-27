@@ -9,6 +9,7 @@
  */
 import { sodium } from "./e2ee";
 import { kindOf, upload } from "./upload";
+import { tr } from "./tr";
 
 const CHUNK = 256 * 1024;
 export const MAX_SEALED_FILE = 100 * 1024 * 1024;
@@ -45,11 +46,11 @@ export async function decryptFile(blob, key, type) {
   let done = false;
   for (let at = HEADER; at < blob.size; at += step) {
     const r = s.crypto_secretstream_xchacha20poly1305_pull(state, new Uint8Array(await blob.slice(at, at + step).arrayBuffer()));
-    if (!r || done) throw new Error("That file was changed on the way");
+    if (!r || done) throw new Error(tr("That file was changed on the way"));
     parts.push(r.message);
     done = r.tag === s.crypto_secretstream_xchacha20poly1305_TAG_FINAL;
   }
-  if (!done) throw new Error("That file is incomplete");
+  if (!done) throw new Error(tr("That file is incomplete"));
   return new Blob(parts, { type: TYPES.test(type) ? type : "application/octet-stream" });
 }
 
@@ -74,7 +75,7 @@ function remember(url, job, size) {
 
 async function fetchAndDecrypt(url, media, onProgress) {
   const res = await fetch(url);
-  if (!res.ok) throw new Error(res.status === 404 ? "This file is gone" : "Couldn't download this file");
+  if (!res.ok) throw new Error(res.status === 404 ? tr("This file is gone") : tr("Couldn't download this file"));
   const total = Number(res.headers.get("content-length")) || media.size;
   let blob;
   if (res.body && total > 1024 * 1024) {
@@ -135,14 +136,14 @@ async function preparePhoto(file) {
   try {
     bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
   } catch {
-    throw new Error("This browser can't open that photo. Save it as a JPEG and try again");
+    throw new Error(tr("This browser can't open that photo. Save it as a JPEG and try again"));
   }
   try {
     // Redrawing would freeze an animated GIF, and GIFs don't carry a location.
     if (/gif$/i.test(file.type)) return { file, type: "image/gif", w: bmp.width, h: bmp.height };
     const canvas = draw(bmp, bmp.width, bmp.height, PHOTO_MAX_SIDE, "#fff");
     const blob = await toBlob(canvas, "image/jpeg", 0.87);
-    if (!blob) throw new Error("This photo is too big for this browser");
+    if (!blob) throw new Error(tr("This photo is too big for this browser"));
     return { file: blob, type: "image/jpeg", w: canvas.width, h: canvas.height };
   } finally {
     bmp.close?.();
@@ -161,7 +162,7 @@ function lookAtVideo(file) {
       v.load();
       fn(value);
     };
-    const refuse = () => end(reject, new Error("This browser can't play that video. Save it as an MP4 and try again"));
+    const refuse = () => end(reject, new Error(tr("This browser can't play that video. Save it as an MP4 and try again")));
     const timer = setTimeout(refuse, 15_000);
     v.muted = true;
     v.playsInline = true;
@@ -203,7 +204,7 @@ export async function stripVideoDetails(file) {
   };
   const first = new Uint8Array(await file.slice(0, 4).arrayBuffer());
   if (first[0] === 0x1a && first[1] === 0x45 && first[2] === 0xdf && first[3] === 0xa3) return file;
-  const unreadable = new Error("That video's format isn't supported here. Use an MP4, MOV or WebM");
+  const unreadable = new Error(tr("That video's format isn't supported here. Use an MP4, MOV or WebM"));
   const parts = [];
   let moov = false;
   for (let at = 0; at < file.size; ) {
@@ -282,7 +283,7 @@ async function prepareVideo(file) {
 export async function uploadSealed(source, { signal, onUpdate, voice } = {}) {
   onUpdate?.({ phase: "preparing", progress: 0 });
   const kind = voice ? "audio" : kindOf(source);
-  const big = () => new Error(`${kind === "video" ? "Videos" : "Files"} in encrypted chats can be up to 100 MB`);
+  const big = () => new Error(kind === "video" ? tr("Videos in encrypted chats can be up to 100 MB") : tr("Files in encrypted chats can be up to 100 MB"));
   if (kind !== "image" && source.size > MAX_SEALED_FILE) throw big();
   const { file, ...about } = kind === "image" ? await preparePhoto(source) : kind === "video" ? await prepareVideo(source) : { file: source, type: source.type.split(";")[0], ...voice };
   if (file.size > MAX_SEALED_FILE) throw big();

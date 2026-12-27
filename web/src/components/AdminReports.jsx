@@ -6,6 +6,7 @@ import { useAuth } from "../lib/auth";
 import { timeAgo } from "../lib/format";
 import { day, REASON_LABEL } from "../lib/moderation";
 import { toast } from "../lib/toast";
+import { locale } from "../lib/tr";
 import Avatar from "./Avatar";
 import BulkBar, { bulk, useSelection } from "./BulkBar";
 import Decide from "./Decide";
@@ -172,7 +173,7 @@ function Report({ r, picked, onPick, onAct, canBan }) {
           {STATE_LABEL[r.target_state] && <span className="pill">{STATE_LABEL[r.target_state]}</span>}
           {!r.target_state && <span className="pill">Deleted</span>}
           <span className="grow" />
-          <span className="muted tiny" title={new Date(r.created_at).toLocaleString()}>{r.open_on_target > 1 ? "last reported" : "reported"} {timeAgo(r.created_at)} ago</span>
+          <span className="muted tiny" title={new Date(r.created_at).toLocaleString(locale)}>{r.open_on_target > 1 ? "last reported" : "reported"} {timeAgo(r.created_at)} ago</span>
         </div>
         <Owner r={r} canBan={canBan} />
         {r.context && <Before list={r.context} />}
@@ -251,7 +252,7 @@ function Before({ list }) {
       <summary>{list.length === 1 ? "The message" : `The ${list.length} messages`} before it</summary>
       <ul className="plain-list">
         {list.map((m, i) => (
-          <li key={i}><b>@{m.from}</b> <span className="muted tiny">{new Date(m.at).toLocaleString()}</span><br />{m.body || <i className="muted">{m.kind}</i>}</li>
+          <li key={i}><b>@{m.from}</b> <span className="muted tiny">{new Date(m.at).toLocaleString(locale)}</span><br />{m.body || <i className="muted">{m.kind}</i>}</li>
         ))}
       </ul>
     </details>

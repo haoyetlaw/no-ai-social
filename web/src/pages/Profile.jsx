@@ -22,29 +22,30 @@ import { Grid } from "./Explore";
 import { ask, tell } from "../components/Dialogs";
 import { MeetModal, MetLine, MetList } from "../components/Meet";
 import { signedIn } from "../lib/join";
+import { tr, trn } from "../lib/tr";
 import { GridSkeleton, ProfileSkeleton, RowsSkeleton } from "../components/Skeleton";
 
 // What people come for stays in view; the rest is one tap away under More.
-const REPOSTS = ["reposts", "Reposts"];
-const EXTRA = [["tagged", "Tagged"], ["credited", "Credited"], ["commented", "Commented"]];
-const TABS = [["posts", "Posts"], ["reels", "Shorts"], REPOSTS];
-const YOUR_TABS = [["posts", "Posts"], ["reels", "Shorts"], ["saved", "Saved"]];
-const YOUR_EXTRA = [["drafts", "Drafts"], REPOSTS, ...EXTRA];
+const REPOSTS = ["reposts", tr("Reposts")];
+const EXTRA = [["tagged", tr("Tagged")], ["credited", tr("Credited")], ["commented", tr("Commented")]];
+const TABS = [["posts", tr("Posts")], ["reels", tr("Shorts")], REPOSTS];
+const YOUR_TABS = [["posts", tr("Posts")], ["reels", tr("Shorts")], ["saved", tr("Saved")]];
+const YOUR_EXTRA = [["drafts", tr("Drafts")], REPOSTS, ...EXTRA];
 
 const EMPTY = {
-  posts: "No posts yet.",
-  reels: "No shorts yet.",
-  reposts: "No reposts yet.",
-  tagged: "Posts they're tagged in show up here.",
-  credited: "Posts that credit them show up here.",
-  commented: "Posts they've commented on show up here.",
-  saved: "Tap the bookmark on a post to keep it here. Only you can see this tab.",
+  posts: tr("No posts yet."),
+  reels: tr("No shorts yet."),
+  reposts: tr("No reposts yet."),
+  tagged: tr("Posts they're tagged in show up here."),
+  credited: tr("Posts that credit them show up here."),
+  commented: tr("Posts they've commented on show up here."),
+  saved: tr("Tap the bookmark on a post to keep it here. Only you can see this tab."),
 };
 
 const YOUR_EMPTY = {
-  tagged: "Posts you're tagged in show up here.",
-  credited: "Posts that credit you show up here.",
-  commented: "Posts you've commented on show up here.",
+  tagged: tr("Posts you're tagged in show up here."),
+  credited: tr("Posts that credit you show up here."),
+  commented: tr("Posts you've commented on show up here."),
 };
 
 function Drafts() {
@@ -53,7 +54,7 @@ function Drafts() {
     api("/me/drafts").then(setList).catch(() => setList([]));
   }, []);
   if (!list) return <GridSkeleton count={6} />;
-  if (!list.length) return <div className="empty"><div className="strong">No drafts</div><div className="muted">Choose "Save draft" when you create a post to finish it later.</div></div>;
+  if (!list.length) return <div className="empty"><div className="strong">{tr("No drafts")}</div><div className="muted">{tr("Choose \"Save draft\" when you create a post to finish it later.")}</div></div>;
   return <Grid posts={list} />;
 }
 
@@ -64,11 +65,11 @@ function FirstPost({ me }) {
   const bare = !me.avatar_url || !me.bio;
   return (
     <div className="empty">
-      <div className="strong">Share your first post</div>
-      <div className="muted">A photo, a short, a longer video or just a few words. As long as you made it.</div>
+      <div className="strong">{tr("Share your first post")}</div>
+      <div className="muted">{tr("A photo, a short, a longer video or just a few words. As long as you made it.")}</div>
       <div className="row gap center first-post">
-        <button className="btn primary" onClick={create}>Create a post</button>
-        {bare && <Link className="btn" to="/settings?s=profile">{me.avatar_url ? "Write your bio" : me.bio ? "Add a photo" : "Add a photo and bio"}</Link>}
+        <button className="btn primary" onClick={create}>{tr("Create a post")}</button>
+        {bare && <Link className="btn" to="/settings?s=profile">{me.avatar_url ? tr("Write your bio") : me.bio ? tr("Add a photo") : tr("Add a photo and bio")}</Link>}
       </div>
     </div>
   );
@@ -94,7 +95,7 @@ function Tab({ username, tab, me }) {
     <>
       <Grid posts={tab === "posts" || tab === "reels" ? [...pinned, ...feed.items] : feed.items} from={{ type: "profile", username, tab: tab === "saved" ? "posts" : tab }} />
       {feed.error && <LoadError message={feed.error} onRetry={feed.retry} />}
-      {!feed.loading && !feed.error && feed.items.length === 0 && !((tab === "posts" || tab === "reels") && pinned.length) && (me && tab === "posts" ? <FirstPost me={me} /> : <div className="empty">{(me && YOUR_EMPTY[tab]) || EMPTY[tab] || "Nothing here yet."}</div>)}
+      {!feed.loading && !feed.error && feed.items.length === 0 && !((tab === "posts" || tab === "reels") && pinned.length) && (me && tab === "posts" ? <FirstPost me={me} /> : <div className="empty">{(me && YOUR_EMPTY[tab]) || EMPTY[tab] || tr("Nothing here yet.")}</div>)}
       {feed.loading && <GridSkeleton count={feed.items.length ? 3 : 9} />}
       <div ref={sentinel} />
     </>
@@ -128,7 +129,7 @@ export default function Profile() {
   useTitle(p && (p.display_name ? `${p.display_name} (@${p.username})` : `@${p.username}`));
 
   if (error && (error.status === 0 || error.status >= 500)) return <div className="page"><LoadError message={error.message} onRetry={load} /></div>;
-  if (error) return <NotFound title={error.status === 404 ? "That account doesn't exist" : error.message} text="Check the spelling, or it may have been renamed or deleted." />;
+  if (error) return <NotFound title={error.status === 404 ? tr("That account doesn't exist") : error.message} text={tr("Check the spelling, or it may have been renamed or deleted.")} />;
   if (!p) return <div className="page"><ProfileSkeleton /></div>;
 
   /** Runs a change to this relationship and shows the result; says why if it fails. */
@@ -147,18 +148,18 @@ export default function Profile() {
     }
   };
   const toggleFollow = async () => {
-    if (!signedIn(`follow ${p.username}`)) return;
+    if (!signedIn(tr("follow {name}", { name: p.username }))) return;
     const following = p.follow_status !== "none";
-    if (p.follow_status === "accepted" && p.is_private && !(await ask(`Unfollow ${p.username}?`, { body: "Their account is private, so you'll have to ask again to see their posts.", confirm: "Unfollow", danger: true }))) return;
+    if (p.follow_status === "accepted" && p.is_private && !(await ask(tr("Unfollow {name}?", { name: p.username }), { body: tr("Their account is private, so you'll have to ask again to see their posts."), confirm: tr("Unfollow"), danger: true }))) return;
     await change(() => api(`/users/${p.username}/follow`, { method: following ? "DELETE" : "POST" }));
   };
   const message = async () => {
-    if (!signedIn(`message ${p.username}`)) return;
+    if (!signedIn(tr("message {name}", { name: p.username }))) return;
     try {
       const c = await api("/conversations", { method: "POST", body: { usernames: [p.username] } });
       navigate(`/messages/${c.id}`);
     } catch (e) {
-      tell("Couldn't start a chat", e.message);
+      tell(tr("Couldn't start a chat"), e.message);
     }
   };
 
@@ -166,25 +167,25 @@ export default function Profile() {
     if (!(await change(() => api(`/users/${p.username}/block`, { method: on ? "POST" : "DELETE" })))) return;
     setConfirmBlock(false);
     forgetLists();
-    toast(on ? `Blocked ${p.username}` : `Unblocked ${p.username}`);
+    toast(on ? tr("Blocked {name}", { name: p.username }) : tr("Unblocked {name}", { name: p.username }));
   };
   const togglePostAlerts = async () => {
     const on = !p.notify_posts;
     if (!(await change(() => api(`/users/${p.username}/post-alerts`, { method: on ? "POST" : "DELETE" })))) return;
-    if (!on) toast(`You won't be told when ${p.username} posts`);
-    else if (user.notify_off?.includes("post")) toast("New post notifications are turned off in Settings, so nothing will come yet.");
-    else toast(`You'll be told when ${p.username} posts`);
+    if (!on) toast(tr("You won't be told when {name} posts", { name: p.username }));
+    else if (user.notify_off?.includes("post")) toast(tr("New post notifications are turned off in Settings, so nothing will come yet."));
+    else toast(tr("You'll be told when {name} posts", { name: p.username }));
   };
   const unvouch = async () => {
-    if (await change(() => api(`/users/${p.username}/vouch`, { method: "DELETE" }))) toast("Vouch withdrawn");
+    if (await change(() => api(`/users/${p.username}/vouch`, { method: "DELETE" }))) toast(tr("Vouch withdrawn"));
   };
   const setMute = async (on) => {
     if (!(await change(() => api(`/users/${p.username}/mute`, { method: on ? "POST" : "DELETE" })))) return;
     forgetLists();
-    toast(on ? `Muted ${p.username}. You won't see their posts or stories.` : `Unmuted ${p.username}`);
+    toast(on ? tr("Muted {name}. You won't see their posts or stories.", { name: p.username }) : tr("Unmuted {name}", { name: p.username }));
   };
 
-  const followLabel = p.follow_status === "accepted" ? "Following" : p.follow_status === "pending" ? "Requested" : p.follows_you ? "Follow back" : "Follow";
+  const followLabel = p.follow_status === "accepted" ? tr("Following") : p.follow_status === "pending" ? tr("Requested") : p.follows_you ? tr("Follow back") : tr("Follow");
   const [main, extra] = p.is_me ? [YOUR_TABS, YOUR_EXTRA] : [TABS, EXTRA];
   const tab = [...main, ...extra].some(([k]) => k === params.get("tab")) ? params.get("tab") : "posts";
   // One picked from More takes its place in the row.
@@ -200,13 +201,13 @@ export default function Profile() {
             <h1 className="username"><span className="username-text" title={p.username}>{p.username}</span><HumanBadge user={p} size={20} /></h1>
             {p.is_me ? (
               <>
-                <Link className="btn" to="/settings">Edit profile</Link>
-                <button className="btn" onClick={() => setMeeting(true)}><Icon name="handshake" size={16} /> Met someone</button>
+                <Link className="btn" to="/settings">{tr("Edit profile")}</Link>
+                <button className="btn" onClick={() => setMeeting(true)}><Icon name="handshake" size={16} /> {tr("Met someone")}</button>
               </>
             ) : (
               <>
                 {p.blocked ? (
-                  <button className="btn primary" onClick={() => setBlock(false)} disabled={busy}>Unblock</button>
+                  <button className="btn primary" onClick={() => setBlock(false)} disabled={busy}>{tr("Unblock")}</button>
                 ) : (
                   <>
                     <button className={p.follow_status === "none" ? "btn primary" : "btn"} onClick={toggleFollow} disabled={busy}>{followLabel}</button>
@@ -214,43 +215,43 @@ export default function Profile() {
                       <button
                         className={p.notify_posts ? "btn icon-only on" : "btn icon-only"}
                         aria-pressed={p.notify_posts}
-                        aria-label={`Tell me when ${p.username} posts`}
-                        title={p.notify_posts ? "You'll hear about new posts" : "Tell me about new posts"}
+                        aria-label={tr("Tell me when {name} posts", { name: p.username })}
+                        title={p.notify_posts ? tr("You'll hear about new posts") : tr("Tell me about new posts")}
                         onClick={togglePostAlerts}
                         disabled={busy}
                       >
                         <Icon name="bell" size={18} filled={p.notify_posts} />
                       </button>
                     )}
-                    <button className="btn" onClick={message}>Message</button>
+                    <button className="btn" onClick={message}>{tr("Message")}</button>
                   </>
                 )}
                 {user && <Menu
                   items={[
-                    !p.blocked && !p.met_by_me && { label: "We met in person…", onClick: () => setMeeting(true) },
-                    p.can_vouch && !p.blocked && (p.vouched_by_me ? { label: "Withdraw your vouch", onClick: unvouch } : { label: `Vouch for ${p.username}`, onClick: () => setVouching(true) }),
-                    !p.blocked && { label: p.muted ? "Unmute" : "Mute", onClick: () => setMute(!p.muted) },
-                    p.blocked ? { label: "Unblock", onClick: () => setBlock(false) } : { label: "Block", danger: true, onClick: () => setConfirmBlock(true) },
-                    { label: "Report", danger: true, onClick: () => setReporting(true) },
-                    user.role === "admin" && { label: "Open in admin", onClick: () => navigate(`/admin?user=${p.username}`) },
+                    !p.blocked && !p.met_by_me && { label: tr("We met in person…"), onClick: () => setMeeting(true) },
+                    p.can_vouch && !p.blocked && (p.vouched_by_me ? { label: tr("Withdraw your vouch"), onClick: unvouch } : { label: tr("Vouch for {name}", { name: p.username }), onClick: () => setVouching(true) }),
+                    !p.blocked && { label: p.muted ? tr("Unmute") : tr("Mute"), onClick: () => setMute(!p.muted) },
+                    p.blocked ? { label: tr("Unblock"), onClick: () => setBlock(false) } : { label: tr("Block"), danger: true, onClick: () => setConfirmBlock(true) },
+                    { label: tr("Report"), danger: true, onClick: () => setReporting(true) },
+                    user.role === "admin" && { label: tr("Open in admin"), onClick: () => navigate(`/admin?user=${p.username}`) },
                   ]}
                 />}
               </>
             )}
           </div>
-          {p.muted && !p.blocked && <span className="pill">Muted</span>}
+          {p.muted && !p.blocked && <span className="pill">{tr("Muted")}</span>}
           <ProfileBadges user={p} isMe={p.is_me} />
           {(p.vouched || p.vouch_count > 0) && (
             <button className="vouch-line btn link" onClick={() => setList("vouches")}>
               <HumanBadge user={{ vouched: true }} size={14} />
-              {p.vouched ? "Vouched human" : "Not vouched yet"} · {p.vouch_count} {p.vouch_count === 1 ? "person vouches" : "people vouch"}{p.vouched_by_me ? ", including you" : ""}
+              {p.vouched ? tr("Vouched human") : tr("Not vouched yet")} · {p.vouched_by_me ? trn(p.vouch_count, "{n} person vouches, including you", "{n} people vouch, including you") : trn(p.vouch_count, "{n} person vouches", "{n} people vouch")}
             </button>
           )}
           <MetLine p={p} onOpen={() => setList("met")} />
           <div className="row stats">
-            <span><b>{count(p.posts_count)}</b> {p.posts_count === 1 ? "post" : "posts"}</span>
-            <button className="btn link" onClick={() => p.can_view && setList("followers")}><b>{count(p.followers_count)}</b> {p.followers_count === 1 ? "follower" : "followers"}</button>
-            <button className="btn link" onClick={() => p.can_view && setList("following")}><b>{count(p.following_count)}</b> following</button>
+            <span>{trn(p.posts_count, "<b>{n}</b> post", "<b>{n}</b> posts", { b: (c) => <b>{c}</b> })}</span>
+            <button className="btn link" onClick={() => p.can_view && setList("followers")}>{trn(p.followers_count, "<b>{n}</b> follower", "<b>{n}</b> followers", { b: (c) => <b>{c}</b> })}</button>
+            <button className="btn link" onClick={() => p.can_view && setList("following")}>{tr("<a>{following_count}</a> following", { following_count: count(p.following_count), a: (c) => <b>{c}</b> })}</button>
           </div>
           <div>
             {p.display_name && <div className="strong">{p.display_name}{p.pronouns && <span className="pronouns"> {p.pronouns}</span>}</div>}
@@ -269,15 +270,15 @@ export default function Profile() {
       {p.can_view ? (
         <>
           <div className="profile-tabs">
-            <div className="ptabs" role="tablist" aria-label="Posts by kind">
+            <div className="ptabs" role="tablist" aria-label={tr("Posts by kind")}>
               {main.map(([k, label]) => (
                 <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "ptab active" : "ptab"} onClick={() => setTab(k)}>{label}</button>
               ))}
             </div>
             <Menu
-              label={picked ? `${picked}, more kinds of posts` : "More kinds of posts"}
+              label={picked ? tr("{picked}, more kinds of posts", { picked }) : tr("More kinds of posts")}
               triggerClass={picked ? "ptab ptab-more active" : "ptab ptab-more"}
-              trigger={<>{picked || "More"} <Icon name="chevronDown" size={14} stroke={2.4} /></>}
+              trigger={<>{picked || tr("More")} <Icon name="chevronDown" size={14} stroke={2.4} /></>}
               items={extra.map(([k, label]) => k !== tab && { label, onClick: () => setTab(k) })}
             />
           </div>
@@ -285,32 +286,32 @@ export default function Profile() {
         </>
       ) : p.blocked ? (
         <div className="empty">
-          <div className="strong">You blocked {p.username}</div>
-          <div className="muted">They can't find your profile, see your posts or message you.</div>
+          <div className="strong">{tr("You blocked {name}", { name: p.username })}</div>
+          <div className="muted">{tr("They can't find your profile, see your posts or message you.")}</div>
         </div>
       ) : (
         <div className="empty">
-          <div className="strong">This account is private</div>
-          <div className="muted">Follow to see their photos and videos.</div>
+          <div className="strong">{tr("This account is private")}</div>
+          <div className="muted">{tr("Follow to see their photos and videos.")}</div>
         </div>
       )}
 
-      {vouching && <VouchModal p={p} onClose={() => setVouching(false)} onDone={() => { setVouching(false); toast(`You vouched for ${p.username}`); load(); }} />}
+      {vouching && <VouchModal p={p} onClose={() => setVouching(false)} onDone={() => { setVouching(false); toast(tr("You vouched for {name}", { name: p.username })); load(); }} />}
       {list === "vouches" && <VouchList username={p.username} onClose={() => setList(null)} />}
       {list === "met" && <MetList username={p.username} onClose={() => setList(null)} />}
       {meeting && <MeetModal onClose={() => { setMeeting(false); load(); }} />}
       {list && list !== "vouches" && list !== "met" && <FollowList username={p.username} kind={list} onClose={() => { setList(null); load(); }} isMe={p.is_me} />}
       {confirmBlock && (
-        <Modal title={`Block ${p.username}?`} onClose={() => setConfirmBlock(false)}>
+        <Modal title={tr("Block {name}?", { name: p.username })} onClose={() => setConfirmBlock(false)}>
           <div className="sheet">
             <Avatar user={p} size={72} />
             <ul className="sheet-points">
-              <li>They won't be able to find your profile, posts or stories.</li>
-              <li>You'll stop following each other, and they can't message you.</li>
-              <li>They won't be told that you blocked them.</li>
+              <li>{tr("They won't be able to find your profile, posts or stories.")}</li>
+              <li>{tr("You'll stop following each other, and they can't message you.")}</li>
+              <li>{tr("They won't be told that you blocked them.")}</li>
             </ul>
-            <button className="btn danger-fill wide" onClick={() => setBlock(true)} disabled={busy}>Block</button>
-            <button className="btn wide" onClick={() => setConfirmBlock(false)}>Cancel</button>
+            <button className="btn danger-fill wide" onClick={() => setBlock(true)} disabled={busy}>{tr("Block")}</button>
+            <button className="btn wide" onClick={() => setConfirmBlock(false)}>{tr("Cancel")}</button>
           </div>
         </Modal>
       )}
@@ -336,12 +337,12 @@ function FollowList({ username, kind, onClose, isMe }) {
     load();
   };
   return (
-    <Modal title={kind === "followers" ? "Followers" : "Following"} onClose={onClose}>
+    <Modal title={kind === "followers" ? tr("Followers") : tr("Following")} onClose={onClose}>
       {!users && <RowsSkeleton count={4} avatar={44} />}
-      {users?.length === 0 && <p className="muted center">Nobody yet.</p>}
+      {users?.length === 0 && <p className="muted center">{tr("Nobody yet.")}</p>}
       {users?.map((u) => (
         <UserRow key={u.id} user={u} onClick={onClose}>
-          {isMe && <button className="btn small" onClick={() => remove(u)}>{kind === "followers" ? "Remove" : "Unfollow"}</button>}
+          {isMe && <button className="btn small" onClick={() => remove(u)}>{kind === "followers" ? tr("Remove") : tr("Unfollow")}</button>}
         </UserRow>
       ))}
     </Modal>
@@ -365,12 +366,12 @@ function VouchModal({ p, onClose, onDone }) {
     }
   };
   return (
-    <Modal title={`Vouch for ${p.username}?`} onClose={onClose}
-      footer={<div className="row gap">{error && <span role="alert" className="error small grow">{error}</span>}<span className="grow" /><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={send}>Vouch</button></div>}>
+    <Modal title={tr("Vouch for {name}?", { name: p.username })} onClose={onClose}
+      footer={<div className="row gap">{error && <span role="alert" className="error small grow">{error}</span>}<span className="grow" /><button className="btn" onClick={onClose}>{tr("Cancel")}</button><button className="btn primary" disabled={busy} onClick={send}>{tr("Vouch")}</button></div>}>
       <div className="stack">
-        <p className="small">You're saying <b>{p.username}</b> is a real person you know, and that what they post is their own work. Only vouch for people you'd stand behind.</p>
-        <input aria-label="How do you know them? (optional)" placeholder="How do you know them? (optional)" maxLength={140} value={note} onChange={(e) => setNote(e.target.value)} />
-        <p className="muted tiny">Your vouch and note are public on their profile. You can withdraw it any time.</p>
+        <p className="small">{tr("You're saying <a>{name}</a> is a real person you know, and that what they post is their own work. Only vouch for people you'd stand behind.", { name: p.username, a: (c) => <b>{c}</b> })}</p>
+        <input aria-label={tr("How do you know them? (optional)")} placeholder={tr("How do you know them? (optional)")} maxLength={140} value={note} onChange={(e) => setNote(e.target.value)} />
+        <p className="muted tiny">{tr("Your vouch and note are public on their profile. You can withdraw it any time.")}</p>
       </div>
     </Modal>
   );
@@ -382,9 +383,9 @@ function VouchList({ username, onClose }) {
     api(`/users/${username}/vouches`).then(setList).catch(() => setList([]));
   }, [username]);
   return (
-    <Modal title="Vouched for by" onClose={onClose}>
+    <Modal title={tr("Vouched for by")} onClose={onClose}>
       {!list && <RowsSkeleton count={3} avatar={44} />}
-      {list?.length === 0 && <p className="muted">Nobody has vouched yet.</p>}
+      {list?.length === 0 && <p className="muted">{tr("Nobody has vouched yet.")}</p>}
       {list?.map((v) => (
         <div key={v.id} className="voucher">
           <UserRow user={v} onClick={onClose} />

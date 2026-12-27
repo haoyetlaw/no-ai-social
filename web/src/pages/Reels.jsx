@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { usePaged, useOnScreen } from "../lib/hooks";
-import { count, timeAgo, nameOf } from "../lib/format";
+import { timeAgo, nameOf } from "../lib/format";
 import AdCard from "../components/AdCard";
 import Avatar from "../components/Avatar";
 import Comments from "../components/Comments";
@@ -19,6 +19,7 @@ import { useFollow } from "../components/useFollow";
 import { signedIn } from "../lib/join";
 import { useDialog } from "../lib/layers";
 import { access, announce, glide, playsItself, setAccess } from "../lib/a11y";
+import { tr, trn } from "../lib/tr";
 import LoadError from "../components/LoadError";
 import { SubtitlesButton, SubtitleText } from "../components/Subtitles";
 import { useSubtitles } from "../lib/subtitles";
@@ -142,7 +143,7 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
   const long = p.caption.length > 90 || p.caption.split("\n").length > 2;
 
   return (
-    <section ref={section} className={`short${active ? " is-active" : ""}`} data-idx={idx} aria-label={`Short by ${p.author.username}${p.caption ? `: ${p.caption.slice(0, 60)}` : ""}`}>
+    <section ref={section} className={`short${active ? " is-active" : ""}`} data-idx={idx} aria-label={`${tr("Short by {name}", { name: p.author.username })}${p.caption ? `: ${p.caption.slice(0, 60)}` : ""}`}>
       <div className="short-stage">
         <video
           ref={video}
@@ -153,7 +154,7 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
           loop
           playsInline
           preload={active ? "auto" : near ? "metadata" : "none"}
-          aria-label={m.alt || "Short"}
+          aria-label={m.alt || tr("Short")}
           onTimeUpdate={(e) => e.currentTarget.duration && setProgress(e.currentTarget.currentTime / e.currentTarget.duration)}
         />
         <div className="short-tap" onClick={onTap} />
@@ -163,13 +164,13 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
         ))}
 
         <div className="short-top">
-          <span className="short-label">Shorts</span>
+          <span className="short-label">{tr("Shorts")}</span>
           <span className="grow" />
-          <button className="short-sound" onClick={togglePause} aria-label={paused ? "Play" : "Pause"} tabIndex={active ? 0 : -1}>
+          <button className="short-sound" onClick={togglePause} aria-label={paused ? tr("Play") : tr("Pause")} tabIndex={active ? 0 : -1}>
             <Icon name={paused ? "play" : "pause"} size={18} stroke={2} />
           </button>
           <SubtitlesButton media={m} className="short-sound" size={20} tabIndex={active ? 0 : -1} />
-          <button className="short-sound" onClick={() => setMuted(!muted)} aria-label={muted ? "Turn sound on" : "Turn sound off"}>
+          <button className="short-sound" onClick={() => setMuted(!muted)} aria-label={muted ? tr("Turn sound on") : tr("Turn sound off")}>
             <Icon name={muted ? "mute" : "volume"} size={18} stroke={2} />
           </button>
         </div>
@@ -182,14 +183,14 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
               <HumanBadge user={p.author} size={14} />
             </Link>
             <span className="short-when">· {timeAgo(p.created_at)}</span>
-            {!own && follow === "none" && <button className="short-follow" onClick={doFollow}>Follow</button>}
+            {!own && follow === "none" && <button className="short-follow" onClick={doFollow}>{tr("Follow")}</button>}
           </div>
           {p.caption && (
             <div className="short-caption" onClick={() => long && setMore(!more)}>
               <RichText text={p.caption} />
             </div>
           )}
-          {long && <button className="short-more" onClick={() => setMore(!more)}>{more ? "less" : "more"}</button>}
+          {long && <button className="short-more" onClick={() => setMore(!more)}>{more ? tr("less|show") : tr("more|show")}</button>}
           {more && <CreditsLine p={p} />}
         </div>
 
@@ -208,11 +209,11 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
             e.preventDefault();
             v.currentTime = Math.max(0, Math.min(v.duration - 0.1, to));
           }}
-          aria-label="Seek"
+          aria-label={tr("Seek")}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(shown * 100)}
-          aria-valuetext={`${fmtS(shown * dur)} of ${fmtS(dur)}`}
+          aria-valuetext={tr("{time} of {total}", { time: fmtS(shown * dur), total: fmtS(dur) })}
         >
           <div className="short-progress-fill" style={{ width: `${shown * 100}%` }} />
           {scrub != null && dur > 0 && <span className="short-scrub-time">{fmtS(scrub * dur)} / {fmtS(dur)}</span>}
@@ -221,20 +222,20 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
 
       <div className="short-rail">
         <div className="short-avatar">
-          <Link to={`/${p.author.username}`} aria-label={`${p.author.username}'s profile`}><Avatar user={p.author} size={46} /></Link>
+          <Link to={`/${p.author.username}`} aria-label={tr("{name}'s profile", { name: p.author.username })}><Avatar user={p.author} size={46} /></Link>
           {!own && follow === "none" && (
-            <button className="short-plus" onClick={doFollow} aria-label={`Follow ${p.author.username}`}><Icon name="plus" size={14} stroke={3} /></button>
+            <button className="short-plus" onClick={doFollow} aria-label={tr("Follow {name}", { name: p.author.username })}><Icon name="plus" size={14} stroke={3} /></button>
           )}
         </div>
         <ActionBar a={a} vertical onComment={() => setComments(true)} />
         <Menu
-          label="More"
+          label={tr("More")}
           triggerClass="act"
           trigger={<span className="act-icon"><Icon name="more" size={26} /></span>}
           items={[
-            { label: "Open post", onClick: () => navigate(`/p/${p.id}`) },
-            { label: "Copy link", onClick: () => copyLink(p) },
-            !own && { label: "Report", danger: true, onClick: () => signedIn("report posts") && setReporting(true) },
+            { label: tr("Open post"), onClick: () => navigate(`/p/${p.id}`) },
+            { label: tr("Copy link"), onClick: () => copyLink(p) },
+            !own && { label: tr("Report"), danger: true, onClick: () => signedIn(tr("report posts")) && setReporting(true) },
           ]}
         />
       </div>
@@ -249,10 +250,10 @@ function CommentSheet({ p, onClose, onCountChange }) {
   const box = useDialog(onClose);
   return createPortal(
     <div className="short-sheet-wrap" onMouseDown={onClose}>
-      <aside className="short-sheet" ref={box} tabIndex={-1} role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()} aria-label="Comments">
+      <aside className="short-sheet" ref={box} tabIndex={-1} role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()} aria-label={tr("Comments")}>
         <div className="short-sheet-head">
-          <b>{count(p.comment_count)} {p.comment_count === 1 ? "comment" : "comments"}</b>
-          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
+          <b>{trn(p.comment_count, "{n} comment", "{n} comments")}</b>
+          <button className="icon-btn" onClick={onClose} aria-label={tr("Close")}><Icon name="close" size={20} /></button>
         </div>
         <div className="short-sheet-body">
           <Comments post={p} onCountChange={onCountChange} />
@@ -283,16 +284,16 @@ function Breath({ watched, idx, active, onActive, onNext }) {
     return () => clearTimeout(t);
   }, [wait, active]);
   return (
-    <section ref={ref} className="short" data-idx={idx} aria-label="Take a breath">
+    <section ref={ref} className="short" data-idx={idx} aria-label={tr("Take a breath")}>
       <div className="short-stage breath-stage">
         <div className="breath">
           <div>
             <div className="circle" aria-hidden="true" />
-            <h2>Take a breath</h2>
-            <p>You've watched {watched} shorts. Breathe in as the circle grows, out as it shrinks.</p>
+            <h2>{tr("Take a breath")}</h2>
+            <p>{tr("You've watched {watched} shorts. Breathe in as the circle grows, out as it shrinks.", { watched })}</p>
             <div className="row gap center">
-              <Link className="btn" to="/">Back to my feed</Link>
-              <button className="btn" disabled={wait > 0} onClick={onNext}>{wait > 0 ? `Keep watching (${wait})` : "Keep watching"}</button>
+              <Link className="btn" to="/">{tr("Back to my feed")}</Link>
+              <button className="btn" disabled={wait > 0} onClick={onNext}>{wait > 0 ? tr("Keep watching ({wait})", { wait }) : tr("Keep watching")}</button>
             </div>
           </div>
         </div>
@@ -303,7 +304,7 @@ function Breath({ watched, idx, active, onActive, onNext }) {
 
 function AdShort({ ad, idx, onActive }) {
   const ref = useActiveWhenShown(idx, onActive);
-  return <section ref={ref} className="short" data-idx={idx} aria-label={`Ad from ${ad.advertiser}`}><div className="short-stage ad-stage"><AdCard ad={ad} variant="reel" /></div></section>;
+  return <section ref={ref} className="short" data-idx={idx} aria-label={tr("Ad from {advertiser}", { advertiser: ad.advertiser })}><div className="short-stage ad-stage"><AdCard ad={ad} variant="reel" /></div></section>;
 }
 
 /** The vertical feed. `first` puts one short at the top (when opened from a link). */
@@ -366,12 +367,12 @@ export function ShortsFeed({ first }) {
 
   return (
     <div className="shorts" ref={box}>
-      <h1 className="sr-only">Shorts</h1>
+      <h1 className="sr-only">{tr("Shorts")}</h1>
       {/* First, so the keyboard gets to them without going through every short. */}
       {rows.length > 1 && (
         <div className="shorts-nav">
-          <button onClick={() => go(-1)} disabled={active === 0} aria-label="Previous short"><Icon name="back" size={22} stroke={2.2} className="rot90" /></button>
-          <button onClick={() => go(1)} disabled={active >= rows.length - 1} aria-label="Next short"><Icon name="forward" size={22} stroke={2.2} className="rot90" /></button>
+          <button onClick={() => go(-1)} disabled={active === 0} aria-label={tr("Previous short")}><Icon name="back" size={22} stroke={2.2} className="rot90" /></button>
+          <button onClick={() => go(1)} disabled={active >= rows.length - 1} aria-label={tr("Next short")}><Icon name="forward" size={22} stroke={2.2} className="rot90" /></button>
         </div>
       )}
       {rows.map((r, idx) => {
@@ -392,7 +393,7 @@ export function ShortsFeed({ first }) {
       })}
       {feed.error && rows.length === 0 && <section className="short"><LoadError message={feed.error} onRetry={feed.retry} /></section>}
       {!feed.loading && !feed.error && rows.length === 0 && (
-        <section className="short"><div className="short-empty"><Icon name="reels" size={40} /><h2>No shorts yet</h2><p>Be the first: tap Create and choose Short.</p></div></section>
+        <section className="short"><div className="short-empty"><Icon name="reels" size={40} /><h2>{tr("No shorts yet")}</h2><p>{tr("Be the first: tap Create and choose Short.")}</p></div></section>
       )}
       {feed.loading && rows.length === 0 && <section className="short"><div className="short-stage short-skeleton" /></section>}
       <div ref={sentinel} className="shorts-sentinel" />

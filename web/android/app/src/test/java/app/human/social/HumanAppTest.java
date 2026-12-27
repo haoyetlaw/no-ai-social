@@ -71,7 +71,7 @@ public class HumanAppTest {
     @Test
     public void readsACallFromAPush() {
         Rings.Ring ring = RingMessagingService.ringFrom(Map.of("type", "call", "call", "c1", "name", "@ann", "video", "true", "group", "false"));
-        assertEquals("Video call", ring.kind());
+        assertEquals(R.string.ring_video, ring.incoming());
         assertEquals("", ring.decline());
         assertNull(RingMessagingService.ringFrom(Map.of("type", "call")));
     }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { glide } from "../lib/a11y";
-import { count, duration, plural, timeAgo, describePost } from "../lib/format";
+import { count, duration, timeAgo, describePost } from "../lib/format";
 import { useDebounced, usePaged, useOnScreen, useScrollMemory } from "../lib/hooks";
 import { Thumb } from "../components/PostMedia";
 import Avatar from "../components/Avatar";
@@ -10,16 +10,17 @@ import HumanBadge from "../components/HumanBadge";
 import Icon from "../components/Icon";
 import { SearchField, SearchResults } from "./Search";
 import { signedIn } from "../lib/join";
+import { tr, trn } from "../lib/tr";
 import LoadError from "../components/LoadError";
 import { toast } from "../components/PostCard";
 import { TileSkeleton } from "../components/Skeleton";
 
 export const TYPES = [
-  ["all", "All"],
-  ["videos", "Videos"],
-  ["shorts", "Shorts"],
-  ["photos", "Photos"],
-  ["words", "Words"],
+  ["all", tr("All")],
+  ["videos", tr("Videos")],
+  ["shorts", tr("Shorts")],
+  ["photos", tr("Photos")],
+  ["words", tr("Words")],
 ];
 
 /**
@@ -28,16 +29,16 @@ export const TYPES = [
  * phone, photos are framed like prints, and words are set on ruled paper.
  */
 export const FORMATS = {
-  videos: { label: "Videos", icon: "video", kind: "video", note: "Longer films and how-tos, start to finish" },
-  shorts: { label: "Shorts", icon: "reels", kind: "reel", note: "Under a minute, filmed upright" },
-  photos: { label: "Photos", icon: "camera", kind: "photo", note: "Pictures people took themselves" },
-  words: { label: "Words", icon: "pen", kind: "text", note: "Thoughts and stories, written by hand" },
+  videos: { label: tr("Videos"), icon: "video", kind: "video", note: tr("Longer films and how-tos, start to finish") },
+  shorts: { label: tr("Shorts"), icon: "reels", kind: "reel", note: tr("Under a minute, filmed upright") },
+  photos: { label: tr("Photos"), icon: "camera", kind: "photo", note: tr("Pictures people took themselves") },
+  words: { label: tr("Words"), icon: "pen", kind: "text", note: tr("Thoughts and stories, written by hand") },
 };
 export const formatOf = (p) => (p.kind === "video" ? "videos" : p.kind === "reel" ? "shorts" : p.kind === "text" ? "words" : "photos");
 
 export function TypeChips({ value, onChange }) {
   return (
-    <div className="type-chips" role="tablist" aria-label="Kind of post">
+    <div className="type-chips" role="tablist" aria-label={tr("Kind of post")}>
       {TYPES.map(([k, label]) => (
         <button key={k} role="tab" aria-selected={value === k} className={value === k ? "chip on" : "chip"} onClick={() => onChange(k)}>
           {FORMATS[k] && <Icon name={FORMATS[k].icon} size={15} stroke={2} />}
@@ -71,7 +72,7 @@ export function FormatHead({ fmt, title, onAll, allLabel }) {
       </div>
       {onAll && (
         <button type="button" className="see-all-btn" onClick={onAll}>
-          {allLabel || `All ${f.label.toLowerCase()}`} <Icon name="forward" size={16} />
+          {allLabel || tr("All {label}", { label: f.label.toLowerCase() })} <Icon name="forward" size={16} />
         </button>
       )}
     </div>
@@ -111,7 +112,7 @@ export function VideoRow({ p, from }) {
       <span className="video-row-meta">
         <span className="video-row-title">{p.title || p.caption.slice(0, 80)}</span>
         <span className="video-row-by">{p.author.username} <HumanBadge user={p.author} size={11} /></span>
-        <span className="video-row-stats">{!p.likes_hidden && `${plural(p.like_count, "like")} · `}{timeAgo(p.created_at)}</span>
+        <span className="video-row-stats">{!p.likes_hidden && `${trn(p.like_count, "{n} like", "{n} likes")} · `}{timeAgo(p.created_at)}</span>
       </span>
     </Link>
   );
@@ -141,7 +142,7 @@ export function VideoCard({ p, from }) {
         <div>
           <div className="video-title">{p.title || p.caption.slice(0, 80)}</div>
           <div className="muted small">{p.author.username} <HumanBadge user={p.author} size={11} /></div>
-          <div className="muted tiny">{!p.likes_hidden && `${plural(p.like_count, "like")} · `}{timeAgo(p.created_at)}</div>
+          <div className="muted tiny">{!p.likes_hidden && `${trn(p.like_count, "{n} like", "{n} likes")} · `}{timeAgo(p.created_at)}</div>
         </div>
       </div>
     </Link>
@@ -168,7 +169,7 @@ export function WordsCard({ p, from }) {
       <span className="words-mark" aria-hidden="true">“</span>
       <div className="words-author"><Avatar user={p.author} size={24} /> <b>{p.author.username}</b> <HumanBadge user={p.author} size={11} /></div>
       <p>{p.caption.length > 280 ? p.caption.slice(0, 280) + "…" : p.caption}</p>
-      <div className="muted tiny">{!p.likes_hidden && <>♥ {count(p.like_count)} · </>}{p.comment_count === 1 ? "1 reply" : `${count(p.comment_count)} replies`} · {timeAgo(p.created_at)}</div>
+      <div className="muted tiny">{!p.likes_hidden && <>♥ {count(p.like_count)} · </>}{trn(p.comment_count, "{n} reply", "{n} replies")} · {timeAgo(p.created_at)}</div>
     </Link>
   );
 }
@@ -198,19 +199,19 @@ export function MixedGrid({ posts, type, from }) {
 
 /** Ways into the network by what people make, each a tag page. */
 const CRAFTS = [
-  ["photography", "Photography", "camera"],
-  ["film", "Film", "reels"],
-  ["writing", "Writing", "pen"],
-  ["handmade", "Handmade", "hammer"],
-  ["music", "Music", "music"],
-  ["food", "Food", "food"],
-  ["landscape", "Outdoors", "mountain"],
-  ["art", "Art", "palette"],
+  ["photography", tr("Photography"), "camera"],
+  ["film", tr("Film"), "reels"],
+  ["writing", tr("Writing"), "pen"],
+  ["handmade", tr("Handmade"), "hammer"],
+  ["music", tr("Music"), "music"],
+  ["food", tr("Food"), "food"],
+  ["landscape", tr("Outdoors"), "mountain"],
+  ["art", tr("Art"), "palette"],
 ];
 
 function Crafts() {
   return (
-    <section className="ex-section" aria-label="Browse by craft">
+    <section className="ex-section" aria-label={tr("Browse by craft")}>
       <div className="crafts">
         {CRAFTS.map(([tag, label, icon], i) => (
           <Link key={tag} to={`/tags/${tag}`} className="craft plain" style={{ animationDelay: `${i * 35}ms` }}>
@@ -230,7 +231,7 @@ function Spotlight({ p }) {
     <Link to={`/p/${p.id}`} state={{ from: { type: "explore", kind: "videos" } }} className="spotlight plain">
       <img src={m?.thumb_url || m?.url} alt="" />
       <span className="spot-shade" />
-      <span className="spot-tag"><Icon name="play" size={12} /> Spotlight</span>
+      <span className="spot-tag"><Icon name="play" size={12} /> {tr("Spotlight")}</span>
       <span className="spot-body">
         <span className="spot-title">{p.title || p.caption.slice(0, 80)}</span>
         <span className="spot-by"><Avatar user={p.author} size={22} /> {p.author.username} <HumanBadge user={p.author} size={12} />{m?.duration_ms ? <> · {duration(m.duration_ms)}</> : null}</span>
@@ -242,8 +243,8 @@ function Spotlight({ p }) {
 
 function Trending({ tags }) {
   return (
-    <section className="trending" aria-label="Trending this week">
-      <div className="ex-head"><h2><Icon name="trending" size={18} /> Talked about this week</h2></div>
+    <section className="trending" aria-label={tr("Trending this week")}>
+      <div className="ex-head"><h2><Icon name="trending" size={18} /> {tr("Talked about this week")}</h2></div>
       <ol>
         {tags.map((t, i) => (
           <li key={t.tag}>
@@ -251,7 +252,7 @@ function Trending({ tags }) {
               <span className="trend-n">{i + 1}</span>
               <span className="grow">
                 <span className="strong">#{t.tag}</span>
-                <span className="muted tiny">{plural(t.post_count, "post")}</span>
+                <span className="muted tiny">{trn(t.post_count, "{n} post", "{n} posts")}</span>
               </span>
               <Icon name="forward" size={16} />
             </Link>
@@ -269,8 +270,8 @@ export function Shelf({ children, className = "" }) {
   return (
     <div className="shelf-wrap">
       <div className={`shelf ${className}`} ref={row}>{children}</div>
-      <button type="button" className="icon-btn shelf-btn prev" onClick={() => nudge(-1)} aria-label="Scroll back"><Icon name="back" size={18} /></button>
-      <button type="button" className="icon-btn shelf-btn next" onClick={() => nudge(1)} aria-label="Scroll on"><Icon name="forward" size={18} /></button>
+      <button type="button" className="icon-btn shelf-btn prev" onClick={() => nudge(-1)} aria-label={tr("Scroll back")}><Icon name="back" size={18} /></button>
+      <button type="button" className="icon-btn shelf-btn next" onClick={() => nudge(1)} aria-label={tr("Scroll on")}><Icon name="forward" size={18} /></button>
     </div>
   );
 }
@@ -278,7 +279,7 @@ export function Shelf({ children, className = "" }) {
 function PersonCard({ u }) {
   const [status, setStatus] = useState("none");
   const go = async () => {
-    if (!signedIn(`follow ${u.username}`)) return;
+    if (!signedIn(tr("follow {name}", { name: u.username }))) return;
     try {
       const r = await api(`/users/${u.username}/follow`, { method: status === "none" ? "POST" : "DELETE" });
       setStatus(r.follow_status);
@@ -292,10 +293,10 @@ function PersonCard({ u }) {
         <Avatar user={u} size={72} />
         <span className="strong ellipsis person-card-name">{u.display_name || u.username}<HumanBadge user={u} size={12} /></span>
         <span className="muted tiny ellipsis">@{u.username}</span>
-        <span className="muted tiny person-why">{u.followed_by ? `Followed by ${u.followed_by}${u.mutual_count > 1 ? ` +${u.mutual_count - 1}` : ""}` : "New to you"}</span>
+        <span className="muted tiny person-why">{u.followed_by ? `${tr("Followed by {name}", { name: u.followed_by })}${u.mutual_count > 1 ? ` +${u.mutual_count - 1}` : ""}` : tr("New to you")}</span>
       </Link>
       <button type="button" className={status === "none" ? "btn primary small" : "btn small"} onClick={go}>
-        {status === "accepted" ? "Following" : status === "pending" ? "Requested" : "Follow"}
+        {status === "accepted" ? tr("Following") : status === "pending" ? tr("Requested") : tr("Follow")}
       </button>
     </div>
   );
@@ -307,12 +308,12 @@ function WatchRoom({ videos, onAll }) {
   const from = { type: "explore", kind: "videos" };
   return (
     <section className="ex-section fmt-room room-videos">
-      <FormatHead fmt="videos" title="Now showing" onAll={onAll} />
+      <FormatHead fmt="videos" title={tr("Now showing")} onAll={onAll} />
       <div className={rest.length ? "watch-room" : "watch-room one"}>
         <Spotlight p={spot} />
         {rest.length > 0 && (
           <div className="watch-next">
-            <span className="watch-next-label">Up next</span>
+            <span className="watch-next-label">{tr("Up next")}</span>
             {rest.slice(0, 3).map((p) => <VideoRow key={p.id} p={p} from={from} />)}
           </div>
         )}
@@ -325,7 +326,7 @@ function WatchRoom({ videos, onAll }) {
 function ShortsRow({ shorts, onAll }) {
   return (
     <section className="ex-section fmt-room room-shorts">
-      <FormatHead fmt="shorts" title="Quick watches" onAll={onAll} />
+      <FormatHead fmt="shorts" title={tr("Quick watches")} onAll={onAll} />
       <Shelf className="shorts-shelf">
         {shorts.map((p) => <ShortCard key={p.id} p={p} from={{ type: "explore", kind: "shorts" }} />)}
       </Shelf>
@@ -337,7 +338,7 @@ function ShortsRow({ shorts, onAll }) {
 function Gallery({ photos, onAll }) {
   return (
     <section className="ex-section fmt-room room-photos">
-      <FormatHead fmt="photos" title="On the wall" onAll={onAll} />
+      <FormatHead fmt="photos" title={tr("On the wall")} onAll={onAll} />
       <div className="gallery">
         {photos.map((p, i) => <PhotoTile key={p.id} p={p} big={i === 0} from={{ type: "explore", kind: "photos" }} />)}
       </div>
@@ -350,7 +351,7 @@ function ReadingRoom({ words, tags, onAll }) {
   return (
     <section className={tags?.length ? "ex-section fmt-room room-words with-side" : "ex-section fmt-room room-words"}>
       <div className="reading">
-        <FormatHead fmt="words" title="Worth reading" onAll={onAll} />
+        <FormatHead fmt="words" title={tr("Worth reading")} onAll={onAll} />
         <div className="reading-grid">
           {words.map((p) => <WordsCard key={p.id} p={p} from={{ type: "explore", kind: "words" }} />)}
         </div>
@@ -395,11 +396,11 @@ function Discover({ onShown, onType }) {
       )}
       {data.people?.length > 0 && (
         <section className="ex-section">
-          <div className="ex-head"><h2><Icon name="users" size={18} /> People to know</h2></div>
+          <div className="ex-head"><h2><Icon name="users" size={18} /> {tr("People to know")}</h2></div>
           <Shelf>{data.people.map((u) => <PersonCard key={u.id} u={u} />)}</Shelf>
         </section>
       )}
-      <div className="ex-head fresh-head"><h2><Icon name="sparkles" size={18} /> Everything new</h2></div>
+      <div className="ex-head fresh-head"><h2><Icon name="sparkles" size={18} /> {tr("Everything new")}</h2></div>
     </>
   );
 }
@@ -450,12 +451,12 @@ export default function Explore() {
     <div className="page wide-page explore">
       {!term && (
         <header className="explore-hero">
-          <h1>Explore</h1>
-          <p className="muted">Made by people, not machines. New work from people you don't follow yet.</p>
+          <h1>{tr("Explore")}</h1>
+          <p className="muted">{tr("Made by people, not machines. New work from people you don't follow yet.")}</p>
         </header>
       )}
       <div className="sticky-search glass">
-        <SearchField value={q} onChange={setQ} placeholder="Search videos, posts, people or #tags" />
+        <SearchField value={q} onChange={setQ} placeholder={tr("Search videos, posts, people or #tags")} />
         {!term && <TypeChips value={type} onChange={setType} />}
       </div>
       {term ? (
@@ -466,11 +467,11 @@ export default function Explore() {
           <MixedGrid posts={posts} type={type} from={from} />
           {feed.loading && <TileSkeleton count={feed.items.length ? 4 : 8} />}
           {feed.error && <LoadError message={feed.error} onRetry={feed.retry} />}
-          {!feed.loading && !feed.error && feed.items.length === 0 && <div className="empty"><p className="strong">Nothing here yet</p><p>Posts from public accounts show up here.</p></div>}
+          {!feed.loading && !feed.error && feed.items.length === 0 && <div className="empty"><p className="strong">{tr("Nothing here yet")}</p><p>{tr("Posts from public accounts show up here.")}</p></div>}
           {!feed.loading && !feed.hasMore && feed.items.length > 0 && (
             <div className="ex-end">
-              <p className="strong">That's everything for now</p>
-              <p className="muted small">New work shows up here as people post it.</p>
+              <p className="strong">{tr("That's everything for now")}</p>
+              <p className="muted small">{tr("New work shows up here as people post it.")}</p>
             </div>
           )}
         </>

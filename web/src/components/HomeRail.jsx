@@ -2,18 +2,19 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { count, duration } from "../lib/format";
+import { duration } from "../lib/format";
 import Avatar from "./Avatar";
 import HumanBadge from "./HumanBadge";
 import Icon from "./Icon";
 import InviteFriends from "./InviteFriends";
 import { toast } from "./PostCard";
 import { signedIn } from "../lib/join";
+import { tr, trn } from "../lib/tr";
 
 function FollowLink({ u }) {
   const [status, setStatus] = useState("none");
   const go = async () => {
-    if (!signedIn(`follow ${u.username}`)) return;
+    if (!signedIn(tr("follow {name}", { name: u.username }))) return;
     try {
       const r = await api(`/users/${u.username}/follow`, { method: status === "none" ? "POST" : "DELETE" });
       setStatus(r.follow_status);
@@ -22,8 +23,8 @@ function FollowLink({ u }) {
     }
   };
   return (
-    <button aria-label={status === "none" ? `Follow ${u.username}` : `Unfollow ${u.username}`} className={status === "none" ? "rail-follow" : "rail-follow done"} onClick={go}>
-      {status === "accepted" ? "Following" : status === "pending" ? "Requested" : "Follow"}
+    <button aria-label={status === "none" ? tr("Follow {name}", { name: u.username }) : tr("Unfollow {name}", { name: u.username })} className={status === "none" ? "rail-follow" : "rail-follow done"} onClick={go}>
+      {status === "accepted" ? tr("Following") : status === "pending" ? tr("Requested") : tr("Follow")}
     </button>
   );
 }
@@ -48,7 +49,7 @@ export default function HomeRail({ people: withPeople = true }) {
     if (withPeople) api("/me/suggestions").then((r) => setPeople(r.slice(0, 5))).catch(() => setPeople([]));
   }, [withPeople]);
   return (
-    <aside className="home-rail" aria-label="More for you">
+    <aside className="home-rail" aria-label={tr("More for you")}>
       {user && (
         <Link to={`/${user.username}`} className="rail-me plain">
           <Avatar user={user} size={48} />
@@ -56,21 +57,21 @@ export default function HomeRail({ people: withPeople = true }) {
             <b>{user.username}</b>
             <span className="muted small">{user.display_name}</span>
           </span>
-          <span className="small rail-link">Profile</span>
+          <span className="small rail-link">{tr("Profile")}</span>
         </Link>
       )}
       {user && withPeople && <InviteFriends className="btn small rail-invite" />}
 
       {withPeople && people?.length > 0 && (
         <section className="rail-card">
-          <div className="rail-head"><b>{user ? "Suggested for you" : "Popular on Human"}</b><Link to="/explore" className="small rail-link">See all</Link></div>
+          <div className="rail-head"><b>{user ? tr("Suggested for you") : tr("Popular on Human")}</b><Link to="/explore" className="small rail-link">{tr("See all")}</Link></div>
           {people.map((u) => (
             <div key={u.id} className="rail-person">
               <Link to={`/${u.username}`} className="rail-person-link plain">
                 <Avatar user={u} size={36} />
                 <span className="rail-person-text">
                   <span className="strong rail-name"><span className="ellipsis">{u.username}</span><HumanBadge user={u} size={12} /></span>
-                  <span className="muted tiny ellipsis">{u.followed_by ? `Followed by ${u.followed_by}` : u.bio || "Popular on Human"}</span>
+                  <span className="muted tiny ellipsis">{u.followed_by ? tr("Followed by {followed_by}", { followed_by: u.followed_by }) : u.bio || tr("Popular on Human")}</span>
                 </span>
               </Link>
               <FollowLink u={u} />
@@ -81,13 +82,13 @@ export default function HomeRail({ people: withPeople = true }) {
 
       {tags?.length > 0 && (
         <section className="rail-card">
-          <div className="rail-head"><b>Talked about this week</b></div>
+          <div className="rail-head"><b>{tr("Talked about this week")}</b></div>
           <ol className="rail-tags">
             {tags.map((t, i) => (
               <li key={t.tag}>
                 <Link to={`/tags/${encodeURIComponent(t.tag)}`} className="plain">
                   <span className="rail-rank">{i + 1}</span>
-                  <span className="grow"><b>#{t.tag}</b><span className="muted tiny">{count(t.post_count)} {t.post_count === 1 ? "post" : "posts"}</span></span>
+                  <span className="grow"><b>#{t.tag}</b><span className="muted tiny">{trn(t.post_count, "{n} post", "{n} posts")}</span></span>
                 </Link>
               </li>
             ))}
@@ -97,7 +98,7 @@ export default function HomeRail({ people: withPeople = true }) {
 
       {videos?.length > 0 && (
         <section className="rail-card">
-          <div className="rail-head"><b>Long videos</b><Link to="/explore?type=videos" className="small rail-link">More</Link></div>
+          <div className="rail-head"><b>{tr("Long videos")}</b><Link to="/explore?type=videos" className="small rail-link">{tr("More")}</Link></div>
           {videos.map((v) => {
             const m = v.media[0];
             return (
@@ -115,7 +116,7 @@ export default function HomeRail({ people: withPeople = true }) {
           })}
         </section>
       )}
-      <p className="rail-foot tiny muted">Human · Made by people, for people · No AI content</p>
+      <p className="rail-foot tiny muted">{tr("Human · Made by people, for people · No AI content")}</p>
     </aside>
   );
 }

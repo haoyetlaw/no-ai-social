@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api } from "../lib/api";
-import { count, plural, timeAgo } from "../lib/format";
+import { count, timeAgo } from "../lib/format";
 import { useAuth } from "../lib/auth";
 import { useGoBack, useTitle } from "../lib/nav";
+import { locale, tr, trn } from "../lib/tr";
 import NotFound from "./NotFound";
 import LoadError from "../components/LoadError";
 import Comments from "../components/Comments";
@@ -42,11 +43,11 @@ function DraftBar({ p, onPublished }) {
     <div className="draft-bar">
       <Icon name="lock" size={18} />
       <div className="grow">
-        <div className="strong small">Draft</div>
-        <div className="muted tiny">Only you can see this. Publish it to share it with your followers.</div>
+        <div className="strong small">{tr("Draft")}</div>
+        <div className="muted tiny">{tr("Only you can see this. Publish it to share it with your followers.")}</div>
         {error && <div role="alert" className="error tiny">{error}</div>}
       </div>
-      <button className="btn primary small" onClick={publish} disabled={busy}>{busy ? "Publishing…" : "Publish"}</button>
+      <button className="btn primary small" onClick={publish} disabled={busy}>{busy ? tr("Publishing…") : tr("Publish")}</button>
     </div>
   );
 }
@@ -93,15 +94,15 @@ function Detail({ post }) {
           <>
             <ActionBar a={a} onComment={() => document.querySelector(".composer input")?.focus()} />
             <div className="post-body">
-              <button className="btn link strong" onClick={() => p.like_count && api(`/posts/${p.id}/likes`).then(setLikers)}>{plural(p.like_count, "like")}</button>
-              <div className="muted tiny">{new Date(p.created_at).toLocaleString()}{p.repost_count ? ` · ${plural(p.repost_count, "repost")}` : ""}{p.share_count ? ` · ${plural(p.share_count, "share")}` : ""}</div>
+              <button className="btn link strong" onClick={() => p.like_count && api(`/posts/${p.id}/likes`).then(setLikers)}>{trn(p.like_count, "{n} like", "{n} likes")}</button>
+              <div className="muted tiny">{new Date(p.created_at).toLocaleString(locale)}{p.repost_count ? ` · ${trn(p.repost_count, "{n} repost", "{n} reposts")}` : ""}{p.share_count ? ` · ${trn(p.share_count, "{n} share", "{n} shares")}` : ""}</div>
               <QuotesLink p={p} />
             </div>
           </>
         )}
       </div>
       {likers && (
-        <Modal title="Likes" onClose={() => setLikers(null)}>
+        <Modal title={tr("Likes")} onClose={() => setLikers(null)}>
           {likers.map((u) => <UserRow key={u.id} user={u} onClick={() => setLikers(null)} />)}
         </Modal>
       )}
@@ -122,7 +123,7 @@ function UpNext({ list }) {
   if (!list?.length) return null;
   return (
     <aside className="up-next">
-      <div className="section-label">Up next</div>
+      <div className="section-label">{tr("Up next")}</div>
       {list.map((p) => <VideoCard key={p.id} p={p} from={{ type: "explore", kind: "videos" }} />)}
     </aside>
   );
@@ -138,11 +139,11 @@ function Channel({ p }) {
       <Link to={`/${p.author.username}`} aria-hidden="true" tabIndex={-1}><Avatar user={p.author} size={42} /></Link>
       <div className="watch-channel-name">
         <Link to={`/${p.author.username}`} className="plain strong">{p.author.display_name || p.author.username}<HumanBadge user={p.author} size={14} /></Link>
-        <div className="muted tiny">{profile ? plural(profile.followers_count, "follower") : `@${p.author.username}`}</div>
+        <div className="muted tiny">{profile ? trn(profile.followers_count, "{n} follower", "{n} followers") : `@${p.author.username}`}</div>
       </div>
       {!own && status && (
         <button className={status === "none" ? "btn primary watch-follow" : "btn watch-follow"} onClick={follow}>
-          {status === "accepted" ? "Following" : status === "pending" ? "Requested" : "Follow"}
+          {status === "accepted" ? tr("Following") : status === "pending" ? tr("Requested") : tr("Follow")}
         </button>
       )}
     </div>
@@ -181,19 +182,19 @@ function Watch({ post }) {
         <AiNotice p={p} onChanged={a.setP} />
         <div className={more || !longDesc ? "watch-desc open" : "watch-desc"} onClick={() => setMore(true)}>
           <div className="watch-stats">
-            {!p.likes_hidden && <span>{plural(p.like_count, "like")}</span>}
-            <span title={new Date(p.created_at).toLocaleString()}>{new Date(p.created_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}</span>
+            {!p.likes_hidden && <span>{trn(p.like_count, "{n} like", "{n} likes")}</span>}
+            <span title={new Date(p.created_at).toLocaleString(locale)}>{new Date(p.created_at).toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" })}</span>
           </div>
           {p.caption && <div className="watch-caption"><RichText text={p.caption} /></div>}
           <CreditsLine p={p} />
           <ProcessStrip p={p} />
           {longDesc && (more
-            ? <button className="btn link small" onClick={(e) => { e.stopPropagation(); setMore(false); }}>Show less</button>
-            : <button className="btn link small">…more</button>)}
+            ? <button className="btn link small" onClick={(e) => { e.stopPropagation(); setMore(false); }}>{tr("Show less")}</button>
+            : <button className="btn link small">{tr("…more")}</button>)}
         </div>
         {!p.draft && (
           <div className="watch-comments">
-            <h2>{plural(p.comment_count, "comment")}</h2>
+            <h2>{trn(p.comment_count, "{n} comment", "{n} comments")}</h2>
             <Comments post={p} onCountChange={(d) => a.setP({ ...p, comment_count: p.comment_count + d })} />
           </div>
         )}
@@ -214,8 +215,8 @@ function TextDetail({ post }) {
   return (
     <div className="tp-detail">
       <div className="tp-detail-top">
-        <button className="icon-btn" onClick={goBack} aria-label="Back"><Icon name="back" size={22} /></button>
-        <b>Post</b>
+        <button className="icon-btn" onClick={goBack} aria-label={tr("Back")}><Icon name="back" size={22} /></button>
+        <b>{tr("Post")}</b>
       </div>
       <article className="tp-focus">
         <div className="tp-focus-head">
@@ -236,14 +237,14 @@ function TextDetail({ post }) {
         <CreditsLine p={p} />
         {p.typed_live && <div className="tp-stamp"><TypedStamp p={p} inline /></div>}
         <div className="tp-when">
-          <time dateTime={p.created_at}>{when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} · {when.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}</time>
+          <time dateTime={p.created_at}>{when.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })} · {when.toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" })}</time>
         </div>
         {!p.draft && (p.like_count > 0 || p.repost_count > 0 || p.quote_count > 0) && (
           <div className="tp-stats">
-            {p.repost_count > 0 && <span><b>{count(p.repost_count)}</b> {p.repost_count === 1 ? "Repost" : "Reposts"}</span>}
+            {p.repost_count > 0 && <span><b>{count(p.repost_count)}</b> {p.repost_count === 1 ? tr("Repost") : tr("Reposts")}</span>}
             <QuotesLink p={p} />
             {p.like_count > 0 && !p.likes_hidden && (
-              <button className="btn link" onClick={() => api(`/posts/${p.id}/likes`).then(setLikers)}><b>{count(p.like_count)}</b> {p.like_count === 1 ? "Like" : "Likes"}</button>
+              <button className="btn link" onClick={() => api(`/posts/${p.id}/likes`).then(setLikers)}><b>{count(p.like_count)}</b> {p.like_count === 1 ? tr("Like") : tr("Likes")}</button>
             )}
           </div>
         )}
@@ -255,7 +256,7 @@ function TextDetail({ post }) {
         </div>
       )}
       {likers && (
-        <Modal title="Likes" onClose={() => setLikers(null)}>
+        <Modal title={tr("Likes")} onClose={() => setLikers(null)}>
           {likers.map((u) => <UserRow key={u.id} user={u} onClick={() => setLikers(null)} />)}
         </Modal>
       )}
@@ -278,12 +279,12 @@ export default function PostPage() {
   useEffect(load, [load]);
   useTitle(post && (post.title || `${post.author.display_name || post.author.username}${post.caption ? `: ${post.caption.slice(0, 60)}` : ""}`));
   if (error && (error.status === 0 || error.status >= 500)) return <div className="page narrow"><LoadError message={error.message} onRetry={load} /></div>;
-  if (error) return <NotFound title="This post isn't here" text={error.status === 403 ? error.message : "The link may be broken, or the post may have been removed."} />;
+  if (error) return <NotFound title={tr("This post isn't here")} text={error.status === 403 ? error.message : tr("The link may be broken, or the post may have been removed.")} />;
   if (!post) return <div className="page narrow"><PostSkeleton /></div>;
   if (post.kind === "reel" && !post.draft) return <ShortsFeed key={post.id} first={post} />;
   return (
     <div className={post.kind === "video" ? "page wide-page" : post.kind === "text" ? "page narrow-page" : "page"}>
-      {post.kind !== "video" && <h1 className="sr-only">Post by {post.author.display_name || post.author.username}</h1>}
+      {post.kind !== "video" && <h1 className="sr-only">{tr("Post by {name}", { name: post.author.display_name || post.author.username })}</h1>}
       {post.kind === "video" ? <Watch key={post.id} post={post} /> : post.kind === "text" ? <TextDetail key={post.id} post={post} /> : <Detail key={post.id} post={post} />}
       {!post.draft && <MoreBelow key={`more-${post.id}`} from={from} exclude={post.id} />}
     </div>

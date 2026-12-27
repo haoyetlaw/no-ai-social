@@ -2,20 +2,21 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import Icon from "./Icon";
 import { useDialog } from "../lib/layers";
+import { tr } from "../lib/tr";
 import PhotoEditor, { Slider } from "./PhotoEditor";
 
 export const VIDEO_ASPECTS = [
-  { key: "original", label: "Original" },
+  { key: "original", label: tr("Original") },
   { key: "16:9", label: "16:9", ratio: 16 / 9 },
   { key: "9:16", label: "9:16", ratio: 9 / 16 },
-  { key: "1:1", label: "Square", ratio: 1 },
+  { key: "1:1", label: tr("Square"), ratio: 1 },
   { key: "4:5", label: "4:5", ratio: 4 / 5 },
 ];
 
 const TABS = [
-  { key: "trim", label: "Trim", icon: "trim" },
-  { key: "crop", label: "Crop", icon: "crop" },
-  { key: "cover", label: "Cover", icon: "image" },
+  { key: "trim", label: tr("Trim"), icon: "trim" },
+  { key: "crop", label: tr("Crop"), icon: "crop" },
+  { key: "cover", label: tr("Cover"), icon: "image" },
 ];
 const MIN_MS = 1000;
 const STRIP = 10;
@@ -286,7 +287,7 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
         v.pause();
         await seekTo(v, (start + coverAt) / 1000);
         const blob = await grabFrame(v, crop);
-        if (!blob) throw new Error("Couldn't take that frame. Try another one");
+        if (!blob) throw new Error(tr("Couldn't take that frame. Try another one"));
         cover = { ...cover, blob, url: URL.createObjectURL(blob) };
       } else if (cover.mode === "auto") {
         cover = { mode: "auto", at: coverAt };
@@ -302,7 +303,7 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
         cover,
       });
     } catch (e) {
-      setError(e.message || "Couldn't save the edits");
+      setError(e.message || tr("Couldn't save the edits"));
       setSaving(false);
     }
   };
@@ -312,16 +313,16 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
 
   return createPortal(
     <div className="ed-backdrop" onMouseDown={(e) => e.stopPropagation()}>
-      <div className="ed video" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Edit video">
+      <div className="ed video" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={tr("Edit video")}>
         <div className="ed-head">
-          <button className="btn small" onClick={onCancel}>Cancel</button>
-          <b className="ed-title">Edit video</b>
-          <button className="btn primary small" disabled={!meta || saving || tooLong} onClick={save}>{saving ? "Saving…" : "Done"}</button>
+          <button className="btn small" onClick={onCancel}>{tr("Cancel")}</button>
+          <b className="ed-title">{tr("Edit video")}</b>
+          <button className="btn primary small" disabled={!meta || saving || tooLong} onClick={save}>{saving ? tr("Saving…") : tr("Done")}</button>
         </div>
         <div className="ed-main">
           <div className="ed-stage-col">
             <div className="ed-stage" ref={stage}>
-              {broken && !fallback && <p className="muted small center">This browser can't play the file itself. The editor will show it as soon as it has been converted.</p>}
+              {broken && !fallback && <p className="muted small center">{tr("This browser can't play the file itself. The editor will show it as soon as it has been converted.")}</p>}
               <div className="ve-frame" style={meta ? { width: shownW, height: shownH } : { visibility: broken ? "hidden" : "visible" }}>
                 <video
                   ref={video}
@@ -351,7 +352,7 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
                     style={{ left: `${crop.x * 100}%`, top: `${crop.y * 100}%`, width: `${crop.w * 100}%`, height: `${crop.h * 100}%` }}
                     tabIndex={editing ? 0 : undefined}
                     role={editing ? "group" : undefined}
-                    aria-label={editing ? "The part that stays. Arrow keys move it" : undefined}
+                    aria-label={editing ? tr("The part that stays. Arrow keys move it") : undefined}
                     onKeyDown={editing ? cropNudge : undefined}
                     onPointerDown={editing ? cropDown : undefined}
                     onPointerMove={editing ? cropMove : undefined}
@@ -363,7 +364,7 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
             </div>
             {meta && (
               <div className="ve-controls">
-                <button className="icon-btn ve-play" onClick={toggle} aria-label={playing ? "Pause" : "Play"}>
+                <button className="icon-btn ve-play" onClick={toggle} aria-label={playing ? tr("Pause") : tr("Play")}>
                   <Icon name={playing ? "pause" : "play"} size={18} />
                 </button>
                 <span className="ve-time">{clock(Math.max(0, now - start))} / {clock(kept)}</span>
@@ -372,8 +373,8 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
                   <div className="ve-out" style={{ left: 0, width: pct(start) }} />
                   <div className="ve-out" style={{ left: pct(end), right: 0 }} />
                   <div className={tooLong ? "ve-keep over" : "ve-keep"} style={{ left: pct(start), width: pct(kept) }}>
-                    <span className="ve-handle left" role="slider" aria-label="Start" aria-valuemin={0} aria-valuemax={Math.round(dur)} aria-valuenow={Math.round(start)} aria-valuetext={clock(start)} tabIndex={0} onPointerDown={grab("start")} onKeyDown={(e) => (e.key === "ArrowLeft" || e.key === "ArrowRight") && nudge("start", e.key === "ArrowLeft" ? -100 : 100)} />
-                    <span className="ve-handle right" role="slider" aria-label="End" aria-valuemin={0} aria-valuemax={Math.round(dur)} aria-valuenow={Math.round(end)} aria-valuetext={clock(end)} tabIndex={0} onPointerDown={grab("end")} onKeyDown={(e) => (e.key === "ArrowLeft" || e.key === "ArrowRight") && nudge("end", e.key === "ArrowLeft" ? -100 : 100)} />
+                    <span className="ve-handle left" role="slider" aria-label={tr("Start")} aria-valuemin={0} aria-valuemax={Math.round(dur)} aria-valuenow={Math.round(start)} aria-valuetext={clock(start)} tabIndex={0} onPointerDown={grab("start")} onKeyDown={(e) => (e.key === "ArrowLeft" || e.key === "ArrowRight") && nudge("start", e.key === "ArrowLeft" ? -100 : 100)} />
+                    <span className="ve-handle right" role="slider" aria-label={tr("End|of a video")} aria-valuemin={0} aria-valuemax={Math.round(dur)} aria-valuenow={Math.round(end)} aria-valuetext={clock(end)} tabIndex={0} onPointerDown={grab("end")} onKeyDown={(e) => (e.key === "ArrowLeft" || e.key === "ArrowRight") && nudge("end", e.key === "ArrowLeft" ? -100 : 100)} />
                   </div>
                   {tab === "cover" && edit.cover.mode === "frame" && <div className="ve-cover-mark" style={{ left: pct(start + coverAt) }} />}
                   <div className="ve-head" style={{ left: pct(Math.min(Math.max(now, 0), dur)) }} />
@@ -382,7 +383,7 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
             )}
           </div>
           <aside className="ed-side">
-            <div className="ed-tabs" role="tablist" aria-label="Edit">
+            <div className="ed-tabs" role="tablist" aria-label={tr("Edit")}>
               {TABS.map((t) => (
                 <button key={t.key} role="tab" aria-selected={tab === t.key} className={tab === t.key ? "ed-tab on" : "ed-tab"} onClick={() => setTab(t.key)}>
                   <Icon name={t.icon} size={18} /> {t.label}
@@ -390,52 +391,52 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
               ))}
             </div>
             <div className="ed-panel">
-              {!meta && <p className="muted small">Opening the video…</p>}
+              {!meta && <p className="muted small">{tr("Opening the video…")}</p>}
               {meta && tab === "trim" && (
                 <>
-                  <p className="small">Drag the ends of the timeline to keep only the part you want.</p>
+                  <p className="small">{tr("Drag the ends of the timeline to keep only the part you want.")}</p>
                   {maxMs && dur > maxMs && (
-                    <p className="ve-note small">This video is {clock(dur).replace(/\.\d$/, "")} long and Shorts are up to {Math.round(maxMs / 60000)} minutes, so it starts trimmed to the first {Math.round(maxMs / 60000)}. Drag the yellow ends to pick another part.</p>
+                    <p className="ve-note small">{tr("This video is {length} long and Shorts are up to {max} minutes, so it starts trimmed to the first {max}. Drag the yellow ends to pick another part.", { length: clock(dur).replace(/\.\d$/, ""), max: Math.round(maxMs / 60000) })}</p>
                   )}
                   <div className="ve-facts">
-                    <div><span className="muted tiny">Starts at</span><b>{clock(start)}</b></div>
-                    <div><span className="muted tiny">Ends at</span><b>{clock(end)}</b></div>
-                    <div><span className="muted tiny">Length</span><b className={tooLong ? "error" : ""}>{clock(kept)}</b></div>
+                    <div><span className="muted tiny">{tr("Starts at")}</span><b>{clock(start)}</b></div>
+                    <div><span className="muted tiny">{tr("Ends at")}</span><b>{clock(end)}</b></div>
+                    <div><span className="muted tiny">{tr("Length")}</span><b className={tooLong ? "error" : ""}>{clock(kept)}</b></div>
                   </div>
-                  {tooLong && <p className="error small">Shorts are up to {Math.round(maxMs / 60000)} minutes. Trim {clock(kept - maxMs)} more.</p>}
+                  {tooLong && <p className="error small">{tr("Shorts are up to {max} minutes. Trim {extra} more.", { max: Math.round(maxMs / 60000), extra: clock(kept - maxMs) })}</p>}
                   <div className="row gap">
-                    <button className="btn small" onClick={() => setEdit((x) => ({ ...x, start: Math.min(Math.round(now), end - MIN_MS) }))}>Start here</button>
-                    <button className="btn small" onClick={() => setEdit((x) => ({ ...x, end: Math.max(Math.round(now), start + MIN_MS) }))}>End here</button>
+                    <button className="btn small" onClick={() => setEdit((x) => ({ ...x, start: Math.min(Math.round(now), end - MIN_MS) }))}>{tr("Start here")}</button>
+                    <button className="btn small" onClick={() => setEdit((x) => ({ ...x, end: Math.max(Math.round(now), start + MIN_MS) }))}>{tr("End here")}</button>
                   </div>
-                  {(start > 0 || end < dur) && <button className="btn link small" onClick={() => setEdit((x) => ({ ...x, start: 0, end: maxMs && dur > maxMs ? maxMs : null }))}>Keep it all</button>}
+                  {(start > 0 || end < dur) && <button className="btn link small" onClick={() => setEdit((x) => ({ ...x, start: 0, end: maxMs && dur > maxMs ? maxMs : null }))}>{tr("Keep it all")}</button>}
                 </>
               )}
               {meta && tab === "crop" && (
                 <>
                   <div className="ed-group">
-                    <span className="ed-label">Shape</span>
+                    <span className="ed-label">{tr("Shape")}</span>
                     <div className="chips">
                       {VIDEO_ASPECTS.map((a) => (
                         <button key={a.key} aria-pressed={edit.aspect === a.key} className={edit.aspect === a.key ? "chip on" : "chip"} onClick={() => setEdit((x) => ({ ...x, aspect: a.key }))}>
                           {a.label}
-                          {maxMs && a.key === "9:16" && <span className="muted tiny"> best for Shorts</span>}
+                          {maxMs && a.key === "9:16" && <span className="muted tiny"> {tr("best for Shorts")}</span>}
                         </button>
                       ))}
                     </div>
                   </div>
-                  <Slider label="Zoom" min={1} max={3} step={0.01} value={edit.zoom} reset={1} format={(v) => `${v.toFixed(1)}×`} onChange={(v) => setEdit((x) => ({ ...x, zoom: v }))} />
-                  <p className="muted tiny">{crop ? "Drag the bright window to choose what stays in the picture." : "Pick a shape or zoom in to crop."}</p>
-                  {crop && <p className="muted tiny">Result: {Math.round(crop.w * meta.w)} × {Math.round(crop.h * meta.h)}</p>}
+                  <Slider label={tr("Zoom")} min={1} max={3} step={0.01} value={edit.zoom} reset={1} format={(v) => `${v.toFixed(1)}×`} onChange={(v) => setEdit((x) => ({ ...x, zoom: v }))} />
+                  <p className="muted tiny">{crop ? tr("Drag the bright window to choose what stays in the picture.") : tr("Pick a shape or zoom in to crop.")}</p>
+                  {crop && <p className="muted tiny">{tr("Result: {width} × {height}", { width: Math.round(crop.w * meta.w), height: Math.round(crop.h * meta.h) })}</p>}
                 </>
               )}
               {meta && tab === "cover" && (
                 <>
-                  <p className="small">The cover is what people see before they press play.</p>
-                  <div className="ve-cover-choices" role="radiogroup" aria-label="Cover">
+                  <p className="small">{tr("The cover is what people see before they press play.")}</p>
+                  <div className="ve-cover-choices" role="radiogroup" aria-label={tr("Cover")}>
                     {[
-                      ["auto", "Automatic", "A frame from early in the video"],
-                      ["frame", "Pick a frame", "Choose the moment yourself"],
-                      ["image", "Your own picture", "A photo or drawing you made"],
+                      ["auto", tr("Automatic"), tr("A frame from early in the video")],
+                      ["frame", tr("Pick a frame"), tr("Choose the moment yourself")],
+                      ["image", tr("Your own picture"), tr("A photo or drawing you made")],
                     ].map(([k, label, hint]) => (
                       <button key={k} role="radio" aria-checked={edit.cover.mode === k} className={edit.cover.mode === k ? "ve-cover-choice on" : "ve-cover-choice"} onClick={() => setCover({ mode: k })}>
                         <b>{label}</b>
@@ -444,13 +445,13 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
                     ))}
                   </div>
                   {edit.cover.mode === "frame" && (
-                    <Slider label="Frame" min={0} max={Math.max(0, kept - 40)} step={40} value={coverAt} reset={0} format={(v) => clock(v)} onChange={(v) => setCover({ at: v })} />
+                    <Slider label={tr("Frame")} min={0} max={Math.max(0, kept - 40)} step={40} value={coverAt} reset={0} format={(v) => clock(v)} onChange={(v) => setCover({ at: v })} />
                   )}
                   {edit.cover.mode === "image" && (
                     <div className="ve-cover-image">
-                      {edit.cover.url && edit.cover.blob ? <img src={edit.cover.url} alt="Your cover" /> : <div className="ve-cover-empty"><Icon name="coverImage" size={28} /></div>}
+                      {edit.cover.url && edit.cover.blob ? <img src={edit.cover.url} alt={tr("Your cover")} /> : <div className="ve-cover-empty"><Icon name="coverImage" size={28} /></div>}
                       <label className="btn small">
-                        {edit.cover.blob ? "Choose another" : "Choose a picture"}
+                        {edit.cover.blob ? tr("Choose another") : tr("Choose a picture")}
                         <input type="file" accept="image/*" hidden onChange={pickPicture} />
                       </label>
                     </div>
@@ -460,7 +461,7 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
               {error && <p role="alert" className="error small">{error}</p>}
             </div>
             <div className="ed-foot">
-              <span className="muted tiny">Cuts and framing only. Nothing here is generated.</span>
+              <span className="muted tiny">{tr("Cuts and framing only. Nothing here is generated.")}</span>
             </div>
           </aside>
         </div>
@@ -469,8 +470,8 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
         <PhotoEditor
           file={coverFile}
           ratio={coverRatio}
-          title="Crop your cover"
-          saveLabel="Use as cover"
+          title={tr("Crop your cover")}
+          saveLabel={tr("Use as cover")}
           onCancel={() => setCoverFile(null)}
           onSave={async (file) => {
             setCover({ mode: "image", blob: file, url: URL.createObjectURL(file) });

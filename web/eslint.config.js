@@ -6,7 +6,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 export default [
   { ignores: ["dist", "e2e-results", "e2e-report"] },
   {
-    files: ["**/*.{js,jsx}"],
+    files: ["**/*.{js,jsx,mjs}"],
     languageOptions: {
       ecmaVersion: 2023,
       sourceType: "module",
@@ -29,7 +29,7 @@ export default [
   },
   {
     // The browser tests run in Node, and Playwright's `use` is not a React hook.
-    files: ["e2e/**/*.js", "playwright.config.js"],
+    files: ["e2e/**/*.js", "scripts/**/*.mjs", "playwright.config.js"],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
     rules: { "react-hooks/rules-of-hooks": "off" },
   },

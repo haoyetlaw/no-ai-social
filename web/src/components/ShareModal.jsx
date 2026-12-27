@@ -5,6 +5,7 @@ import { useDebounced } from "../lib/hooks";
 import { useAuth } from "../lib/auth";
 import { sendMessage } from "../lib/chat";
 import { isNative, shareOut } from "../lib/native";
+import { tr } from "../lib/tr";
 import Avatar from "./Avatar";
 import Icon from "./Icon";
 import Modal from "./Modal";
@@ -28,7 +29,7 @@ const OUT = [
   { key: "whatsapp", label: "WhatsApp", url: (l, t) => `https://wa.me/?text=${encodeURIComponent(`${t} ${l}`.trim())}` },
   { key: "telegram", label: "Telegram", url: (l, t) => `https://t.me/share/url?url=${encodeURIComponent(l)}&text=${encodeURIComponent(t)}` },
   { key: "x", label: "X", url: (l, t) => `https://x.com/intent/post?url=${encodeURIComponent(l)}&text=${encodeURIComponent(t)}` },
-  { key: "email", label: "Email", url: (l, t) => `mailto:?subject=${encodeURIComponent(t || "A post on Human")}&body=${encodeURIComponent(l)}` },
+  { key: "email", label: tr("Email"), url: (l, t) => `mailto:?subject=${encodeURIComponent(t || tr("A post on Human"))}&body=${encodeURIComponent(l)}` },
 ];
 
 /**
@@ -70,13 +71,13 @@ export default function ShareModal({ post, onClose, onShared, onQuote }) {
   };
 
   const copy = async () => {
-    if (await copyText(link)) flash("Link copied");
+    if (await copyText(link)) flash(tr("Link copied"));
     else setMsg(link);
     counted();
   };
   // The phone's own share sheet (Android's in the app, the browser's elsewhere).
   const native = async () => {
-    if (await shareOut({ title: blurb || "A post on Human", url: link })) counted();
+    if (await shareOut({ title: blurb || tr("A post on Human"), url: link })) counted();
   };
   const out = (o) => {
     window.open(o.url(link, blurb), "_blank", "noopener");
@@ -107,8 +108,8 @@ export default function ShareModal({ post, onClose, onShared, onQuote }) {
     : (chats || []).map((c) => ({
         key: c.id,
         label: c.title || others(c).map((m) => m.display_name || m.username).join(", "),
-        sub: c.is_group ? `${c.members.length} people` : `@${others(c)[0]?.username || ""}`,
-        user: c.is_group ? { display_name: c.title || "Group" } : others(c)[0],
+        sub: c.is_group ? tr("{n} people", { n: c.members.length }) : `@${others(c)[0]?.username || ""}`,
+        user: c.is_group ? { display_name: c.title || tr("Group") } : others(c)[0],
       }));
   // Keep people you've already ticked visible while you search for more.
   const grid = [...picked.filter((x) => !rows.some((r) => r.key === x.key)), ...rows];
@@ -116,23 +117,23 @@ export default function ShareModal({ post, onClose, onShared, onQuote }) {
 
   return (
     <Modal
-      title="Share"
+      title={tr("Share")}
       onClose={onClose}
       footer={
         picked.length > 0 ? (
           <div className="stack">
-            <input placeholder="Add a message…" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} autoFocus />
+            <input placeholder={tr("Add a message…")} value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} autoFocus />
             <button className="btn primary share-send" disabled={busy || sent} onClick={send}>
-              {sent ? <><Icon name="check" size={18} /> Sent</> : `Send${picked.length > 1 ? ` separately to ${picked.length}` : ""}`}
+              {sent ? <><Icon name="check" size={18} /> {tr("Sent")}</> : (picked.length > 1 ? tr("Send separately to {n}", { n: picked.length }) : tr("Send"))}
             </button>
             {msg && <p role="alert" className="error small">{msg}</p>}
           </div>
         ) : (
           <div className="stack">
-            <div className="share-out" role="group" aria-label="Share elsewhere">
-              <button className="share-out-btn" onClick={copy}><span className="share-out-icon"><Icon name="clip" size={20} /></span>Copy link</button>
-              {canNative && <button className="share-out-btn" onClick={native}><span className="share-out-icon"><Icon name="up" size={20} /></span>More apps</button>}
-              {onQuote && <button className="share-out-btn" onClick={() => { onClose(); onQuote(); }}><span className="share-out-icon"><Icon name="quote" size={20} /></span>Quote</button>}
+            <div className="share-out" role="group" aria-label={tr("Share elsewhere")}>
+              <button className="share-out-btn" onClick={copy}><span className="share-out-icon"><Icon name="clip" size={20} /></span>{tr("Copy link")}</button>
+              {canNative && <button className="share-out-btn" onClick={native}><span className="share-out-icon"><Icon name="up" size={20} /></span>{tr("More apps")}</button>}
+              {onQuote && <button className="share-out-btn" onClick={() => { onClose(); onQuote(); }}><span className="share-out-icon"><Icon name="quote" size={20} /></span>{tr("Quote")}</button>}
               {OUT.map((o) => (
                 <button key={o.key} className="share-out-btn" onClick={() => out(o)}>
                   <span className={`share-out-icon brand-${o.key}`}>{o.key === "email" ? <Icon name="mail" size={20} /> : o.label[0]}</span>
@@ -148,7 +149,7 @@ export default function ShareModal({ post, onClose, onShared, onQuote }) {
       <Preview post={post} />
       <div className="share-search">
         <Icon name="search" size={17} />
-        <input placeholder="Search people" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search people" />
+        <input placeholder={tr("Search people")} value={q} onChange={(e) => setQ(e.target.value)} aria-label={tr("Search people")} />
       </div>
       <div className="share-grid">
         {grid.map((x) => (
@@ -160,9 +161,9 @@ export default function ShareModal({ post, onClose, onShared, onQuote }) {
             <span className="share-person-name">{x.label}</span>
           </button>
         ))}
-        {chats === null && !term && <p className="muted small">Loading…</p>}
-        {chats !== null && !term && grid.length === 0 && <p className="muted small share-empty">No chats yet. Search for someone to send this to.</p>}
-        {term && term === q && rows.length === 0 && <p className="muted small share-empty">Nobody found for "{term}".</p>}
+        {chats === null && !term && <p className="muted small">{tr("Loading…")}</p>}
+        {chats !== null && !term && grid.length === 0 && <p className="muted small share-empty">{tr("No chats yet. Search for someone to send this to.")}</p>}
+        {term && term === q && rows.length === 0 && <p className="muted small share-empty">{tr("Nobody found for \"{term}\".", { term })}</p>}
       </div>
     </Modal>
   );

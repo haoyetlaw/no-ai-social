@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useEscape } from "../lib/layers";
+import { tr } from "../lib/tr";
 import Icon from "./Icon";
 
 const GAP = 6;
@@ -13,7 +14,7 @@ const EDGE = 8;
  * its overflow can't cut it off. It opens below the button, or above when there isn't room,
  * and always stays inside the screen.
  */
-export default function Menu({ items, label = "More options", trigger, triggerClass = "icon-btn" }) {
+export default function Menu({ items, label = tr("More options"), trigger, triggerClass = "icon-btn" }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState(null);
   const ref = useRef(null);

@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import { toast } from "./PostCard";
 import { signedIn } from "../lib/join";
 import { followCache } from "../lib/cache";
+import { tr } from "../lib/tr";
 
 // Follow state for an author, fetched once per session the first time it's needed.
 export function useFollow(username, enabled) {
@@ -21,7 +22,7 @@ export function useFollow(username, enabled) {
   }, [username, enabled]);
   // Follows, or unfollows when already following (or requested).
   const follow = async () => {
-    if (!signedIn(`follow ${username}`)) return;
+    if (!signedIn(tr("follow {name}", { name: username }))) return;
     const was = status || "none";
     const on = was === "none";
     setStatus(on ? "accepted" : "none");

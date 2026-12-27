@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { tr } from "../lib/tr";
 import Brand from "../components/Brand";
 import Icon from "../components/Icon";
 
@@ -17,11 +18,11 @@ function localPath(link) {
 }
 
 /** Shown instead of sending an email when the server has no email provider (test mode). */
-export function DevLink({ link, label = "Open the link" }) {
+export function DevLink({ link, label = tr("Open the link") }) {
   if (!link) return null;
   return (
     <p className="dev-note">
-      Test mode: no email was sent. <Link to={localPath(link)}>{label}</Link>
+      {tr("Test mode: no email was sent. <a>{label}</a>", { label, a: (c) => <Link to={localPath(link)}>{c}</Link> })}
     </p>
   );
 }
@@ -30,7 +31,7 @@ function Shell({ children }) {
   return (
     <main className="auth-screen single">
       <section className="auth-panel">
-        <Link to="/" className="plain center-block" aria-label="Human, home"><Brand size={44} /></Link>
+        <Link to="/" className="plain center-block" aria-label={tr("Human, home")}><Brand size={44} /></Link>
         <div className="auth-card glass-card">{children}</div>
       </section>
     </main>
@@ -55,21 +56,21 @@ export function VerifyEmailPage() {
   }, [params, refresh]);
   return (
     <Shell>
-      {state.status === "working" && <p className="muted center">Confirming your email…</p>}
+      {state.status === "working" && <p className="muted center">{tr("Confirming your email…")}</p>}
       {state.status === "done" && (
         <div className="stack center">
           <span className="result-icon ok"><Icon name="check" size={28} /></span>
-          <h1 className="auth-title">Email confirmed</h1>
-          <p className="muted">{state.email} is verified. Thanks for keeping your account yours.</p>
-          <Link className="btn primary" to="/">{user ? "Back to Human" : "Log in"}</Link>
+          <h1 className="auth-title">{tr("Email confirmed")}</h1>
+          <p className="muted">{tr("{email} is verified. Thanks for keeping your account yours.", { email: state.email })}</p>
+          <Link className="btn primary" to="/">{user ? tr("Back to Human") : tr("Log in")}</Link>
         </div>
       )}
       {state.status === "failed" && (
         <div className="stack center">
           <span className="result-icon bad"><Icon name="close" size={28} /></span>
-          <h1 className="auth-title">That link didn't work</h1>
+          <h1 className="auth-title">{tr("That link didn't work")}</h1>
           <p className="muted">{state.error}</p>
-          <Link className="btn primary" to={user ? "/settings?s=account" : "/login"}>{user ? "Send a new link" : "Log in"}</Link>
+          <Link className="btn primary" to={user ? "/settings?s=account" : "/login"}>{user ? tr("Send a new link") : tr("Log in")}</Link>
         </div>
       )}
     </Shell>
@@ -96,17 +97,17 @@ export function UnsubscribePage() {
       {state.status === "done" ? (
         <div className="stack center">
           <span className="result-icon ok"><Icon name="check" size={28} /></span>
-          <h1 className="auth-title">Email summaries are off</h1>
-          <p className="muted">We'll still email you about your account, such as password resets. You can turn summaries back on in Settings.</p>
-          <Link className="btn primary" to="/">{user ? "Back to Human" : "Go to Human"}</Link>
+          <h1 className="auth-title">{tr("Email summaries are off")}</h1>
+          <p className="muted">{tr("We'll still email you about your account, such as password resets. You can turn summaries back on in Settings.")}</p>
+          <Link className="btn primary" to="/">{user ? tr("Back to Human") : tr("Go to Human")}</Link>
         </div>
       ) : (
         <div className="stack center">
-          <h1 className="auth-title">Turn off email summaries?</h1>
-          <p className="muted">You won't get the round-up of notifications and new posts by email any more.</p>
+          <h1 className="auth-title">{tr("Turn off email summaries?")}</h1>
+          <p className="muted">{tr("You won't get the round-up of notifications and new posts by email any more.")}</p>
           {state.error && <p className="error" role="alert">{state.error}</p>}
-          <button className="btn primary" onClick={turnOff} disabled={state.status === "working"}>Turn off</button>
-          <Link className="btn" to="/">Keep them</Link>
+          <button className="btn primary" onClick={turnOff} disabled={state.status === "working"}>{tr("Turn off")}</button>
+          <Link className="btn" to="/">{tr("Keep them")}</Link>
         </div>
       )}
     </Shell>
@@ -139,13 +140,13 @@ export function ResetPasswordPage() {
   };
   return (
     <Shell>
-      <h1 className="auth-title">Choose a new password</h1>
-      <p className="muted center small">You'll be signed out everywhere else, in case someone else knew the old one.</p>
+      <h1 className="auth-title">{tr("Choose a new password")}</h1>
+      <p className="muted center small">{tr("You'll be signed out everywhere else, in case someone else knew the old one.")}</p>
       <form className="stack" onSubmit={submit}>
-        <PasswordField fresh placeholder="New password" value={pw} onChange={setPw} autoFocus />
-        <input type="password" aria-label="Type it again" placeholder="Type it again" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
-        {mismatch && <p role="alert" className="error">The two passwords don't match.</p>}
-        <button className="btn primary" disabled={busy || pw.length < 8 || pw !== again}>Save and log in</button>
+        <PasswordField fresh placeholder={tr("New password")} value={pw} onChange={setPw} autoFocus />
+        <input type="password" aria-label={tr("Type it again")} placeholder={tr("Type it again")} autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
+        {mismatch && <p role="alert" className="error">{tr("The two passwords don't match.")}</p>}
+        <button className="btn primary" disabled={busy || pw.length < 8 || pw !== again}>{tr("Save and log in")}</button>
         {error && <p className="error" role="alert">{error}</p>}
       </form>
     </Shell>
@@ -161,17 +162,17 @@ export function ForgotPassword({ onBack, enabled }) {
   if (!enabled) {
     return (
       <div className="stack">
-        <p className="muted">Password reset by email isn't set up on this site yet. Ask an admin to help you back in.</p>
-        <button type="button" className="btn link" onClick={onBack}>Back to log in</button>
+        <p className="muted">{tr("Password reset by email isn't set up on this site yet. Ask an admin to help you back in.")}</p>
+        <button type="button" className="btn link" onClick={onBack}>{tr("Back to log in")}</button>
       </div>
     );
   }
   if (sent) {
     return (
       <div className="stack">
-        <p>If <b>{sent.email}</b> has an account, a link to reset the password is on its way. It works for one hour.</p>
-        <DevLink link={sent.dev_link} label="Open the reset link" />
-        <button type="button" className="btn link" onClick={onBack}>Back to log in</button>
+        <p>{tr("If <a>{email}</a> has an account, a link to reset the password is on its way. It works for one hour.", { email: sent.email, a: (c) => <b>{c}</b> })}</p>
+        <DevLink link={sent.dev_link} label={tr("Open the reset link")} />
+        <button type="button" className="btn link" onClick={onBack}>{tr("Back to log in")}</button>
       </div>
     );
   }
@@ -192,10 +193,10 @@ export function ForgotPassword({ onBack, enabled }) {
         }
       }}
     >
-      <p className="muted small">Enter the email on your account and we'll send you a link to choose a new password.</p>
-      <input aria-label="Email" placeholder="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoFocus />
-      <button className="btn primary" disabled={busy || !email}>Send reset link</button>
-      <button type="button" className="btn link" onClick={onBack}>Back to log in</button>
+      <p className="muted small">{tr("Enter the email on your account and we'll send you a link to choose a new password.")}</p>
+      <input aria-label={tr("Email")} placeholder={tr("Email")} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoFocus />
+      <button className="btn primary" disabled={busy || !email}>{tr("Send reset link")}</button>
+      <button type="button" className="btn link" onClick={onBack}>{tr("Back to log in")}</button>
       {error && <p className="error" role="alert">{error}</p>}
     </form>
   );
@@ -224,12 +225,12 @@ export function VerifyBanner() {
     <div className="verify-bar" role="status">
       <Icon name="mail" size={16} />
       <span>
-        {sent ? <>We sent a new link to <b>{user.email}</b>.</> : first ? <><span className="long">We emailed a link to <b>{user.email}</b>. Open it to confirm the address is yours.</span><span className="short">Open the link we emailed you.</span></> : <><span className="long">Confirm your email, <b>{user.email}</b>, so you can get back in if you forget your password.</span><span className="short">Confirm your email address.</span></>}
-        {sent?.dev_link && <> Test mode: <Link to={localPath(sent.dev_link)}>open the link</Link>.</>}
+        {sent ? <>{tr("We sent a new link to <a>{email}</a>.", { email: user.email, a: (c) => <b>{c}</b> })}</> : first ? <><span className="long">{tr("We emailed a link to <a>{email}</a>. Open it to confirm the address is yours.", { email: user.email, a: (c) => <b>{c}</b> })}</span><span className="short">{tr("Open the link we emailed you.")}</span></> : <><span className="long">{tr("Confirm your email, <a>{email}</a>, so you can get back in if you forget your password.", { email: user.email, a: (c) => <b>{c}</b> })}</span><span className="short">{tr("Confirm your email address.")}</span></>}
+        {sent?.dev_link && <> {tr("Test mode: <a>open the link</a>.", { a: (c) => <Link to={localPath(sent.dev_link)}>{c}</Link> })}</>}
         {error && <> {error}</>}
       </span>
-      {!sent && <button className="btn small" onClick={resend}>{first ? "Send again" : "Send link"}</button>}
-      <button className="verify-close" aria-label="Hide" onClick={() => { sessionStorage.setItem("verify-hidden", "1"); setHidden(true); }}>×</button>
+      {!sent && <button className="btn small" onClick={resend}>{first ? tr("Send again") : tr("Send link")}</button>}
+      <button className="verify-close" aria-label={tr("Hide")} onClick={() => { sessionStorage.setItem("verify-hidden", "1"); setHidden(true); }}>×</button>
     </div>
   );
 }
@@ -240,12 +241,12 @@ export function EmailStatus() {
   const [sent, setSent] = useState(null);
   const [error, setError] = useState("");
   if (!user.email) return null;
-  if (user.email_verified) return <span className="pill ok small-pill">Verified</span>;
+  if (user.email_verified) return <span className="pill ok small-pill">{tr("Verified")}</span>;
   return (
     <span className="email-status">
-      <span className="pill warn small-pill">Not verified</span>
+      <span className="pill warn small-pill">{tr("Not verified")}</span>
       {sent ? (
-        sent.dev_link ? <Link className="small" to={localPath(sent.dev_link)}>Open link (test mode)</Link> : <span className="muted small">Link sent</span>
+        sent.dev_link ? <Link className="small" to={localPath(sent.dev_link)}>{tr("Open link (test mode)")}</Link> : <span className="muted small">{tr("Link sent")}</span>
       ) : (
         <button
           type="button"
@@ -259,7 +260,7 @@ export function EmailStatus() {
             }
           }}
         >
-          Send link
+          {tr("Send link")}
         </button>
       )}
       {error && <span role="alert" className="error small">{error}</span>}

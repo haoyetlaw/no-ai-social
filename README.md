@@ -16,7 +16,8 @@ feed with a paper-and-ink look.
 | Web server and security headers | nginx | `web/nginx.conf` |
 
 More detail: [architecture](docs/ARCHITECTURE.md), [API reference](docs/API.md),
-[putting it on the internet](docs/LAUNCH.md), [running it for real](docs/OPERATIONS.md).
+[putting it on the internet](docs/LAUNCH.md), [running it for real](docs/OPERATIONS.md),
+[languages](docs/LANGUAGES.md).
 
 ## Run it
 
@@ -86,6 +87,7 @@ same tab removes all of it.
 
 ## What's in it
 
+- **Your language:** English and Malay, following the device or picked in Settings, with dates and numbers to match. [Adding another](docs/LANGUAGES.md) takes one file of translations.
 - **Accounts:** sign up with email, Google or phone. Public or private accounts with follow requests. Email addresses are confirmed by a link, and **Forgot password?** emails a one-time reset link. Setting up real Google sign-in and email takes about 20 minutes: see [Operations](docs/OPERATIONS.md#set-up-google-sign-in).
 - **Settings:** edit profile (website, pronouns), change username, email, phone and password, choose who can message, comment on and tag you, hide like counts, turn notification kinds off, see and sign out devices, download your data, and delete your account.
 - **Posts:** photo, carousel (up to 10 photos or videos), short (video up to 3 minutes), long video (up to 1 hour, with a title, YouTube-style watch page and Up next), or just words. Captions with #tags, tag people, turn comments off, edit, delete. Before posting, a photo editor (crop and shape, rotate, straighten, flip, filters, brightness, contrast, warmth and more) and a video editor (trim, crop to 16:9, 9:16, square or 4:5, and a cover from any frame or your own picture). No AI effects.

@@ -7,6 +7,7 @@ import { declineGroupCall, joinGroupCall, leaveGroupCall, useGroupCall } from ".
 import { live } from "../lib/live";
 import { callIsOver, keepCallGoing, notifyFromLive, onPhoneButtons, ringPhone, stopPhoneRing, syncStandby } from "../lib/phone";
 import { toast } from "../lib/toast";
+import { tr } from "../lib/tr";
 
 /** How long an answer from the lock screen waits for the page to find the call. */
 const FIND_CALL = 15_000;
@@ -41,7 +42,7 @@ export default function PhoneCalls({ navigate }) {
     c.phase === "incoming"
       ? { id: c.call.id, conversation: c.call.conversation_id, name: `@${c.call.caller?.username || "someone"}`, video: c.call.kind === "video", group: false }
       : g.ring
-        ? { id: g.ring.id, conversation: g.ring.conversation_id, name: g.ring.title || "Group call", video: g.ring.kind === "video", group: true }
+        ? { id: g.ring.id, conversation: g.ring.conversation_id, name: g.ring.title || tr("Group call"), video: g.ring.kind === "video", group: true }
         : null;
 
   const now = useRef({});
@@ -89,7 +90,7 @@ export default function PhoneCalls({ navigate }) {
         on: ({ action, id, group }) => {
           const { ringing: r, inCall, inGroup } = now.current;
           if (action === "hangup") {
-            if (inGroup === "in" || inGroup === "joining") leaveGroupCall("Call ended");
+            if (inGroup === "in" || inGroup === "joining") leaveGroupCall(tr("Call ended"));
             else if (inCall !== "idle" && inCall !== "ended") hangUp();
           } else if (action === "decline") {
             if (r?.id !== id) api(group ? `/group-calls/${id}/decline` : `/calls/${id}/decline`, { method: "POST" }).catch(() => {});
@@ -102,7 +103,7 @@ export default function PhoneCalls({ navigate }) {
             setTimeout(() => {
               if (pending.current !== mine) return;
               pending.current = null;
-              toast("That call already ended");
+              toast(tr("That call already ended"));
             }, FIND_CALL);
           }
         },
@@ -115,7 +116,7 @@ export default function PhoneCalls({ navigate }) {
   const inGroup = g.phase === "in" && !!g.localStream;
   const talking = inOne || inGroup;
   const other = c.call && (c.call.caller?.id === user?.id ? c.call.callee : c.call.caller);
-  const name = inOne ? `@${other?.username || "someone"}` : g.call?.title || "Group call";
+  const name = inOne ? `@${other?.username || "someone"}` : g.call?.title || tr("Group call");
   const video = inOne ? c.call.kind === "video" : !!g.cam;
   useEffect(() => {
     if (talking && !hidden) keepCallGoing({ name, video });

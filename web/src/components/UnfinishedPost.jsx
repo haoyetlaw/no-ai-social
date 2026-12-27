@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../lib/auth";
 import { CHANGED, dropUnfinished, loadUnfinished } from "../lib/unfinished";
+import { tr } from "../lib/tr";
 import CreateWindow from "./CreateWindow";
 import { ask } from "./Dialogs";
 
@@ -26,14 +27,14 @@ export default function UnfinishedPost() {
   const [opened, setOpened] = useState(null);
   if (open) return <CreateWindow initialType={opened.type} unfinished={opened} onClose={() => setOpen(false)} />;
   if (!post) return null;
-  const discard = async () => (await ask("Discard this post?", { body: "What you added will be lost.", confirm: "Discard", cancel: "Keep it", danger: true })) && dropUnfinished();
+  const discard = async () => (await ask(tr("Discard this post?"), { body: tr("What you added will be lost."), confirm: tr("Discard"), cancel: tr("Keep it"), danger: true })) && dropUnfinished();
   const n = post.files.length;
-  const what = n > 1 ? `${n} files` : post.files[0].isVideo ? "a video" : "a photo";
+  const what = n > 1 ? tr("{n} files", { n }) : post.files[0].isVideo ? tr("a video") : tr("a photo");
   return (
     <div className="announce-bar unfinished-bar" role="status">
-      <span>You have an unfinished post with {what}.</span>{" "}
-      <button type="button" className="link" onClick={() => { setOpened(post); setOpen(true); }}>Carry on</button>
-      <button type="button" aria-label="Discard the unfinished post" onClick={discard}>×</button>
+      <span>{tr("You have an unfinished post with {what}.", { what })}</span>{" "}
+      <button type="button" className="link" onClick={() => { setOpened(post); setOpen(true); }}>{tr("Carry on")}</button>
+      <button type="button" aria-label={tr("Discard the unfinished post")} onClick={discard}>×</button>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDialog } from "../lib/layers";
+import { tr } from "../lib/tr";
 
 // In-app replacements for window.confirm and window.alert.
 let push = null;
@@ -11,7 +12,7 @@ let count = 0;
  * Ask a yes/no question in an in-app popup. Resolves true when confirmed.
  * ask("Delete this post?", { body, confirm: "Delete", danger: true })
  */
-export function ask(title, { body = "", confirm = "OK", cancel = "Cancel", danger = false } = {}) {
+export function ask(title, { body = "", confirm = "OK", cancel = tr("Cancel"), danger = false } = {}) {
   return new Promise((resolve) => {
     const d = { id: ++count, title, body, confirm, cancel, danger, resolve };
     if (push) push(d);

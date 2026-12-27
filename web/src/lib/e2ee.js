@@ -16,6 +16,7 @@
 import { api, ApiError } from "./api";
 import { onForget } from "./cache";
 import { dec, enc, forget, load, oneAtATime, save, sodium } from "./keyStore";
+import { tr } from "./tr";
 
 export { sodium };
 
@@ -290,10 +291,10 @@ export const forgetOpened = () => opened.clear();
 onForget(forgetOpened);
 
 const FAILED_TEXT = {
-  missing: "This message was sent before this browser had a key for the chat, so it can't be read here.",
-  unknown_key: "This message couldn't be verified, so it isn't shown.",
-  broken: "This message couldn't be decrypted.",
-  offline: "Couldn't check this message. Reload to try again.",
+  missing: tr("This message was sent before this browser had a key for the chat, so it can't be read here."),
+  unknown_key: tr("This message couldn't be verified, so it isn't shown."),
+  broken: tr("This message couldn't be decrypted."),
+  offline: tr("Couldn't check this message. Reload to try again."),
 };
 
 /**

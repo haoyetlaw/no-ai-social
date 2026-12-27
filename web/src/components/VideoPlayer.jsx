@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { duration as fmt } from "../lib/format";
 import { access, byKeyboard } from "../lib/a11y";
+import { duration as fmt } from "../lib/format";
 import { isApple } from "../lib/device";
 import { useSubtitles, useSubtitlesOn } from "../lib/subtitles";
+import { tr } from "../lib/tr";
 import Icon from "./Icon";
 import { SubtitlesButton, SubtitleText } from "./Subtitles";
 
@@ -20,20 +21,20 @@ const resumeKey = (id) => `human:resume:${id}`;
 const HIDE_AFTER = 2600;
 
 const SHORTCUTS = [
-  ["Space or K", "Play or pause"],
-  ["J / L", "Back or forward 10 seconds"],
-  ["← / →", "Back or forward 5 seconds"],
-  ["↑ / ↓", "Volume up or down"],
-  ["M", "Mute"],
-  ["C", "Subtitles on or off, if there are any"],
-  ["F", "Fullscreen"],
-  ["T", "Theater mode"],
-  ["I", "Picture in picture"],
-  ["0 to 9", "Jump to 0% to 90%"],
-  ["Home / End", "Start or end"],
-  [", / .", "Step one frame (while paused)"],
-  ["< / >", "Slower or faster"],
-  ["?", "Show these shortcuts"],
+  [tr("Space or K"), tr("Play or pause")],
+  ["J / L", tr("Back or forward 10 seconds")],
+  ["← / →", tr("Back or forward 5 seconds")],
+  ["↑ / ↓", tr("Volume up or down")],
+  ["M", tr("Mute")],
+  ["C", tr("Subtitles on or off, if there are any")],
+  ["F", tr("Fullscreen")],
+  ["T", tr("Theater mode")],
+  ["I", tr("Picture in picture")],
+  [tr("0 to 9"), tr("Jump to 0% to 90%")],
+  [tr("Home / End"), tr("Start or end")],
+  [", / .", tr("Step one frame (while paused)")],
+  ["< / >", tr("Slower or faster")],
+  ["?", tr("Show these shortcuts")],
 ];
 
 function readPrefs() {
@@ -68,7 +69,7 @@ function sourcesOf(media) {
   for (const v of media.variants || []) if (v?.url && v.height && (!own || v.height < own)) list.push({ height: v.height, url: v.url });
   return list.sort((a, b) => b.height - a.height);
 }
-const qualityLabel = (s) => (s.height ? `${s.height}p` : "Original");
+const qualityLabel = (s) => (s.height ? `${s.height}p` : tr("Original"));
 
 function pickAuto(sources, el) {
   if (sources.length < 2) return sources[0];
@@ -179,7 +180,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
     const el = v();
     if (!el) return;
     seekTo(el.currentTime + s);
-    showFlash(s > 0 ? "fwd" : "rew", `${Math.abs(s)} seconds`, s > 0 ? "right" : "left");
+    showFlash(s > 0 ? "fwd" : "rew", tr("{s} seconds", { s: Math.abs(s) }), s > 0 ? "right" : "left");
   }, [seekTo]);
 
   const setVol = useCallback((val, quiet) => {
@@ -199,7 +200,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
     if (el) el.muted = m;
     if (!m && volume === 0) setVol(0.5, true);
     savePrefs({ muted: m });
-    showFlash(m ? "mute" : "volume", m ? "Muted" : `${Math.round((volume || 0.5) * 100)}%`);
+    showFlash(m ? "mute" : "volume", m ? tr("Muted") : `${Math.round((volume || 0.5) * 100)}%`);
   }, [muted, volume, setVol]);
 
   const setSpeed = useCallback((r) => {
@@ -540,8 +541,8 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
         onCanPlay={() => setWaiting(false)}
         onEnded={onEnded}
         onVolumeChange={(e) => { setMuted(e.currentTarget.muted); }}
-        onError={() => setError("This video couldn't be played.")}
-        aria-label={title || "Video"}
+        onError={() => setError(tr("This video couldn't be played."))}
+        aria-label={title || tr("Video")}
       />
       <video ref={preview} className="vp-preview-src" src={previewSrc} muted preload="metadata" onSeeked={onPreviewSeeked} aria-hidden="true" tabIndex={-1} />
 
@@ -549,9 +550,9 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
 
       {!ended && <SubtitleText text={line} />}
 
-      {waiting && playing && <div className="vp-spinner" aria-label="Loading" />}
+      {waiting && playing && <div className="vp-spinner" aria-label={tr("Loading")} />}
       {!playing && !ended && !waiting && time < 0.1 && (
-        <button className="vp-bigplay" onClick={toggle} aria-label="Play"><Icon name="play" size={34} /></button>
+        <button className="vp-bigplay" onClick={toggle} aria-label={tr("Play")}><Icon name="play" size={34} /></button>
       )}
       {flash && (
         <div key={flash.k} className={`vp-flash ${flash.side || ""}`} aria-hidden="true">
@@ -566,8 +567,8 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
 
       {resumed > 0 && (
         <div className="vp-resume" role="status">
-          Picked up where you left off at {fmt(resumed * 1000)}
-          <button onClick={startOver}>Start over</button>
+          {tr("Picked up where you left off at {time}", { time: fmt(resumed * 1000) })}
+          <button onClick={startOver}>{tr("Start over")}</button>
         </div>
       )}
 
@@ -577,7 +578,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
         <div className="vp-end">
           {next ? (
             <div className="vp-next">
-              <div className="vp-next-label">Up next{countdown != null ? ` in ${countdown}` : ""}</div>
+              <div className="vp-next-label">{countdown != null ? tr("Up next in {n}", { n: countdown }) : tr("Up next")}</div>
               <Link id="vp-next-link" to={`/p/${next.id}`} className="vp-next-card plain">
                 <img src={next.media[0]?.thumb_url || ""} alt="" />
                 <div>
@@ -586,20 +587,20 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
                 </div>
               </Link>
               <div className="vp-next-actions">
-                {countdown != null && <button className="vp-pill" onClick={() => setCountdown(null)}>Cancel</button>}
-                <button className="vp-pill" onClick={startOver}><Icon name="replay" size={16} /> Watch again</button>
+                {countdown != null && <button className="vp-pill" onClick={() => setCountdown(null)}>{tr("Cancel")}</button>}
+                <button className="vp-pill" onClick={startOver}><Icon name="replay" size={16} /> {tr("Watch again")}</button>
               </div>
             </div>
           ) : (
-            <button className="vp-pill big" onClick={startOver}><Icon name="replay" size={20} /> Watch again</button>
+            <button className="vp-pill big" onClick={startOver}><Icon name="replay" size={20} /> {tr("Watch again")}</button>
           )}
         </div>
       )}
 
       {help && (
         <div className="vp-help" onClick={() => setHelp(false)}>
-          <div ref={helpBox} role="dialog" aria-label="Keyboard shortcuts" className="vp-help-card" onClick={(e) => e.stopPropagation()}>
-            <div className="vp-help-head"><b>Keyboard shortcuts</b><button className="vp-btn" onClick={() => setHelp(false)} aria-label="Close"><Icon name="close" size={18} /></button></div>
+          <div ref={helpBox} role="dialog" aria-label={tr("Keyboard shortcuts")} className="vp-help-card" onClick={(e) => e.stopPropagation()}>
+            <div className="vp-help-head"><b>{tr("Keyboard shortcuts")}</b><button className="vp-btn" onClick={() => setHelp(false)} aria-label={tr("Close")}><Icon name="close" size={18} /></button></div>
             <dl>{SHORTCUTS.map(([k, d]) => <div key={k}><dt>{k}</dt><dd>{d}</dd></div>)}</dl>
           </div>
         </div>
@@ -617,11 +618,11 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
           onKeyDown={onBarKey}
           role="slider"
           tabIndex={0}
-          aria-label="Seek"
+          aria-label={tr("Seek")}
           aria-valuemin={0}
           aria-valuemax={Math.round(dur)}
           aria-valuenow={Math.round(time)}
-          aria-valuetext={`${fmt(time * 1000)} of ${fmt(dur * 1000)}`}
+          aria-valuetext={tr("{time} of {total}", { time: fmt(time * 1000), total: fmt(dur * 1000) })}
         >
           <div className="vp-rail">
             <div className="vp-buffered" style={{ width: pct(buffered) }} />
@@ -638,13 +639,13 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
         </div>
 
         <div className="vp-row">
-          <button className="vp-btn" onClick={toggle} aria-label={playing ? "Pause (k)" : "Play (k)"} title={playing ? "Pause (k)" : "Play (k)"}>
+          <button className="vp-btn" onClick={toggle} aria-label={playing ? tr("Pause (k)") : tr("Play (k)")} title={playing ? tr("Pause (k)") : tr("Play (k)")}>
             <Icon name={ended ? "replay" : playing ? "pause" : "play"} size={22} />
           </button>
-          <button className="vp-btn vp-hide-sm" onClick={() => skip(-10)} aria-label="Back 10 seconds (j)" title="Back 10 seconds (j)"><span className="vp-ten">−10</span></button>
-          <button className="vp-btn vp-hide-sm" onClick={() => skip(10)} aria-label="Forward 10 seconds (l)" title="Forward 10 seconds (l)"><span className="vp-ten">+10</span></button>
+          <button className="vp-btn vp-hide-sm" onClick={() => skip(-10)} aria-label={tr("Back 10 seconds (j)")} title={tr("Back 10 seconds (j)")}><span className="vp-ten">−10</span></button>
+          <button className="vp-btn vp-hide-sm" onClick={() => skip(10)} aria-label={tr("Forward 10 seconds (l)")} title={tr("Forward 10 seconds (l)")}><span className="vp-ten">+10</span></button>
           <div className="vp-volume">
-            <button className="vp-btn" onClick={toggleMute} aria-label={muted ? "Unmute (m)" : "Mute (m)"} title={muted ? "Unmute (m)" : "Mute (m)"}><Icon name={volIcon} size={21} /></button>
+            <button className="vp-btn" onClick={toggleMute} aria-label={muted ? tr("Unmute (m)") : tr("Mute (m)")} title={muted ? tr("Unmute (m)") : tr("Mute (m)")}><Icon name={volIcon} size={21} /></button>
             {!isApple && <input
               type="range"
               className="vp-vol-slider"
@@ -653,16 +654,16 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
               step={0.01}
               value={muted ? 0 : volume}
               onChange={(e) => setVol(Number(e.target.value), true)}
-              aria-label="Volume"
+              aria-label={tr("Volume")}
               style={{ "--v": `${(muted ? 0 : volume) * 100}%` }}
             />}
           </div>
           <div className="vp-time"><span>{fmt(time * 1000)}</span><span className="vp-time-sep">/</span><span className="vp-time-dur">{fmt(dur * 1000)}</span></div>
           <span className="grow" />
-          {rate !== 1 && <span className="vp-chip" title="Playback speed">{rate}×</span>}
+          {rate !== 1 && <span className="vp-chip" title={tr("Playback speed")}>{rate}×</span>}
           <SubtitlesButton media={media} className="vp-btn" size={22} hint=" (c)" />
           <div className="vp-menu-wrap">
-            <button ref={gear} className={`vp-btn vp-gear${menu ? " on" : ""}`} onClick={() => setMenu(menu ? null : "main")} aria-label="Settings" aria-expanded={!!menu} title="Settings">
+            <button ref={gear} className={`vp-btn vp-gear${menu ? " on" : ""}`} onClick={() => setMenu(menu ? null : "main")} aria-label={tr("Settings")} aria-expanded={!!menu} title={tr("Settings")}>
               <SettingsGlyph />
               {sources.length > 1 && <span className="vp-hd">{qualityLabel(src).replace("p", "")}</span>}
             </button>
@@ -670,45 +671,45 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
               <div className="vp-menu" role="menu" ref={menuBox} onKeyDown={onMenuKey}>
                 {menu === "main" && (
                   <>
-                    <button role="menuitem" onClick={() => setMenu("speed")}><span>Playback speed</span><span className="muted-in">{rate === 1 ? "Normal" : `${rate}×`} ›</span></button>
-                    <button role="menuitem" onClick={() => setMenu("quality")}><span>Quality</span><span className="muted-in">{quality === "auto" ? `Auto (${qualityLabel(src)})` : qualityLabel(src)} ›</span></button>
-                    <button role="menuitem" onClick={() => { setMenu(null); setHelp(true); }}><span>Keyboard shortcuts</span><span className="muted-in">?</span></button>
+                    <button role="menuitem" onClick={() => setMenu("speed")}><span>{tr("Playback speed")}</span><span className="muted-in">{rate === 1 ? tr("Normal") : `${rate}×`} ›</span></button>
+                    <button role="menuitem" onClick={() => setMenu("quality")}><span>{tr("Quality")}</span><span className="muted-in">{quality === "auto" ? tr("Auto ({src})", { src: qualityLabel(src) }) : qualityLabel(src)} ›</span></button>
+                    <button role="menuitem" onClick={() => { setMenu(null); setHelp(true); }}><span>{tr("Keyboard shortcuts")}</span><span className="muted-in">?</span></button>
                   </>
                 )}
                 {menu === "speed" && (
                   <>
-                    <button role="menuitem" className="vp-menu-back" onClick={() => setMenu("main")}>‹ Playback speed</button>
+                    <button role="menuitem" className="vp-menu-back" onClick={() => setMenu("main")}>{tr("‹ Playback speed")}</button>
                     {SPEEDS.map((s) => (
                       <button key={s} role="menuitemradio" aria-checked={rate === s} className={rate === s ? "on" : ""} onClick={() => { setSpeed(s); closeMenu(); }}>
-                        <span>{s === 1 ? "Normal" : `${s}×`}</span>{rate === s && <Icon name="check" size={16} />}
+                        <span>{s === 1 ? tr("Normal") : `${s}×`}</span>{rate === s && <Icon name="check" size={16} />}
                       </button>
                     ))}
                   </>
                 )}
                 {menu === "quality" && (
                   <>
-                    <button role="menuitem" className="vp-menu-back" onClick={() => setMenu("main")}>‹ Quality</button>
+                    <button role="menuitem" className="vp-menu-back" onClick={() => setMenu("main")}>{tr("‹ Quality")}</button>
                     {sources.map((s) => (
                       <button key={s.url} role="menuitemradio" aria-checked={quality === s.height} className={quality === s.height ? "on" : ""} onClick={() => changeQuality(s.height)}>
-                        <span>{qualityLabel(s)}{s.height >= 720 && <sup className="vp-hd-tag">HD</sup>}</span>{quality === s.height && <Icon name="check" size={16} />}
+                        <span>{qualityLabel(s)}{s.height >= 720 && <sup className="vp-hd-tag">{tr("HD")}</sup>}</span>{quality === s.height && <Icon name="check" size={16} />}
                       </button>
                     ))}
                     <button role="menuitemradio" aria-checked={quality === "auto"} className={quality === "auto" ? "on" : ""} onClick={() => changeQuality("auto")}>
-                      <span>Auto</span>{quality === "auto" && <Icon name="check" size={16} />}
+                      <span>{tr("Auto")}</span>{quality === "auto" && <Icon name="check" size={16} />}
                     </button>
-                    {sources.length === 1 && <div className="vp-menu-note">This video has one quality.</div>}
+                    {sources.length === 1 && <div className="vp-menu-note">{tr("This video has one quality.")}</div>}
                   </>
                 )}
               </div>
             )}
           </div>
           {document.pictureInPictureEnabled && (
-            <button className={`vp-btn vp-hide-sm${pip ? " on" : ""}`} onClick={togglePip} aria-label="Picture in picture (i)" title="Picture in picture (i)"><PipGlyph /></button>
+            <button className={`vp-btn vp-hide-sm${pip ? " on" : ""}`} onClick={togglePip} aria-label={tr("Picture in picture (i)")} title={tr("Picture in picture (i)")}><PipGlyph /></button>
           )}
           {onTheater && !full && (
-            <button className="vp-btn vp-hide-sm" onClick={() => onTheater(!theater)} aria-label={theater ? "Default view (t)" : "Theater mode (t)"} title={theater ? "Default view (t)" : "Theater mode (t)"}><TheaterGlyph wide={theater} /></button>
+            <button className="vp-btn vp-hide-sm" onClick={() => onTheater(!theater)} aria-label={theater ? tr("Default view (t)") : tr("Theater mode (t)")} title={theater ? tr("Default view (t)") : tr("Theater mode (t)")}><TheaterGlyph wide={theater} /></button>
           )}
-          <button className="vp-btn" onClick={toggleFull} aria-label={full ? "Exit fullscreen (f)" : "Fullscreen (f)"} title={full ? "Exit fullscreen (f)" : "Fullscreen (f)"}><FullGlyph exit={full} /></button>
+          <button className="vp-btn" onClick={toggleFull} aria-label={full ? tr("Exit fullscreen (f)") : tr("Fullscreen (f)")} title={full ? tr("Exit fullscreen (f)") : tr("Fullscreen (f)")}><FullGlyph exit={full} /></button>
         </div>
       </div>
     </div>

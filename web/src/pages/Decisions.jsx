@@ -4,19 +4,20 @@ import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { live } from "../lib/live";
 import { day, REASON_TEXT } from "../lib/moderation";
+import { tr } from "../lib/tr";
 import Icon from "../components/Icon";
 import { RowsSkeleton } from "../components/Skeleton";
 
-const THING = { post: "post", comment: "comment", story: "story", message: "message" };
+const THING = { post: tr("post"), comment: tr("comment|noun"), story: tr("story"), message: tr("message") };
 
 function headline(d) {
   const thing = THING[d.target_type];
-  const why = `because of ${REASON_TEXT[d.reason] || REASON_TEXT.other}`;
-  if (d.kind === "removal") return `We removed your ${thing || "content"} ${why}.`;
-  const also = thing ? ` We also removed your ${thing}.` : "";
-  if (d.kind === "warning") return `You got a warning ${why}.${also}`;
-  if (d.kind === "suspension") return `Your account was suspended until ${day(d.until)} ${why}.${also}`;
-  return `Your account was banned ${why}.${also}`;
+  const why = tr("because of {reason}", { reason: REASON_TEXT[d.reason] || REASON_TEXT.other });
+  if (d.kind === "removal") return tr("We removed your {thing} {why}.", { thing: thing || tr("content"), why });
+  const also = thing ? ` ${tr("We also removed your {thing}.", { thing })}` : "";
+  if (d.kind === "warning") return tr("You got a warning {why}.", { why }) + also;
+  if (d.kind === "suspension") return tr("Your account was suspended until {until} {why}.", { until: day(d.until), why }) + also;
+  return tr("Your account was banned {why}.", { why }) + also;
 }
 
 /** One decision, with a way to appeal it. `send` passes the words on. */
@@ -42,24 +43,24 @@ function Decision({ d, send }) {
     <article className="card stack-tight decision">
       <div className="row gap wrap">
         <b className="grow">{headline(d)}</b>
-        {d.reversed_at ? <span className="pill ok">Taken back</span> : over && <span className="pill">Over</span>}
+        {d.reversed_at ? <span className="pill ok">{tr("Taken back")}</span> : over && <span className="pill">{tr("Over")}</span>}
       </div>
       <span className="muted tiny">{day(d.created_at)}</span>
       {d.excerpt && <blockquote className="report-preview">{d.excerpt}</blockquote>}
-      {d.message && <p className="small"><b>A moderator wrote:</b> {d.message}</p>}
-      {d.appeal && <p className="small"><b>Your appeal:</b> {d.appeal}</p>}
-      {d.appeal && !d.outcome && !d.reversed_at && <p className="muted small">A person on our team will read it. The answer shows up here.</p>}
-      {d.outcome && <p className="small"><b>{d.outcome === "reversed" ? "You were right, and we took this back." : "We looked again, and the decision stands."}</b> {d.answer}</p>}
-      {d.can_appeal && !open && <div><button className="btn small" onClick={() => setOpen(true)}>Appeal this</button></div>}
+      {d.message && <p className="small"><b>{tr("A moderator wrote:")}</b> {d.message}</p>}
+      {d.appeal && <p className="small"><b>{tr("Your appeal:")}</b> {d.appeal}</p>}
+      {d.appeal && !d.outcome && !d.reversed_at && <p className="muted small">{tr("A person on our team will read it. The answer shows up here.")}</p>}
+      {d.outcome && <p className="small"><b>{d.outcome === "reversed" ? tr("You were right, and we took this back.") : tr("We looked again, and the decision stands.")}</b> {d.answer}</p>}
+      {d.can_appeal && !open && <div><button className="btn small" onClick={() => setOpen(true)}>{tr("Appeal this")}</button></div>}
       {d.can_appeal && open && (
         <form className="stack" onSubmit={submit}>
-          <label>Why was this a mistake?
+          <label>{tr("Why was this a mistake?")}
             <textarea rows={4} minLength={10} maxLength={2000} required autoFocus value={text} onChange={(e) => setText(e.target.value)} />
           </label>
-          <p className="muted small">You can appeal each decision once.</p>
+          <p className="muted small">{tr("You can appeal each decision once.")}</p>
           <div className="row gap">
-            <button className="btn primary small" disabled={busy || text.trim().length < 10}>Send appeal</button>
-            <button type="button" className="btn small" onClick={() => setOpen(false)}>Cancel</button>
+            <button className="btn primary small" disabled={busy || text.trim().length < 10}>{tr("Send appeal")}</button>
+            <button type="button" className="btn small" onClick={() => setOpen(false)}>{tr("Cancel")}</button>
           </div>
           {error && <p className="error" role="alert">{error}</p>}
         </form>
@@ -88,15 +89,15 @@ export function MyDecisions() {
   }, [load]);
   return (
     <div className="page narrow support-page">
-      <h1 className="large-title">Account status</h1>
-      <p className="muted small">What our moderators decided about your posts, messages and account.</p>
+      <h1 className="large-title">{tr("Account status")}</h1>
+      <p className="muted small">{tr("What our moderators decided about your posts, messages and account.")}</p>
       {error && <p className="error" role="alert">{error}</p>}
       {!list && !error && <RowsSkeleton />}
       {list?.length === 0 && (
         <div className="empty">
           <div className="empty-icon"><Icon name="ok" size={40} stroke={1.4} /></div>
-          <p className="strong">Everything is fine</p>
-          <p>Nothing of yours was removed, and there are no warnings.</p>
+          <p className="strong">{tr("Everything is fine")}</p>
+          <p>{tr("Nothing of yours was removed, and there are no warnings.")}</p>
         </div>
       )}
       <div className="report-list">
@@ -118,8 +119,8 @@ export function AppealPage() {
   }, [load]);
   return (
     <div className="page narrow support-page">
-      <h1 className="large-title">Account status</h1>
-      {error && <p className="error" role="alert">{error}. Try logging in to get a new one, or <Link to="/support/new?category=appeal">write to us</Link>.</p>}
+      <h1 className="large-title">{tr("Account status")}</h1>
+      {error && <p className="error" role="alert">{tr("{error}. Try logging in to get a new one, or <a>write to us</a>.", { error, a: (c) => <Link to="/support/new?category=appeal">{c}</Link> })}</p>}
       {d && <Decision d={d} send={async (text) => { await api(path, { method: "POST", body: { text } }); load(); }} />}
     </div>
   );
@@ -133,9 +134,9 @@ export function DecisionBanner() {
     <div className="verify-bar decision-bar" role="status">
       <Icon name="shieldAlert" size={16} />
       <span>
-        {user.suspended_until ? `Your account is suspended until ${day(user.suspended_until)}. You can read, but not post or write.` : "There's news about something you posted or about your account."}
+        {user.suspended_until ? tr("Your account is suspended until {suspended_until}. You can read, but not post or write.", { suspended_until: day(user.suspended_until) }) : tr("There's news about something you posted or about your account.")}
       </span>
-      <Link className="btn small" to="/support/decisions">See why</Link>
+      <Link className="btn small" to="/support/decisions">{tr("See why")}</Link>
     </div>
   );
 }

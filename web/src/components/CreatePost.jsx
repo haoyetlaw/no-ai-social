@@ -22,17 +22,18 @@ import { SubtitleEditor, SubtitlesRows } from "./Subtitles";
 import { AltEditor, PollEditor, pollReady, QuoteEmbed, TypingMeter, useWritingLog } from "./HumanSignals";
 import PhotoEditor from "./PhotoEditor";
 import { isBlank } from "../lib/photoEdit";
+import { tr } from "../lib/tr";
 import VideoEditor, { reshapes } from "./VideoEditor";
 
 const MAX_STEPS = 8;
 const MAX_WORDS = 2200;
 
 const MODES = [
-  { key: "photo", label: "Post", icon: "image", hint: "Photos and short clips, up to 10" },
-  { key: "video", label: "Video", icon: "play", hint: "Long-form, up to 1 hour" },
-  { key: "reel", label: "Short", icon: "reels", hint: "Vertical video, up to 3 minutes" },
-  { key: "text", label: "Words", icon: "comment", hint: "Just what you have to say" },
-  { key: "story", label: "Story", icon: "plus", hint: "Gone after 24 hours" },
+  { key: "photo", label: tr("Post"), icon: "image", hint: tr("Photos and short clips, up to 10") },
+  { key: "video", label: tr("Video"), icon: "play", hint: tr("Long-form, up to 1 hour") },
+  { key: "reel", label: tr("Short"), icon: "reels", hint: tr("Vertical video, up to 3 minutes") },
+  { key: "text", label: tr("Words"), icon: "comment", hint: tr("Just what you have to say") },
+  { key: "story", label: tr("Story"), icon: "plus", hint: tr("Gone after 24 hours") },
 ];
 
 const SHORT_MS = 180000;
@@ -53,7 +54,7 @@ function TagPeople({ tagged, setTagged }) {
   }, [term]);
   return (
     <div className="tag-people">
-      <input aria-label="Tag people" placeholder="Tag people" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input aria-label={tr("Tag people")} placeholder={tr("Tag people")} value={q} onChange={(e) => setQ(e.target.value)} />
       {found.length > 0 && q && (
         <div className="suggest">
           {found.slice(0, 6).map((u) => (
@@ -66,7 +67,7 @@ function TagPeople({ tagged, setTagged }) {
       {tagged.length > 0 && (
         <div className="chips">
           {tagged.map((t) => (
-            <span key={t.id} className="chip on">@{t.username} <button aria-label={`Remove ${t.username}`} onClick={() => setTagged(tagged.filter((x) => x.id !== t.id))}>✕</button></span>
+            <span key={t.id} className="chip on">@{t.username} <button aria-label={tr("Remove {name}", { name: t.username })} onClick={() => setTagged(tagged.filter((x) => x.id !== t.id))}>✕</button></span>
           ))}
         </div>
       )}
@@ -101,6 +102,8 @@ const TOUCH = window.matchMedia("(pointer: coarse)").matches;
  *
  * unfinished: a post from an earlier visit to carry on with (see lib/unfinished.js).
  */
+const capital = (text) => text[0].toUpperCase() + text.slice(1);
+
 export default function CreatePost({ onClose, initialType = "photo", prompt = null, quote = null, shared = null, unfinished = null }) {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -161,7 +164,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     if (asking.current) return;
     if (unsaved.current) {
       asking.current = true;
-      const discard = await ask("Discard this post?", { body: `What you've added so far will be lost.${canDraft.current ? " You can save it as a draft instead." : ""}`, confirm: "Discard", cancel: "Keep editing", danger: true });
+      const discard = await ask(tr("Discard this post?"), { body: canDraft.current ? tr("What you've added so far will be lost. You can save it as a draft instead.") : tr("What you've added so far will be lost."), confirm: tr("Discard"), cancel: tr("Keep editing"), danger: true });
       asking.current = false;
       if (!discard) return;
     }
@@ -182,8 +185,8 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     // Each kind takes different files, so some of the ones already picked can't come along.
     const keep = files.length > 0 && movable(k);
     if (files.length && !keep) {
-      const what = files.length === 1 ? (files[0].isVideo ? "video" : "photo") : `${files.length} files`;
-      const ok = await ask(`Switch to ${MODES.find((m) => m.key === k).label}?`, { body: `The ${what} you picked will be removed. Your words stay.`, confirm: "Switch", cancel: "Keep editing" });
+      const what = files.length === 1 ? (files[0].isVideo ? tr("video") : tr("photo")) : tr("{n} files", { n: files.length });
+      const ok = await ask(tr("Switch to {label}?", { label: MODES.find((m) => m.key === k).label }), { body: tr("The {what} you picked will be removed. Your words stay.", { what }), confirm: tr("Switch"), cancel: tr("Keep editing") });
       if (!ok) return;
     }
     files.forEach((f) => uploads.current.get(f.key)?.abort(keep ? KEEP : undefined));
@@ -312,7 +315,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     const videoOnly = type === "video" || type === "reel";
     const picked = Array.from(list).slice(0, Math.max(room, 0));
     if (input.current) input.current.value = "";
-    if (!picked.length) return setError(room <= 0 ? `You can add up to ${maxFiles[type]} files` : "");
+    if (!picked.length) return setError(room <= 0 ? tr("You can add up to {maxFiles} files", { maxFiles: maxFiles[type] }) : "");
     const checks = await Promise.all(
       picked.map((f) =>
         checkFile(f, {
@@ -444,7 +447,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       if (type === "story") {
         await api("/stories", { method: "POST", body: { media_id: files[0].media.id, caption } });
         close();
-        toast("Added to your story");
+        toast(tr("Added to your story"));
         navigate("/");
         window.dispatchEvent(new Event("stories-changed"));
         return;
@@ -498,46 +501,46 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       {type !== "story" && (
         <>
           {type === "text" && !prompt && (
-            <Section title="Poll" hint={poll ? `${poll.options.length} choices` : "ask everyone"} open={!!poll}><PollEditor value={poll} onChange={setPoll} /></Section>
+            <Section title={tr("Poll")} hint={poll ? tr("{n} choices", { n: poll.options.length }) : tr("ask everyone")} open={!!poll}><PollEditor value={poll} onChange={setPoll} /></Section>
           )}
           {type !== "text" && files.length > 0 && (
-            <Section title="Describe your photos" hint={alt.some((a) => a?.trim()) ? "added" : "alt text, for screen readers"}><AltEditor items={files} value={alt} onChange={setAlt} /></Section>
+            <Section title={tr("Describe your photos")} hint={alt.some((a) => a?.trim()) ? tr("added") : tr("alt text, for screen readers")}><AltEditor items={files} value={alt} onChange={setAlt} /></Section>
           )}
           {videos.length > 0 && (
-            <Section title="Subtitles" hint={videos.some((f) => f.subs?.length) ? "added" : "for people who can't hear it"}>
+            <Section title={tr("Subtitles")} hint={videos.some((f) => f.subs?.length) ? tr("added") : tr("for people who can't hear it")}>
               <SubtitlesRows
                 items={videos.map((f, i) => ({
                   key: f.key, number: i + 1, src: playable(f), count: f.subs?.length || 0,
                   // Times count from where the trimmed video starts, so it has to be there first.
-                  wait: reshapes(f.vedit) && !f.media && "Ready once your edit is done",
+                  wait: reshapes(f.vedit) && !f.media && tr("Ready once your edit is done"),
                 }))}
                 onOpen={(v) => setSubtitling(v.key)}
               />
             </Section>
           )}
-          <Section title="Tag people" hint={tagged.length ? `${tagged.length} tagged` : ""}><TagPeople tagged={tagged} setTagged={setTagged} /></Section>
-          <Section title="Credits" hint={credits.length ? `${credits.length} credited` : "who made it with you"}><CreditsEditor value={credits} onChange={setCredits} /></Section>
+          <Section title={tr("Tag people")} hint={tagged.length ? tr("{n} tagged", { n: tagged.length }) : ""}><TagPeople tagged={tagged} setTagged={setTagged} /></Section>
+          <Section title={tr("Credits")} hint={credits.length ? tr("{n} credited", { n: credits.length }) : tr("who made it with you")}><CreditsEditor value={credits} onChange={setCredits} /></Section>
           {type !== "text" && (
-            <Section title="How it was made" hint={steps.length ? `${steps.length} steps` : "sketches, drafts, takes"}>
+            <Section title={tr("How it was made")} hint={steps.length ? tr("{n} steps", { n: steps.length }) : tr("sketches, drafts, takes")}>
               <input ref={stepInput} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => addSteps(e.target.files)} />
               <ol className="process-edit">
                 {steps.map((st, i) => (
                   <li key={st.key}>
                     <span className="step-num">{i + 1}</span>
                     {st.isVideo ? <video src={st.preview} muted /> : <img src={st.preview} alt="" />}
-                    <input aria-label={`What step ${i + 1} shows`} placeholder={i === 0 ? "e.g. first pencil sketch" : "What changed?"} value={st.note} maxLength={120} onChange={(e) => setSteps(steps.map((x) => (x.key === st.key ? { ...x, note: e.target.value } : x)))} />
+                    <input aria-label={tr("What step {i} shows", { i: i + 1 })} placeholder={i === 0 ? tr("e.g. first pencil sketch") : tr("What changed?")} value={st.note} maxLength={120} onChange={(e) => setSteps(steps.map((x) => (x.key === st.key ? { ...x, note: e.target.value } : x)))} />
                     {st.error ? (
-                      <span className="error tiny">{st.error} {st.canRetry && <button className="btn link tiny" onClick={() => retry(st, setSteps)}>Retry</button>}</span>
-                    ) : !st.media && <span className="muted tiny">{describe(st.u) || "Uploading…"}</span>}
-                    <button onClick={() => { cancel(st.key); setSteps(steps.filter((x) => x.key !== st.key)); }} aria-label="Remove step">✕</button>
+                      <span className="error tiny">{st.error} {st.canRetry && <button className="btn link tiny" onClick={() => retry(st, setSteps)}>{tr("Retry")}</button>}</span>
+                    ) : !st.media && <span className="muted tiny">{describe(st.u) || tr("Uploading…")}</span>}
+                    <button onClick={() => { cancel(st.key); setSteps(steps.filter((x) => x.key !== st.key)); }} aria-label={tr("Remove step")}>✕</button>
                   </li>
                 ))}
               </ol>
-              {steps.length < MAX_STEPS && <button className="btn small" onClick={() => stepInput.current.click()}>Add a step</button>}
+              {steps.length < MAX_STEPS && <button className="btn small" onClick={() => stepInput.current.click()}>{tr("Add a step")}</button>}
             </Section>
           )}
-          <Section title="Comments" hint={commentsOff ? "off" : cooldown ? "slow" : "everyone"}>
-            <label className="row gap small check"><input type="checkbox" checked={commentsOff} onChange={(e) => setCommentsOff(e.target.checked)} /> Turn off comments</label>
+          <Section title={tr("Comments")} hint={commentsOff ? tr("off") : cooldown ? tr("slow") : tr("everyone")}>
+            <label className="row gap small check"><input type="checkbox" checked={commentsOff} onChange={(e) => setCommentsOff(e.target.checked)} /> {tr("Turn off comments")}</label>
             {!commentsOff && <CooldownPicker value={cooldown} onChange={setCooldown} />}
           </Section>
         </>
@@ -554,21 +557,21 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       onDrop={() => setDragging(false)}
     >
       <div className="cr-drop-art"><Icon name={type === "video" ? "play" : type === "reel" ? "reels" : "image"} size={54} stroke={1.3} /></div>
-      <h2>{type === "video" ? "Upload a video" : type === "reel" ? "Upload a short" : type === "story" ? "Add to your story" : "Share photos and clips"}</h2>
+      <h2>{type === "video" ? tr("Upload a video") : type === "reel" ? tr("Upload a short") : type === "story" ? tr("Add to your story") : tr("Share photos and clips")}</h2>
       <p className="muted">
-        {type === "video" ? "Drag a video file here. Up to 1 hour and 1 GB. Your video stays private until you publish."
-          : type === "reel" ? "A vertical video, up to 3 minutes."
-          : type === "story" ? "A photo or video that disappears after 24 hours."
-          : `${TOUCH ? "Pick one, or several to make a carousel." : "Drag photos and videos here, or paste one. Two or more become a carousel."}`}
+        {type === "video" ? tr("Drag a video file here. Up to 1 hour and 1 GB. Your video stays private until you publish.")
+          : type === "reel" ? tr("A vertical video, up to 3 minutes.")
+          : type === "story" ? tr("A photo or video that disappears after 24 hours.")
+          : `${TOUCH ? tr("Pick one, or several to make a carousel.") : tr("Drag photos and videos here, or paste one. Two or more become a carousel.")}`}
       </p>
       <div className="row gap center">
-        {!prompt && <button className="btn primary" onClick={() => input.current.click()}>Select from your device</button>}
+        {!prompt && <button className="btn primary" onClick={() => input.current.click()}>{tr("Select from your device")}</button>}
         {(type === "photo" || type === "story") && (
-          <button className="btn cr-live" onClick={() => setCamera(true)}><Icon name="camera" size={18} /> Shoot it live</button>
+          <button className="btn cr-live" onClick={() => setCamera(true)}><Icon name="camera" size={18} /> {tr("Shoot it live")}</button>
         )}
       </div>
       {error && <p className="error small cr-drop-err" role="alert">{error}</p>}
-      {(type === "photo" || type === "story") && <p className="muted tiny">{prompt ? "Prompt answers are shot live, right now, with Human's camera." : "Photos shot live here get the Shot on Human stamp."}</p>}
+      {(type === "photo" || type === "story") && <p className="muted tiny">{prompt ? tr("Prompt answers are shot live, right now, with Human's camera.") : tr("Photos shot live here get the Shot on Human stamp.")}</p>}
     </div>
   );
 
@@ -580,20 +583,20 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       {!cur.media && !cur.error && (
         <div className="cr-progress" role="status">
           <div className={cur.u?.phase === "processing" && !cur.u.progress ? "progress waiting" : "progress"}><div style={{ width: `${Math.round(barValue(cur.u) * 100)}%` }} /></div>
-          <span>{describe(cur.u) || "Uploading…"}</span>
+          <span>{describe(cur.u) || tr("Uploading…")}</span>
           {cur.u?.detail && cur.u.phase === "uploading" && <span className="tiny cr-progress-detail">{cur.u.detail}</span>}
-          {cur.u?.phase === "processing" && <span className="tiny cr-progress-detail">You can fill in the details while it converts.</span>}
+          {cur.u?.phase === "processing" && <span className="tiny cr-progress-detail">{tr("You can fill in the details while it converts.")}</span>}
         </div>
       )}
       {cur.error && (
         <div className="cr-progress error" role="alert">
           <span>{cur.error}</span>
           <div className="row gap center">
-            {cur.canRetry && !cur.live && <button className="btn small" onClick={() => retry(cur)}>Try again</button>}
+            {cur.canRetry && !cur.live && <button className="btn small" onClick={() => retry(cur)}>{tr("Try again")}</button>}
             {cur.canRetry || type === "photo" ? (
-              <button className="btn small" onClick={() => removeFile(cur.key)}>Remove</button>
+              <button className="btn small" onClick={() => removeFile(cur.key)}>{tr("Remove")}</button>
             ) : (
-              <button className="btn small" onClick={() => { removeFile(cur.key); setTimeout(() => input.current?.click()); }}>Choose another file</button>
+              <button className="btn small" onClick={() => { removeFile(cur.key); setTimeout(() => input.current?.click()); }}>{tr("Choose another file")}</button>
             )}
           </div>
         </div>
@@ -607,17 +610,17 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     <div className={`cr-preview ${type}`}>
       <div className="cr-stage">
         {cur.isVideo ? <video key={`${cur.key}-${curSrc}`} src={curSrc} controls={type === "video"} autoPlay={type !== "video"} muted loop={type !== "video"} playsInline /> : <img src={curSrc} alt="" />}
-        {cur.live && cur.media && <div className="tile-live"><Icon name="seal" size={12} /> Live</div>}
+        {cur.live && cur.media && <div className="tile-live"><Icon name="seal" size={12} /> {tr("Live")}</div>}
         {!cur.live && !(cur.error && !cur.origin) && (
-          <button className={edited(cur) ? "cr-edit on" : "cr-edit"} onClick={() => openEditor(cur)} title={cur.isVideo ? "Trim, crop and choose a cover" : "Crop, filters and light"}>
-            <Icon name="adjust" size={16} /> {edited(cur) ? "Edited" : "Edit"}
+          <button className={edited(cur) ? "cr-edit on" : "cr-edit"} onClick={() => openEditor(cur)} title={cur.isVideo ? tr("Trim, crop and choose a cover") : tr("Crop, filters and light")}>
+            <Icon name="adjust" size={16} /> {edited(cur) ? tr("Edited") : tr("Edit")}
           </button>
         )}
         {type !== "video" && status}
         {files.length > 1 && (
           <>
-            {active > 0 && <button className="nav-arrow left" onClick={() => setActive(active - 1)} aria-label="Previous"><Icon name="back" size={16} stroke={2.4} /></button>}
-            {active < files.length - 1 && <button className="nav-arrow right" onClick={() => setActive(active + 1)} aria-label="Next"><Icon name="forward" size={16} stroke={2.4} /></button>}
+            {active > 0 && <button className="nav-arrow left" onClick={() => setActive(active - 1)} aria-label={tr("Previous")}><Icon name="back" size={16} stroke={2.4} /></button>}
+            {active < files.length - 1 && <button className="nav-arrow right" onClick={() => setActive(active + 1)} aria-label={tr("Next")}><Icon name="forward" size={16} stroke={2.4} /></button>}
           </>
         )}
       </div>
@@ -627,25 +630,25 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
             <div key={f.key} className={i === active ? "cr-thumb on" : "cr-thumb"} onClick={() => setActive(i)}>
               {f.isVideo ? <video src={f.preview} muted /> : <img src={f.preview} alt="" />}
               {f.error && <span className="cr-thumb-err">!</span>}
-              {edited(f) && !f.error && <span className="cr-thumb-edited" title="Edited"><Icon name="adjust" size={10} stroke={2.4} /></span>}
+              {edited(f) && !f.error && <span className="cr-thumb-edited" title={tr("Edited")}><Icon name="adjust" size={10} stroke={2.4} /></span>}
               {!f.media && !f.error && <span className="cr-thumb-bar"><span style={{ width: `${Math.round(barValue(f.u) * 100)}%` }} /></span>}
               <div className="cr-thumb-tools">
-                <button onClick={(e) => { e.stopPropagation(); move(i, -1); announce(`Moved to place ${Math.max(1, i)} of ${files.length}`); }} aria-label={`Move item ${i + 1} left`}>‹</button>
-                <button onClick={(e) => { e.stopPropagation(); removeFile(f.key); }} aria-label={`Remove item ${i + 1}`}>✕</button>
-                <button onClick={(e) => { e.stopPropagation(); move(i, 1); announce(`Moved to place ${Math.min(files.length, i + 2)} of ${files.length}`); }} aria-label={`Move item ${i + 1} right`}>›</button>
+                <button onClick={(e) => { e.stopPropagation(); move(i, -1); announce(tr("Moved to place {max} of {n}", { max: Math.max(1, i), n: files.length })); }} aria-label={tr("Move item {x} left", { x: i + 1 })}>‹</button>
+                <button onClick={(e) => { e.stopPropagation(); removeFile(f.key); }} aria-label={tr("Remove item {i}", { i: i + 1 })}>✕</button>
+                <button onClick={(e) => { e.stopPropagation(); move(i, 1); announce(tr("Moved to place {n} of {n2}", { n: Math.min(files.length, i + 2), n2: files.length })); }} aria-label={tr("Move item {x} right", { x: i + 1 })}>›</button>
               </div>
             </div>
           ))}
           {files.length < 10 && (
             <>
-              {!prompt && <button className="cr-thumb add" onClick={() => input.current.click()} aria-label="Add more">＋</button>}
-              <button className="cr-thumb add live" onClick={() => setCamera(true)} aria-label="Shoot it live"><Icon name="camera" size={18} /></button>
+              {!prompt && <button className="cr-thumb add" onClick={() => input.current.click()} aria-label={tr("Add more")}>＋</button>}
+              <button className="cr-thumb add live" onClick={() => setCamera(true)} aria-label={tr("Shoot it live")}><Icon name="camera" size={18} /></button>
             </>
           )}
         </div>
       )}
       {type === "video" && <div className="cr-status-below">{status}</div>}
-      {type !== "photo" && <button className="btn link small" onClick={() => removeFile(cur.key)}>Choose a different file</button>}
+      {type !== "photo" && <button className="btn link small" onClick={() => removeFile(cur.key)}>{tr("Choose a different file")}</button>}
     </div>
   );
 
@@ -654,15 +657,15 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const coverRow = cur?.isVideo && (type === "video" || type === "reel") && (
     <div className="cr-cover">
       <div className={type === "reel" ? "cr-cover-pic tall" : "cr-cover-pic"}>
-        {coverSrc ? <img src={coverSrc} alt="Cover" /> : <Icon name="image" size={18} />}
+        {coverSrc ? <img src={coverSrc} alt={tr("Cover")} /> : <Icon name="image" size={18} />}
       </div>
       <div className="grow">
-        <b className="small">Cover</b>
+        <b className="small">{tr("Cover")}</b>
         <div className="muted tiny">
-          {cur.vedit?.cover?.mode === "frame" ? "A frame you picked" : cur.vedit?.cover?.mode === "image" ? "Your own picture" : coverSrc ? "Picked automatically" : "Made when the upload finishes"}
+          {cur.vedit?.cover?.mode === "frame" ? tr("A frame you picked") : cur.vedit?.cover?.mode === "image" ? tr("Your own picture") : coverSrc ? tr("Picked automatically") : tr("Made when the upload finishes")}
         </div>
       </div>
-      <button className="btn small" onClick={() => openEditor(cur, "cover")}>Change</button>
+      <button className="btn small" onClick={() => openEditor(cur, "cover")}>{tr("Change")}</button>
     </div>
   );
 
@@ -680,8 +683,8 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
             <textarea
               autoFocus
               className="cr-words-input"
-              aria-label={prompt ? "Your answer" : "Your words"}
-              placeholder={prompt ? "Type your answer…" : "What's on your mind?"}
+              aria-label={prompt ? tr("Your answer") : tr("Your words")}
+              placeholder={prompt ? tr("Type your answer…") : tr("What's on your mind?")}
               value={caption}
               onChange={(e) => { writing.record(e.target.value); setCaption(e.target.value); }}
               onPaste={writing.markPaste}
@@ -691,7 +694,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
             <div className="cr-words-tools">
               <TypingMeter stats={writing.stats(caption)} text={caption} />
               <span className="grow" />
-              <svg className={left < 0 ? "ring over" : left < 100 ? "ring warn" : "ring"} viewBox="0 0 24 24" width="26" height="26" role="img" aria-label={`${left} characters left`}>
+              <svg className={left < 0 ? "ring over" : left < 100 ? "ring warn" : "ring"} viewBox="0 0 24 24" width="26" height="26" role="img" aria-label={tr("{left} characters left", { left })}>
                 <circle cx="12" cy="12" r="10" />
                 <circle cx="12" cy="12" r="10" className="fill" style={{ strokeDasharray: `${pct * 62.8} 62.8` }} />
               </svg>
@@ -710,15 +713,15 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     body = (
       <div className="cr-studio">
         <div className="cr-studio-form">
-          <h3>Details</h3>
+          <h3>{tr("Details")}</h3>
           <label className="cr-field">
-            <span>Title <em>(required)</em></span>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={100} placeholder="Add a title that describes your video" />
+            <span>{tr("Title <a>(required)</a>", { a: (c) => <em>{c}</em> })}</span>
+            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={100} placeholder={tr("Add a title that describes your video")} />
             <small className="muted">{title.length}/100</small>
           </label>
           <label className="cr-field">
-            <span>Description</span>
-            <textarea rows={6} value={caption} onChange={(e) => setCaption(e.target.value)} maxLength={2200} placeholder="Tell viewers about your video. Use #tags." />
+            <span>{tr("Description")}</span>
+            <textarea rows={6} value={caption} onChange={(e) => setCaption(e.target.value)} maxLength={2200} placeholder={tr("Tell viewers about your video. Use #tags.")} />
             <small className="muted">{caption.length}/2200</small>
           </label>
           {extras}
@@ -727,9 +730,9 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
           {preview}
           {coverRow}
           <div className="cr-facts">
-            <div><span className="muted tiny">Filename</span><div className="small">{files[0].name}</div></div>
-            {m && <div><span className="muted tiny">Length</span><div className="small">{duration(m.duration_ms)}{m.width ? ` · ${m.width}×${m.height}` : ""}</div></div>}
-            {m && !longVideo && <p className="muted tiny">Under 3 minutes? You could post it as a Short instead.</p>}
+            <div><span className="muted tiny">{tr("Filename")}</span><div className="small">{files[0].name}</div></div>
+            {m && <div><span className="muted tiny">{tr("Length")}</span><div className="small">{duration(m.duration_ms)}{m.width ? ` · ${m.width}×${m.height}` : ""}</div></div>}
+            {m && !longVideo && <p className="muted tiny">{tr("Under 3 minutes? You could post it as a Short instead.")}</p>}
           </div>
         </div>
       </div>
@@ -742,9 +745,9 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
           <div className="row gap cr-me"><Avatar user={user} size={32} /><b>{user.username}</b></div>
           <textarea
             className="cr-caption"
-            aria-label="Caption"
+            aria-label={tr("Caption")}
             rows={type === "story" ? 3 : 6}
-            placeholder={type === "story" ? "Add a caption (optional)" : "Write a caption… use #tags"}
+            placeholder={type === "story" ? tr("Add a caption (optional)") : tr("Write a caption… use #tags")}
             value={caption}
             onChange={(e) => setCaption(e.target.value)}
             maxLength={type === "story" ? 200 : 2200}
@@ -752,7 +755,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
           <div className="muted tiny right">{caption.length}/{type === "story" ? 200 : 2200}</div>
           {type === "reel" && files[0]?.media?.duration_ms > SHORT_MS && (
             <p className="error small">
-              Shorts are up to 3 minutes. <button className="btn link small" onClick={() => openEditor(files[0], "trim")}>Trim it</button> or switch to Video to post this.
+              {tr("Shorts are up to 3 minutes.")} <button className="btn link small" onClick={() => openEditor(files[0], "trim")}>{tr("Trim it")}</button> {tr("or switch to Video to post this.")}
             </p>
           )}
           {coverRow}
@@ -764,26 +767,26 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
 
   return createPortal(
     <div className="cr-backdrop" onMouseDown={requestClose}>
-      <div className="creator" ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Create" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="creator" ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={tr("Create")} onMouseDown={(e) => e.stopPropagation()}>
         <div className="cr-head">
-          <button className="icon-btn" onClick={requestClose} aria-label="Close"><Icon name="close" size={20} /></button>
-          <b className="cr-title">{quote ? "Quote" : prompt ? "Answer today's prompt" : type === "video" && files.length ? "Upload video" : `New ${mode.label.toLowerCase()}`}</b>
+          <button className="icon-btn" onClick={requestClose} aria-label={tr("Close")}><Icon name="close" size={20} /></button>
+          <b className="cr-title">{quote ? tr("Quote") : prompt ? tr("Answer today's prompt") : type === "video" && files.length ? tr("Upload video") : capital(tr("New {label}", { label: mode.label.toLowerCase() }))}</b>
           <span className="grow" />
           {error && (type === "text" || files.length > 0) && <span role="alert" className="error small cr-err">{error}</span>}
           {type !== "story" && !prompt && (type === "text" || files.length > 0) && (
-            <button className="btn" disabled={!canShare} onClick={() => share(true)}>Save draft</button>
+            <button className="btn" disabled={!canShare} onClick={() => share(true)}>{tr("Save draft")}</button>
           )}
           {(type === "text" || files.length > 0) && (
             <button className="btn primary" disabled={!canShare} onClick={() => share()}>
-              {busy ? "Sharing…" : type === "video" ? "Publish" : type === "text" ? "Post" : "Share"}
+              {busy ? tr("Sharing…") : type === "video" ? tr("Publish") : type === "text" ? tr("Post|verb") : tr("Share")}
             </button>
           )}
         </div>
         {prompt && (
-          <div className="cr-prompt"><span className="prompt-kicker"><Icon name="sun" size={14} /> Today's prompt</span> <b>{prompt.text}</b></div>
+          <div className="cr-prompt"><span className="prompt-kicker"><Icon name="sun" size={14} /> {tr("Today's prompt")}</span> <b>{prompt.text}</b></div>
         )}
         <div className="cr-main">
-          <nav className="cr-modes" aria-label="What to create">
+          <nav className="cr-modes" aria-label={tr("What to create")}>
             {MODES.filter((m) => (!prompt || m.key === "photo" || m.key === "text") && (!quote || m.key === "text")).map((m) => (
               <button key={m.key} aria-pressed={m.key === type} className={m.key === type ? "cr-mode on" : "cr-mode"} onClick={() => switchMode(m.key)} title={m.hint}>
                 <Icon name={m.icon} size={20} />
