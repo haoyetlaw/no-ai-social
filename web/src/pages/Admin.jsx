@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { count, timeAgo } from "../lib/format";
@@ -42,10 +42,18 @@ export default function Admin() {
   useEffect(() => {
     reloadPulse();
   }, [tab, reloadPulse]);
+  // The tabs scroll sideways on small screens: bring the open one into view.
+  const tabsRef = useRef(null);
+  const loaded = !!pulse;
+  useEffect(() => {
+    const row = tabsRef.current;
+    const on = row?.querySelector(".active");
+    if (on) row.scrollTo({ left: on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2 });
+  }, [tab, loaded]);
   return (
     <div className="page admin">
       <h1 className="large-title">Admin</h1>
-      <div className="tabs left admin-tabs" role="tablist">
+      <div className="tabs left admin-tabs" role="tablist" aria-label="Admin sections" ref={tabsRef}>
         {TABS.map(([k, label]) => {
           const n = badgeFor(k, pulse);
           return (
@@ -285,8 +293,8 @@ function Users({ initial, initialVerified }) {
   return (
     <>
       <div className="row gap">
-        <input className="grow" placeholder="Search username, name, email or phone" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 380 }} />
-        <select value={status} onChange={(e) => setStatus(e.target.value)}>
+        <input className="grow" aria-label="Search users" placeholder="Search username, name, email or phone" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 380 }} />
+        <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">Everyone</option>
           <option value="active">Active</option>
           <option value="banned">Banned</option>
@@ -302,10 +310,10 @@ function Users({ initial, initialVerified }) {
           <option value="no">Unverified email</option>
         </select>
       </div>
-      <div className="table-scroll">
+      <div className="table-scroll" tabIndex={0} role="region" aria-label="Table, scrolls sideways">
         <table className="data-table full">
           <thead>
-            <tr><th>User</th><th>Contact</th><th>Posts</th><th>Reports</th><th>Joined</th><th>Last seen</th><th>Status</th><th /></tr>
+            <tr><th>User</th><th>Contact</th><th>Posts</th><th>Reports</th><th>Joined</th><th>Last seen</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr>
           </thead>
           <tbody>
             {list?.map((u) => (
@@ -408,9 +416,9 @@ function Ads() {
           </div>
         </div>
       )}
-      <div className="table-scroll">
+      <div className="table-scroll" tabIndex={0} role="region" aria-label="Table, scrolls sideways">
         <table className="data-table full">
-          <thead><tr><th>Ad</th><th>Where</th><th>Impressions</th><th>Clicks</th><th>Click rate</th><th>Status</th><th /></tr></thead>
+          <thead><tr><th>Ad</th><th>Where</th><th>Impressions</th><th>Clicks</th><th>Click rate</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {list?.map((a) => (
               <tr key={a.id}>
@@ -441,7 +449,7 @@ function Log() {
     api("/admin/actions").then(setList).catch((e) => toast(e.message));
   }, []);
   return (
-    <div className="table-scroll">
+    <div className="table-scroll" tabIndex={0} role="region" aria-label="Table, scrolls sideways">
       <table className="data-table full">
         <thead><tr><th>When</th><th>Admin</th><th>Action</th><th>Target</th><th>Note</th></tr></thead>
         <tbody>

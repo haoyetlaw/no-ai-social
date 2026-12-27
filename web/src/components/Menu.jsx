@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useEscape } from "../lib/layers";
 import Icon from "./Icon";
 
 const GAP = 6;
@@ -23,18 +24,37 @@ export default function Menu({ items, label = "More options", trigger, triggerCl
     const inside = (e) => ref.current?.contains(e.target) || list.current?.contains(e.target);
     const close = (e) => !inside(e) && setOpen(false);
     const scrolled = (e) => !list.current?.contains(e.target) && setOpen(false);
-    const key = (e) => e.key === "Escape" && setOpen(false);
     document.addEventListener("pointerdown", close);
-    document.addEventListener("keydown", key);
     window.addEventListener("scroll", scrolled, true);
     window.addEventListener("resize", scrolled);
     return () => {
       document.removeEventListener("pointerdown", close);
-      document.removeEventListener("keydown", key);
       window.removeEventListener("scroll", scrolled, true);
       window.removeEventListener("resize", scrolled);
     };
   }, [open]);
+
+  const button = useRef(null);
+  const closeAndReturn = () => {
+    setOpen(false);
+    button.current?.focus({ preventScroll: true });
+  };
+  useEscape(closeAndReturn, open);
+
+  // Once it's placed, the keyboard moves into the list.
+  const placed = !!pos;
+  useEffect(() => {
+    if (open && placed) list.current?.querySelector('[role="menuitem"]')?.focus({ preventScroll: true });
+  }, [open, placed]);
+  const onKeys = (e) => {
+    if (e.key === "Tab") return closeAndReturn();
+    const all = [...list.current.querySelectorAll('[role="menuitem"]')];
+    const at = all.indexOf(document.activeElement);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    all[(to + all.length) % all.length]?.focus();
+  };
 
   // Measure the list once it's drawn, then place it next to the button.
   useLayoutEffect(() => {
@@ -63,6 +83,7 @@ export default function Menu({ items, label = "More options", trigger, triggerCl
   return (
     <div className="menu" ref={ref}>
       <button
+        ref={button}
         className={triggerClass}
         aria-label={label}
         aria-haspopup="menu"
@@ -77,15 +98,16 @@ export default function Menu({ items, label = "More options", trigger, triggerCl
             className={pos?.up ? "menu-list floating up" : "menu-list floating"}
             role="menu"
             ref={list}
-            style={pos ? { top: pos.top, left: pos.left, maxHeight: pos.maxHeight } : { top: 0, left: 0, visibility: "hidden" }}
+            style={pos ? { top: pos.top, left: pos.left, maxHeight: pos.maxHeight } : { top: 0, left: 0, opacity: 0 }}
             onClick={(e) => e.stopPropagation()}
+            onKeyDown={onKeys}
           >
             {shown.map((i) => (
               <button
                 key={i.label}
                 role="menuitem"
                 className={i.danger ? "menu-item danger" : "menu-item"}
-                onClick={() => { setOpen(false); i.onClick(); }}
+                onClick={() => { closeAndReturn(); i.onClick(); }}
               >
                 {i.icon && <Icon name={i.icon} size={18} />}
                 <span>{i.label}</span>

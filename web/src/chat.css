@@ -6,7 +6,9 @@
    ===================================================================== */
 
 /* ---------- layout ---------- */
-.messages { grid-template-columns: 380px 1fr; }
+.messages { grid-template-columns: 380px minmax(0, 1fr); }
+@media (max-width: 1100px) { .messages { grid-template-columns: 320px minmax(0, 1fr); } }
+@media (max-width: 900px) { .messages { grid-template-columns: minmax(0, 1fr); } }
 .thread { position: relative; overflow: hidden; }
 
 /* ---------- conversation list ---------- */
@@ -32,12 +34,13 @@
 .conv-row { position: relative; margin: 1px 8px; border-radius: 14px; transition: background .15s; }
 .conv-row:hover { background: var(--fill); }
 .conv-row.on { background: var(--fill-strong); }
+.conv-row.on .conv-time, .conv-row.on .conv-preview { color: var(--text); }
 .conv-row .conv { margin: 0; padding: 10px 44px 10px 12px; background: none; border-radius: 14px; }
 .conv-row .conv:hover, .conv-row.on .conv { background: none; }
 .conv-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .conv-top, .conv-bottom { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .conv-name { flex: 1; min-width: 0; font-weight: 500; display: inline-flex; align-items: center; gap: 4px; }
-.conv-time { font-size: 12px; color: var(--text-3); flex: none; }
+.conv-time { font-size: 12px; color: var(--text-2); flex: none; }
 .conv-preview { flex: 1; min-width: 0; font-size: 14px; color: var(--text-2); }
 .conv-typing { flex: 1; font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
 .conv-marks { display: inline-flex; align-items: center; gap: 6px; color: var(--text-3); flex: none; }
@@ -94,7 +97,7 @@
 @keyframes wave { 0%, 60%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(16deg); } 20%, 40% { transform: rotate(-8deg); } }
 
 .time-break { text-align: center; margin: 18px 0 8px; }
-.time-break span { font-size: 12px; font-weight: 500; color: var(--text-3); }
+.time-break span { font-size: 12px; font-weight: 500; color: var(--text-2); }
 
 /* grouped bubbles: runs from one person read as one block */
 .msg { max-width: 72%; }

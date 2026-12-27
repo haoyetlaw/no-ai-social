@@ -5,11 +5,14 @@ import { api } from "../lib/api";
 import { barValue, checkFile, describe, editVideo, kindOf, retryable, setCover, upload, videoDuration } from "../lib/upload";
 import { useAuth } from "../lib/auth";
 import { useDebounced } from "../lib/hooks";
+import { forgetLists } from "../lib/cache";
+import { useDialog } from "../lib/layers";
 import { duration } from "../lib/format";
 import Avatar from "./Avatar";
 import Camera from "./Camera";
 import Icon from "./Icon";
 import { ask } from "./Dialogs";
+import { toast } from "./PostCard";
 import { CooldownPicker, CreditsEditor } from "./Credits";
 import { AltEditor, PollEditor, pollReady, QuoteEmbed, TypingMeter, useWritingLog } from "./HumanSignals";
 import PhotoEditor from "./PhotoEditor";
@@ -45,7 +48,7 @@ function TagPeople({ tagged, setTagged }) {
   }, [term]);
   return (
     <div className="tag-people">
-      <input placeholder="Tag people" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input aria-label="Tag people" placeholder="Tag people" value={q} onChange={(e) => setQ(e.target.value)} />
       {found.length > 0 && q && (
         <div className="suggest">
           {found.slice(0, 6).map((u) => (
@@ -58,7 +61,7 @@ function TagPeople({ tagged, setTagged }) {
       {tagged.length > 0 && (
         <div className="chips">
           {tagged.map((t) => (
-            <span key={t.id} className="chip on">@{t.username} <button onClick={() => setTagged(tagged.filter((x) => x.id !== t.id))}>✕</button></span>
+            <span key={t.id} className="chip on">@{t.username} <button aria-label={`Remove ${t.username}`} onClick={() => setTagged(tagged.filter((x) => x.id !== t.id))}>✕</button></span>
           ))}
         </div>
       )}
@@ -71,7 +74,7 @@ function Section({ title, hint, children, open: initial = false }) {
   const [open, setOpen] = useState(initial);
   return (
     <div className={open ? "cr-section open" : "cr-section"}>
-      <button className="cr-section-head" onClick={() => setOpen(!open)}>
+      <button className="cr-section-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span><b>{title}</b>{hint && <span className="muted tiny"> {hint}</span>}</span>
         <Icon name="forward" size={14} stroke={2.4} />
       </button>
@@ -111,30 +114,30 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   // Closing by accident (a stray click outside, or Esc) shouldn't throw away a half-made post.
   const unsaved = useRef(false);
   unsaved.current = !busy && (files.length > 0 || caption.trim() !== "" || title.trim() !== "" || steps.length > 0 || !!poll);
+  const canDraft = useRef(false);
+  canDraft.current = type !== "story" && !prompt;
   const asking = useRef(false);
   const requestClose = useCallback(async () => {
     if (asking.current) return;
     if (unsaved.current) {
       asking.current = true;
-      const discard = await ask("Discard this post?", { body: "What you've added so far will be lost. You can save it as a draft instead.", confirm: "Discard", cancel: "Keep editing", danger: true });
+      const discard = await ask("Discard this post?", { body: `What you've added so far will be lost.${canDraft.current ? " You can save it as a draft instead." : ""}`, confirm: "Discard", cancel: "Keep editing", danger: true });
       asking.current = false;
       if (!discard) return;
     }
     onClose();
   }, [onClose]);
 
-  useEffect(() => {
-    const onKey = (e) => e.key === "Escape" && !camera && !editing && !asking.current && requestClose();
-    window.addEventListener("keydown", onKey);
-    document.body.classList.add("no-scroll");
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.classList.remove("no-scroll");
-    };
-  }, [requestClose, camera, editing]);
+  const box = useDialog(requestClose);
 
-  const switchMode = (k) => {
+  const switchMode = async (k) => {
     if (k === type) return;
+    // Each kind takes different files, so the ones already picked don't carry over.
+    if (files.length) {
+      const what = files.length === 1 ? (files[0].isVideo ? "video" : "photo") : `${files.length} files`;
+      const ok = await ask(`Switch to ${MODES.find((m) => m.key === k).label}?`, { body: `The ${what} you picked will be removed. Your words stay.`, confirm: "Switch", cancel: "Keep editing" });
+      if (!ok) return;
+    }
     files.forEach((f) => uploads.current.get(f.key)?.abort());
     setType(k);
     setFiles([]);
@@ -323,6 +326,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       if (type === "story") {
         await api("/stories", { method: "POST", body: { media_id: files[0].media.id, caption } });
         onClose();
+        toast("Added to your story");
         navigate("/");
         window.dispatchEvent(new Event("stories-changed"));
         return;
@@ -348,6 +352,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
           quote_of: quote?.id,
         },
       });
+      forgetLists();
       onClose();
       if (prompt) {
         window.dispatchEvent(new Event("prompt-changed"));
@@ -622,7 +627,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
 
   return createPortal(
     <div className="cr-backdrop" onMouseDown={requestClose}>
-      <div className="creator" role="dialog" aria-label="Create" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="creator" ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Create" onMouseDown={(e) => e.stopPropagation()}>
         <header className="cr-head">
           <button className="icon-btn" onClick={requestClose} aria-label="Close"><Icon name="close" size={20} /></button>
           <b className="cr-title">{quote ? "Quote" : prompt ? "Answer today's prompt" : type === "video" && files.length ? "Upload video" : `New ${mode.label.toLowerCase()}`}</b>

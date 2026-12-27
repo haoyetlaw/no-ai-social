@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 const KEY = "time-today";
 const LIMIT_KEY = "time-limit-minutes";
 
-const today = () => new Date().toISOString().slice(0, 10);
+// The person's own day, so the count starts over at their midnight.
+const today = () => new Date().toLocaleDateString("en-CA");
 
 function read() {
   try {

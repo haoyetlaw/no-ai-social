@@ -13,10 +13,12 @@ import Icon from "../components/Icon";
 import Menu from "../components/Menu";
 import ReportModal from "../components/ReportModal";
 import RichText from "../components/RichText";
-import { ActionBar, toast, usePostActions } from "../components/PostCard";
+import { ActionBar, copyLink, usePostActions } from "../components/PostCard";
 import { CreditsLine } from "../components/Credits";
 import { useFollow } from "../components/useFollow";
 import { signedIn } from "../lib/join";
+import { useDialog } from "../lib/layers";
+import LoadError from "../components/LoadError";
 
 /*
  * Shorts: one vertical video per screen, swipe or scroll to move on.
@@ -186,6 +188,14 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
           onPointerMove={onBarMove}
           onPointerUp={onBarUp}
           role="slider"
+          tabIndex={active ? 0 : -1}
+          onKeyDown={(e) => {
+            const v = video.current;
+            const step = { ArrowRight: 5, ArrowLeft: -5 }[e.key];
+            if (!step || !v?.duration) return;
+            e.preventDefault();
+            v.currentTime = Math.max(0, Math.min(v.duration - 0.1, v.currentTime + step));
+          }}
           aria-label="Seek"
           aria-valuemin={0}
           aria-valuemax={100}
@@ -197,12 +207,12 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
       </div>
 
       <div className="short-rail">
-        <Link to={`/${p.author.username}`} className="short-avatar" aria-label={p.author.username}>
-          <Avatar user={p.author} size={46} />
+        <div className="short-avatar">
+          <Link to={`/${p.author.username}`} aria-label={`${p.author.username}'s profile`}><Avatar user={p.author} size={46} /></Link>
           {!own && follow === "none" && (
-            <button className="short-plus" onClick={(e) => { e.preventDefault(); doFollow(); }} aria-label={`Follow ${p.author.username}`}><Icon name="plus" size={14} stroke={3} /></button>
+            <button className="short-plus" onClick={doFollow} aria-label={`Follow ${p.author.username}`}><Icon name="plus" size={14} stroke={3} /></button>
           )}
-        </Link>
+        </div>
         <ActionBar a={a} vertical onComment={() => setComments(true)} />
         <Menu
           label="More"
@@ -210,28 +220,33 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
           trigger={<span className="act-icon"><Icon name="more" size={26} /></span>}
           items={[
             { label: "Open post", onClick: () => navigate(`/p/${p.id}`) },
-            { label: "Copy link", onClick: () => navigator.clipboard?.writeText(`${location.origin}/p/${p.id}`).then(() => toast("Link copied")) },
+            { label: "Copy link", onClick: () => copyLink(p) },
             !own && { label: "Report", danger: true, onClick: () => signedIn("report posts") && setReporting(true) },
           ]}
         />
       </div>
 
-      {comments && createPortal(
-        <div className="short-sheet-wrap" onMouseDown={() => setComments(false)}>
-          <aside className="short-sheet" onMouseDown={(e) => e.stopPropagation()} aria-label="Comments">
-            <div className="short-sheet-head">
-              <b>{count(p.comment_count)} {p.comment_count === 1 ? "comment" : "comments"}</b>
-              <button className="icon-btn" onClick={() => setComments(false)} aria-label="Close"><Icon name="close" size={20} /></button>
-            </div>
-            <div className="short-sheet-body">
-              <Comments post={p} onCountChange={(d) => a.setP({ ...p, comment_count: p.comment_count + d })} />
-            </div>
-          </aside>
-        </div>,
-        document.body
-      )}
+      {comments && <CommentSheet p={p} onClose={() => setComments(false)} onCountChange={(d) => a.setP({ ...p, comment_count: p.comment_count + d })} />}
       {reporting && <ReportModal targetType="post" targetId={p.id} onClose={() => setReporting(false)} />}
     </section>
+  );
+}
+
+function CommentSheet({ p, onClose, onCountChange }) {
+  const box = useDialog(onClose);
+  return createPortal(
+    <div className="short-sheet-wrap" onMouseDown={onClose}>
+      <aside className="short-sheet" ref={box} tabIndex={-1} role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()} aria-label="Comments">
+        <div className="short-sheet-head">
+          <b>{count(p.comment_count)} {p.comment_count === 1 ? "comment" : "comments"}</b>
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
+        </div>
+        <div className="short-sheet-body">
+          <Comments post={p} onCountChange={onCountChange} />
+        </div>
+      </aside>
+    </div>,
+    document.body
   );
 }
 
@@ -246,14 +261,14 @@ function useActiveWhenShown(idx, onActive) {
 }
 
 /** Every 20 shorts, a pause. "Keep watching" unlocks after a few slow breaths' worth of seconds. */
-function Breath({ watched, idx, onActive, onNext }) {
+function Breath({ watched, idx, active, onActive, onNext }) {
   const ref = useActiveWhenShown(idx, onActive);
   const [wait, setWait] = useState(6);
   useEffect(() => {
-    if (wait <= 0) return;
+    if (wait <= 0 || !active) return; // the count starts once you get here
     const t = setTimeout(() => setWait(wait - 1), 1000);
     return () => clearTimeout(t);
-  }, [wait]);
+  }, [wait, active]);
   return (
     <section ref={ref} className="short" data-idx={idx}>
       <div className="short-stage breath-stage">
@@ -332,9 +347,10 @@ export function ShortsFeed({ first }) {
 
   return (
     <div className="shorts" ref={box}>
+      <h1 className="sr-only">Shorts</h1>
       {rows.map((r, idx) => {
         if (r.kind === "ad") return <AdShort key={r.key} ad={r.ad} idx={idx} onActive={setActive} />;
-        if (r.kind === "breath") return <Breath key={r.key} watched={r.watched} idx={idx} onActive={setActive} onNext={() => go(1)} />;
+        if (r.kind === "breath") return <Breath key={r.key} watched={r.watched} idx={idx} active={idx === active} onActive={setActive} onNext={() => go(1)} />;
         return (
           <Short
             key={r.key}
@@ -348,7 +364,8 @@ export function ShortsFeed({ first }) {
           />
         );
       })}
-      {!feed.loading && rows.length === 0 && (
+      {feed.error && rows.length === 0 && <section className="short"><LoadError message={feed.error} onRetry={feed.retry} /></section>}
+      {!feed.loading && !feed.error && rows.length === 0 && (
         <section className="short"><div className="short-empty"><Icon name="reels" size={40} /><h3>No shorts yet</h3><p>Be the first: tap Create and choose Short.</p></div></section>
       )}
       {feed.loading && rows.length === 0 && <section className="short"><div className="short-stage short-skeleton" /></section>}

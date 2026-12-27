@@ -12,12 +12,13 @@ import ReportModal from "./ReportModal";
 import UserRow from "./UserRow";
 import Icon from "./Icon";
 import { ask } from "./Dialogs";
+import { useDialog } from "../lib/layers";
 import { needAccount, signedIn } from "../lib/join";
 
 const PHOTO_MS = 5000;
 
 /** Full-screen story player. groups: [{user, stories}] — plays each person's stories in turn. */
-export function StoryViewer({ groups, startGroup = 0, onClose, onSeen }) {
+export function StoryViewer({ groups, startGroup = 0, onClose, onSeen, onDeleteHighlight }) {
   const { user: me } = useAuth();
   const [g, setG] = useState(startGroup);
   const [i, setI] = useState(() => {
@@ -32,6 +33,7 @@ export function StoryViewer({ groups, startGroup = 0, onClose, onSeen }) {
   const [muted, setMuted] = useState(false);
   const [seenBy, setSeenBy] = useState(null);
   const videoRef = useRef(null);
+  const box = useDialog(onClose);
   const group = groups[g];
   const story = group?.stories[i];
 
@@ -84,10 +86,9 @@ export function StoryViewer({ groups, startGroup = 0, onClose, onSeen }) {
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.target.closest?.("input, textarea")) return;
+      if (panel || e.target.closest?.("input, textarea, [role=menu], [role=alertdialog]")) return;
       if (e.key === "ArrowRight") next();
       if (e.key === "ArrowLeft") prev();
-      if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -170,14 +171,21 @@ export function StoryViewer({ groups, startGroup = 0, onClose, onSeen }) {
   };
 
   const remove = async () => {
-    if (!(await ask("Delete this story?", { body: "It will also leave any highlight it is in.", confirm: "Delete", danger: true }))) return;
-    await api(`/stories/${story.id}`, { method: "DELETE" }).catch((e) => toast(e.message));
+    // Hold the story still while the question is up, or it could move on to the next one.
+    setPaused(true);
+    if (!(await ask("Delete this story?", { body: "It will also leave any highlight it is in.", confirm: "Delete", danger: true }))) return setPaused(false);
+    try {
+      await api(`/stories/${story.id}`, { method: "DELETE" });
+    } catch (e) {
+      setPaused(false);
+      return toast(e.message);
+    }
     window.dispatchEvent(new Event("stories-changed"));
     onClose();
   };
 
   return createPortal(
-    <div className="story-viewer" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="story-viewer" ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`${group.user.username}'s story`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="story-backdrop" style={{ backgroundImage: `url(${story.thumb_url || story.url})` }} aria-hidden="true" />
       <div className="story-brand">Human</div>
       <button type="button" className="story-close-outer" onClick={onClose} aria-label="Close stories"><Icon name="close" size={28} /></button>
@@ -201,6 +209,7 @@ export function StoryViewer({ groups, startGroup = 0, onClose, onSeen }) {
           )}
           <button className="icon-btn light" onClick={() => setPaused(!paused)} aria-label={paused ? "Play" : "Pause"}><Icon name={paused ? "play" : "pause"} size={20} /></button>
           {!mine && <Menu items={[{ label: "Report", danger: true, onClick: () => signedIn("report stories") && setPanel("report") }]} label="Story options" />}
+          {mine && onDeleteHighlight && <Menu items={[{ label: "Delete highlight", icon: "trash", danger: true, onClick: () => { setPaused(true); onDeleteHighlight(); } }]} label="Highlight options" />}
           <button className="icon-btn light story-x" onClick={onClose} aria-label="Close"><Icon name="close" size={22} /></button>
         </div>
         <div
@@ -298,6 +307,7 @@ function StoryReply({ story, owner, onPause }) {
       )}
       <form className="story-reply-row" onSubmit={(e) => { e.preventDefault(); if (text.trim()) send({ body: text }); }}>
         <input
+          aria-label={`Reply to ${owner.username}`}
           placeholder={`Reply to ${owner.username}…`}
           value={text}
           maxLength={1000}
@@ -369,7 +379,7 @@ export function AddToHighlight({ storyIds, onClose }) {
           </button>
         ))}
         <div className="row gap">
-          <input placeholder="New highlight name" value={title} maxLength={30} onChange={(e) => setTitle(e.target.value)} />
+          <input aria-label="New highlight name" placeholder="New highlight name" value={title} maxLength={30} onChange={(e) => setTitle(e.target.value)} />
           <button className="btn primary" disabled={!title.trim()} onClick={create}>Create</button>
         </div>
         {msg && <p className="muted small">{msg}</p>}
@@ -394,19 +404,19 @@ export function StoryTray({ onCreate }) {
   const groups = [...(mine ? [mine] : []), ...others];
   return (
     <div className="story-tray">
-      <div className="story-bubble" onClick={() => (mine ? setOpen(0) : onCreate())}>
+      <button type="button" className="story-bubble" aria-label={mine ? "Your story" : "Add to your story"} onClick={() => (mine ? setOpen(0) : onCreate())}>
         <div className={mine ? (mine.has_unseen ? "ring" : "ring seen") : "ring none"}>
           <Avatar user={user} size={60} />
           {!mine && <span className="plus"><Icon name="plus" size={12} stroke={3} /></span>}
         </div>
         <span>Your story</span>
-      </div>
+      </button>
       {mine && <button className="story-add-small" onClick={onCreate} aria-label="Add to your story"><Icon name="plus" size={12} stroke={3} /></button>}
       {others.map((t) => (
-        <div key={t.user.id} className="story-bubble" onClick={() => setOpen(groups.indexOf(t))}>
+        <button type="button" key={t.user.id} className="story-bubble" aria-label={`${t.user.username}'s story${t.has_unseen ? ", new" : ""}`} onClick={() => setOpen(groups.indexOf(t))}>
           <div className={t.has_unseen ? "ring" : "ring seen"}><Avatar user={t.user} size={60} /></div>
           <span>{t.user.username}</span>
-        </div>
+        </button>
       ))}
       {tray && tray.length === 0 && <span className="muted small tray-empty">Stories from people you follow show up here.</span>}
       {open !== null && (
@@ -432,32 +442,41 @@ export function Highlights({ username, isMe }) {
     return () => window.removeEventListener("highlights-changed", load);
   }, [load]);
   const play = async (h) => {
-    const r = await api(`/highlights/${h.id}`);
-    if (!r.stories.length) return toast("This highlight is empty");
-    const owner = await api(`/users/${username}`);
-    setOpen({ user: owner, stories: r.stories.map((s) => ({ ...s, seen: true })), id: h.id, title: h.title });
+    try {
+      const r = await api(`/highlights/${h.id}`);
+      if (!r.stories.length) return isMe ? remove(h) : toast("This highlight is empty");
+      const owner = await api(`/users/${username}`);
+      setOpen({ user: owner, stories: r.stories.map((s) => ({ ...s, seen: true })), id: h.id, title: h.title, highlight: h });
+    } catch (e) {
+      toast(e.message);
+    }
   };
   const remove = async (h) => {
     if (!(await ask(`Delete the highlight "${h.title}"?`, { body: "The stories stay in your archive.", confirm: "Delete", danger: true }))) return;
-    await api(`/highlights/${h.id}`, { method: "DELETE" });
-    load();
+    try {
+      await api(`/highlights/${h.id}`, { method: "DELETE" });
+      setOpen(null);
+      load();
+    } catch (e) {
+      toast(e.message);
+    }
   };
   if (!list.length && !isMe) return null;
   return (
     <section className="highlights">
       {isMe && (
-        <div className="hl" onClick={() => setCreating(true)}>
+        <button type="button" className="hl" onClick={() => setCreating(true)} aria-label="New highlight">
           <span className="hl-ring new"><Icon name="plus" size={28} stroke={1.5} /></span>
           <span>New</span>
-        </div>
+        </button>
       )}
       {list.map((h) => (
-        <div className="hl" key={h.id} onClick={() => play(h)} onContextMenu={(e) => { if (isMe) { e.preventDefault(); remove(h); } }} title={isMe ? "Right-click to delete" : h.title}>
+        <button type="button" className="hl" key={h.id} onClick={() => play(h)} title={h.title}>
           <span className="hl-ring">{h.cover_url ? <img src={h.cover_url} alt="" /> : null}</span>
           <span>{h.title}</span>
-        </div>
+        </button>
       ))}
-      {open && <StoryViewer groups={[open]} onClose={() => setOpen(null)} />}
+      {open && <StoryViewer groups={[open]} onClose={() => setOpen(null)} onDeleteHighlight={isMe ? () => remove(open.highlight) : undefined} />}
       {creating && <NewHighlight onClose={() => { setCreating(false); load(); }} />}
     </section>
   );
@@ -487,7 +506,7 @@ function NewHighlight({ onClose }) {
       onClose={onClose}
       footer={
         <div className="row gap">
-          <input placeholder="Name" value={title} maxLength={30} onChange={(e) => setTitle(e.target.value)} />
+          <input aria-label="Highlight name" placeholder="Name" value={title} maxLength={30} onChange={(e) => setTitle(e.target.value)} />
           <span className="muted small">{picked.length}/150</span>
           <button className="btn primary" disabled={!title.trim() || !picked.length} onClick={create}>Create</button>
           {error && <span className="error small">{error}</span>}

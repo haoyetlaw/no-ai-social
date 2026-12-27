@@ -1,0 +1,54 @@
+// What the app keeps in memory between pages: the lists you've scrolled through (so going back
+// shows them as you left them) and who you follow. Everything here belongs to the person who is
+// logged in, so it's emptied when that changes.
+
+const KEEP_MS = 10 * 60 * 1000;
+
+/** name -> { items, next, at, scrollY } */
+const kept = new Map();
+/** username -> their profile, for Follow buttons */
+export const followCache = new Map();
+
+export const keptRaw = (key) => kept.get(key);
+
+/** A remembered list, unless it's too old to show. */
+export function keptFresh(key) {
+  const k = key && kept.get(key);
+  return k && Date.now() - k.at < KEEP_MS ? k : null;
+}
+
+export function keep(key, data) {
+  kept.set(key, { ...(kept.get(key) || {}), ...data, at: Date.now() });
+}
+
+// Feed lists hold { type: "post", post } (or ads); other lists hold the posts themselves.
+const postOf = (item) => (item?.type === "post" ? item.post : item);
+
+/** A post changed (liked, saved, edited…): change it in every remembered list too. */
+export function patchKept(post) {
+  for (const k of kept.values()) {
+    k.items = k.items.map((item) => {
+      const old = postOf(item);
+      if (old?.id !== post.id) return item;
+      // Who reposted it is about this place in the list, not about the post.
+      const next = { ...old, ...post, reposted_by: old.reposted_by };
+      return item.type === "post" ? { ...item, post: next } : next;
+    });
+  }
+}
+
+/** A post was deleted: take it out of every remembered list. */
+export function dropKept(id) {
+  for (const k of kept.values()) k.items = k.items.filter((item) => postOf(item)?.id !== id);
+}
+
+/** Forget the lists, so they load again (after posting something new). */
+export function forgetLists() {
+  kept.clear();
+}
+
+/** Forget everything: someone logged in or out. */
+export function forgetEverything() {
+  kept.clear();
+  followCache.clear();
+}

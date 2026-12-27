@@ -211,3 +211,30 @@ img { image-rendering: auto; }
 
 /* text for screen readers only */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* ---------- long names and words ---------- */
+.username { display: flex; align-items: center; min-width: 0; }
+.username-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-bottom: .1em; }
+.tag-title { margin: 0; font-size: var(--fs-xl); overflow-wrap: anywhere; }
+.data-table td { overflow-wrap: anywhere; min-width: 92px; }
+.data-table.full td:first-child { min-width: 170px; }
+.data-table .pill, .data-table .btn { white-space: nowrap; overflow-wrap: normal; }
+.data-table .avatar { flex: none; }
+
+/* ---------- something went wrong, or isn't there ---------- */
+.load-error { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 14px; margin: 16px 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-lg); color: var(--text-2); }
+.not-found h1 { color: var(--text); margin: 0 0 6px; font-size: var(--fs-xl); }
+.not-found .row { justify-content: center; margin-top: 18px; }
+
+/* a dialog holds focus itself until something inside it is picked */
+[role="dialog"]:focus, [role="alertdialog"]:focus, [role="dialog"]:focus-visible, [role="alertdialog"]:focus-visible { outline: none; }
+
+/* links inside sentences are told apart by more than colour */
+.auth-switch a, .help-intro a, p.muted a:not(.btn) { text-decoration: underline; text-underline-offset: 3px; }
+
+@media (hover: none) {
+  .act.small { min-width: 36px; min-height: 36px; justify-content: center; }
+}
+
+/* wide admin tables scroll sideways on phones and tablets instead of squeezing every column */
+@media (max-width: 900px) { .table-scroll .data-table.full { min-width: 720px; } }

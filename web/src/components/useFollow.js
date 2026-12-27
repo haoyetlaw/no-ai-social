@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { toast } from "./PostCard";
 import { signedIn } from "../lib/join";
+import { followCache } from "../lib/cache";
 
 // Follow state for an author, fetched once per session the first time it's needed.
-const followCache = new Map();
 export function useFollow(username, enabled) {
   const [status, setStatus] = useState(() => followCache.get(username)?.follow_status || null);
   const [profile, setProfile] = useState(() => followCache.get(username) || null);

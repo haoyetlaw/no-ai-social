@@ -27,12 +27,12 @@ export function DevLink({ link, label = "Open the link" }) {
 
 function Shell({ children }) {
   return (
-    <div className="auth-screen single">
+    <main className="auth-screen single">
       <section className="auth-panel">
-        <Link to="/" className="plain center-block"><Brand size={44} /></Link>
+        <Link to="/" className="plain center-block" aria-label="Human, home"><Brand size={44} /></Link>
         <div className="auth-card glass-card">{children}</div>
       </section>
-    </div>
+    </main>
   );
 }
 
@@ -58,7 +58,7 @@ export function VerifyEmailPage() {
       {state.status === "done" && (
         <div className="stack center">
           <span className="result-icon ok"><Icon name="check" size={28} /></span>
-          <h2 className="auth-title">Email confirmed</h2>
+          <h1 className="auth-title">Email confirmed</h1>
           <p className="muted">{state.email} is verified. Thanks for keeping your account yours.</p>
           <Link className="btn primary" to="/">{user ? "Back to Human" : "Log in"}</Link>
         </div>
@@ -66,7 +66,7 @@ export function VerifyEmailPage() {
       {state.status === "failed" && (
         <div className="stack center">
           <span className="result-icon bad"><Icon name="close" size={28} /></span>
-          <h2 className="auth-title">That link didn't work</h2>
+          <h1 className="auth-title">That link didn't work</h1>
           <p className="muted">{state.error}</p>
           <Link className="btn primary" to={user ? "/settings?s=account" : "/login"}>{user ? "Send a new link" : "Log in"}</Link>
         </div>
@@ -101,14 +101,14 @@ export function ResetPasswordPage() {
   };
   return (
     <Shell>
-      <h2 className="auth-title">Choose a new password</h2>
+      <h1 className="auth-title">Choose a new password</h1>
       <p className="muted center small">You'll be signed out everywhere else, in case someone else knew the old one.</p>
       <form className="stack" onSubmit={submit}>
-        <input type="password" placeholder="New password (8+ characters)" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus />
-        <input type="password" placeholder="Type it again" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
+        <input type="password" aria-label="New password" placeholder="New password (8+ characters)" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus />
+        <input type="password" aria-label="Type it again" placeholder="Type it again" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
         {mismatch && <p className="error">The two passwords don't match.</p>}
         <button className="btn primary" disabled={busy || pw.length < 8 || pw !== again}>Save and log in</button>
-        {error && <p className="error">{error}</p>}
+        {error && <p className="error" role="alert">{error}</p>}
       </form>
     </Shell>
   );
@@ -155,10 +155,10 @@ export function ForgotPassword({ onBack, enabled }) {
       }}
     >
       <p className="muted small">Enter the email on your account and we'll send you a link to choose a new password.</p>
-      <input placeholder="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoFocus />
+      <input aria-label="Email" placeholder="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoFocus />
       <button className="btn primary" disabled={busy || !email}>Send reset link</button>
       <button type="button" className="btn link" onClick={onBack}>Back to log in</button>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
     </form>
   );
 }

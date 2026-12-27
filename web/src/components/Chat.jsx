@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { api } from "../lib/api";
 import { duration } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
+import { useEscape } from "../lib/layers";
 import Icon from "./Icon";
 import { ask } from "./Dialogs";
 import { toast } from "./PostCard";
@@ -289,13 +290,11 @@ export async function download(url, name) {
 
 /** Shows a photo, GIF or video large, with a download button. */
 export function Lightbox({ src, kind = "image", caption, onClose }) {
+  useEscape(onClose);
   useEffect(() => {
-    const esc = (e) => e.key === "Escape" && onClose();
-    document.addEventListener("keydown", esc);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      document.removeEventListener("keydown", esc);
       document.body.style.overflow = prev;
     };
   }, [onClose]);

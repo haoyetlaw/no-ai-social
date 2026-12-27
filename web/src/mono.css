@@ -260,6 +260,7 @@ img { filter: none; }
 .rail-person-link { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; color: inherit; }
 .rail-person-text { display: flex; flex-direction: column; min-width: 0; }
 .rail-person-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-name { overflow: hidden; text-overflow: ellipsis; }
 .rail-person .strong { display: inline-flex; gap: 3px; align-items: center; }
 .rail-follow { border: none; background: none; font: inherit; font-weight: 700; font-size: 13px; color: var(--ink); cursor: pointer; padding: 4px 0; }
 .rail-follow.done { color: var(--text-2); font-weight: 500; }
