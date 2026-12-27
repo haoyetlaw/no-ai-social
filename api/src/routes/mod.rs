@@ -2,6 +2,7 @@ pub mod account;
 pub mod admin;
 pub mod admin_security;
 pub mod admin_tools;
+pub mod app_signin;
 pub mod auth;
 pub mod badges;
 pub mod calls;

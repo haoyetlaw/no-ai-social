@@ -102,12 +102,12 @@ jobs:
           VERSION_CODE: ${{ github.run_number }}
           # Optional repository variable: the address pre-filled on the app's first screen.
           HUMAN_SERVER_URL: ${{ vars.HUMAN_SERVER_URL }}
-        run: ./gradlew assembleDebug --no-daemon
+        run: ./gradlew :app:testDebugUnitTest assembleRelease --no-daemon
       - name: Name the APK
         run: |
           mkdir -p ../out
-          cp android/app/build/outputs/apk/debug/app-debug.apk "../out/Human-1.0.${{ github.run_number }}.apk"
-          cp android/app/build/outputs/apk/debug/app-debug.apk ../out/Human.apk
+          cp android/app/build/outputs/apk/release/app-release.apk "../out/Human-1.0.${{ github.run_number }}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk ../out/Human.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Human-android-1.0.${{ github.run_number }}

@@ -53,7 +53,18 @@ class Live {
   schedule() {
     if (this.stopped) return;
     const wait = Math.min(30000, 1000 * 2 ** this.retry++);
-    setTimeout(() => this.connect(), wait);
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.connect(), wait);
+  }
+
+  /** Reconnects right away, for when the phone wakes the app and the old socket may be dead. */
+  wake() {
+    if (this.stopped) return;
+    clearTimeout(this.timer);
+    this.retry = 0;
+    const old = this.ws;
+    this.connect();
+    old?.close();
   }
 
   on(handler) {

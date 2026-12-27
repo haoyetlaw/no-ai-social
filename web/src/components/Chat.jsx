@@ -6,6 +6,7 @@ import { useDebounced } from "../lib/hooks";
 import Icon from "./Icon";
 import { ask } from "./Dialogs";
 import { toast } from "./PostCard";
+import { isNative, saveFile } from "../lib/native";
 
 const EmojiPickerLib = lazy(() => import("emoji-picker-react"));
 
@@ -275,15 +276,10 @@ export function VoicePlayer({ src, durationMs }) {
 export async function download(url, name) {
   try {
     const blob = await (await fetch(url)).blob();
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = name || url.split("/").pop().split("?")[0] || "download";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  } catch {
-    toast("Couldn't download that file");
+    const saved = await saveFile(blob, name || url.split("/").pop().split("?")[0] || "download");
+    if (saved && isNative) toast("Saved to your phone");
+  } catch (e) {
+    toast(isNative && e?.message ? e.message : "Couldn't download that file");
   }
 }
 

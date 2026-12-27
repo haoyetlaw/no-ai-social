@@ -1,11 +1,20 @@
 package app.human.social;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
+import android.provider.DocumentsContract;
+import android.provider.MediaStore;
+import android.provider.Settings;
+import android.util.Base64;
+import androidx.activity.result.ActivityResult;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.CapConfig;
@@ -14,25 +23,41 @@ import com.getcapacitor.Logger;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.MalformedURLException;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.json.JSONObject;
 
 /**
  * Remembers which Human server the app opens and lets the web pages change it, plus small
  * bits of glue the web app needs from Android.
  *
- * JavaScript: Capacitor.Plugins.HumanApp.get() / set({ url }) / clear() / reload() / setSystemBars({ color, dark }).
+ * JavaScript: Capacitor.Plugins.HumanApp.get() / set({ url }) / clear() / reload() / setSystemBars({ color, dark })
+ * / startGoogleSignIn() / saveStart, saveWrite, saveEnd / openNotificationSettings(), and the "signIn" event.
  */
 @CapacitorPlugin(name = "HumanApp")
 public class HumanAppPlugin extends Plugin {
 
     private static final String PREFS = "human";
     private static final String KEY = "server_url";
+    private static final String VERIFIER = "sign_in_verifier";
+
+    /** A file being written by saveStart / saveWrite / saveEnd. */
+    private record Saving(Uri uri, OutputStream out, boolean inDownloads) {}
+
+    private final Map<String, Saving> saves = new ConcurrentHashMap<>();
 
     /** The saved server origin, such as "http://192.168.1.20:8080", or null on first launch. */
     static String savedUrl(Context context) {
@@ -42,12 +67,14 @@ public class HumanAppPlugin extends Plugin {
     /** Only http(s) origins are accepted; anything after the host and port is dropped. */
     static String toOrigin(String raw) {
         if (raw == null) return null;
-        Uri u = Uri.parse(raw.trim());
-        String scheme = u.getScheme();
-        if (scheme == null || u.getHost() == null || u.getHost().isEmpty()) return null;
-        scheme = scheme.toLowerCase();
-        if (!scheme.equals("http") && !scheme.equals("https")) return null;
-        return scheme + "://" + u.getHost().toLowerCase() + (u.getPort() > 0 ? ":" + u.getPort() : "");
+        try {
+            URL u = new URL(raw.trim());
+            String scheme = u.getProtocol().toLowerCase(Locale.ROOT);
+            if (u.getHost().isEmpty() || !(scheme.equals("http") || scheme.equals("https"))) return null;
+            return scheme + "://" + u.getHost().toLowerCase(Locale.ROOT) + (u.getPort() > 0 ? ":" + u.getPort() : "");
+        } catch (MalformedURLException e) {
+            return null;
+        }
     }
 
     /**
@@ -81,6 +108,180 @@ public class HumanAppPlugin extends Plugin {
 
     private SharedPreferences prefs() {
         return getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    @Override
+    public void load() {
+        // The app was closed while the person was signing in, and the browser just opened it again.
+        finishSignIn(getActivity().getIntent());
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        finishSignIn(intent);
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        for (String id : saves.keySet()) discard(saves.remove(id));
+        super.handleOnDestroy();
+    }
+
+    /**
+     * Google refuses to sign people in inside an app's web view, so this opens the phone's browser
+     * on the server's /app-signin page. The browser comes back with a one-time code, which only
+     * works together with the secret kept here (see SignInSecret).
+     */
+    @PluginMethod
+    public void startGoogleSignIn(PluginCall call) {
+        String server = savedUrl(getContext());
+        if (server == null) {
+            call.reject("No server is set");
+            return;
+        }
+        String verifier = SignInSecret.create();
+        prefs().edit().putString(VERIFIER, verifier).commit();
+        Uri page = Uri.parse(server + "/app-signin").buildUpon().appendQueryParameter("challenge", SignInSecret.challenge(verifier)).build();
+        try {
+            getActivity().startActivity(new Intent(Intent.ACTION_VIEW, page).addCategory(Intent.CATEGORY_BROWSABLE));
+            call.resolve();
+        } catch (ActivityNotFoundException e) {
+            call.reject("This phone has no web browser to sign in with");
+        }
+    }
+
+    /** Hands the browser's one-time code, with our secret, to the web app. Works once per attempt. */
+    private void finishSignIn(Intent intent) {
+        Uri link = intent == null ? null : intent.getData();
+        if (link == null || !"app.human.social".equals(link.getScheme()) || !"signin".equals(link.getHost())) return;
+        String code = link.getQueryParameter("code");
+        String verifier = prefs().getString(VERIFIER, null);
+        // Someone else's link, or one that was already used.
+        if (code == null || verifier == null) return;
+        prefs().edit().remove(VERIFIER).commit();
+        JSObject data = new JSObject();
+        data.put("code", code);
+        data.put("verifier", verifier);
+        // Kept until the page is ready to listen, for when the app had to start from scratch.
+        notifyListeners("signIn", data, true);
+    }
+
+    /** Opens Android's notification settings for Human. */
+    @PluginMethod
+    public void openNotificationSettings(PluginCall call) {
+        Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+        intent.putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName());
+        getActivity().startActivity(intent);
+        call.resolve();
+    }
+
+    /**
+     * Saves a file from the web app, which a web view can't do by itself. The page calls saveStart,
+     * then saveWrite with base64 pieces, then saveEnd, so big videos never sit in memory whole.
+     * Files go to Downloads; Android 9 and older asks where to put them.
+     */
+    @PluginMethod
+    public void saveStart(PluginCall call) {
+        String name = call.getString("name", "download");
+        String mime = call.getString("mime", "application/octet-stream");
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            Intent pick = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            pick.addCategory(Intent.CATEGORY_OPENABLE);
+            pick.setType(mime);
+            pick.putExtra(Intent.EXTRA_TITLE, name);
+            startActivityForResult(call, pick, "savePlacePicked");
+            return;
+        }
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.Downloads.DISPLAY_NAME, name);
+        values.put(MediaStore.Downloads.MIME_TYPE, mime);
+        values.put(MediaStore.Downloads.IS_PENDING, 1);
+        open(call, getContext().getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values), true);
+    }
+
+    @ActivityCallback
+    private void savePlacePicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Intent data = result.getData();
+        if (result.getResultCode() != Activity.RESULT_OK || data == null || data.getData() == null) {
+            call.reject("Cancelled", "CANCELLED");
+            return;
+        }
+        open(call, data.getData(), false);
+    }
+
+    private void open(PluginCall call, Uri uri, boolean inDownloads) {
+        try {
+            OutputStream out = uri == null ? null : getContext().getContentResolver().openOutputStream(uri);
+            if (out == null) throw new IOException("no output stream");
+            String id = UUID.randomUUID().toString();
+            saves.put(id, new Saving(uri, out, inDownloads));
+            call.resolve(new JSObject().put("id", id));
+        } catch (IOException e) {
+            call.reject("Couldn't save that file", e);
+        }
+    }
+
+    @PluginMethod
+    public void saveWrite(PluginCall call) {
+        String id = call.getString("id", "");
+        Saving saving = saves.get(id);
+        String data = call.getString("data");
+        if (saving == null || data == null) {
+            call.reject("That file isn't being saved");
+            return;
+        }
+        try {
+            saving.out.write(Base64.decode(data, Base64.DEFAULT));
+            call.resolve();
+        } catch (IOException | IllegalArgumentException e) {
+            // Most often the phone is full. Don't leave half a file behind.
+            discard(saves.remove(id));
+            call.reject("Couldn't save that file. Check that your phone has space left", e);
+        }
+    }
+
+    @PluginMethod
+    public void saveEnd(PluginCall call) {
+        Saving saving = saves.remove(call.getString("id", ""));
+        if (saving == null) {
+            call.reject("That file isn't being saved");
+            return;
+        }
+        if (call.getBoolean("discard", false)) {
+            discard(saving);
+            call.resolve();
+            return;
+        }
+        try {
+            saving.out.close();
+            if (saving.inDownloads) {
+                ContentValues done = new ContentValues();
+                done.put(MediaStore.Downloads.IS_PENDING, 0);
+                getContext().getContentResolver().update(saving.uri, done, null, null);
+            }
+            call.resolve();
+        } catch (IOException e) {
+            discard(saving);
+            call.reject("Couldn't save that file. Check that your phone has space left", e);
+        }
+    }
+
+    private void discard(Saving saving) {
+        if (saving == null) return;
+        ContentResolver files = getContext().getContentResolver();
+        try {
+            saving.out.close();
+        } catch (IOException ignored) {
+            // It's being deleted anyway.
+        }
+        try {
+            if (saving.inDownloads) files.delete(saving.uri, null, null);
+            else DocumentsContract.deleteDocument(files, saving.uri);
+        } catch (IOException | RuntimeException e) {
+            Logger.error("Couldn't remove an unfinished file", e);
+        }
     }
 
     /** Starts the app again from scratch so Capacitor picks up the new address. */

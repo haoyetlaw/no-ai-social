@@ -31,6 +31,8 @@ pub fn router() -> Router<AppState> {
         .route("/phone/start", post(phone_start))
         .route("/phone/verify", post(phone_verify))
         .route("/google", post(google))
+        .route("/app/google", post(crate::routes::app_signin::start))
+        .route("/app/finish", post(crate::routes::app_signin::finish))
         .route("/logout", post(logout))
         .route("/logout-all", post(logout_all))
         .route("/email/verify/send", post(send_verification))
@@ -78,7 +80,7 @@ pub async fn load_me(s: &AppState, id: Uuid) -> AppResult<Me> {
     Ok(me)
 }
 
-async fn respond(
+pub async fn respond(
     s: &AppState,
     id: Uuid,
     is_new: bool,
@@ -388,7 +390,7 @@ async fn phone_verify(
 }
 
 #[derive(Deserialize)]
-struct GoogleBody {
+pub struct GoogleBody {
     /// The ID token from Google Identity Services.
     credential: Option<String>,
     /// Dev mode only (no GOOGLE_CLIENT_ID set): pretend Google returned this account.
@@ -401,9 +403,20 @@ async fn google(
     client: ClientInfo,
     Json(b): Json<GoogleBody>,
 ) -> AppResult<Json<AuthResponse>> {
-    ratelimit::check(&s, &format!("google:{}", client.ip), 60, 900).await?;
+    let (id, is_new) = google_account(&s, &client, &b).await?;
+    respond(&s, id, is_new, &client).await
+}
+
+/// Checks what Google returned and finds, links or creates the account it belongs to.
+/// Returns its id and whether it was just created. Doesn't sign anyone in.
+pub async fn google_account(
+    s: &AppState,
+    client: &ClientInfo,
+    b: &GoogleBody,
+) -> AppResult<(Uuid, bool)> {
+    ratelimit::check(s, &format!("google:{}", client.ip), 60, 900).await?;
     let info = match (&s.config.google_client_id, &b.credential) {
-        (Some(client_id), Some(cred)) => crate::google::verify(&s, client_id, cred).await?,
+        (Some(client_id), Some(cred)) => crate::google::verify(s, client_id, cred).await?,
         (None, _) if !s.config.dev_mode => {
             return Err(AppError::BadRequest(
                 "Google sign-in isn't set up yet".into(),
@@ -427,7 +440,7 @@ async fn google(
         .fetch_optional(&s.db)
         .await?
     {
-        return respond(&s, id, false, &client).await;
+        return Ok((id, false));
     }
 
     let email = validate::email(info.email.as_deref().unwrap_or(""))?;
@@ -463,13 +476,13 @@ async fn google(
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        promote_listed_admin(&s, id).await?;
-        return respond(&s, id, false, &client).await;
+        promote_listed_admin(s, id).await?;
+        return Ok((id, false));
     }
 
-    crate::routes::site::ensure_signups_open(&s, Some(&email)).await?;
+    crate::routes::site::ensure_signups_open(s, Some(&email)).await?;
     let hint = email.split('@').next().unwrap_or("user");
-    let username = free_username(&s, hint).await?;
+    let username = free_username(s, hint).await?;
     let id = Uuid::now_v7();
     // Only https pictures from Google's own image host.
     let picture = info
@@ -485,10 +498,10 @@ async fn google(
     .bind(&email)
     .bind(&info.sub)
     .bind(&picture)
-    .bind(role_for(&s, Some(&email), true))
+    .bind(role_for(s, Some(&email), true))
     .execute(&s.db)
     .await?;
-    respond(&s, id, true, &client).await
+    Ok((id, true))
 }
 
 // ------------------------------------------------------------ email verification

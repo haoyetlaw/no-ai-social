@@ -175,6 +175,17 @@ async fn unregister(
     Ok(Json(json!({ "ok": true })))
 }
 
+/// The Android notification channel for a push, so people can set the sound and importance of
+/// messages, calls and activity separately in Android's settings. The app creates these
+/// channels (web/src/lib/native.js); older apps without them fall back to the default one.
+fn channel(tag: &str) -> &'static str {
+    match tag.split('-').next() {
+        Some("chat") => "messages",
+        Some("call") => "calls",
+        _ => "activity",
+    }
+}
+
 /// The line shown under "Human" for an activity notification.
 pub fn activity_text(kind: &str) -> &'static str {
     match kind {
@@ -349,7 +360,7 @@ async fn send_to_users(
                 "data": { "url": url },
                 "android": {
                     "priority": "HIGH",
-                    "notification": { "tag": tag, "color": "#4b7a6d" }
+                    "notification": { "tag": tag, "channel_id": channel(tag), "color": "#4b7a6d" }
                 }
             }
         });
@@ -442,6 +453,14 @@ async fn access_token(s: &AppState, fcm: &Fcm) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pushes_go_to_their_own_channel() {
+        assert_eq!(channel("chat-0190"), "messages");
+        assert_eq!(channel("call-0190"), "calls");
+        assert_eq!(channel("activity-like"), "activity");
+        assert_eq!(channel("activity-follow_request"), "activity");
+    }
 
     #[test]
     fn every_known_kind_has_its_own_text() {
