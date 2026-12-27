@@ -46,15 +46,22 @@ test("help articles open, and a question can be sent", async ({ visit }) => {
 test("every admin section opens", async ({ visit }) => {
   const page = await visit(await admin());
   await page.goto("/admin");
-  const tabs = page.getByRole("tablist", { name: "Admin sections" }).getByRole("tab");
-  await expect(tabs.first()).toBeVisible();
-  const count = await tabs.count();
-  expect(count).toBeGreaterThan(8);
-  for (let i = 0; i < count; i++) {
-    await tabs.nth(i).click();
-    await expect(tabs.nth(i)).toHaveAttribute("aria-selected", "true");
+  const areas = page.getByRole("navigation", { name: "Admin areas" }).getByRole("button");
+  await expect(areas).toHaveText([/Overview/, /Support/, /Moderation/, /People/, /Site/]);
+  let opened = 0;
+  for (const area of await areas.all()) {
+    await area.click();
+    await expect(area).toHaveAttribute("aria-current", "true");
     await page.waitForLoadState("networkidle");
+    const tabs = page.getByRole("tablist", { name: "Admin sections" }).getByRole("tab");
+    for (const tab of await tabs.all()) {
+      await tab.click();
+      await expect(tab).toHaveAttribute("aria-selected", "true");
+      await page.waitForLoadState("networkidle");
+      opened++;
+    }
   }
+  expect(opened).toBe(13);
 });
 
 test("an admin can ban someone, which signs them out", async ({ visit }) => {

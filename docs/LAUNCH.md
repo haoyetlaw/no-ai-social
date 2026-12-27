@@ -55,7 +55,7 @@ paid plan first.
   [this one](https://wired-parents.com/social-media-age-restrictions-children-by-country/) follow them.
   The ages are in `HIGHER_AGES` in `api/src/routes/birthday.rs`; change the terms with them.
 - **Decide who reads reports.** People will post things you have to remove. Someone needs to look at
-  Admin > Reports every day.
+  Admin > Moderation > Reports every day.
 
 ## 2. Buy the name and the server
 
@@ -165,10 +165,10 @@ sudo scripts/launch-check.sh
 
 It lists what is fine, what to **FIX** first and what can wait. When it says "Ready for people":
 
-- Open **Admin > Security** on the site. It shows the same kind of list.
+- Open **Admin > Site > Security** on the site. It shows the same kind of list.
 - Sign up with a second email address and see the confirmation arrive.
 - Call yourself between two phones, one of them on mobile data.
-- In **Admin > Site**, delete sample content and test accounts if you added any.
+- In **Admin > Site > Settings**, delete sample content and test accounts if you added any.
 - Have a free service such as [UptimeRobot](https://uptimerobot.com) watch
   `https://your-name/api/health`, so you hear about it when the site is down.
 

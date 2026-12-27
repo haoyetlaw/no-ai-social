@@ -136,7 +136,7 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
 - Admins get an email when someone signs in to their account from a new browser, and the audit log
   gets a line. A browser is recognised by a random token in an HttpOnly cookie (`human_device`, stored
   only as a hash). Changing the password or signing out everywhere makes every browser new again.
-- Admin > Security lists what still needs fixing before launch; Admin > Email shows delivery.
+- Admin > Site > Security lists what still needs fixing before launch; Admin > Site > Email shows delivery.
 
 ## Still to do before launch
 
