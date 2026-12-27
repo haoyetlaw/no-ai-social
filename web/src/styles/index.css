@@ -1,5 +1,6 @@
 /* Every style in the app, one file per area. Change a look where it is written instead of adding
    an override in another file. The order matters: later files win over earlier ones. */
+@import "./fonts.css";
 @import "./tokens.css";
 @import "./base.css";
 @import "./buttons.css";
