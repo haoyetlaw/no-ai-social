@@ -19,9 +19,11 @@ const REASONS = [
 /**
  * For an end-to-end encrypted message, which only the people in the chat can see:
  * `sharedText` is its text and `sharedFile` opens its photo, video or voice message.
+ * `messageKey` opens that one message. With it the server checks for itself what was sent, so
+ * nothing else needs sharing. Messages from before group encryption don't have one.
  */
-export default function ReportModal({ targetType, targetId, onClose, sharedText, sharedFile }) {
-  const encrypted = !!sharedText || !!sharedFile;
+export default function ReportModal({ targetType, targetId, onClose, sharedText, sharedFile, messageKey }) {
+  const encrypted = !!sharedText || !!sharedFile || !!messageKey;
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState("");
   const [details, setDetails] = useState("");
@@ -32,9 +34,9 @@ export default function ReportModal({ targetType, targetId, onClose, sharedText,
     setBusy(true);
     setError("");
     try {
-      const media = sharedFile && share ? await uploadMedia(await sharedFile()) : null;
-      const quoted = sharedText && share ? `Message text shared by the reporter: "${sharedText.length > 600 ? `${sharedText.slice(0, 600)}…` : sharedText}"\n\n` : "";
-      await api("/reports", { method: "POST", body: { target_type: targetType, target_id: targetId, reason, details: (quoted + details).slice(0, 1000), media_id: media?.id } });
+      const media = share && !messageKey && sharedFile ? await uploadMedia(await sharedFile()) : null;
+      const shown = share ? { message_key: messageKey, shared_text: sharedText || undefined, media_id: media?.id } : {};
+      await api("/reports", { method: "POST", body: { target_type: targetType, target_id: targetId, reason, details, ...shown } });
       setDone(true);
     } catch (e) {
       setError(e.message);
@@ -62,7 +64,7 @@ export default function ReportModal({ targetType, targetId, onClose, sharedText,
           {encrypted && (
             <label className="radio-row report-share">
               <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} />
-              <span>Include the message{sharedFile ? " and its file" : ""}. It's end-to-end encrypted, so our team can only see it if you share it.</span>
+              <span>Include the message{sharedFile ? " and its file" : ""}. It's end-to-end encrypted, so our team can only see it if you share it. They see this message and nothing else in the chat.</span>
             </label>
           )}
           <textarea rows={2} placeholder="Anything else we should know? (optional)" value={details} onChange={(e) => setDetails(e.target.value)} maxLength={1000} />

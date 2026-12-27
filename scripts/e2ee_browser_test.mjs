@@ -206,7 +206,7 @@ try {
   const admin = await call("POST", "/auth/login", { identifier: "admin@test.com", password: "password123" });
   if (admin.token) {
     const list = Object.values(await call("GET", "/admin/reports", null, admin.token)).filter((r) => r?.reporter === bo.username);
-    check("a reported voice message comes with a copy moderators can play", list[0]?.evidence_type === "audio" && !!list[0].evidence_url, list);
+    check("a reported voice message comes with proof, and moderators can play it", list[0]?.proof === "verified" && list[0].evidence.kind === "voice" && !!list[0].evidence_file?.url, list);
   }
   await bo.page.getByRole("button", { name: "Close", exact: true }).last().click();
 

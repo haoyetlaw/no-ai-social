@@ -108,4 +108,7 @@ pub struct AuthResponse {
     /// Dev mode without an email provider: the verification link, so the app can show it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dev_email_link: Option<String>,
+    /// For a browser an admin hasn't used before. Moved into a cookie (see web_session.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device_token: Option<String>,
 }

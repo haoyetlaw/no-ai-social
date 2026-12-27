@@ -1,5 +1,5 @@
 //! Hourly cleanup: old sessions, uploads nobody used, files nothing points to any more,
-//! and support tickets nobody came back to. Every step can run on several API instances at once.
+//! and support tickets nobody came back to. Unsent messages are erased every few seconds. Every step can run on several API instances at once.
 use std::time::Duration;
 
 use uuid::Uuid;
@@ -11,6 +11,16 @@ const FILE_BATCHES: usize = 20;
 const FILE_BATCH: i64 = 200;
 
 pub fn spawn(s: AppState) {
+    let unsent = s.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(10));
+        loop {
+            tick.tick().await;
+            if let Err(e) = routes::messages::purge_unsent(&unsent).await {
+                tracing::warn!("erasing unsent messages failed, trying again soon: {e}");
+            }
+        }
+    });
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(3600));
         loop {
@@ -29,6 +39,7 @@ async fn run(s: &AppState) {
         ("help searches", old_help_searches(s).await),
         ("files", files(s).await),
         ("device codes", routes::device_links::sweep(s).await),
+        ("known devices", old_devices(s).await),
         ("encrypted files", routes::sealed::sweep(s).await),
     ] {
         match res {
@@ -50,6 +61,16 @@ async fn old_sessions(s: &AppState) -> AppResult<u64> {
     .execute(&s.db)
     .await?
     .rows_affected())
+}
+
+/// Browsers an admin hasn't signed in from for a year: the next time counts as new.
+async fn old_devices(s: &AppState) -> AppResult<u64> {
+    Ok(
+        sqlx::query("DELETE FROM known_devices WHERE last_seen < now() - interval '1 year'")
+            .execute(&s.db)
+            .await?
+            .rows_affected(),
+    )
 }
 
 /// Uploads nothing uses after two days. Every table with a `media_id` must be listed here:

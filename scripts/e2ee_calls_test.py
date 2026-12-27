@@ -252,17 +252,28 @@ def stored(url):
 
 check("storage holds exactly the bytes sent", stored(f["url"]) == secret)
 call("DELETE", f"/messages/{pic['id']}", token=A)
-for _ in range(20):
-    if stored(f["url"]) is None:
-        break
-    time.sleep(0.25)
-check("unsending deletes the file from storage", stored(f["url"]) is None)
+s, r = call("GET", f"{G}/messages", token=B)
+hidden = next(m for m in r["items"] if m["id"] == pic["id"])
+check("an unsent photo is hidden at once", hidden["deleted"] and not hidden["attachment_url"] and "sealed" not in hidden and "envelopes" not in hidden, hidden)
+s, back = call("POST", f"/messages/{pic['id']}/restore", token=A)
+s, r = call("GET", f"{G}/messages", token=B)
+again = next(m for m in r["items"] if m["id"] == pic["id"])
+check("undo brings back everything needed to open it", again["sealed"] == pic["sealed"] and again["envelopes"] and stored(f["url"]) == secret, again)
+call("DELETE", f"/messages/{pic['id']}", token=A)
+unsent_at = time.time()  # checked at the end: the file goes once it's too late to undo
 
 # Moderators see that a reported message is encrypted, plus what the reporter shared.
-s, r = call("POST", "/reports", {"target_type": "message", "target_id": reply["id"], "reason": "harassment", "details": 'Message text shared by the reporter: "go away"'}, A)
+s, r = call("POST", "/reports", {"target_type": "message", "target_id": reply["id"], "reason": "harassment", "details": "every day", "shared_text": "go away"}, A)
 s, reps = call("GET", "/admin/reports", token=ADMIN)
 rep = next((x for x in reps if x["target_id"] == reply["id"]), None)
-check("reports on sealed messages say they're encrypted", rep and "End-to-end encrypted" in rep["preview"] and "shared by the reporter" in rep["details"], rep)
+check("reports on sealed messages say they're encrypted", rep and "End-to-end encrypted" in rep["preview"], rep)
+check("words without a key are marked as not proven", rep["proof"] == "unproven" and rep["evidence"]["body"] == "go away" and rep["details"] == "every day", rep)
+s, fake = call("POST", f"{G}/messages", sealed("text", trio, a1["id"]), A)
+call("POST", "/reports", {"target_type": "message", "target_id": fake["id"], "reason": "hate", "message_key": b64(32), "shared_text": "something awful"}, B)
+s, reps = call("GET", "/admin/reports", token=ADMIN)
+rep = next((x for x in reps if x["target_id"] == fake["id"]), None)
+check("a made-up key is caught", rep and rep["proof"] == "mismatch" and rep["evidence_file"] is None, rep)
+# That a real key proves a message is checked in web/e2e/moderation.spec.js, with real encryption.
 
 # ---------------------------------------------------------------- calls
 s, ice = call("GET", "/calls/ice-servers", token=A)
@@ -603,4 +614,9 @@ device_links()
 history_and_search()
 asyncio.run(calls())
 asyncio.run(group_calls())
+while stored(f["url"]) is not None and time.time() < unsent_at + 60:
+    time.sleep(1)
+check("unsending deletes the file from storage", stored(f["url"]) is None)
+s, r = call("POST", f"/messages/{pic['id']}/restore", token=A)
+check("and by then it's too late to undo", s == 404, r)
 print(f"\nAll {passed} checks passed.")

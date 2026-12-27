@@ -85,14 +85,25 @@ async fn remove(s: &AppState, files: Vec<(Uuid, String)>) -> AppResult<()> {
     Ok(())
 }
 
-/// Lets go of an unsent message's file and deletes it in the background.
+/// SQL for "a report needs this file": from when it's reported until 30 days after a moderator
+/// decided, in case the decision is looked at again. Use it on an unaliased `sealed_files`.
+const EVIDENCE: &str = "EXISTS (SELECT 1 FROM reports r WHERE r.sealed_url = sealed_files.url \
+     AND (r.status = 'open' OR r.resolved_at > now() - interval '30 days'))";
+
+/// Lets go of an unsent message's file and deletes it in the background. A file that is evidence
+/// stays, and the hourly sweep deletes it later.
 pub async fn forget(s: &AppState, message: Uuid) -> AppResult<()> {
-    let files: Vec<(Uuid, String)> = sqlx::query_as(
-        "UPDATE sealed_files SET message_id = NULL WHERE message_id = $1 RETURNING id, url",
-    )
+    let files: Vec<(Uuid, String, bool)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "UPDATE sealed_files SET message_id = NULL WHERE message_id = $1 RETURNING id, url, {EVIDENCE}"
+    )))
     .bind(message)
     .fetch_all(&s.db)
     .await?;
+    let files: Vec<(Uuid, String)> = files
+        .into_iter()
+        .filter(|(_, _, evidence)| !evidence)
+        .map(|(id, url, _)| (id, url))
+        .collect();
     if !files.is_empty() {
         let s = s.clone();
         tokio::spawn(async move {
@@ -106,10 +117,10 @@ pub async fn forget(s: &AppState, message: Uuid) -> AppResult<()> {
 
 /// Deletes encrypted files that no message has used for a day. Returns how many.
 pub async fn sweep(s: &AppState) -> AppResult<u64> {
-    let files: Vec<(Uuid, String)> = sqlx::query_as(
+    let files: Vec<(Uuid, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT id, url FROM sealed_files WHERE message_id IS NULL \
-         AND created_at < now() - interval '1 day' LIMIT 500",
-    )
+         AND created_at < now() - interval '1 day' AND NOT {EVIDENCE} LIMIT 500"
+    )))
     .fetch_all(&s.db)
     .await?;
     let n = files.len() as u64;

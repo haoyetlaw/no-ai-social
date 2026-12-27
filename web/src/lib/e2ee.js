@@ -269,7 +269,8 @@ async function openMessage(user, m) {
     throw fail("broken");
   }
   if (p.c !== m.conversation_id || p.kind !== m.kind) throw fail("unknown_key");
-  return { body: String(p.body ?? ""), url: safeUrl(p.kind, p.url), media: p.media, replyTo: p.r };
+  // The key stays with the message: whoever reports it can prove what it said.
+  return { body: String(p.body ?? ""), url: safeUrl(p.kind, p.url), media: p.media, replyTo: p.r, key: env.k };
 }
 
 /**
@@ -316,6 +317,7 @@ export async function openMessages(user, list, { keep = true } = {}) {
       m.body = r.body ?? "";
       if (r.url) m.attachment_url = r.url;
       m.media = r.media;
+      m.messageKey = r.key;
       if (r.media?.ms) m.duration_ms = r.media.ms;
       // The server can't change which message a reply answers.
       if (m.reply_to && r.replyTo !== undefined && r.replyTo !== m.reply_to.id) m.reply_to = null;
