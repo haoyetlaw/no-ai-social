@@ -1,4 +1,4 @@
-//! Tells admins when someone signs in to their account from a browser that hasn't before.
+//! Tells admins and moderators when someone signs in to their account from a browser that hasn't before.
 //!
 //! A browser is recognised by a random token in an HttpOnly cookie, not by its name or address:
 //! those are easy to imitate, and addresses change all the time. Only the web app (and the
@@ -28,7 +28,7 @@ pub async fn check(s: &AppState, user: Uuid, client: &ClientInfo) -> Option<Stri
 async fn look(s: &AppState, user: Uuid, client: &ClientInfo) -> AppResult<Option<String>> {
     let admin: Option<(Option<String>, String)> = sqlx::query_as(
         "SELECT CASE WHEN email_verified_at IS NOT NULL THEN email::text END, display_name \
-         FROM users WHERE id = $1 AND role = 'admin'",
+         FROM users WHERE id = $1 AND role <> 'user'",
     )
     .bind(user)
     .fetch_optional(&s.db)
@@ -86,9 +86,9 @@ pub async fn forget(s: &AppState, user: Uuid) -> AppResult<()> {
 fn template(device: &str, ip: &str, when: &str) -> Template {
     Template {
         kind: "new_sign_in",
-        subject: "New sign-in to your Human admin account".into(),
+        subject: "New sign-in to your Human account".into(),
         intro: format!(
-            "Someone signed in to your admin account from a browser we haven't seen before: {device}, from {ip}, on {when}. If that was you, there's nothing to do."
+            "Someone signed in to your account from a browser we haven't seen before: {device}, from {ip}, on {when}. If that was you, there's nothing to do."
         )
         .into(),
         button: "See where you're signed in".into(),

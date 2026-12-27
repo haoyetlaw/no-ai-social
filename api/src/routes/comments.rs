@@ -16,6 +16,7 @@ use crate::{
     models::UserSummary,
     ratelimit,
     routes::{
+        decisions,
         gifs::allowed_gif_url,
         posts::{owned_media, UNDO_SECONDS},
     },
@@ -352,7 +353,7 @@ async fn create(
     Ok(Json(json!(c)))
 }
 
-/// The comment's author, the post's author, or an admin can remove a comment.
+/// The comment's author, the post's author, or a moderator can remove a comment.
 async fn remove(
     State(s): State<AppState>,
     user: AuthUser,
@@ -366,10 +367,13 @@ async fn remove(
     .await?;
     let (author, post_author, post_id) =
         row.ok_or_else(|| AppError::NotFound("That comment is gone".into()))?;
-    if user.id != author && user.id != post_author && user.role != "admin" {
+    if user.id != author && user.id != post_author && !user.is_team() {
         return Err(AppError::Forbidden("You can't delete this comment".into()));
     }
     remove_comment(&s, id, post_id, Some(user.id)).await?;
+    if user.id != author && user.id != post_author {
+        decisions::record(&s, decisions::removal(author, "comment", id, user.id)).await?;
+    }
     Ok(Json(json!({ "deleted": true })))
 }
 
@@ -435,7 +439,23 @@ async fn undo_remove(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    decisions::put_back(&s, "comment", id).await?;
     Ok(Json(json!({ "restored": posts.len() })))
+}
+
+/// Puts back a comment a moderator took down, with the replies that went with it.
+pub async fn restore(s: &AppState, id: Uuid) -> AppResult<()> {
+    sqlx::query(
+        "WITH back AS (UPDATE comments c SET status = 'active', removed_by = NULL, removed_at = NULL \
+           FROM comments t WHERE t.id = $1 AND t.status = 'removed' AND (c.id = t.id OR c.parent_id = t.id) \
+             AND c.status = 'removed' AND c.removed_at IS NOT DISTINCT FROM t.removed_at RETURNING c.post_id) \
+         UPDATE posts SET comment_count = comment_count + (SELECT count(*) FROM back) \
+         WHERE id IN (SELECT post_id FROM back)",
+    )
+    .bind(id)
+    .execute(&s.db)
+    .await?;
+    Ok(())
 }
 
 async fn set_like(s: &AppState, user: &AuthUser, id: Uuid, on: bool) -> AppResult<Json<Value>> {

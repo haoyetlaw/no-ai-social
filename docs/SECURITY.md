@@ -245,12 +245,25 @@ device names the device and says to approve only one that is in front of you.
   - **Not proven:** there was no key or nothing left to check, such as an older app version or a
     message that was already unsent. What's shown is the reporter's word.
   - **Doesn't match:** the key didn't open the message. Treat what's shown as possibly made up.
+- The reporter can also include up to 5 messages from just before it, by ticking a box that is off at
+  first. Encrypted ones are only kept when their key opens them, so those are genuine too. Files are
+  left out.
 - The proof covers the content. Who sent it, and when, comes from the server's own records, so the
   proof is meant for moderators who trust this server, not for convincing outsiders.
 - A verified report keeps the message's text and the key to its file. The sealed file stays while the
   report is open and for 30 days after it's settled, even if the sender unsends the message.
 - Unsending hides a message at once. Its sealed copies and file are deleted within about 40 seconds,
   which leaves time for Undo. The sender can't undo a removal by a moderator.
+- People see each decision about them with its reason, never who made it, and can appeal once. Someone
+  who is banned appeals with a key they get after entering the right password, or by email. It opens
+  that one decision only.
+- **Moderators** handle reports, appeals and AI disputes, remove posts, and warn or suspend people for
+  up to 30 days. They can't ban, see emails, phone numbers or sign-in addresses, change roles or
+  settings, or act against anyone on the team. The second sign-in step and sign-in alerts work for
+  them too.
+- Someone who is suspended can read, delete their own things, change settings, block, report and write
+  to support. Everything else that writes is refused in one place (`open_to_suspended` in `auth.rs`),
+  so new routes are closed to them unless they're added there.
 - There is no server-side search of message text, for encrypted chats or otherwise; chat search
   matches names. Message search runs on the device: `/messages/searchable` hands the app sealed
   messages in big pages, and the browser opens and searches them. The text stays in memory until the

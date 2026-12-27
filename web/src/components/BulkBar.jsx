@@ -21,14 +21,15 @@ const MAX = 100; // what the server takes at once
 /**
  * Does one thing to many rows and says how it went. `said` is what happened ("Banned"), `undo`
  * the action that reverses it and `names` turns an id into words. Resolves to the ids that
- * worked, or null when nothing was sent.
+ * worked, or null when nothing was sent. Anything else in the first object goes along to the
+ * server (`reason`, `days`).
  */
-export async function bulk(path, { ids, action, note = "" }, { said, undo, names, onDone }) {
+export async function bulk(path, { ids, action, note = "", ...more }, { said, undo, names, onDone }) {
   const done = [];
   const failed = [];
   try {
     for (let i = 0; i < ids.length; i += MAX) {
-      const r = await api(path, { method: "POST", body: { ids: ids.slice(i, i + MAX), action, note } });
+      const r = await api(path, { method: "POST", body: { ids: ids.slice(i, i + MAX), action, note, ...more } });
       done.push(...r.done);
       failed.push(...r.failed);
     }

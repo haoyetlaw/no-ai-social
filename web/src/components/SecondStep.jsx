@@ -172,7 +172,7 @@ export function SecondStepNudge() {
   return (
     <div className="attention second-step-nudge" role="note">
       <Icon name="shieldAlert" size={18} />
-      <span className="grow">Your admin account is protected by one step only. Add a code from your phone, so a stolen password isn't enough.</span>
+      <span className="grow">Your account is protected by one step only. Add a code from your phone, so a stolen password isn't enough.</span>
       <Link className="btn small primary" to="/settings?s=account&focus=second-step">Set it up</Link>
     </div>
   );
