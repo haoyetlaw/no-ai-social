@@ -432,12 +432,21 @@ def web(method, path, body=None, cookie=None, header=True, origin="http://localh
         h["Cookie"] = cookie
     if token:
         h["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(f"{BASE}/api{path}", data=json.dumps(body).encode() if body is not None else None, method=method, headers=h)
-    try:
-        with urllib.request.urlopen(req, timeout=30) as f:
-            return f.status, json.loads(f.read() or b"{}"), f.headers.get("Set-Cookie", "")
-    except urllib.error.HTTPError as e:
-        return e.code, json.loads(e.read() or b"{}"), e.headers.get("Set-Cookie", "")
+    data = json.dumps(body).encode() if body is not None else None
+    for attempt in range(8):
+        req = urllib.request.Request(f"{BASE}/api{path}", data=data, method=method, headers=h)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as f:
+                return f.status, json.loads(f.read() or b"{}"), f.headers.get("Set-Cookie", "")
+        except urllib.error.HTTPError as e:
+            text = e.read()
+            try:
+                return e.code, json.loads(text or b"{}"), e.headers.get("Set-Cookie", "")
+            except ValueError:
+                if e.code != 429:  # as in call(): only nginx's per-address limit is worth waiting for
+                    raise
+                time.sleep(0.5 * (attempt + 1))
+    raise RuntimeError(f"{method} {path} kept hitting the proxy rate limit")
 
 
 creds = {"identifier": erin, "password": "password123"}
@@ -480,12 +489,11 @@ check("setting it up takes the password", s == 400, r)
 s, setup = call("POST", "/me/second-step/start", {"password": "password123"}, S)
 check("then gives a secret for the app", s == 200 and setup["secret"] in setup["uri"], setup)
 check("which changes nothing yet", login(boss)[0] == 200)
-if time.time() % 30 > 20:  # stay inside one 30-second window for the checks below
-    time.sleep(31 - time.time() % 30)
 s, r = call("POST", "/me/second-step/confirm", {"code": "000000"}, S)
 check("a wrong code doesn't turn it on", s == 400, r)
 before = login(boss)[1]["token"]
-s, r = call("POST", "/me/second-step/confirm", {"code": code_for(setup["secret"], -1)}, S)
+used = code_for(setup["secret"], -1)
+s, r = call("POST", "/me/second-step/confirm", {"code": used}, S)
 recovery = r.get("recovery_codes", [])
 check("a right code does, with ten recovery codes", s == 200 and len(set(recovery)) == 10, r)
 check("other devices are signed out", call("GET", "/me", token=before)[0] == 401 and call("GET", "/me", token=S)[0] == 200)
@@ -495,7 +503,7 @@ check("now a password alone isn't enough", s == 403 and ticket and "token" not i
 check("the ticket opens nothing by itself", call("GET", "/me", token=ticket)[0] == 401)
 s, r = call("POST", "/auth/second-step", {"ticket": ticket, "code": "000000"})
 check("nor with a wrong code", s == 400, r)
-s, r = call("POST", "/auth/second-step", {"ticket": ticket, "code": code_for(setup["secret"], -1)})
+s, r = call("POST", "/auth/second-step", {"ticket": ticket, "code": used})
 check("nor with a code that was used before", s == 400, r)
 code = code_for(setup["secret"])
 s, r = call("POST", "/auth/second-step", {"ticket": ticket, "code": code})
