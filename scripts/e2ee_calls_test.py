@@ -373,5 +373,75 @@ async def calls():
             await w.close()
 
 
+
+def key_backup():
+    """Rules of the encrypted key backup. The server only sees sealed keys, so random bytes do."""
+    entry = lambda device, size=120: {"device_id": device, "sealed": b64(size), "mac": b64(32)}
+    dee, eli = f"kd_{RUN}", f"ke_{RUN}"
+    D, E = signup(dee), signup(eli)
+    s, d1 = call("POST", "/e2ee/devices", {"public_key": b64(32)}, D)
+    s, d2 = call("POST", "/e2ee/devices", {"public_key": b64(32)}, D)
+    s, e1 = call("POST", "/e2ee/devices", {"public_key": b64(32)}, E)
+    s, r = call("GET", "/e2ee/backup", token=D)
+    check("no backup to begin with", s == 200 and r["backup"] is None, r)
+    s, r = call("POST", "/e2ee/backup", {"public_key": b64(31), "keys": [entry(d1["id"])]}, D)
+    check("a malformed backup key is refused", s == 400, r)
+    s, r = call("POST", "/e2ee/backup", {"public_key": b64(32), "keys": [entry(e1["id"])]}, D)
+    check("you can't back up someone else's device", s == 400, r)
+    s, r = call("POST", "/e2ee/backup", {"public_key": b64(32), "keys": [entry(d1["id"], 2000)]}, D)
+    check("an oversized key is refused", s == 400, r)
+    key = b64(32)
+    s, b1 = call("POST", "/e2ee/backup", {"public_key": key, "keys": [entry(d1["id"])]}, D)
+    check("start a backup", s == 200 and b1["id"], b1)
+    s, r = call("POST", "/e2ee/backup", {"public_key": b64(32), "keys": [entry(d2["id"])]}, D)
+    check("a second device can't replace it by accident", s == 409, r)
+    s, r = call("POST", f"/e2ee/backup/{b1['id']}/keys", {"keys": [entry(d2["id"])]}, D)
+    check("another device joins it", s == 200, r)
+    s, r = call("POST", f"/e2ee/backup/{b1['id']}/keys", {"keys": [entry(e1["id"])]}, E)
+    check("nobody else can add to it", s == 404, r)
+    call("DELETE", f"/e2ee/devices/{d1['id']}", token=D)
+    s, r = call("GET", "/e2ee/backup", token=D)
+    check("a removed device's key stays in the backup", r["backup"]["public_key"] == key and [k["device_id"] for k in r["backup"]["keys"]] == [d1["id"], d2["id"]], r)
+    s, r = call("GET", "/e2ee/backup", token=E)
+    check("others don't see your backup", r["backup"] is None, r)
+    s, r = call("DELETE", f"/e2ee/backup/{b1['id']}", token=E)
+    check("or delete it", s == 404, r)
+    s, b2 = call("POST", "/e2ee/backup", {"public_key": b64(32), "keys": [entry(d2["id"])], "replaces": b1["id"]}, D)
+    check("a new code replaces the backup", s == 200 and b2["id"] != b1["id"], b2)
+    s, r = call("POST", f"/e2ee/backup/{b1['id']}/keys", {"keys": [entry(d2["id"])]}, D)
+    check("the old one is gone", s == 404, r)
+    s, r = call("DELETE", f"/e2ee/backup/{b2['id']}", token=D)
+    s, r = call("GET", "/e2ee/backup", token=D)
+    check("turn the backup off", r["backup"] is None, r)
+
+
+def history_and_search():
+    """Opening a chat at one message, and the pages apps search through."""
+    fay, gus = f"kf_{RUN}", f"kg_{RUN}"
+    F, G = signup(fay), signup(gus)
+    s, c = call("POST", "/conversations", {"usernames": [gus]}, F)
+    path = f"/conversations/{c['id']}/messages"
+    sent = [call("POST", path, {"kind": "text", "body": f"note {i}"}, F)[1]["id"] for i in range(100)]
+    s, r = call("GET", f"{path}?around={sent[50]}", token=G)
+    ids = [m["id"] for m in reversed(r["items"])]
+    check("a chat opens around one message", ids == sent[11:91] and r["next_cursor"] and r["newer_cursor"], [len(ids), r["newer_cursor"]])
+    s, n = call("GET", f"{path}?after={r['newer_cursor']}", token=G)
+    check("and goes on to the newest", [m["id"] for m in reversed(n["items"])] == sent[91:] and n["newer_cursor"] is None, n["newer_cursor"])
+    s, o = call("GET", f"{path}?before={r['next_cursor']}", token=G)
+    check("and back to the first", [m["id"] for m in reversed(o["items"])] == sent[:11] and o["next_cursor"] is None, len(o["items"]))
+    s, r = call("GET", f"{path}?around={m['id']}", token=G)
+    check("not around another chat's message", s == 404, r)
+    call("DELETE", f"/messages/{sent[99]}", token=F)
+    s, r = call("GET", "/messages/searchable", token=G)
+    check("searchable messages leave out unsent ones", [m["id"] for m in reversed(r["items"])] == sent[:99] and r["next_cursor"] is None, len(r["items"]))
+    s, r = call("GET", f"/messages/searchable?conversation={dm['id']}", token=G)
+    check("and chats you aren't in", r["items"] == [], r)
+    s, r = call("GET", f"/messages/searchable?conversation={dm['id']}", token=B)
+    got = [x for x in r["items"] if x["encrypted"]]
+    check("encrypted ones come sealed, with your copies only", got and all(x["body"] == "" and x["sender_key"] and {e["device_id"] for e in x["envelopes"]} <= {b1["id"], b2["id"]} for x in got), r)
+
+
+key_backup()
+history_and_search()
 asyncio.run(calls())
 print(f"\nAll {passed} checks passed.")

@@ -1,0 +1,213 @@
+import { useEffect, useState } from "react";
+import { useAuth } from "../lib/auth";
+import { newCode, restoreBackup, startBackup, stopBackup, useKeyBackup } from "../lib/keyBackup";
+import { timeAgo } from "../lib/format";
+import { download } from "./Chat";
+import { ask } from "./Dialogs";
+import Icon from "./Icon";
+import Modal from "./Modal";
+import { toast } from "./PostCard";
+
+/** Shows a new recovery code, and turns the backup on once the person says they kept it. */
+function NewCode({ user, replaces, onClose }) {
+  const [code, setCode] = useState("");
+  const [kept, setKept] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let gone = false;
+    newCode().then((c) => !gone && setCode(c)).catch(() => !gone && setError("Encryption couldn't load. Check your connection and try again"));
+    return () => {
+      gone = true;
+    };
+  }, []);
+  const copy = () =>
+    Promise.resolve(navigator.clipboard?.writeText(code) ?? Promise.reject())
+      .then(() => toast("Copied. Paste it somewhere safe"))
+      .catch(() => toast("Couldn't copy. Select the code and copy it yourself"));
+  const saveFile = async () => {
+    const text = `Human recovery code for @${user.username}\n\n${code}\n\nEnter it on a new phone or browser to read your older messages.\nKeep it private. Nobody at Human will ever ask you for it.\n`;
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+    await download(url, "human-recovery-code.txt");
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const turnOn = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await startBackup(user, code, replaces);
+      toast("Message backup is on");
+      onClose();
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title="Your recovery code"
+      onClose={onClose}
+      footer={
+        <div className="stack">
+          <label className="backup-kept">
+            <input type="checkbox" checked={kept} disabled={!code} onChange={(e) => setKept(e.target.checked)} />
+            <span>I've saved my code somewhere safe</span>
+          </label>
+          <button type="button" className="btn primary" disabled={!kept || busy} onClick={turnOn}>{busy ? "Turning on…" : "Turn on backup"}</button>
+          {error && <p className="error small" role="alert">{error}</p>}
+        </div>
+      }
+    >
+      <div className="backup-body">
+        <p>On a new phone or browser, enter this code to read your older encrypted messages.</p>
+        <code className="backup-code" aria-label="Recovery code">{code ? code.split("-").map((g, i) => <span key={i}>{g}{i < 6 && <i>-</i>}</span>) : "…"}</code>
+        <div className="row gap center-row">
+          <button type="button" className="btn small" disabled={!code} onClick={copy}><Icon name="note" size={16} /> Copy</button>
+          <button type="button" className="btn small" disabled={!code} onClick={saveFile}><Icon name="download" size={16} /> Save as file</button>
+        </div>
+        <ul className="backup-facts muted small">
+          <li>Keep it in a password manager or on paper. We never see it, so we can't look it up or reset it.</li>
+          <li>Don't share it. Someone who has it and can sign in to your account can read your messages.</li>
+        </ul>
+      </div>
+    </Modal>
+  );
+}
+
+function EnterCode({ user, onLost, onClose }) {
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const found = await restoreBackup(user, code);
+      toast(found ? "Your older messages can be read here now" : "This browser is now part of your backup");
+      onClose();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Read your older messages" onClose={onClose}>
+      <form className="backup-body" onSubmit={submit}>
+        <p>Enter the recovery code you saved when you turned on message backup.</p>
+        <label className="stack-tight">
+          <span className="small strong">Recovery code</span>
+          <textarea className="backup-input" rows={2} autoFocus value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === "Enter" && code.trim() && !busy && submit(e)} placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} />
+        </label>
+        {error && <p className="error small" role="alert">{error}</p>}
+        <button className="btn primary" disabled={!code.trim() || busy}>{busy ? "Restoring…" : "Restore messages"}</button>
+        <button type="button" className="linkish small muted" onClick={onLost}>I lost my code</button>
+      </form>
+    </Modal>
+  );
+}
+
+/** Both popups, and the way from one to the other. `open` is "new", "enter" or null. */
+function BackupDialogs({ user, backup, open, setOpen }) {
+  const lost = async () => {
+    const ok = await ask("Start a new backup?", {
+      body: "Without the code, the old backup can't be opened by anyone, including us. A new one replaces it and covers the messages this browser can read. If you still have your old phone or browser, do this there instead, so nothing is lost.",
+      confirm: "Start a new backup",
+      danger: true,
+    });
+    if (ok) setOpen("new");
+  };
+  if (open === "new") return <NewCode user={user} replaces={backup?.id || null} onClose={() => setOpen(null)} />;
+  if (open === "enter") return <EnterCode user={user} onLost={lost} onClose={() => setOpen(null)} />;
+  return null;
+}
+
+/** Message backup in Settings. */
+export function BackupCard() {
+  const { user } = useAuth();
+  const { state, backup } = useKeyBackup(user);
+  const [open, setOpen] = useState(null);
+  const fail = (e) => toast(e.message);
+  const replace = async () => {
+    const ok = await ask("Make a new recovery code?", {
+      body: "Your current code stops working. Your other devices stay readable, but enter the new code on each of them so the backup keeps covering them.",
+      confirm: "Make a new code",
+    });
+    if (ok) setOpen("new");
+  };
+  const turnOff = async () => {
+    const ok = await ask("Turn off message backup?", {
+      body: "The backup is deleted and its code stops working. If you lose this device, you lose the messages only it can read.",
+      confirm: "Turn off",
+      danger: true,
+    });
+    if (ok) await stopBackup(user, backup.id).catch(fail);
+  };
+  return (
+    <>
+      <h3 className="settings-sub" id="set-backup"><Icon name="replay" size={18} /> Message backup</h3>
+      <p className="muted small">Lets you read older encrypted messages on a new phone or browser. The backup is locked with a code only you have, so we can't open it.</p>
+      <div className="card list-card">
+        <div className="setting-row backup-row">
+          <div className="session-icon" aria-hidden="true"><Icon name={state === "on" ? "ok" : "key"} size={18} /></div>
+          <div className="grow">
+            {state === null && <div className="muted">Checking…</div>}
+            {state === "off" && (
+              <>
+                <div className="strong">Off</div>
+                <div className="muted small">If you lose this device, its encrypted messages are lost too. Moving to a new device? Turn this on where you can still read your messages, then enter the code on the new one.</div>
+              </>
+            )}
+            {state === "locked" && (
+              <>
+                <div className="strong">On, but not on this browser</div>
+                <div className="muted small">Enter your recovery code to read older messages here and add this browser to the backup.</div>
+              </>
+            )}
+            {state === "on" && (
+              <>
+                <div className="strong">On <span className="pill ok">This browser is included</span></div>
+                <div className="muted small">Started {timeAgo(backup.created_at)} · {backup.keys.length} {backup.keys.length === 1 ? "key" : "keys"} saved</div>
+              </>
+            )}
+          </div>
+          <div className="backup-buttons">
+            {state === "off" && <button type="button" className="btn primary small" onClick={() => setOpen("new")}>Turn on</button>}
+            {state === "locked" && <button type="button" className="btn primary small" onClick={() => setOpen("enter")}>Enter code</button>}
+            {state === "on" && <button type="button" className="btn small" onClick={replace}>New code</button>}
+            {(state === "on" || state === "locked") && <button type="button" className="btn small" onClick={turnOff}>Turn off</button>}
+          </div>
+        </div>
+      </div>
+      <BackupDialogs user={user} backup={backup} open={open} setOpen={setOpen} />
+    </>
+  );
+}
+
+/** A reminder above your chats: enter your code here, or set a backup up. Goes away for good when dismissed. */
+export function BackupNudge({ user, encrypted }) {
+  const { state, backup } = useKeyBackup(user);
+  const [open, setOpen] = useState(null);
+  const key = `backup-nudge:${user.id}:${backup?.id || "off"}`;
+  const [, setHidden] = useState(0);
+  const wanted = state === "locked" || (state === "off" && encrypted);
+  const dismiss = () => {
+    localStorage.setItem(key, "1");
+    setHidden((n) => n + 1);
+  };
+  return (
+    <>
+      {wanted && localStorage.getItem(key) !== "1" && (
+        <div className="backup-nudge">
+          <Icon name="key" size={18} />
+          <div className="grow">
+            <div className="strong small">{state === "locked" ? "Read your older messages here" : "Keep your messages if you lose this device"}</div>
+            <button type="button" className="linkish small" onClick={() => setOpen(state === "locked" ? "enter" : "new")}>{state === "locked" ? "Enter your recovery code" : "Turn on message backup"}</button>
+          </div>
+          <button type="button" className="icon-btn" aria-label="Dismiss" onClick={dismiss}><Icon name="close" size={16} /></button>
+        </div>
+      )}
+      <BackupDialogs user={user} backup={backup} open={open} setOpen={setOpen} />
+    </>
+  );
+}

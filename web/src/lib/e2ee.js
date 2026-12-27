@@ -9,72 +9,15 @@
  * can't pass off different words as the sender's.
  *
  * What this does not do (see docs/SECURITY.md): no forward secrecy (a stolen device key
- * opens every message that was sealed for it), a new browser can't read older messages,
- * and you rely on the server to hand out the right keys unless you compare safety numbers.
+ * opens every message that was sealed for it), and you rely on the server to hand out the
+ * right keys unless you compare safety numbers. A new browser can only read older messages
+ * after it's given the recovery code of a backup (keyBackup.js).
  */
 import { api, ApiError } from "./api";
+import { onForget } from "./cache";
+import { dec, enc, forget, load, oneAtATime, save, sodium } from "./keyStore";
 
-let sodiumP = null;
-/** libsodium is ~200 KB, so it loads the first time a chat needs it. */
-export const sodium = () =>
-  (sodiumP ||= import("libsodium-wrappers").then(async (m) => {
-    const s = m.default || m;
-    await s.ready;
-    return s;
-  }));
-
-/* ---------- Key storage (IndexedDB, falling back to memory) ---------- */
-
-const DB = "human-e2ee";
-const STORE = "keys";
-const memory = new Map();
-
-function idb() {
-  return new Promise((resolve, reject) => {
-    if (!window.indexedDB) return reject(new Error("no indexedDB"));
-    const r = indexedDB.open(DB, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-  });
-}
-
-async function store(mode, fn) {
-  const db = await idb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, mode);
-    const req = fn(tx.objectStore(STORE));
-    tx.oncomplete = () => resolve(req?.result);
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-async function load(key) {
-  try {
-    return await store("readonly", (s) => s.get(key));
-  } catch {
-    return memory.get(key);
-  }
-}
-
-async function save(key, value) {
-  try {
-    await store("readwrite", (s) => s.put(value, key));
-    return true;
-  } catch {
-    memory.set(key, value);
-    return false;
-  }
-}
-
-async function forget(key) {
-  memory.delete(key);
-  try {
-    await store("readwrite", (s) => s.delete(key));
-  } catch {
-    /* nothing stored */
-  }
-}
+export { sodium };
 
 /* ---------- This device ---------- */
 
@@ -87,9 +30,6 @@ function label() {
   const app = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
   return `${app} on ${os}`;
 }
-
-/** Two tabs opened at once must not each make a key: the second would replace the first. */
-const oneAtATime = (name, fn) => (navigator.locks ? navigator.locks.request(name, fn) : fn());
 
 async function makeDevice(userId) {
   const s = await sodium();
@@ -117,6 +57,8 @@ export function myDevice(user) {
         return stored;
       } catch (e) {
         if (!(e instanceof ApiError) || e.status !== 404) return stored;
+        // Removed from another device. It still opens the messages this browser already had.
+        await holdKeys(user, [stored]);
         await forget(`device:${user.id}`);
       }
     }
@@ -128,33 +70,77 @@ export function myDevice(user) {
   return deviceP;
 }
 
-/** Forgets this browser's key (after it was removed in Settings). */
+/* ---------- Keys of earlier devices ---------- */
+
+let heldP = null;
+let heldUser = null;
+
+/**
+ * Keys of this person's other or earlier devices: [{ id, publicKey, privateKey }]. They only
+ * open old messages. New ones are never sent from them.
+ */
+export function heldKeys(user) {
+  if (heldP && heldUser === user.id) return heldP;
+  heldUser = user.id;
+  heldP = load(`held:${user.id}`).then((l) => l || []);
+  return heldP;
+}
+
+/** Keeps more keys that open old messages. */
+export const holdKeys = (user, keys) =>
+  oneAtATime(`e2ee-held:${user.id}`, async () => {
+    const all = new Map(((await load(`held:${user.id}`)) || []).map((k) => [k.id, k]));
+    for (const { id, publicKey, privateKey } of keys) all.set(id, { id, publicKey, privateKey });
+    await save(`held:${user.id}`, [...all.values()]);
+    heldP = null;
+    forgetOpened();
+  });
+
+/** Forgets every key this browser has (after it was removed in Settings). */
 export async function resetDevice(user) {
-  await forget(`device:${user.id}`);
+  await Promise.all([forget(`device:${user.id}`), forget(`held:${user.id}`), forget(`backup:${user.id}`)]);
   deviceP = null;
+  heldP = null;
   keyCache.clear();
+  forgetOpened();
 }
 
 /* ---------- Everyone's keys in a chat ---------- */
 
 const keyCache = new Map(); // conversation id -> { at, data }
+const asking = new Map(); // conversation id -> the request in flight
 const KEY_TTL = 5 * 60_000;
 
 /**
  * Keys of everyone in a chat: { end_to_end, members: [{user_id, devices, past_devices}] }.
  * Also notes when the other person's keys change, for the "security code changed" notice.
  */
-export async function chatKeys(convId, { fresh = false } = {}) {
+export async function chatKeys(convId, { fresh = false, maxAge = fresh ? 0 : KEY_TTL } = {}) {
   const hit = keyCache.get(convId);
-  if (!fresh && hit && Date.now() - hit.at < KEY_TTL) return hit.data;
-  const data = await api(`/conversations/${convId}/keys`);
-  keyCache.set(convId, { at: Date.now(), data });
-  return data;
+  if (hit && Date.now() - hit.at < maxAge) return hit.data;
+  // A page of messages asks for the same keys many times at once: one request answers them all.
+  if (!fresh && asking.has(convId)) return asking.get(convId);
+  const job = api(`/conversations/${convId}/keys`).then((data) => {
+    if (asking.get(convId) === job) keyCache.set(convId, { at: Date.now(), data });
+    return data;
+  });
+  asking.set(convId, job);
+  try {
+    return await job;
+  } finally {
+    if (asking.get(convId) === job) asking.delete(convId);
+  }
 }
 
-export const forgetChatKeys = (convId) => keyCache.delete(convId);
+export const forgetChatKeys = (convId) => {
+  keyCache.delete(convId);
+  asking.delete(convId);
+};
 /** Someone added or removed a device: every cached key list may be stale. */
-export const forgetAllKeys = () => keyCache.clear();
+export const forgetAllKeys = () => {
+  keyCache.clear();
+  asking.clear();
+};
 
 /** Whether a key really belongs to that person, according to the keys we were given. */
 function knownKey(keys, userId, publicKey) {
@@ -163,9 +149,6 @@ function knownKey(keys, userId, publicKey) {
 }
 
 /* ---------- Sealing and opening ---------- */
-
-const enc = (s, bytes) => s.to_base64(bytes, s.base64_variants.ORIGINAL);
-const dec = (s, text) => s.from_base64(text, s.base64_variants.ORIGINAL);
 
 /** Seals `payload` for every current device in the chat. Null when that isn't possible. */
 export async function seal(user, convId, payload, { fresh = false } = {}) {
@@ -197,15 +180,21 @@ export async function seal(user, convId, payload, { fresh = false } = {}) {
 export async function open(user, convId, { senderId, senderKey, envelopes }) {
   const [s, device] = await Promise.all([sodium(), myDevice(user)]);
   if (!device) throw new Error("no key on this device yet");
-  const env = envelopes?.find((e) => e.device_id === device.id);
+  let env = envelopes?.find((e) => e.device_id === device.id);
+  let key = device;
+  if (!env && envelopes?.length) {
+    key = (await heldKeys(user)).find((k) => envelopes.some((e) => e.device_id === k.id));
+    env = key && envelopes.find((e) => e.device_id === key.id);
+  }
   if (!env) throw fail("missing");
   let keys = await chatKeys(convId);
   if (!knownKey(keys, senderId, senderKey)) {
-    keys = await chatKeys(convId, { fresh: true });
+    // Not again for every message of a sender whose key really isn't there.
+    keys = await chatKeys(convId, { maxAge: 5000 });
     if (!knownKey(keys, senderId, senderKey)) throw fail("unknown_key");
   }
   try {
-    const plain = s.crypto_box_open_easy(dec(s, env.ciphertext), dec(s, env.nonce), dec(s, senderKey), device.privateKey);
+    const plain = s.crypto_box_open_easy(dec(s, env.ciphertext), dec(s, env.nonce), dec(s, senderKey), key.privateKey);
     return JSON.parse(s.to_string(plain));
   } catch {
     throw fail("broken");
@@ -265,6 +254,10 @@ export function safeUrl(kind, url) {
 
 const opened = new Map(); // message id -> what was inside, or { failed }
 
+/** Opens everything again next time: other keys arrived, or someone else signed in. */
+export const forgetOpened = () => opened.clear();
+onForget(forgetOpened);
+
 const FAILED_TEXT = {
   missing: "This message was sent before this browser had a key for the chat, so it can't be read here.",
   unknown_key: "This message couldn't be verified, so it isn't shown.",
@@ -272,8 +265,11 @@ const FAILED_TEXT = {
   offline: "Couldn't check this message. Reload to try again.",
 };
 
-/** Fills in the content of sealed messages (in place) and marks how each one went. */
-export async function openMessages(user, list) {
+/**
+ * Fills in the content of sealed messages (in place) and marks how each one went.
+ * `keep: false` doesn't remember them, for going through a lot of messages once.
+ */
+export async function openMessages(user, list, { keep = true } = {}) {
   await Promise.all(
     list.map(async (m) => {
       if (!m || !m.encrypted || m.deleted || m.e2ee) return;
@@ -285,7 +281,7 @@ export async function openMessages(user, list) {
           r = { failed: e.reason || "offline" };
         }
         // Trouble reaching the server passes; don't remember it as a broken message.
-        if (r.failed !== "offline") opened.set(m.id, r);
+        if (keep && r.failed !== "offline") opened.set(m.id, r);
       }
       m.body = r.body ?? "";
       if (r.url) m.attachment_url = r.url;
@@ -295,6 +291,7 @@ export async function openMessages(user, list) {
       if (m.reply_to && r.replyTo !== undefined && r.replyTo !== m.reply_to.id) m.reply_to = null;
       m.e2ee = r.failed ? "failed" : "ok";
       m.e2eeNote = r.failed ? FAILED_TEXT[r.failed] : "";
+      m.e2eeMissing = r.failed === "missing";
       m.envelopes = undefined;
       m.sealed = undefined;
     })
