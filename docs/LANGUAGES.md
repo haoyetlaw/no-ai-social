@@ -1,6 +1,6 @@
 # Languages
 
-The app comes in English and Malay (Bahasa Melayu). It starts in the language of the device, and
+The app comes in English, Malay (Bahasa Melayu) and Indonesian (Bahasa Indonesia). It starts in the language of the device, and
 people can pick another at sign-up or in Settings > Language. The choice belongs to the account, so
 it follows them to their other devices. Dates and numbers are written the way the language does.
 
@@ -8,6 +8,7 @@ it follows them to their other devices. Dates and numbers are written the way th
 | --- | --- | --- |
 | English | the original | not needed |
 | Malay (`ms`) | Claude | **not yet** |
+| Indonesian (`id`) | Claude | **not yet** |
 
 When someone has read one through, change it here.
 

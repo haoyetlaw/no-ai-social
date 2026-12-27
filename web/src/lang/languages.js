@@ -5,4 +5,5 @@
 export const LANGUAGES = [
   { code: "en", name: "English", locale: "en" },
   { code: "ms", name: "Bahasa Melayu", locale: "ms-MY" },
+  { code: "id", name: "Bahasa Indonesia", locale: "id-ID" },
 ];
