@@ -1,26 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-
-// Lists kept in memory for a few minutes, so going back to a feed shows it exactly as you
-// left it instead of reloading from the top.
-const kept = new Map();
-const KEEP_MS = 10 * 60 * 1000;
-const fresh = (key) => {
-  const k = key && kept.get(key);
-  return k && Date.now() - k.at < KEEP_MS ? k : null;
-};
+import { keep as remember, keptFresh, keptRaw } from "./cache";
 
 /**
  * Loads pages from a cursor- or offset-based endpoint.
  * fetchPage(cursor) must resolve to { items, next } where next is null at the end.
- * Pass `keep` (a string naming the list) to remember what was loaded across page changes.
+ * Pass `keep` (a string naming the list) to remember what was loaded across page changes, and
+ * `restore: false` to load it afresh this time (it's still remembered for next time).
  */
-export function usePaged(fetchPage, deps, { keep } = {}) {
-  const [items, setItems] = useState(() => fresh(keep)?.items || []);
-  const [next, setNext] = useState(() => (fresh(keep) ? fresh(keep).next : undefined));
-  const [loading, setLoading] = useState(false);
+export function usePaged(fetchPage, deps, { keep, restore = true } = {}) {
+  const [saved] = useState(() => (restore ? keptFresh(keep) : null));
+  const [items, setItems] = useState(() => saved?.items || []);
+  const [next, setNext] = useState(() => (saved ? saved.next : undefined));
+  // Loading from the very first render, so "nothing here" never flashes before the list arrives.
+  const [loading, setLoading] = useState(!saved);
   const [error, setError] = useState("");
   const gen = useRef(0);
-  const restored = useRef(!!fresh(keep));
+  const restored = useRef(!!saved);
 
   const load = useCallback(
     async (cursor, reset) => {
@@ -53,14 +48,17 @@ export function usePaged(fetchPage, deps, { keep } = {}) {
   }, [load]);
 
   useEffect(() => {
-    if (keep && next !== undefined) kept.set(keep, { ...(kept.get(keep) || {}), items, next, at: Date.now() });
+    if (keep && next !== undefined) remember(keep, { items, next });
   }, [keep, items, next]);
 
   const more = useCallback(() => {
-    if (!loading && next) load(next, false);
-  }, [loading, next, load]);
+    if (!loading && !error && next) load(next, false);
+  }, [loading, error, next, load]);
 
-  return { items, setItems, loading, error, hasMore: next !== null, more, reload: () => load(undefined, true) };
+  // After a failure, "Try again" picks up where the list stopped instead of starting over.
+  const retry = useCallback(() => load(next || undefined, !next), [load, next]);
+
+  return { items, setItems, loading, error, hasMore: next !== null, more, retry, reload: () => load(undefined, true) };
 }
 
 /** Calls onVisible when the element scrolls into view. */
@@ -83,6 +81,12 @@ export function useOnScreen(onVisible, { rootMargin = "600px", once = false } = 
     io.observe(el);
     return () => io.disconnect();
   }, [rootMargin, once]);
+  // The observer only speaks up when the element comes into view. If it's still in view after
+  // the list grew (a tall screen, short items), ask again.
+  useEffect(() => {
+    if (once || !ref.current) return;
+    if (ref.current.getBoundingClientRect().top < window.innerHeight + (parseInt(rootMargin, 10) || 0)) cb.current();
+  });
   return ref;
 }
 
@@ -98,18 +102,19 @@ export function useDebounced(value, ms = 250) {
 /**
  * Puts the window back where it was the last time this list was on screen.
  * `ready` should turn true once the remembered items have rendered.
+ * `restore: false` starts at the top this time.
  */
-export function useScrollMemory(keep, ready) {
+export function useScrollMemory(keep, ready, restore = true) {
   const done = useRef(false);
   useEffect(() => {
     if (done.current || !ready) return;
     done.current = true;
-    const y = kept.get(keep)?.scrollY;
+    const y = restore && keptRaw(keep)?.scrollY;
     if (y) requestAnimationFrame(() => window.scrollTo(0, y));
-  }, [keep, ready]);
+  }, [keep, ready, restore]);
   useEffect(() => {
     const save = () => {
-      const k = kept.get(keep);
+      const k = keptRaw(keep);
       if (k) k.scrollY = window.scrollY;
     };
     window.addEventListener("scroll", save, { passive: true });

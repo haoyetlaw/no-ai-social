@@ -9,6 +9,8 @@ import HumanBadge from "../components/HumanBadge";
 import Icon from "../components/Icon";
 import { SearchField, SearchResults } from "./Search";
 import { signedIn } from "../lib/join";
+import LoadError from "../components/LoadError";
+import { toast } from "../components/PostCard";
 import { TileSkeleton } from "../components/Skeleton";
 
 export const TYPES = [
@@ -34,7 +36,7 @@ export const formatOf = (p) => (p.kind === "video" ? "videos" : p.kind === "reel
 
 export function TypeChips({ value, onChange }) {
   return (
-    <div className="type-chips" role="tablist">
+    <div className="type-chips" role="tablist" aria-label="Kind of post">
       {TYPES.map(([k, label]) => (
         <button key={k} role="tab" aria-selected={value === k} className={value === k ? "chip on" : "chip"} onClick={() => onChange(k)}>
           {FORMATS[k] && <Icon name={FORMATS[k].icon} size={15} stroke={2} />}
@@ -107,7 +109,7 @@ export function VideoRow({ p, from }) {
       <span className="video-row-meta">
         <span className="video-row-title">{p.title || p.caption.slice(0, 80)}</span>
         <span className="video-row-by">{p.author.username} <HumanBadge user={p.author} size={11} /></span>
-        <span className="video-row-stats">{!p.likes_hidden && `${count(p.like_count)} likes · `}{timeAgo(p.created_at)}</span>
+        <span className="video-row-stats">{!p.likes_hidden && `${plural(p.like_count, "like")} · `}{timeAgo(p.created_at)}</span>
       </span>
     </Link>
   );
@@ -137,7 +139,7 @@ export function VideoCard({ p, from }) {
         <div>
           <div className="video-title">{p.title || p.caption.slice(0, 80)}</div>
           <div className="muted small">{p.author.username} <HumanBadge user={p.author} size={11} /></div>
-          <div className="muted tiny">{!p.likes_hidden && `${count(p.like_count)} likes · `}{timeAgo(p.created_at)}</div>
+          <div className="muted tiny">{!p.likes_hidden && `${plural(p.like_count, "like")} · `}{timeAgo(p.created_at)}</div>
         </div>
       </div>
     </Link>
@@ -164,7 +166,7 @@ export function WordsCard({ p, from }) {
       <span className="words-mark" aria-hidden="true">“</span>
       <div className="words-author"><Avatar user={p.author} size={24} /> <b>{p.author.username}</b> <HumanBadge user={p.author} size={11} /></div>
       <p>{p.caption.length > 280 ? p.caption.slice(0, 280) + "…" : p.caption}</p>
-      <div className="muted tiny">♥ {count(p.like_count)} · {count(p.comment_count)} replies · {timeAgo(p.created_at)}</div>
+      <div className="muted tiny">{!p.likes_hidden && <>♥ {count(p.like_count)} · </>}{p.comment_count === 1 ? "1 reply" : `${count(p.comment_count)} replies`} · {timeAgo(p.created_at)}</div>
     </Link>
   );
 }
@@ -275,8 +277,12 @@ function PersonCard({ u }) {
   const [status, setStatus] = useState("none");
   const go = async () => {
     if (!signedIn(`follow ${u.username}`)) return;
-    const r = await api(`/users/${u.username}/follow`, { method: status === "none" ? "POST" : "DELETE" }).catch(() => null);
-    if (r) setStatus(r.follow_status);
+    try {
+      const r = await api(`/users/${u.username}/follow`, { method: status === "none" ? "POST" : "DELETE" });
+      setStatus(r.follow_status);
+    } catch (e) {
+      toast(e.message);
+    }
   };
   return (
     <div className="person-card">
@@ -411,14 +417,23 @@ function FormatBanner({ fmt }) {
 }
 
 export default function Explore() {
-  const [q, setQ] = useState("");
   const [params, setParams] = useSearchParams();
+  const [q, setQ] = useState(params.get("q") || "");
   const type = TYPES.some(([k]) => k === params.get("type")) ? params.get("type") : "all";
   const setType = (t) => {
     setParams(t === "all" ? {} : { type: t }, { replace: true });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
   const term = useDebounced(q.trim());
+  // The search lives in the address, so going back from a result finds it again.
+  useEffect(() => {
+    setParams((old) => {
+      const next = new URLSearchParams(old);
+      if (term) next.set("q", term);
+      else next.delete("q");
+      return next;
+    }, { replace: true });
+  }, [term, setParams]);
   const feed = usePaged(async (offset) => {
     const r = await api(`/explore?offset=${offset || 0}&type=${type}`);
     return { items: r.items, next: r.next_offset };
@@ -448,7 +463,8 @@ export default function Explore() {
           {type === "all" ? <Discover onShown={setShown} onType={setType} /> : <FormatBanner fmt={type} />}
           <MixedGrid posts={posts} type={type} from={from} />
           {feed.loading && <TileSkeleton count={feed.items.length ? 4 : 8} />}
-          {!feed.loading && feed.items.length === 0 && <div className="empty"><p className="strong">Nothing here yet</p><p>Posts from public accounts show up here.</p></div>}
+          {feed.error && <LoadError message={feed.error} onRetry={feed.retry} />}
+          {!feed.loading && !feed.error && feed.items.length === 0 && <div className="empty"><p className="strong">Nothing here yet</p><p>Posts from public accounts show up here.</p></div>}
           {!feed.loading && !feed.hasMore && feed.items.length > 0 && (
             <div className="ex-end">
               <p className="strong">That's everything for now</p>

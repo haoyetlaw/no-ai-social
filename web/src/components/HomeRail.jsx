@@ -6,17 +6,22 @@ import { count, duration } from "../lib/format";
 import Avatar from "./Avatar";
 import HumanBadge from "./HumanBadge";
 import Icon from "./Icon";
+import { toast } from "./PostCard";
 import { signedIn } from "../lib/join";
 
 function FollowLink({ u }) {
   const [status, setStatus] = useState("none");
   const go = async () => {
     if (!signedIn(`follow ${u.username}`)) return;
-    const r = await api(`/users/${u.username}/follow`, { method: status === "none" ? "POST" : "DELETE" }).catch(() => null);
-    if (r) setStatus(r.follow_status);
+    try {
+      const r = await api(`/users/${u.username}/follow`, { method: status === "none" ? "POST" : "DELETE" });
+      setStatus(r.follow_status);
+    } catch (e) {
+      toast(e.message);
+    }
   };
   return (
-    <button className={status === "none" ? "rail-follow" : "rail-follow done"} onClick={go}>
+    <button aria-label={status === "none" ? `Follow ${u.username}` : `Unfollow ${u.username}`} className={status === "none" ? "rail-follow" : "rail-follow done"} onClick={go}>
       {status === "accepted" ? "Following" : status === "pending" ? "Requested" : "Follow"}
     </button>
   );
@@ -60,7 +65,7 @@ export default function HomeRail() {
               <Link to={`/${u.username}`} className="rail-person-link plain">
                 <Avatar user={u} size={36} />
                 <span className="rail-person-text">
-                  <span className="strong">{u.username}<HumanBadge user={u} size={12} /></span>
+                  <span className="strong rail-name"><span className="ellipsis">{u.username}</span><HumanBadge user={u} size={12} /></span>
                   <span className="muted tiny ellipsis">{u.followed_by ? `Followed by ${u.followed_by}` : "Popular on Human"}</span>
                 </span>
               </Link>
@@ -92,7 +97,7 @@ export default function HomeRail() {
           {videos.map((v) => {
             const m = v.media[0];
             return (
-              <Link key={v.id} to={`/p/${v.id}`} state={{ from: { kind: "explore", type: "videos" } }} className="rail-video plain">
+              <Link key={v.id} to={`/p/${v.id}`} state={{ from: { type: "explore", kind: "videos" } }} className="rail-video plain">
                 <span className="rail-thumb">
                   {m?.thumb_url ? <img src={m.thumb_url} alt="" loading="lazy" /> : <Icon name="video" />}
                   {m?.duration_ms ? <span className="thumb-len">{duration(m.duration_ms)}</span> : null}

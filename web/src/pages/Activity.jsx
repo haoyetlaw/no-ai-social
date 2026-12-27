@@ -315,7 +315,7 @@ export default function Activity() {
 
       <div aria-live="polite" aria-busy={feed.loading}>
         {rows.map((row) => {
-          const head = row.section !== last ? <h3 className="notif-section">{row.section}</h3> : null;
+          const head = row.section !== last ? <h2 className="notif-section">{row.section}</h2> : null;
           last = row.section;
           return (
             <div key={row.key}>

@@ -15,7 +15,7 @@ export default function AuthPage({ mode }) {
   }, []);
 
   return (
-    <div className="auth-screen">
+    <main className="auth-screen">
       <div className="aurora" aria-hidden="true"><span /><span /><span /></div>
       <section className="auth-hero">
         <Brand as="h1" className="hero-title" size="clamp(72px, 10vw, 132px)" />
@@ -31,7 +31,7 @@ export default function AuthPage({ mode }) {
         <div className="auth-card glass-card">
           <h2 className="auth-title">{signup ? "Create your account" : "Welcome back"}</h2>
           <p className="muted center small">{signup ? "It takes less than a minute." : "Log in to see what your friends are sharing."}</p>
-          <div className="segmented full" role="tablist">
+          <div className="segmented full" role="tablist" aria-label="How to sign in">
             {["email", "phone", "google"].filter((m) => m === "email" || !config || config[`${m}_enabled`]).map((m) => (
               <button key={m} role="tab" aria-selected={method === m} className={method === m ? "on" : ""} onClick={() => setMethod(m)}>
                 {m === "email" ? "Email" : m === "phone" ? "Phone" : "Google"}
@@ -55,7 +55,7 @@ export default function AuthPage({ mode }) {
           <Link to="/">Look around first</Link> · <Link to="/help">Help</Link> · <Link to="/support/new?category=login">Trouble signing in?</Link>
         </p>
       </section>
-    </div>
+    </main>
   );
 }
 
@@ -93,11 +93,11 @@ function EmailLogin({ resetEnabled }) {
         run(() => api("/auth/login", { method: "POST", body: { identifier, password } }));
       }}
     >
-      <input placeholder="Username or email" value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoComplete="username" />
-      <input placeholder="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+      <input aria-label="Username or email" placeholder="Username or email" value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoComplete="username" />
+      <input aria-label="Password" placeholder="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
       <button className="btn primary" disabled={busy || !identifier || !password}>Log in</button>
       <button type="button" className="btn link small" onClick={() => setForgot(true)}>Forgot password?</button>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
     </form>
   );
 }
@@ -114,12 +114,12 @@ function EmailSignup() {
         run(() => api("/auth/register", { method: "POST", body: f }));
       }}
     >
-      <input placeholder="Email" type="email" value={f.email} onChange={set("email")} autoComplete="email" />
-      <input placeholder="Full name" value={f.display_name} onChange={set("display_name")} autoComplete="name" />
-      <input placeholder="Username" value={f.username} onChange={set("username")} autoComplete="username" />
-      <input placeholder="Password (8+ characters)" type="password" value={f.password} onChange={set("password")} autoComplete="new-password" />
+      <input aria-label="Email" placeholder="Email" type="email" value={f.email} onChange={set("email")} autoComplete="email" />
+      <input aria-label="Full name" placeholder="Full name" value={f.display_name} onChange={set("display_name")} autoComplete="name" />
+      <input aria-label="Username" placeholder="Username" value={f.username} onChange={set("username")} autoComplete="username" />
+      <input aria-label="Password" placeholder="Password (8+ characters)" type="password" value={f.password} onChange={set("password")} autoComplete="new-password" />
       <button className="btn primary" disabled={busy}>Sign up</button>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
     </form>
   );
 }
@@ -159,7 +159,7 @@ function PhoneAuth() {
     >
       {step === "phone" && (
         <>
-          <input placeholder="Phone number, like +60123456789" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" />
+          <input aria-label="Phone number" placeholder="Phone number, like +60123456789" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" />
           <button className="btn primary" disabled={busy || !phone}>Send code</button>
         </>
       )}
@@ -167,7 +167,7 @@ function PhoneAuth() {
         <>
           <p className="muted">Enter the 6-digit code sent to {phone}.</p>
           {devCode && <p className="dev-note">Test mode, no SMS sent. Your code is <b>{devCode}</b></p>}
-          <input placeholder="123456" inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" />
+          <input aria-label="6-digit code" placeholder="123456" inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" />
           <button className="btn primary" disabled={busy || code.length < 6}>Continue</button>
           <button type="button" className="btn link" onClick={() => setStep("phone")}>Use a different number</button>
         </>
@@ -175,12 +175,12 @@ function PhoneAuth() {
       {step === "profile" && (
         <>
           <p className="muted">New here? Pick a username to finish signing up.</p>
-          <input placeholder="Full name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-          <input placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)} />
+          <input aria-label="Full name" placeholder="Full name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+          <input aria-label="Username" placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)} />
           <button className="btn primary" disabled={busy || !username}>Create account</button>
         </>
       )}
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
     </form>
   );
 }
@@ -213,7 +213,7 @@ function GoogleAuth({ config }) {
     return (
       <div className="stack center">
         <div ref={buttonRef} />
-        {error && <p className="error">{error}</p>}
+        {error && <p className="error" role="alert">{error}</p>}
       </div>
     );
   }
@@ -227,10 +227,10 @@ function GoogleAuth({ config }) {
       }}
     >
       <p className="dev-note">Test mode: Google isn't set up yet, so this pretends Google said you are this person.</p>
-      <input placeholder="Google email" type="email" value={devEmail} onChange={(e) => setDevEmail(e.target.value)} />
-      <input placeholder="Name" value={devName} onChange={(e) => setDevName(e.target.value)} />
+      <input aria-label="Google email" placeholder="Google email" type="email" value={devEmail} onChange={(e) => setDevEmail(e.target.value)} />
+      <input aria-label="Name" placeholder="Name" value={devName} onChange={(e) => setDevName(e.target.value)} />
       <button className="btn primary" disabled={busy || !devEmail}>Continue with Google</button>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
     </form>
   );
 }

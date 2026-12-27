@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import Avatar from "./Avatar";
 import Icon from "./Icon";
+import { toast } from "./PostCard";
 
 const HIDDEN_KEY = "hidden-suggestions";
 const hidden = () => {
@@ -17,8 +18,12 @@ function Card({ u, onHide }) {
   const [status, setStatus] = useState("none");
   const [gone, setGone] = useState(false);
   const follow = async () => {
-    const r = await api(`/users/${u.username}/follow`, { method: status === "none" ? "POST" : "DELETE" }).catch(() => null);
-    if (r) setStatus(r.follow_status);
+    try {
+      const r = await api(`/users/${u.username}/follow`, { method: status === "none" ? "POST" : "DELETE" });
+      setStatus(r.follow_status);
+    } catch (e) {
+      toast(e.message);
+    }
   };
   const hide = () => {
     setGone(true);
@@ -54,7 +59,7 @@ export default function Suggested({ title = "Suggested for you" }) {
   return (
     <section className="suggest-block" aria-label={title}>
       <div className="suggest-head">
-        <h3>{title}</h3>
+        <h2>{title}</h2>
         <Link to="/explore" className="small">See more</Link>
       </div>
       <div className="suggest-strip">
