@@ -101,6 +101,7 @@ struct AdminRow {
     username: String,
     email: Option<String>,
     email_verified: bool,
+    second_step: bool,
     last_seen: Option<DateTime<Utc>>,
 }
 
@@ -180,11 +181,22 @@ async fn security(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Va
 
     let admins = sqlx::query_as::<_, AdminRow>(
         "SELECT u.id, u.username::text AS username, u.email::text AS email, u.email_verified_at IS NOT NULL AS email_verified, \
+           EXISTS (SELECT 1 FROM second_steps t WHERE t.user_id = u.id) AS second_step, \
            (SELECT max(last_seen) FROM sessions se WHERE se.user_id = u.id) AS last_seen \
          FROM users u WHERE u.role = 'admin' ORDER BY u.created_at",
     )
     .fetch_all(&s.db)
     .await?;
+    let without = admins.iter().filter(|a| !a.second_step).count();
+    checks.push(if without == 0 {
+        check("ok", "Admins sign in with two steps", "Every admin needs a code from their phone as well.")
+    } else {
+        check(
+            "warn",
+            "Some admins sign in with one step",
+            format!("{without} of {} admin(s) can get in with a password alone. Each can turn on the second step in Settings > Sign-in details.", admins.len()),
+        )
+    });
     let n: (i64, i64, i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM users WHERE email IS NOT NULL AND email_verified_at IS NULL), \
                 (SELECT count(*) FROM users WHERE email_verified_at IS NOT NULL), \

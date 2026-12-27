@@ -221,7 +221,11 @@ function FlagModal({ p, onClose, onDone }) {
     try {
       const np = await api(`/posts/${p.id}/ai-flag`, { method: "POST", body: { reason } });
       onDone(np);
-      toast(np.ai_status === "disputed" ? "Thanks. This post is now marked as disputed." : "Thanks. If others agree, it'll be marked as disputed.");
+      toast(
+        np.ai_status === "disputed" ? "Thanks. This post is marked as disputed."
+          : np.ai_flag_count > p.ai_flag_count ? "Thanks. If others agree, it'll be marked as disputed."
+            : "Thanks. Moderators can see your flag."
+      );
       onClose();
     } catch (e) {
       toast(e.message);
@@ -232,7 +236,7 @@ function FlagModal({ p, onClose, onDone }) {
   return (
     <Modal title="Does this look AI-made?" onClose={onClose}
       footer={<div className="row gap"><span className="grow" /><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={send}>Flag it</button></div>}>
-      <p className="muted small">Human is for things people made. When {3} members flag a post, everyone sees it marked as disputed and the creator can explain how they made it. A moderator makes the final call. {p.author.username} won't see who flagged it.</p>
+      <p className="muted small">Human is for things people made. When enough established members flag a post, everyone sees it marked as disputed and the creator can explain how they made it. Flags from new accounts go to the moderators only. A moderator makes the final call. {p.author.username} won't see who flagged it.</p>
       <div className="stack">
         {FLAG_REASONS.map(([k, label]) => (
           <label key={k} className={reason === k ? "choice on" : "choice"}>

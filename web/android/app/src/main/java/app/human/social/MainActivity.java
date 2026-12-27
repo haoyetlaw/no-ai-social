@@ -1,6 +1,7 @@
 package app.human.social;
 
 import android.os.Bundle;
+import android.webkit.CookieManager;
 import androidx.activity.EdgeToEdge;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
@@ -30,5 +31,12 @@ public class MainActivity extends BridgeActivity {
         EdgeToEdge.enable(this);
         // Shows behind the status bar until the page sets its own colour.
         getWindow().getDecorView().setBackgroundColor(ContextCompat.getColor(this, R.color.app_background));
+    }
+
+    /** The sign-in is a cookie. Android saves cookies now and then; make sure it has before the app is closed. */
+    @Override
+    public void onPause() {
+        super.onPause();
+        CookieManager.getInstance().flush();
     }
 }

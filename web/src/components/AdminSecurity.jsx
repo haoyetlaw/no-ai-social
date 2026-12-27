@@ -150,12 +150,13 @@ export function Security() {
       <section className="card pad">
         <h3 className="settings-sub">Admins ({s.admins.length})</h3>
         <table className="data-table full">
-          <thead><tr><th>Admin</th><th>Email</th><th>Last seen</th></tr></thead>
+          <thead><tr><th>Admin</th><th>Email</th><th>Second step</th><th>Last seen</th></tr></thead>
           <tbody>
             {s.admins.map((a) => (
               <tr key={a.id}>
                 <td><Link to={`/admin?tab=users&user=${a.username}`}><b>@{a.username}</b></Link></td>
                 <td className="small">{a.email || "—"} {a.email && (a.email_verified ? <span className="pill ok">verified</span> : <span className="pill warn">unverified</span>)}</td>
+                <td className="small">{a.second_step ? <span className="pill ok">on</span> : <span className="pill warn">off</span>}</td>
                 <td className="small">{a.last_seen ? `${timeAgo(a.last_seen)} ago` : "—"}</td>
               </tr>
             ))}

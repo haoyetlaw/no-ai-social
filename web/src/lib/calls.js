@@ -9,7 +9,7 @@
  * them for its own without the seal failing.
  */
 import { useSyncExternalStore } from "react";
-import { api, getToken } from "./api";
+import { api, WEB_HEADERS } from "./api";
 import { live } from "./live";
 import { chatKeys, open, seal } from "./e2ee";
 
@@ -453,7 +453,7 @@ export function startCalls(user) {
   // A tab that closes mid-call hangs up, so the other side isn't left waiting.
   const bye = () => {
     if (state.call?.id && ["outgoing", "connecting", "connected"].includes(state.phase)) {
-      fetch(`/api/calls/${state.call.id}/end`, { method: "POST", keepalive: true, headers: { Authorization: `Bearer ${getToken()}` } }).catch(() => {});
+      fetch(`/api/calls/${state.call.id}/end`, { method: "POST", keepalive: true, headers: WEB_HEADERS }).catch(() => {});
     }
   };
   window.addEventListener("pagehide", bye);

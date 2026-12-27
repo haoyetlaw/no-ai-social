@@ -1,21 +1,22 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { api, getToken, setToken } from "./api";
+import { api, hasSession, moveOldSession, setSession } from "./api";
 import { forgetEverything } from "./cache";
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(!!getToken());
+  const [loading, setLoading] = useState(hasSession);
   // True right after creating an account, so the app can send new people to finish their profile.
   const [justJoined, setJustJoined] = useState(false);
 
   const refresh = useCallback(async () => {
-    if (!getToken()) return setUser(null);
+    if (!hasSession()) return setUser(null);
     try {
+      await moveOldSession();
       setUser(await api("/me"));
     } catch (e) {
-      if (e.status === 401 || e.status === 403) setToken(null);
+      if (e.status === 401 || e.status === 403) setSession(false);
       setUser(null);
     }
   }, []);
@@ -26,7 +27,7 @@ export function AuthProvider({ children }) {
 
   const signIn = (res) => {
     forgetEverything();
-    setToken(res.token);
+    setSession(true);
     setJustJoined(!!res.is_new);
     setUser(res.user);
   };
@@ -37,7 +38,7 @@ export function AuthProvider({ children }) {
       // Already logged out on the server: nothing to do.
     }
     forgetEverything();
-    setToken(null);
+    setSession(false);
     setUser(null);
   };
 
@@ -45,7 +46,7 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const onExpired = () => {
       forgetEverything();
-      setToken(null);
+      setSession(false);
       setUser(null);
     };
     window.addEventListener("session-expired", onExpired);

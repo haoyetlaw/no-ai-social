@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { getToken } from "./api";
+import { hasSession } from "./api";
 import Modal from "../components/Modal";
 import Brand from "../components/Brand";
 
@@ -18,7 +18,7 @@ export function needAccount(what = "join in") {
 
 /** True when someone is logged in. Otherwise opens the join prompt and returns false. */
 export function signedIn(what) {
-  if (getToken()) return true;
+  if (hasSession()) return true;
   needAccount(what);
   return false;
 }

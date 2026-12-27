@@ -74,7 +74,8 @@ each next one 20 to 50 items later. `ads::plan` is a pure function with tests co
 **Chat delivery.** Each API instance keeps its own WebSockets and subscribes to Redis. Sending
 a message publishes to `user:<id>` for each member, so it reaches people connected to any
 instance. Browsers open the socket with a one-time, 60-second ticket instead of the login token,
-so tokens never appear in URLs or logs.
+so tokens never appear in URLs or logs. The web app never sees its token: `web_session.rs` moves it
+into a cookie on the way out.
 
 **Rate limits.** nginx limits per address; the API adds per-account and per-action limits in
 Redis (logins, sign-ups, phone codes, posts, comments, messages, uploads, reports).
@@ -83,6 +84,11 @@ Redis (logins, sign-ups, phone codes, posts, comments, messages, uploads, report
 `LOG_FORMAT=json` gives one JSON object per line. Prometheus metrics (request counts and
 latency by route and status) are on port 9100, which is not exposed publicly.
 `docker compose --profile monitoring up` adds Prometheus and a Grafana dashboard at http://localhost:3000.
+
+**Links to files.** The database holds plain addresses (`/media/images/abc.jpg`). `media_links.rs` signs
+them in every JSON answer and live event, in the fields listed there, and nginx asks
+`/api/media-link` before serving a file. A new field that holds a file's address must be added to
+`FIELDS`; `scripts/security_test.py` looks for ones that were missed.
 
 **Housekeeping.** Hourly, the API (`housekeeping.rs`) deletes old revoked sessions and uploads that were never used.
 Database triggers put the addresses of files whose rows are gone in `media_trash`; a day later housekeeping deletes

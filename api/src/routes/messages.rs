@@ -712,22 +712,35 @@ async fn history(
     Path(id): Path<Uuid>,
     Query(q): Query<Before>,
 ) -> AppResult<Json<Value>> {
-    members_of(&s, id, user.id).await?;
-    let (at, after) = decode_cursor(q.before.as_deref())?;
+    Ok(Json(
+        page(&s, user.id, id, q.before.as_deref(), PAGE).await?,
+    ))
+}
+
+/// One page of a chat for one of its members.
+pub async fn page(
+    s: &AppState,
+    viewer: Uuid,
+    id: Uuid,
+    before: Option<&str>,
+    size: i64,
+) -> AppResult<Value> {
+    members_of(s, id, viewer).await?;
+    let (at, after) = decode_cursor(before)?;
     let rows = sqlx::query_as::<_, MessageRow>(&format!(
         "SELECT {MSG_COLS} FROM messages WHERE conversation_id = $1 AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT $4"
     ))
     .bind(id)
     .bind(at)
     .bind(after)
-    .bind(PAGE)
+    .bind(size)
     .fetch_all(&s.db)
     .await?;
-    let next = (rows.len() as i64 == PAGE)
+    let next = (rows.len() as i64 == size)
         .then(|| rows.last().map(|r| encode_cursor(r.created_at, r.id)))
         .flatten();
-    let items = to_views(&s, user.id, rows).await?;
-    Ok(Json(json!({ "items": items, "next_cursor": next })))
+    let items = to_views(s, viewer, rows).await?;
+    Ok(json!({ "items": items, "next_cursor": next }))
 }
 
 #[derive(Deserialize)]

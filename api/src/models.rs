@@ -32,13 +32,16 @@ pub struct Me {
     pub show_in_suggestions: bool,
     pub gender: String,
     pub email_verified: bool,
+    /// Signing in takes a code from an authenticator app too (admins only).
+    pub second_step: bool,
 }
 
 pub const ME_COLUMNS: &str = "id, username::text AS username, display_name, bio, avatar_url, email::text AS email, phone, \
      is_private, role, (password_hash IS NOT NULL) AS has_password, (google_sub IS NOT NULL) AS google_linked, created_at, \
      website, pronouns, dm_policy, comment_policy, tag_policy, hide_like_counts, notify_off, gender, \
      notify_push_off, notify_email_off, email_digest, notify_paused_until, mention_policy, show_in_suggestions, \
-     (email_verified_at IS NOT NULL) AS email_verified";
+     (email_verified_at IS NOT NULL) AS email_verified, \
+     EXISTS (SELECT 1 FROM second_steps WHERE user_id = users.id) AS second_step";
 
 /// A short user card for lists (followers, search results, requests).
 #[derive(Serialize, Clone, sqlx::FromRow)]

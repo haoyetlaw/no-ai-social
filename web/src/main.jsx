@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { DialogHost } from "./components/Dialogs";
+import { SecondStepHost } from "./components/SecondStep";
+import StaleLinks from "./components/StaleLinks";
 import NativeBridge from "./components/NativeBridge";
 import { AuthProvider } from "./lib/auth";
 import { JoinHost } from "./lib/join";
@@ -34,6 +36,8 @@ createRoot(document.getElementById("root")).render(
         <App />
         <DialogHost />
         <JoinHost />
+        <SecondStepHost />
+        <StaleLinks />
         <NativeBridge />
       </AuthProvider>
     </BrowserRouter>

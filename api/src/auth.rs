@@ -8,9 +8,9 @@ use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation}
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{error::AppError, state::AppState};
+use crate::{error::AppError, state::AppState, web_session};
 
-const TOKEN_DAYS: i64 = 30;
+pub const TOKEN_DAYS: i64 = 30;
 
 #[derive(Serialize, Deserialize)]
 struct Claims {
@@ -195,8 +195,18 @@ pub async fn user_from_token(state: &AppState, token: &str) -> Result<AuthUser, 
     }
 }
 
+/// The token itself, from the Authorization header.
+pub struct BearerToken(pub String);
+
+impl<S: Send + Sync> FromRequestParts<S> for BearerToken {
+    type Rejection = AppError;
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        bearer(parts).map(BearerToken).ok_or(AppError::Unauthorized)
+    }
+}
+
 async fn user_from_parts(parts: &Parts, state: &AppState) -> Result<Option<AuthUser>, AppError> {
-    match bearer(parts) {
+    match bearer(parts).or_else(|| web_session::token(parts)) {
         None => Ok(None),
         Some(token) => user_from_token(state, &token).await.map(Some),
     }

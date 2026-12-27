@@ -9,12 +9,14 @@ mod guard;
 mod housekeeping;
 mod hub;
 mod mailer;
+mod media_links;
 mod models;
 mod push;
 mod ratelimit;
 mod routes;
 mod state;
 mod validate;
+mod web_session;
 mod worker;
 mod writing;
 
@@ -61,6 +63,14 @@ async fn main() -> anyhow::Result<()> {
         return healthcheck();
     }
     let config = Config::from_env();
+    // `api second-step-off <username>` lets an admin back in who lost their authenticator app.
+    if std::env::args().nth(1).as_deref() == Some("second-step-off") {
+        let username = std::env::args()
+            .nth(2)
+            .ok_or_else(|| anyhow::anyhow!("usage: api second-step-off <username>"))?;
+        let db = connect_db(&config.database_url, 1, None).await?;
+        return routes::second_step::off_from_server(&db, &username).await;
+    }
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| "info,tower_http=info,sqlx=warn".into());
     if config.log_format == "json" {
@@ -126,6 +136,7 @@ async fn main() -> anyhow::Result<()> {
         http,
         config: Arc::new(config.clone()),
         hub: Arc::new(Hub::default()),
+        links: Arc::new(media_links::Signer::new(&config.jwt_secret)),
     };
 
     push::init();
@@ -157,9 +168,15 @@ async fn main() -> anyhow::Result<()> {
 fn app(state: AppState, config: &Config) -> Router {
     let api = Router::new()
         .route("/health", get(health))
-        .nest("/auth", routes::auth::router())
+        .nest(
+            "/auth",
+            routes::auth::router().layer(middleware::from_fn(web_session::use_cookie)),
+        )
+        .route("/media-link", get(media_links::check))
         .merge(routes::users::router())
         .merge(routes::account::router())
+        .merge(routes::export::router())
+        .merge(routes::second_step::router())
         .merge(routes::posts::router())
         .merge(routes::media::router())
         .merge(routes::sealed::router())
@@ -186,7 +203,11 @@ fn app(state: AppState, config: &Config) -> Router {
         .merge(routes::support::router())
         .merge(routes::help::router())
         .merge(ads::router())
-        .fallback(|| async { (StatusCode::NOT_FOUND, Json(json!({ "error": "Not found" }))) });
+        .fallback(|| async { (StatusCode::NOT_FOUND, Json(json!({ "error": "Not found" }))) })
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            media_links::sign_answers,
+        ));
 
     let cors = if config.cors_origins.is_empty() {
         CorsLayer::new() // same-origin only: nginx serves the web app and the API from one host

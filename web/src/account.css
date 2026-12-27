@@ -62,3 +62,11 @@
 .email-body-row td { background: var(--surface-2); }
 .email-body { white-space: pre-wrap; word-break: break-word; font-size: 13px; margin: 6px 0 0; font-family: inherit; }
 .ok-note { background: color-mix(in srgb, var(--green) 14%, transparent); }
+
+/* The second sign-in step, and the note about links that ran out */
+.code-field { font-variant-numeric: tabular-nums; letter-spacing: .08em; }
+.qr { width: 200px; height: 200px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: #fff; fill: #000; }
+.setup-key { display: inline-block; font-size: 13px; overflow-wrap: anywhere; }
+.recovery-codes { list-style: none; margin: 0; padding: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--fill); font: 500 14px/1.5 ui-monospace, monospace; }
+.second-step-nudge .btn { flex: none; }
+.stale-links { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 60; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 24px); padding: 10px 12px 10px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); box-shadow: var(--lift-shadow); font-size: 14px; }

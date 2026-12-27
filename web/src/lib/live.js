@@ -1,4 +1,4 @@
-import { api, getToken } from "./api";
+import { api, hasSession } from "./api";
 
 /**
  * One WebSocket per tab for chat events. Reconnects with backoff.
@@ -27,7 +27,7 @@ class Live {
   }
 
   async connect() {
-    if (this.stopped || !getToken()) return;
+    if (this.stopped || !hasSession()) return;
     // A stop (or another connect) while we wait for the ticket makes this attempt stale,
     // so we never end up with two sockets delivering every event twice.
     const gen = (this.gen = (this.gen || 0) + 1);

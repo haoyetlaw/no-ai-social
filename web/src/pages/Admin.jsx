@@ -10,6 +10,7 @@ import { Content, OverviewMore, Site, UserDetail } from "../components/AdminExtr
 import { ask } from "../components/Dialogs";
 import { AdminBadges } from "../components/Badges";
 import { Attention, EmailLog, Security, WeekRow, usePulse } from "../components/AdminSecurity";
+import { SecondStepNudge } from "../components/SecondStep";
 import { HelpEditor, SupportDesk } from "../components/AdminSupport";
 
 const TABS = [
@@ -166,6 +167,7 @@ function Overview({ pulse }) {
   const ctr = s.ad_impressions ? `${((s.ad_clicks / s.ad_impressions) * 100).toFixed(1)}% click rate` : "No impressions yet";
   return (
     <>
+      <SecondStepNudge />
       <Attention pulse={pulse} />
       <WeekRow pulse={pulse} />
       <h2 className="admin-sub">All time</h2>
@@ -486,14 +488,15 @@ function AiDisputes() {
     }
   };
   if (!list) return <p className="muted">Loading…</p>;
-  if (!list.length) return <div className="card center"><h3>No disputes</h3><p className="muted">Posts that 3 or more members flag as AI-made show up here.</p></div>;
+  if (!list.length) return <div className="card center"><h3>No disputes</h3><p className="muted">Posts that 3 or more people flag as AI-made show up here.</p></div>;
   return (
     <div className="dispute-list">
       {list.map((d) => (
         <div key={d.post.id} className="card dispute">
           <Link to={`/p/${d.post.id}`} className="plain dispute-thumb"><Thumb post={d.post} /></Link>
           <div className="grow stack">
-            <div><Link to={`/${d.post.author.username}`} className="strong plain">@{d.post.author.username}</Link><HumanBadge user={d.post.author} size={13} /> <span className="muted small">· {d.post.ai_flag_count} flags</span></div>
+            <div><Link to={`/${d.post.author.username}`} className="strong plain">@{d.post.author.username}</Link><HumanBadge user={d.post.author} size={13} /> <span className="muted small">· {Object.values(d.reasons).reduce((a, b) => a + b, 0)} flags</span></div>
+            {d.post.ai_status !== "disputed" && <div className="muted tiny">Not marked as disputed: some flags come from new accounts, or people whose flags were often wrong. Only you see this.</div>}
             <div className="row gap wrap">{Object.entries(d.reasons).map(([k, n]) => <span key={k} className="pill">{AI_REASON[k] || k} × {n}</span>)}</div>
             {d.post.caption && <div className="small ellipsis2">{d.post.caption}</div>}
             {d.post.ai_response ? <blockquote className="ai-response"><span className="tiny muted">Creator says</span>{d.post.ai_response}</blockquote> : <div className="muted tiny">The creator hasn't answered yet.</div>}

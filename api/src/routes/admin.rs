@@ -13,8 +13,8 @@ use crate::{
     ads::AdView,
     auth::{AdminUser, AuthUser},
     error::{AppError, AppResult},
-    hub, ratelimit,
-    routes::comments::remove_comment,
+    hub, media_links, ratelimit,
+    routes::{comments::remove_comment, human},
     state::AppState,
 };
 
@@ -307,6 +307,7 @@ async fn update_user(
             .execute(&s.db)
             .await?;
             hub::close(&s, id, hub::Ended::All).await;
+            human::discount_flags(&s, id).await?;
         }
         audit(
             &s,
@@ -522,6 +523,7 @@ async fn resolve(
                     .await?;
                 sqlx::query("UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL").bind(owner).execute(&s.db).await?;
                 hub::close(&s, owner, hub::Ended::All).await;
+                human::discount_flags(&s, owner).await?;
                 audit(&s, admin.id, "ban_user", "user", owner, &b.note).await?;
             }
             "actioned"
@@ -678,7 +680,7 @@ async fn create_ad(
     .bind(adv.trim())
     .bind(head.trim())
     .bind(b.body.as_deref().unwrap_or("").trim())
-    .bind(b.media_url.as_deref().filter(|m| !m.is_empty()))
+    .bind(b.media_url.as_deref().map(media_links::stored).filter(|m| !m.is_empty()))
     .bind(b.media_type.as_deref().unwrap_or("image"))
     .bind(b.cta_label.as_deref().unwrap_or("Learn more"))
     .bind(url.trim())
@@ -706,7 +708,7 @@ async fn update_ad(
     .bind(&b.advertiser)
     .bind(&b.headline)
     .bind(&b.body)
-    .bind(&b.media_url)
+    .bind(b.media_url.as_deref().map(media_links::stored))
     .bind(&b.media_type)
     .bind(&b.cta_label)
     .bind(&b.cta_url)
