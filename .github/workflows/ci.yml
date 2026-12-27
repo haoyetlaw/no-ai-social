@@ -164,6 +164,41 @@ jobs:
       - if: always()
         run: docker compose down -v
 
+  # The main flows in a real browser (web/e2e). When a test fails, its screenshots and a
+  # step-by-step recording are in the "browser-test-report" file on the run's page.
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    needs: [api, worker, web]
+    env:
+      DEV_MODE: "true"
+      ADMIN_EMAILS: admin@test.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: docker compose up -d --build --wait --wait-timeout 600
+      - run: npm run e2e
+        working-directory: web
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-report
+          path: web/e2e-report
+          retention-days: 7
+          if-no-files-found: ignore
+      - if: failure()
+        run: docker compose logs --tail 200
+      - if: always()
+        run: docker compose down -v
+
   # Installs the APK from the job above on a virtual phone and uses it against the real stack.
   android-phone:
     name: Android app on a virtual phone
