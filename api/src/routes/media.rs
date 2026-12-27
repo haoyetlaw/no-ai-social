@@ -105,8 +105,13 @@ async fn redeem_capture(s: &AppState, user: Uuid, ticket: &str) -> AppResult<()>
     Ok(())
 }
 
-/// Streams one form field to the worker. Returns the worker's answer and the file's size.
-async fn stream_to_worker(s: &AppState, mut field: Field<'_>) -> AppResult<(Value, u64)> {
+/// Streams one form field to a worker route. Returns the worker's answer and the file's size.
+pub async fn stream_to_worker(
+    s: &AppState,
+    mut field: Field<'_>,
+    route: &str,
+    max: u64,
+) -> AppResult<(Value, u64)> {
     let name = field.file_name().unwrap_or("upload").to_string();
     let mime = field
         .content_type()
@@ -121,7 +126,7 @@ async fn stream_to_worker(s: &AppState, mut field: Field<'_>) -> AppResult<(Valu
         .mime_str(&mime)?;
     let send = s
         .http
-        .post(format!("{}/media/process", s.config.worker_url))
+        .post(format!("{}{route}", s.config.worker_url))
         .multipart(reqwest::multipart::Form::new().part("file", part))
         .send();
     // Read the browser's bytes and pass them on as they arrive.
@@ -131,9 +136,12 @@ async fn stream_to_worker(s: &AppState, mut field: Field<'_>) -> AppResult<(Valu
             match field.chunk().await {
                 Ok(Some(chunk)) => {
                     size += chunk.len() as u64;
-                    if size > MAX_FILE_BYTES {
+                    if size > max {
                         let _ = tx.send(Err(std::io::Error::other("too large"))).await;
-                        return Err(AppError::BadRequest("Files can be at most 1 GB".into()));
+                        return Err(AppError::BadRequest(format!(
+                            "That file is too big. The limit is {} MB",
+                            max / 1024 / 1024
+                        )));
                     }
                     if tx.send(Ok(chunk)).await.is_err() {
                         // The worker already answered (it refused the file).
@@ -297,7 +305,9 @@ async fn upload_media(
         .map_err(|e| AppError::BadRequest(e.to_string()))?
     {
         match field.name() {
-            Some("file") if answer.is_none() => answer = Some(stream_to_worker(&s, field).await?),
+            Some("file") if answer.is_none() => {
+                answer = Some(stream_to_worker(&s, field, "/media/process", MAX_FILE_BYTES).await?)
+            }
             Some("capture") => {
                 let ticket = field.text().await.unwrap_or_default();
                 if !ticket.is_empty() {

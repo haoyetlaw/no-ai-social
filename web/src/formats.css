@@ -428,3 +428,5 @@
   .composer-row { flex-wrap: wrap; }
   .composer-row input { flex: 1 1 100%; min-width: 0; }
 }
+/* the phone Shorts page is always black */
+@media (max-width: 760px) { .shorts .load-error { color: rgba(255, 255, 255, .85); border-color: rgba(255, 255, 255, .25); } }

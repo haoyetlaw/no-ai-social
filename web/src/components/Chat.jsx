@@ -219,16 +219,18 @@ export function Waveform({ peaks, progress = 0, onSeek }) {
 const SPEEDS = [1, 1.5, 2];
 
 /** A voice message: play, a waveform you can tap to seek, time, and speed. */
-export function VoicePlayer({ src, durationMs }) {
+export function VoicePlayer({ src, durationMs, peaks: known }) {
   const audio = useRef(null);
-  const [peaks, setPeaks] = useState(() => Array.from({ length: 36 }, () => 0.15));
+  const [peaks, setPeaks] = useState(() => known || Array.from({ length: 36 }, () => 0.15));
   const [playing, setPlaying] = useState(false);
   const [t, setT] = useState(0);
   const [speed, setSpeed] = useState(1);
   useEffect(() => {
+    if (known || !src) return;
     let live = true;
     peaksFor(src, 36).then((p) => live && setPeaks(p));
     return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src]);
   const total = (audio.current?.duration && isFinite(audio.current.duration) ? audio.current.duration * 1000 : durationMs) || 1;
   const toggle = () => {
@@ -250,10 +252,10 @@ export function VoicePlayer({ src, durationMs }) {
         onEnded={() => { setPlaying(false); setT(0); }}
         onTimeUpdate={(e) => setT(e.currentTarget.currentTime * 1000)}
       />
-      <button type="button" className="voice-play" onClick={toggle} aria-label={playing ? "Pause" : "Play voice message"}>
+      <button type="button" className="voice-play" onClick={toggle} disabled={!src} aria-label={playing ? "Pause" : "Play voice message"}>
         <Icon name={playing ? "pause" : "play"} size={16} />
       </button>
-      <Waveform peaks={peaks} progress={t / total} onSeek={(f) => { audio.current.currentTime = (f * total) / 1000; setT(f * total); }} />
+      <Waveform peaks={peaks} progress={t / total} onSeek={(f) => { if (!src) return; audio.current.currentTime = (f * total) / 1000; setT(f * total); }} />
       <span className="voice-time">{duration(playing || t ? t : total)}</span>
       <button
         type="button"
@@ -273,24 +275,28 @@ export function VoicePlayer({ src, durationMs }) {
 
 /* ---------- full-screen media ---------- */
 
+const EXTENSIONS = { "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp", "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov" };
+
 export async function download(url, name) {
   try {
-    const blob = await (await fetch(url)).blob();
+    const local = url.startsWith("blob:"); // already decrypted here
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
+    a.href = local ? url : URL.createObjectURL(await (await fetch(url)).blob());
     a.download = name || url.split("/").pop().split("?")[0] || "download";
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    if (!local) setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   } catch {
     toast("Couldn't download that file");
   }
 }
 
 /** Shows a photo, GIF or video large, with a download button. */
-export function Lightbox({ src, kind = "image", caption, onClose }) {
+export function Lightbox({ src, kind = "image", type, caption, onClose }) {
   useEscape(onClose);
+  const [unplayable, setUnplayable] = useState(false);
+  const name = type && `${kind}.${EXTENSIONS[type] || "bin"}`;
   useEffect(() => {
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -301,10 +307,12 @@ export function Lightbox({ src, kind = "image", caption, onClose }) {
   return createPortal(
     <div className="lightbox" onClick={(e) => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true" aria-label="Media viewer">
       <div className="lightbox-bar">
-        <button type="button" className="lb-btn" onClick={() => download(src)}><Icon name="download" size={18} /> Download</button>
+        <button type="button" className="lb-btn" onClick={() => download(src, name)}><Icon name="download" size={18} /> Download</button>
         <button type="button" className="lb-btn icon" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
       </div>
-      {kind === "video" ? <video src={src} controls autoPlay className="lightbox-media" /> : <img src={src} alt="" className="lightbox-media" />}
+      {unplayable ? (
+        <p className="lightbox-note">This browser can't play this video's format. Download it to watch it in another app.</p>
+      ) : kind === "video" ? <video src={src} controls autoPlay playsInline className="lightbox-media" onError={() => setUnplayable(true)} /> : <img src={src} alt="" className="lightbox-media" />}
       {caption && <div className="lightbox-caption">{caption}</div>}
     </div>,
     document.body

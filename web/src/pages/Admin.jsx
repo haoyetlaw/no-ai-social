@@ -241,6 +241,7 @@ function Reports() {
                 </div>
                 {r.preview && <div className="report-preview">{r.preview}</div>}
                 {r.details && <div className="muted small">“{r.details}”</div>}
+                {r.evidence_url && <a className="small" href={r.evidence_url} target="_blank" rel="noreferrer">Open the {{ image: "photo", video: "video", audio: "voice message" }[r.evidence_type]} the reporter shared</a>}
                 {status === "open" && (
                   <div className="row gap">
                     {link && <Link className="btn small" to={link} target="_blank">Open</Link>}

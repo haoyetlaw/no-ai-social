@@ -33,7 +33,7 @@ export default function E2eeDevices() {
     <>
       <h3 className="settings-sub"><Icon name="e2ee" size={18} /> Encryption keys</h3>
       <p className="muted small">
-        Each browser or app you use for one-to-one chats has its own key, which never leaves it. Remove any you don't recognise; your contacts will see that your safety number changed.
+        Each browser or app you use for chats has its own key, which never leaves it. Remove any you don't recognise; your contacts will see that your safety number changed.
       </p>
       <div className="card list-card">
         {!list && <p className="muted">Loading…</p>}
@@ -43,7 +43,7 @@ export default function E2eeDevices() {
             <div className="session-icon" aria-hidden="true"><Icon name="key" size={18} /></div>
             <div className="grow">
               <div className="strong">{d.label || "Unknown device"} {d.id === mine && <span className="pill ok">This browser</span>}</div>
-              <div className="muted small">added {timeAgo(d.created_at)} · active {timeAgo(d.last_seen_at)}{!d.active && " · paused, not seen for 90 days"}</div>
+              <div className="muted small">added {timeAgo(d.created_at)} · active {timeAgo(d.last_seen_at)}{!d.active && " · paused until you use it again"}</div>
             </div>
             <button className="btn small" onClick={() => remove(d)}>Remove</button>
           </div>

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { replyToStory } from "../lib/chat";
 import { timeAgo } from "../lib/format";
 import Avatar from "./Avatar";
 import Menu from "./Menu";
@@ -277,10 +278,11 @@ function StoryReply({ story, owner, onPause }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [burst, setBurst] = useState(null);
+  const { user: me } = useAuth();
   const send = async (body) => {
     setBusy(true);
     try {
-      await api(`/stories/${story.id}/reply`, { method: "POST", body });
+      await replyToStory(me, story, owner.username, body);
       if (body.reaction) {
         setBurst(body.reaction);
         setTimeout(() => setBurst(null), 1100);

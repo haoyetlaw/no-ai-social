@@ -157,12 +157,106 @@ s, hist = call("GET", f"/conversations/{dm['id']}/messages", token=B)
 gone = next(x for x in hist["items"] if x["id"] == m["id"])
 check("unsent sealed messages lose their ciphertext", gone["deleted"] and "envelopes" not in gone, gone)
 
-# Group chats aren't end to end encrypted.
+check("keys don't tell others which browser you use or when", all(set(d) == {"id", "public_key"} for m in keys["members"] for d in m["devices"] + m["past_devices"]), keys)
+
+# ---------------------------------------------------------------- group chats
+def sealed(kind, devices, sender, **more):
+    return {"kind": kind, "body": "", "sender_device": sender, "envelopes": seal_for(devices), "sealed": {"nonce": b64(24), "ciphertext": b64(176)}, **more}
+
+
 s, grp = call("POST", "/conversations", {"usernames": [bob, carol], "title": "trio"}, A)
-s, r = call("GET", f"/conversations/{grp['id']}/keys", token=A)
-check("group chats report no end-to-end encryption", s == 200 and r["end_to_end"] is False and r["is_group"], r)
-s, r = call("POST", f"/conversations/{grp['id']}/messages", {"kind": "text", "body": "", "sender_device": a1["id"], "envelopes": seal_for([a1["id"], b1["id"]])}, A)
-check("sealing in a group is refused", s == 400, r)
+G = f"/conversations/{grp['id']}"
+s, r = call("GET", f"{G}/keys", token=A)
+check("a group isn't encrypted until everyone has a key", s == 200 and r["end_to_end"] is False and r["is_group"], r)
+s, r = call("POST", f"{G}/messages", sealed("text", [a1["id"], b1["id"]], a1["id"]), A)
+check("sealing before that is refused", s == 409, r)
+s, c1 = call("POST", "/e2ee/devices", {"public_key": b64(32)}, C)
+s, r = call("GET", f"{G}/keys", token=A)
+check("it turns on once the last person has one", r["end_to_end"] is True, r)
+trio = [a1["id"], b1["id"], c1["id"]]
+s, r = call("POST", f"{G}/messages", {"kind": "text", "body": "", "sender_device": a1["id"], "envelopes": seal_for(trio)}, A)
+check("groups need the shared encrypted body", s == 400, r)
+s, r = call("POST", f"{G}/messages", sealed("text", trio[:2], a1["id"]), A)
+check("leaving someone out of a group message is refused", s == 409 and r["error"] == "keys_changed", r)
+want = sealed("text", trio, a1["id"])
+s, gm = call("POST", f"{G}/messages", want, A)
+check("send a sealed group message", s == 200 and gm["encrypted"] and gm["body"] == "" and gm["sealed"] == want["sealed"], gm)
+s, hist = call("GET", f"{G}/messages", token=C)
+got = hist["items"][0]
+check("each member gets the body and only their own key", got["sealed"] == want["sealed"] and [e["device_id"] for e in got["envelopes"]] == [c1["id"]], got)
+
+# Someone added without a key doesn't turn encryption off.
+dave = f"ed_{RUN}"
+D = signup(dave)
+call("POST", f"{G}/members", {"usernames": [dave]}, A)
+s, r = call("GET", f"{G}/keys", token=A)
+check("a new member without a key doesn't switch it off", r["end_to_end"] is True and len(r["members"]) == 4, r)
+s, r = call("POST", f"{G}/messages", sealed("text", trio, a1["id"]), A)
+check("messages go to those who have keys", s == 200, r)
+s, d1 = call("POST", "/e2ee/devices", {"public_key": b64(32)}, D)
+s, r = call("POST", f"{G}/messages", sealed("text", trio, a1["id"]), A)
+check("and must include them once they have one", s == 409, r)
+s, hist = call("GET", f"{G}/messages", token=D)
+check("new members get no keys to earlier messages", all("envelopes" not in m for m in hist["items"] if m["encrypted"]), hist)
+s, r = call("POST", f"{G}/messages", sealed("text", trio + [d1["id"]], d1["id"]), D)
+check("the new member can write", s == 200, r)
+s, r = call("DELETE", f"{G}/members/{dave}", token=A)
+s, r = call("GET", f"{G}/keys", token=A)
+gone = [m for m in r["members"] if m.get("former")]
+check("someone who left keeps only past keys, so their messages still open", len(gone) == 1 and gone[0]["devices"] == [] and [d["id"] for d in gone[0]["past_devices"]] == [d1["id"]], r)
+s, r = call("POST", f"{G}/messages", sealed("text", trio + [d1["id"]], a1["id"]), A)
+check("sealing for someone who left is refused", s == 409, r)
+
+# ---------------------------------------------------------------- encrypted files
+def upload_sealed(data, token):
+    mark = uuid.uuid4().hex
+    body = f"--{mark}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"blob\"\r\nContent-Type: application/octet-stream\r\n\r\n".encode() + data + f"\r\n--{mark}--\r\n".encode()
+    req = urllib.request.Request(f"{BASE}/api/media/sealed", data=body, method="POST", headers={"Authorization": f"Bearer {token}", "Content-Type": f"multipart/form-data; boundary={mark}"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+secret = os.urandom(5000)
+s, f = upload_sealed(secret, A)
+check("upload an encrypted file", s == 200 and "/sealed/" in f["url"], f)
+s, r = upload_sealed(b"", A)
+check("an empty file is refused", s == 400, r)
+s, r = call("POST", f"{G}/messages", sealed("image", trio, a1["id"]), A)
+check("a sealed photo needs its file", s == 400, r)
+s, r = call("POST", f"{G}/messages", sealed("image", trio, b1["id"], file_id=f["id"]), B)
+check("you can't attach someone else's file", s == 400, r)
+s, r = call("POST", f"{G}/messages", {"kind": "image", "body": "", "file_id": f["id"]}, A)
+check("an encrypted file needs a sealed message", s == 400, r)
+s, r = call("POST", f"{G}/messages", sealed("gif", trio, a1["id"], gif_url="/media/gifs/lol.gif"), A)
+check("a sealed GIF can't name itself in the clear", s == 400, r)
+s, pic = call("POST", f"{G}/messages", sealed("image", trio, a1["id"], file_id=f["id"]), A)
+check("send a sealed photo", s == 200 and pic["encrypted"] and pic["attachment_url"] == f["url"], pic)
+s, r = call("POST", f"{G}/messages", sealed("image", trio, a1["id"], file_id=f["id"]), A)
+check("a file goes into one message only", s == 400, r)
+s, r = call("GET", f"{G}/media", token=B)
+check("shared media lists sealed photos with what's needed to open them", r["items"][0]["message"]["sealed"] == pic["sealed"], r)
+s, r = call("POST", "/posts", {"kind": "photo", "media_ids": [f["id"]], "caption": ""}, A)
+check("an encrypted file can't become a post", s >= 400, r)
+
+
+def stored(url):
+    try:
+        with urllib.request.urlopen(url if url.startswith("http") else BASE + url, timeout=10) as r:
+            return r.read()
+    except urllib.error.HTTPError:
+        return None
+
+
+check("storage holds exactly the bytes sent", stored(f["url"]) == secret)
+call("DELETE", f"/messages/{pic['id']}", token=A)
+for _ in range(20):
+    if stored(f["url"]) is None:
+        break
+    time.sleep(0.25)
+check("unsending deletes the file from storage", stored(f["url"]) is None)
 
 # Moderators see that a reported message is encrypted, plus what the reporter shared.
 s, r = call("POST", "/reports", {"target_type": "message", "target_id": reply["id"], "reason": "harassment", "details": 'Message text shared by the reporter: "go away"'}, A)

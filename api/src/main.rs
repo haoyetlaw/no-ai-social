@@ -138,6 +138,7 @@ fn app(state: AppState, config: &Config) -> Router {
         .merge(routes::account::router())
         .merge(routes::posts::router())
         .merge(routes::media::router())
+        .merge(routes::sealed::router())
         .merge(routes::comments::router())
         .merge(routes::stories::router())
         .merge(routes::messages::router())
@@ -275,10 +276,14 @@ fn spawn_housekeeping(s: AppState) {
                  AND NOT EXISTS (SELECT 1 FROM stories WHERE media_id = m.id) \
                  AND NOT EXISTS (SELECT 1 FROM comments WHERE media_id = m.id) \
                  AND NOT EXISTS (SELECT 1 FROM messages WHERE media_id = m.id) \
-                 AND NOT EXISTS (SELECT 1 FROM support_messages WHERE media_id = m.id)",
+                 AND NOT EXISTS (SELECT 1 FROM support_messages WHERE media_id = m.id) \
+                 AND NOT EXISTS (SELECT 1 FROM reports WHERE media_id = m.id)",
             )
             .execute(&s.db)
             .await;
+            if let Err(e) = routes::sealed::sweep(&s).await {
+                tracing::warn!("deleting unused encrypted files failed: {e}");
+            }
             if let Err(e) = routes::support::close_stale(&s).await {
                 tracing::warn!("closing old support tickets failed: {e}");
             }

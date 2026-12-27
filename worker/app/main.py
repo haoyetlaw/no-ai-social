@@ -9,6 +9,7 @@ import re
 import shutil
 import tempfile
 import time
+import uuid
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -161,6 +162,44 @@ async def process(file: UploadFile = File(...)):
         if not handed_off:
             with suppress(OSError):
                 os.remove(tmp)
+
+
+_SEALED_KEY = re.compile(r"^sealed/[0-9a-f]{32}\.bin$")
+MAX_SEALED_BYTES = 101 * 1024 * 1024
+
+
+@app.post("/media/sealed")
+async def store_sealed(file: UploadFile = File(...)):
+    """Stores a file that was encrypted in the browser, exactly as sent. Nothing here can read it."""
+    fd, tmp = tempfile.mkstemp(prefix="sealed-")
+    size = 0
+    try:
+        with os.fdopen(fd, "wb") as out:
+            while chunk := await file.read(CHUNK):
+                size += len(chunk)
+                if size > MAX_SEALED_BYTES:
+                    raise HTTPException(400, "Files in encrypted chats can be at most 100 MB")
+                out.write(chunk)
+        if size == 0:
+            raise HTTPException(400, "That file is empty")
+        key = f"sealed/{uuid.uuid4().hex}.bin"
+        return {"url": await run_in_threadpool(storage.put_file, key, tmp, "application/octet-stream")}
+    finally:
+        with suppress(OSError):
+            os.remove(tmp)
+
+
+class DeleteRequest(BaseModel):
+    urls: list[str]
+
+
+@app.post("/media/sealed/delete")
+def delete_sealed(req: DeleteRequest):
+    """Deletes encrypted files. Any other stored file is left alone."""
+    keys = [k for u in req.urls if _SEALED_KEY.match(k := storage.key_of(u))]
+    for key in keys:
+        storage.delete(key)
+    return {"deleted": len(keys)}
 
 
 @app.get("/jobs/{job_id}")
