@@ -33,4 +33,5 @@ pub mod site;
 pub mod stickers;
 pub mod stories;
 pub mod support;
+pub mod uploads;
 pub mod users;

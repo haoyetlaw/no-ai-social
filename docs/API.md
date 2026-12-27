@@ -75,6 +75,11 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | Method | Path | Notes |
 | --- | --- | --- |
 | POST | `/media` | Multipart `file`; returns the media with `status`. Photos (up to 20 MB), videos (up to 1 hour and 1 GB), audio (up to 5 min). `?wait=0..20` sets how many seconds a video upload waits for its conversion (default 20) |
+| POST | `/uploads` | Starts a big file that is sent in pieces: `{name, type, size, sealed?}` (`sealed` for an encrypted chat's file). Returns `{id, piece_size, next, pieces}` |
+| POST | `/uploads/{id}/{n}` | Piece `n`, from 0 and in order. The body is its bytes (`application/octet-stream`): `piece_size` of them, fewer in the last. Sending a piece twice is fine |
+| GET | `/uploads/{id}` | Where it stopped: send piece `next`. Unfinished uploads are kept for a day after their last piece |
+| POST | `/uploads/{id}/finish` | All pieces are there. Answers like `POST /media` (also `?wait=`) or `POST /media/sealed`. Asking again gives the same upload |
+| DELETE | `/uploads/{id}` | Forgets an unfinished upload |
 | GET | `/media/{id}` | Your own upload: `status` (`processing`, `ready` or `failed`), `progress` (0 to 1) and `error` |
 | POST | `/media/{id}/edit` | Trim and crop one of your ready videos: `{start_ms?, end_ms?, crop?: {x, y, w, h}}` (times in ms of the upload; crop as shares 0 to 1 of the picture as shown). Answers a **new** media item that converts like an upload (`?wait=0..20`, default 3); the original stays as it was |
 | POST | `/media/{id}/cover` | Multipart `file` (a picture, up to 8 MB): sets your ready video's cover (`thumb_url`) |
@@ -461,6 +466,7 @@ Profiles return `met_count` and `met_by_me`.
 ## Uploads
 
 - The API streams each upload to the media worker as it arrives, so a 1 GB video never sits in memory.
+- The web app sends files over 8 MB in pieces (`/uploads`). The pieces wait in object storage under `parts/` until they become one file; an upload left alone for a day is deleted.
 - Photos and audio come back converted (`status: "ready"`). A video converts in the background: if it is
   not done within `wait` seconds, the answer is `status: "processing"` with `progress`, and `url` is empty.
   Ask `GET /media/{id}` (every second or two) until `status` is `ready` or `failed`.

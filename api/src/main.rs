@@ -190,6 +190,7 @@ fn app(state: AppState, config: &Config) -> Router {
         .merge(routes::posts::router())
         .merge(routes::media::router())
         .merge(routes::sealed::router())
+        .merge(routes::uploads::router())
         .merge(routes::comments::router())
         .merge(routes::stories::router())
         .merge(routes::messages::router())

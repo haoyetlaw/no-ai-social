@@ -15,6 +15,7 @@ import Brand from "./Brand";
 import CalmTime from "./CalmTime";
 import { rememberReturnPath } from "../lib/join";
 import CallScreen from "./CallScreen";
+import UnfinishedPost from "./UnfinishedPost";
 import UpdateNotice from "./UpdateNotice";
 import { clearShared, useShared } from "../lib/phone";
 import { startCalls } from "../lib/calls";
@@ -268,6 +269,7 @@ function MemberLayout({ user }) {
       <main className={wideContent ? "content wide fit" : "content"}>
         <Announcement />
         <UpdateNotice />
+        <UnfinishedPost />
         <DecisionBanner />
         {location.pathname === "/" && <VerifyBanner />}
         <div key={location.pathname.split("/")[1]} className="page-enter">
