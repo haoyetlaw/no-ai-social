@@ -312,3 +312,21 @@
 
 @keyframes blink { 50% { opacity: .2; } }
 @keyframes upload-wait { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+
+/* Subtitles */
+.modal-backdrop.over-create { z-index: 950; }
+.subs-rows { display: flex; flex-direction: column; gap: 10px; }
+.subs-rows p { margin: 0; }
+.subs-row { display: flex; align-items: center; gap: 10px; }
+.subs-row video { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; flex: none; background: var(--fill); }
+.subs-stage { position: relative; flex: none; border-radius: 12px; overflow: hidden; background: #000; }
+.subs-stage video { display: block; width: 100%; height: min(36vh, 340px); object-fit: contain; }
+.subs-stage .subs { bottom: auto; top: 10px; }
+.subs-tools { flex-wrap: wrap; }
+.subs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+/* No content-visibility here, however long the list: Safari then loses the cursor after the first letter. */
+.subs-list li { display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 10px; }
+.subs-list li.on { background: var(--fill); }
+.subs-list textarea { flex: 1; min-width: 0; resize: none; field-sizing: content; max-height: 8em; font: inherit; font-size: 15px; }
+.subs-times { display: flex; flex-direction: column; gap: 4px; flex: none; }
+.subs-time { width: 5.6em; padding: 4px 6px; font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; text-align: center; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }

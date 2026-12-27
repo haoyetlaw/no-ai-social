@@ -130,8 +130,8 @@ async fn start(
     }
     if b.size > max {
         return Err(AppError::BadRequest(format!(
-            "That file is too big. The limit is {} MB",
-            max / 1024 / 1024
+            "That file is too big. The limit is {mb} MB",
+            mb = max / 1024 / 1024
         )));
     }
     make_room(&s, user.id, b.size as i64).await?;

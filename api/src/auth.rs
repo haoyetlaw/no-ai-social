@@ -262,8 +262,8 @@ fn open_to_suspended(method: &Method, path: &str) -> bool {
 
 pub fn suspended(until: DateTime<Utc>) -> AppError {
     AppError::Forbidden(format!(
-        "Your account is suspended until {}. You can still read, but not post or write",
-        until.format("%-d %B %Y")
+        "Your account is suspended until {date}. You can still read, but not post or write",
+        date = until.format("%-d %B %Y")
     ))
 }
 

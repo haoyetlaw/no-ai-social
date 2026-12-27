@@ -73,14 +73,13 @@ fn old_enough(born: NaiveDate, country: Option<&str>) -> AppResult<()> {
     if age(born) >= min {
         return Ok(());
     }
-    let place = if min > MIN_AGE {
-        " in your country"
+    Err(AppError::Forbidden(if min > MIN_AGE {
+        format!("You need to be at least {min} to use Human in your country. If you made a mistake, contact support")
     } else {
-        ""
-    };
-    Err(AppError::Forbidden(format!(
-        "You need to be at least {min} to use Human{place}. If you made a mistake, contact support"
-    )))
+        format!(
+            "You need to be at least {min} to use Human. If you made a mistake, contact support"
+        )
+    }))
 }
 
 fn check_country(country: &str) -> AppResult<()> {

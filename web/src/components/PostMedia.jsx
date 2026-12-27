@@ -4,16 +4,20 @@ import { byKeyboard, glide, playsItself } from "../lib/a11y";
 import { duration } from "../lib/format";
 import { tr } from "../lib/tr";
 import RichText from "./RichText";
+import { useSubtitles } from "../lib/subtitles";
 import Icon from "./Icon";
+import { SubtitlesButton, SubtitleText } from "./Subtitles";
 import { AltBadge } from "./HumanSignals";
 import VideoPlayer from "./VideoPlayer";
 
 /** Plays when on screen, pauses when not. Tap toggles sound. Waits for Play when videos shouldn't start by themselves. */
-export function AutoVideo({ media, className, loop = true, controls = false, onEnded }) {
+export function AutoVideo({ media, postId, index, className, loop = true, controls = false, onEnded }) {
   const ref = useRef(null);
   const [muted, setMuted] = useState(true);
   const [stopped, setStopped] = useState(() => !playsItself());
   const held = useRef(stopped);
+  const [seen, setSeen] = useState(false);
+  const line = useSubtitles(ref, { postId, index, media, ready: seen });
   const toggle = () => {
     held.current = !stopped;
     setStopped(!stopped);
@@ -23,7 +27,11 @@ export function AutoVideo({ media, className, loop = true, controls = false, onE
   useEffect(() => {
     const v = ref.current;
     if (!v) return;
-    const io = new IntersectionObserver(([e]) => (e.intersectionRatio > 0.6 && !held.current ? v.play().catch(() => {}) : v.pause()), { threshold: [0, 0.6, 1] });
+    const io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) setSeen(true);
+      if (e.intersectionRatio > 0.6 && !held.current) v.play().catch(() => {});
+      else v.pause();
+    }, { threshold: [0, 0.6, 1] });
     io.observe(v);
     return () => io.disconnect();
   }, []);
@@ -42,8 +50,10 @@ export function AutoVideo({ media, className, loop = true, controls = false, onE
         onClick={() => (stopped ? toggle() : setMuted(!muted))}
         aria-label={media.alt || tr("Video")}
       />
+      <SubtitleText text={line} />
       {!controls && (
         <>
+          <SubtitlesButton media={media} className="mute-btn cc-btn" size={18} />
           <button className="mute-btn play-btn" onClick={toggle} aria-label={stopped ? tr("Play video") : tr("Pause video")}>
             <Icon name={stopped ? "play" : "pause"} size={16} stroke={2} />
           </button>
@@ -56,8 +66,8 @@ export function AutoVideo({ media, className, loop = true, controls = false, onE
   );
 }
 
-function Item({ m }) {
-  if (m.media_type === "video") return <AutoVideo media={m} />;
+function Item({ m, postId, index }) {
+  if (m.media_type === "video") return <AutoVideo media={m} postId={postId} index={index} />;
   return <img src={m.url} alt={m.alt || tr("Photo without a description")} loading="lazy" draggable={false} />;
 }
 
@@ -106,8 +116,8 @@ export default function PostMedia({ post, onDoubleTap, playerProps }) {
         onClick={tap}
       >
         <div className="pm-track" ref={track} onScroll={media.length > 1 ? onScroll : undefined} tabIndex={media.length > 1 ? 0 : undefined} onKeyDown={media.length > 1 ? onKey : undefined} role={media.length > 1 ? "group" : undefined} aria-label={media.length > 1 ? tr("Photo {i} of {n}", { i: i + 1, n: media.length }) : undefined}>
-          {media.map((m) => (
-            <div className="slide" key={m.id}><Item m={m} /><AltBadge m={m} /></div>
+          {media.map((m, k) => (
+            <div className="slide" key={m.id}><Item m={m} postId={post.id} index={k} /><AltBadge m={m} /></div>
           ))}
         </div>
         {media.length > 1 && (

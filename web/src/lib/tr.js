@@ -110,6 +110,9 @@ const english = (names) => (names.length < 2 ? names.join("") : `${names.slice(0
 
 /* ---------- what the server says ---------- */
 
+/** "5 January 2027", as the server writes it. */
+const inWords = (day) => (Number.isNaN(Date.parse(day)) ? day : new Date(day).toLocaleDateString(locale, { dateStyle: "long" }));
+
 let patterns = null;
 
 /** Messages from the server come in English, some with a name or a number already in them. */
@@ -127,7 +130,7 @@ export function trServer(text) {
     });
   for (const { key, names, re } of patterns) {
     const m = re.exec(text);
-    if (m) return tr(key, Object.fromEntries(names.map((name, i) => [name, m[i + 1]])));
+    if (m) return tr(key, Object.fromEntries(names.map((name, i) => [name, name === "date" ? inWords(m[i + 1]) : m[i + 1]])));
   }
   return text;
 }

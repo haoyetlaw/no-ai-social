@@ -11,6 +11,7 @@ use crate::routes::notifications::{notify, retract, Target as Notice};
 use crate::{
     auth::{suspended, AuthUser, MaybeUser},
     error::{AppError, AppResult},
+    lang,
     models::{Me, Profile, UserSummary, SUMMARY_COLUMNS},
     ratelimit,
     routes::{auth::load_me, calls},

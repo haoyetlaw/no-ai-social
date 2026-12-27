@@ -18,9 +18,11 @@ import { CreditsLine } from "../components/Credits";
 import { useFollow } from "../components/useFollow";
 import { signedIn } from "../lib/join";
 import { useDialog } from "../lib/layers";
-import { access, announce, glide, playsItself } from "../lib/a11y";
+import { access, announce, glide, playsItself, setAccess } from "../lib/a11y";
 import { tr, trn } from "../lib/tr";
 import LoadError from "../components/LoadError";
+import { SubtitlesButton, SubtitleText } from "../components/Subtitles";
+import { useSubtitles } from "../lib/subtitles";
 
 /*
  * Shorts: one vertical video per screen, swipe or scroll to move on.
@@ -52,6 +54,7 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
   const own = p.author.id === user?.id;
   const [follow, doFollow] = useFollow(p.author.username, active && !own);
   const m = p.media[0];
+  const line = useSubtitles(video, { postId: p.id, media: m, ready: active });
 
   // Tell the feed which short fills the screen.
   useEffect(() => {
@@ -166,12 +169,14 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
           <button className="short-sound" onClick={togglePause} aria-label={paused ? tr("Play") : tr("Pause")} tabIndex={active ? 0 : -1}>
             <Icon name={paused ? "play" : "pause"} size={18} stroke={2} />
           </button>
+          <SubtitlesButton media={m} className="short-sound" size={20} tabIndex={active ? 0 : -1} />
           <button className="short-sound" onClick={() => setMuted(!muted)} aria-label={muted ? tr("Turn sound on") : tr("Turn sound off")}>
             <Icon name={muted ? "mute" : "volume"} size={18} stroke={2} />
           </button>
         </div>
 
         <div className={more ? "short-info open" : "short-info"}>
+          {!more && <SubtitleText text={line} />}
           <div className="short-author">
             <Link to={`/${p.author.username}`} className="plain short-name">
               <b>{nameOf(p.author)}</b>
@@ -335,7 +340,7 @@ export function ShortsFeed({ first }) {
     el?.scrollIntoView({ behavior: glide(), block: "start" });
   }, [active]);
 
-  // Arrow keys move between shorts; space pauses; M toggles sound; L likes. Letters can be turned
+  // Arrow keys move between shorts; space pauses; M toggles sound; L likes; C is for subtitles. Letters can be turned
   // off in Settings, for people whose voice control or shaky hands press them by accident.
   useEffect(() => {
     const onKey = (e) => {
@@ -352,6 +357,7 @@ export function ShortsFeed({ first }) {
       else if (!letters) return;
       else if (e.key === "m" || e.key === "M") setMuted(!muted);
       else if (e.key === "l" || e.key === "L") cur?.like?.();
+      else if (e.key === "c" || e.key === "C") setAccess({ subtitles: !access().subtitles });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

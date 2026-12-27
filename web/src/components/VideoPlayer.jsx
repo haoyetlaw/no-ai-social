@@ -3,8 +3,10 @@ import { Link } from "react-router-dom";
 import { access, byKeyboard } from "../lib/a11y";
 import { duration as fmt } from "../lib/format";
 import { isApple } from "../lib/device";
+import { useSubtitles, useSubtitlesOn } from "../lib/subtitles";
 import { tr } from "../lib/tr";
 import Icon from "./Icon";
+import { SubtitlesButton, SubtitleText } from "./Subtitles";
 
 /*
  * Human's own player for long videos.
@@ -24,6 +26,7 @@ const SHORTCUTS = [
   ["← / →", tr("Back or forward 5 seconds")],
   ["↑ / ↓", tr("Volume up or down")],
   ["M", tr("Mute")],
+  ["C", tr("Subtitles on or off, if there are any")],
   ["F", tr("Fullscreen")],
   ["T", tr("Theater mode")],
   ["I", tr("Picture in picture")],
@@ -117,6 +120,9 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
   const [help, setHelp] = useState(false);
   const [countdown, setCountdown] = useState(null);
   const [error, setError] = useState("");
+
+  const line = useSubtitles(video, { postId, media, src: src.url });
+  const [, flipSubtitles] = useSubtitlesOn();
 
   const gear = useRef(null);
   const menuBox = useRef(null);
@@ -325,6 +331,8 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
   // Up-next countdown.
   useEffect(() => {
     if (countdown == null) return;
+    // Someone editing the post or writing a report stays here: moving on would lose their work.
+    if (document.body.classList.contains("no-scroll")) return setCountdown(null);
     if (countdown <= 0) {
       document.getElementById("vp-next-link")?.click();
       return;
@@ -377,6 +385,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
       else if (k === "ArrowUp") setVol(volume + 0.05);
       else if (k === "ArrowDown") setVol(volume - 0.05);
       else if (k === "m" || k === "M") toggleMute();
+      else if ((k === "c" || k === "C") && media.subtitles) flipSubtitles();
       else if (k === "f" || k === "F") toggleFull();
       else if ((k === "t" || k === "T") && onTheater) onTheater(!theater);
       else if (k === "i" || k === "I") togglePip();
@@ -397,7 +406,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle, skip, setVol, toggleMute, toggleFull, togglePip, seekTo, setSpeed, volume, rate, dur, theater, onTheater, menu, help, poke]);
+  }, [toggle, skip, setVol, toggleMute, toggleFull, togglePip, seekTo, setSpeed, flipSubtitles, media.subtitles, volume, rate, dur, theater, onTheater, menu, help, poke]);
 
   // The keyboard goes along into the settings menu, from one list to the next, and into the help.
   useEffect(() => {
@@ -539,6 +548,8 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
 
       <div className="vp-surface" onClick={onSurfaceClick} onTouchEnd={onSurfaceTouch} />
 
+      {!ended && <SubtitleText text={line} />}
+
       {waiting && playing && <div className="vp-spinner" aria-label={tr("Loading")} />}
       {!playing && !ended && !waiting && time < 0.1 && (
         <button className="vp-bigplay" onClick={toggle} aria-label={tr("Play")}><Icon name="play" size={34} /></button>
@@ -650,6 +661,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
           <div className="vp-time"><span>{fmt(time * 1000)}</span><span className="vp-time-sep">/</span><span className="vp-time-dur">{fmt(dur * 1000)}</span></div>
           <span className="grow" />
           {rate !== 1 && <span className="vp-chip" title={tr("Playback speed")}>{rate}×</span>}
+          <SubtitlesButton media={media} className="vp-btn" size={22} hint=" (c)" />
           <div className="vp-menu-wrap">
             <button ref={gear} className={`vp-btn vp-gear${menu ? " on" : ""}`} onClick={() => setMenu(menu ? null : "main")} aria-label={tr("Settings")} aria-expanded={!!menu} title={tr("Settings")}>
               <SettingsGlyph />

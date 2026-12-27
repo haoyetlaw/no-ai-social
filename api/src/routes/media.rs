@@ -141,8 +141,8 @@ pub async fn stream_to_worker(
                     if size > max {
                         let _ = tx.send(Err(std::io::Error::other("too large"))).await;
                         return Err(AppError::BadRequest(format!(
-                            "That file is too big. The limit is {} MB",
-                            max / 1024 / 1024
+                            "That file is too big. The limit is {mb} MB",
+                            mb = max / 1024 / 1024
                         )));
                     }
                     if tx.send(Ok(chunk)).await.is_err() {

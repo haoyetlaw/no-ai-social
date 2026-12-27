@@ -17,6 +17,8 @@ import Icon from "./Icon";
 import { ask } from "./Dialogs";
 import { toast } from "./PostCard";
 import { CooldownPicker, CreditsEditor } from "./Credits";
+import { trimSubtitles } from "../lib/subtitles";
+import { SubtitleEditor, SubtitlesRows } from "./Subtitles";
 import { AltEditor, PollEditor, pollReady, QuoteEmbed, TypingMeter, useWritingLog } from "./HumanSignals";
 import PhotoEditor from "./PhotoEditor";
 import { isBlank } from "../lib/photoEdit";
@@ -119,6 +121,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const [dragging, setDragging] = useState(false);
   const [poll, setPoll] = useState(null);
   const [alt, setAlt] = useState(unfinished?.alt || []);
+  const [subtitling, setSubtitling] = useState(null); // key of the video whose subtitles are open
   const [editing, setEditing] = useState(null); // {key, tab}: the photo or video open in an editor
   const writing = useWritingLog();
   // Words from another app count as pasted, not typed.
@@ -185,7 +188,10 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       if (!ok) return;
     }
     files.forEach((f) => uploads.current.get(f.key)?.abort(keep ? KEEP : undefined));
-    if (keep) moving.current = files.map((f) => f.file);
+    if (keep) {
+      moving.current = files.map((f) => f.file);
+      files.forEach((f) => f.subs && carried.current.set(f.file, f.subs));
+    }
     setType(k);
     setFiles([]);
     setAlt([]);
@@ -193,9 +199,12 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     setError("");
   };
 
+  const carried = useRef(new WeakMap()); // subtitles of a file that goes along to another kind
+
   // An entry: {key, name, file, preview, isVideo, u (upload state), origin (the upload as sent),
   // media (ready to post: the upload, or its edited version), error, live,
-  // source and pedit (a photo's unedited file and its edit), vedit (a video's trim, crop and cover)}.
+  // source and pedit (a photo's unedited file and its edit), vedit (a video's trim, crop and cover),
+  // subs (a video's subtitles)}.
   const entryFor = (f, extra = {}) => ({
     key: `${f.name}-${f.size}-${Math.random()}`,
     name: f.name,
@@ -206,6 +215,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     u: null,
     media: null,
     error: "",
+    subs: carried.current.get(f),
     ...extra,
   });
   // Uploads in flight, so removing a file (or closing) cancels its upload.
@@ -255,7 +265,8 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     if (blank) videoEdits.current.delete(entry.key);
     else videoEdits.current.set(entry.key, ed);
     const patch = patcher(setFiles, entry.key);
-    patch({ vedit: blank ? null : ed });
+    const cut = (blank ? 0 : ed.start) - (entry.vedit?.start || 0);
+    patch({ vedit: blank ? null : ed, subs: entry.subs && trimSubtitles(entry.subs, cut, blank ? undefined : (ed.end ?? ed.duration) - ed.start) });
     if (!entry.origin) return; // still uploading: it picks the edit up when it's done
     if (blank) {
       uploads.current.get(entry.key)?.abort();
@@ -342,7 +353,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   }, []);
   const pickUpRef = useRef(pickUp);
   pickUpRef.current = pickUp;
-  const listed = (f) => ({ key: f.key, name: f.name, isVideo: f.isVideo, live: f.live, note: f.note, mediaId: f.media?.id, originId: f.origin?.id });
+  const listed = (f) => ({ key: f.key, name: f.name, isVideo: f.isVideo, live: f.live, note: f.note, subs: f.subs, mediaId: f.media?.id, originId: f.origin?.id });
   const making = { type, caption, title, tagged, credits, commentsOff, cooldown, alt, files: files.map(listed), steps: steps.map(listed) };
   const mark = JSON.stringify([making, files.map((f) => [f.file.size, f.file.lastModified, f.vedit])]);
   const keepNow = useRef(null);
@@ -456,6 +467,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
           writing: type === "text" ? writing.events() || undefined : undefined,
           poll: type === "text" && poll ? { options: poll.options.map((o) => o.trim()), hours: poll.hours } : undefined,
           alt: type !== "text" ? files.map((_, k) => (alt[k] || "").trim()) : undefined,
+          subtitles: files.some((f) => f.subs?.length) ? files.map((f) => f.subs || []) : undefined,
           answer_prompt: prompt ? true : undefined,
           quote_of: quote?.id,
         },
@@ -474,7 +486,12 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   };
 
   const mode = MODES.find((m) => m.key === type);
+  const subsEntry = subtitling && files.find((f) => f.key === subtitling);
   const editEntry = editing && files.find((f) => f.key === editing.key);
+
+  // An edited video plays as edited once it's ready; until then, the file as picked.
+  const playable = (f) => (f.isVideo && f.vedit && f.media ? f.media.url : f.preview);
+  const videos = files.filter((f) => f.isVideo);
 
   // ---------- shared detail sections ----------
   const extras = (
@@ -486,6 +503,18 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
           )}
           {type !== "text" && files.length > 0 && (
             <Section title={tr("Describe your photos")} hint={alt.some((a) => a?.trim()) ? tr("added") : tr("alt text, for screen readers")}><AltEditor items={files} value={alt} onChange={setAlt} /></Section>
+          )}
+          {videos.length > 0 && (
+            <Section title={tr("Subtitles")} hint={videos.some((f) => f.subs?.length) ? tr("added") : tr("for people who can't hear it")}>
+              <SubtitlesRows
+                items={videos.map((f, i) => ({
+                  key: f.key, number: i + 1, src: playable(f), count: f.subs?.length || 0,
+                  // Times count from where the trimmed video starts, so it has to be there first.
+                  wait: reshapes(f.vedit) && !f.media && tr("Ready once your edit is done"),
+                }))}
+                onOpen={(v) => setSubtitling(v.key)}
+              />
+            </Section>
           )}
           <Section title={tr("Tag people")} hint={tagged.length ? tr("{n} tagged", { n: tagged.length }) : ""}><TagPeople tagged={tagged} setTagged={setTagged} /></Section>
           <Section title={tr("Credits")} hint={credits.length ? tr("{n} credited", { n: credits.length }) : tr("who made it with you")}><CreditsEditor value={credits} onChange={setCredits} /></Section>
@@ -572,8 +601,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       )}
     </>
   );
-  // An edited video plays as edited once it's ready; until then, the file as picked.
-  const curSrc = cur && (cur.isVideo && cur.vedit && cur.media ? cur.media.url : cur.preview);
+  const curSrc = cur && playable(cur);
   const openEditor = (entry, tab) => setEditing({ key: entry.key, tab: tab || (entry.isVideo ? "trim" : "crop") });
   const edited = (f) => !!(f.pedit || f.vedit);
   const preview = cur && (
@@ -773,6 +801,15 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
           </div>
         </div>
         <input ref={input} type="file" accept={accepts[type]} multiple={(maxFiles[type] || 1) > 1} hidden onChange={(e) => add(e.target.files)} />
+        {subsEntry && (
+          <SubtitleEditor
+            src={playable(subsEntry)}
+            fallback={subsEntry.media?.url}
+            value={subsEntry.subs || []}
+            onClose={() => setSubtitling(null)}
+            onSave={(subs) => { patcher(setFiles, subsEntry.key)({ subs }); setSubtitling(null); }}
+          />
+        )}
         {editEntry && (editEntry.isVideo ? (
           <VideoEditor
             key={editEntry.key}

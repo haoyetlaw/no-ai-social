@@ -85,6 +85,7 @@ const INDEX = [
   ["access", "contrast", tr("Stronger contrast"), tr("colors darker lighter low vision see")],
   ["access", "still", tr("Less motion"), tr("reduce animations moving dizzy")],
   ["access", "autoplay", tr("Videos and stories start by themselves"), tr("autoplay play pause")],
+  ["access", "subtitles", tr("Subtitles"), tr("captions cc deaf hearing sound words")],
   ["access", "shortcuts", tr("Single-key shortcuts"), tr("keyboard letters voice control")],
   // Also in English, for someone who can't read the language it's in now.
   ["language", "language", tr("Language"), `language ${LANGUAGES.map((l) => l.name).join(" ")}`],
@@ -946,6 +947,7 @@ function AccessSettings() {
           disabled={now.still || device.still}
           onChange={(autoplay) => set({ autoplay })}
         />
+        <Toggle id="subtitles" title={tr("Subtitles")} hint={tr("Shown on every video that has them.")} checked={now.subtitles} onChange={(subtitles) => set({ subtitles })} />
         <Toggle
           id="shortcuts"
           title={tr("Single-key shortcuts")}

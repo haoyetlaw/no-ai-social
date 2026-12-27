@@ -36,7 +36,7 @@ async fn export(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Val
     let me = auth::load_me(&s, user.id).await?;
     let posts: Vec<(Uuid, String, String, String, DateTime<Utc>, Value)> = sqlx::query_as(
         "SELECT p.id, p.kind, p.title, p.caption, p.created_at, \
-           COALESCE(jsonb_agg(jsonb_build_object('kind', m.media_type, 'url', m.url, 'alt', pm.alt) ORDER BY pm.position) FILTER (WHERE m.url IS NOT NULL), '[]') \
+           COALESCE(jsonb_agg(jsonb_build_object('kind', m.media_type, 'url', m.url, 'alt', pm.alt, 'subtitles', pm.subtitles) ORDER BY pm.position) FILTER (WHERE m.url IS NOT NULL), '[]') \
          FROM posts p LEFT JOIN post_media pm ON pm.post_id = p.id LEFT JOIN media m ON m.id = pm.media_id \
          WHERE p.author_id = $1 AND p.status IN ('active', 'draft') GROUP BY p.id ORDER BY p.created_at",
     )
