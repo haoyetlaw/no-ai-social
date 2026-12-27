@@ -115,23 +115,35 @@ def tap(pattern, cls=None, secs=45, last=False):
     time.sleep(1)
 
 
-def tap_red(secs=20):
-    """Taps the middle of the red button on screen. Android can't list what's on a screen with a running clock, such as a call's."""
+def red_button(raw):
+    """The middle of a red button in a raw screenshot, or None. App icons can be red too, but are under 200 pixels wide."""
+    w, h = int.from_bytes(raw[:4], "little"), int.from_bytes(raw[4:8], "little")
+    first = len(raw) - w * h * 4
+    for y in range(0, h, 8):
+        run = 0
+        for x in range(0, w + 8, 8):
+            i = first + (y * w + x) * 4
+            if x < w and raw[i] > 190 and raw[i + 1] < 75 and raw[i + 2] < 75:
+                run += 1
+            elif run >= 25:
+                return x - run * 4, y + 24  # the button's top edge, and a little down
+            else:
+                run = 0
+    return None
+
+
+def tap_red_in_notifications(secs=20):
+    """Android can't list what's on a screen with a running clock, such as a call's, so this looks for the colour."""
     end = time.time() + secs
     while time.time() < end:
-        raw = adb("exec-out", "screencap", binary=True)
-        w, h = int.from_bytes(raw[:4], "little"), int.from_bytes(raw[4:8], "little")
-        start_at = len(raw) - w * h * 4
-        red = []
-        for y in range(0, h, 8):
-            for x in range(0, w, 8):
-                i = start_at + (y * w + x) * 4
-                if raw[i] > 190 and raw[i + 1] < 75 and raw[i + 2] < 75:
-                    red.append((x, y))
-        if len(red) > 100:
-            sh(f"input tap {sorted(x for x, _ in red)[len(red) // 2]} {sorted(y for _, y in red)[len(red) // 2]}")
+        # Again each time: it closes by itself while the phone is still going to the home screen.
+        sh("cmd statusbar expand-notifications")
+        time.sleep(2)
+        at = red_button(adb("exec-out", "screencap", binary=True))
+        if at:
+            shot("red-button")
+            sh(f"input tap {at[0]} {at[1]}")
             return
-        time.sleep(1)
     fail("find the red button to tap")
 
 
