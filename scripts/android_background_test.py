@@ -180,7 +180,7 @@ def share_a_photo():
     share_file(os.path.join(HERE, "..", "web", "assets", "splash.png"), "image/png", "images")
     check("a shared photo opens a new post", wait("New post", secs=60))
     shot("shared-photo")
-    check("and it posts too", press("^Share$", lambda: any(p.get("kind") == "photo" for p in posts()), cls="Button"))
+    check("and it posts too", press("^Share$", lambda: any(p.get("kind") == "photo" for p in posts()), cls="Button", last=True))
 
 
 # ---------------------------------------------------------------- an upload that goes on
@@ -188,7 +188,7 @@ def share_a_photo():
 def upload_in_background():
     # A real clip with a lot of padding behind it: big enough to still be uploading after leaving the app.
     big = "/tmp/human-big-clip.mp4"
-    size = 400 * 1024 * 1024
+    size = 250 * 1024 * 1024  # a page may keep about 6% of the phone's storage, and a virtual phone is small
     with open(os.path.join(HERE, "fixtures", "clip.mp4"), "rb") as f, open(big, "wb") as out:
         out.write(f.read())
         out.write(size.to_bytes(4, "big") + b"free")
@@ -243,6 +243,19 @@ def call_on_locked_phone():
     mic = sh(f"cmd appops get {APP} RECORD_AUDIO")
     print("      microphone:", mic)
     check("with the microphone on", "running" in mic, mic)
+    api("POST", f"/calls/{call_id}/end", token=friend)
+    check("the caller hanging up lets go of the microphone", until(lambda: not service("Call"), 15))
+
+
+# ---------------------------------------------------------------- hanging up from the notification
+@section
+def hang_up_from_notification():
+    # The caller here is only a script, so the app gives up connecting after 40 seconds. Be quick.
+    sh("input keyevent KEYCODE_HOME")
+    call_id = ring()
+    tap("^Answer$")
+    check("answering from the notification connects it", until(lambda: status(call_id) == "active", 30), status(call_id))
+    sh("input keyevent KEYCODE_HOME")
     tap_in_notification("(?i)^hang up$|^End$")
     check("hanging up from the notification ends it", until(lambda: status(call_id) == "ended", 20), status(call_id))
     check("and lets go of the microphone", until(lambda: not service("Call"), 15))
@@ -277,8 +290,9 @@ def call_while_closed():
     check("a push rings while the app is closed", not gone and wait("Incoming voice call", secs=30), gone)
     push(type="call_over", call=call_id)
     check("and stops when the caller gives up", until(lambda: not find("Incoming voice call"), 20))
+    api("POST", f"/calls/{call_id}/end", token=friend)
+    call_id = ring()
     push(type="call", call=call_id, conversation=chat, name=f"@{FRIEND}", video="false", group="false", decline="")
-    wait("Incoming voice call")
     tap("^Answer$")
     check("answering opens the app and connects", until(lambda: status(call_id) == "active", 60), status(call_id))
     api("POST", f"/calls/{call_id}/end", token=friend)

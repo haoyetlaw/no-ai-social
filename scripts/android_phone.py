@@ -77,7 +77,8 @@ def labels(n):
     return [n.get(k) for k in ("text", "content-desc", "hint") if n.get(k)]
 
 
-def find(pattern, cls=None):
+def find(pattern, cls=None, last=False):
+    """The middle of the first thing that matches, or of the last: a dialog comes after the page behind it."""
     seen = nodes()
     # A busy emulator complains that one of Android's own apps is slow. Only ours matters.
     slow = [label(n) for n in seen if label(n).endswith("isn't responding")]
@@ -86,7 +87,7 @@ def find(pattern, cls=None):
         if at:
             sh(f"input tap {at[0]} {at[1]}")
         return None
-    for n in seen:
+    for n in reversed(seen) if last else seen:
         if any(re.search(pattern, x) for x in labels(n)) and (cls is None or n.get("class", "").endswith(cls)):
             x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", n.get("bounds")))
             if x2 > x1 and y2 > y1:
@@ -94,29 +95,29 @@ def find(pattern, cls=None):
     return None
 
 
-def wait(pattern, cls=None, secs=45):
+def wait(pattern, cls=None, secs=45, last=False):
     end = time.time() + secs
     while time.time() < end:
-        at = find(pattern, cls)
+        at = find(pattern, cls, last)
         if at:
             return at
         time.sleep(1)
     return None
 
 
-def tap(pattern, cls=None, secs=45):
-    at = wait(pattern, cls, secs)
+def tap(pattern, cls=None, secs=45, last=False):
+    at = wait(pattern, cls, secs, last)
     if not at:
         fail(f"find {pattern!r} to tap")
     sh(f"input tap {at[0]} {at[1]}")
     time.sleep(1)
 
 
-def press(pattern, done, cls=None):
+def press(pattern, done, cls=None, last=False):
     """Taps a button until `done()`: a slow phone misses a tap while the keyboard slides away."""
     for tries in range(4):
         if find(pattern, cls):
-            tap(pattern, cls)
+            tap(pattern, cls, last=last)
         end = time.time() + 12
         while time.time() < end:
             if done():

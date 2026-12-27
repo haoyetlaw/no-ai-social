@@ -91,7 +91,10 @@ final class Rings {
             return false;
         }
         current = ring;
-        new Handler(Looper.getMainLooper()).postDelayed(() -> stop(context, ring.id()), RING_MS);
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            // The same call may have stopped and rung again since.
+            if (current() == ring) stop(context, ring.id());
+        }, RING_MS);
         return true;
     }
 

@@ -156,7 +156,9 @@ async function toFile({ uri, name, type }) {
   // The app serves the other app's file to this page only, straight from where it is.
   const res = await fetch(Capacitor.convertFileSrc(uri));
   if (!res.ok) throw new Error("unreadable");
-  const blob = await res.blob();
+  const blob = await res.blob().catch(() => {
+    throw new Error("no space");
+  });
   if (!blob.size) throw new Error("unreadable");
   return new File([blob], name, { type: type?.includes("*") ? blob.type : type || blob.type });
 }
@@ -168,7 +170,10 @@ export function listenForShares(onError) {
     Phone.addListener("share", async ({ files = [], text = "" }) => {
       const read = await Promise.allSettled(files.map(toFile));
       const good = read.filter((r) => r.status === "fulfilled").map((r) => r.value);
-      if (good.length < files.length) onError(files.length === 1 ? "The other app didn't let Human read that file. Save it to your phone first, then pick it here." : `${files.length - good.length} of ${files.length} files couldn't be read.`);
+      const bad = read.filter((r) => r.status === "rejected");
+      // Taking a file over from another app makes a copy of it. Picking it doesn't.
+      if (bad.some((r) => r.reason?.message === "no space")) onError("That's too big to hand over with the space left on your phone. Pick it here instead, with the + button.");
+      else if (bad.length) onError(files.length === 1 ? "The other app didn't let Human read that file. Save it to your phone first, then pick it here." : `${bad.length} of ${files.length} files couldn't be read.`);
       if (good.length || text) setShared({ files: good, text });
     })
   );
