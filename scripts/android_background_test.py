@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from android_phone import APP, adb, check, fail, fields, find, finish, front, hide_keyboard, prepare, sh, shot, start, tap, type_into, wait
+from android_phone import APP, adb, check, fail, fields, find, finish, front, hide_keyboard, prepare, press, sh, shot, start, tap, type_into, wait
 
 BASE = "http://localhost:8080"
 RUN = uuid.uuid4().hex[:6]
@@ -73,6 +73,15 @@ def push(**data):
     )
 
 
+def posts():
+    return api("GET", f"/users/{ME}/posts", token=token).get("items", [])
+
+
+def server_field():
+    wait("Connect to Human", secs=120)
+    return fields()[0]
+
+
 def ring(kind="audio"):
     c = api("POST", f"/conversations/{chat}/calls", {"kind": kind, "client_id": "tab-friend"}, friend)
     assert "id" in c, c
@@ -124,7 +133,7 @@ if web_view < 107:
 
 if sdk >= 37:
     # Android 17 guards the home network, and an emulator's way to its computer counts as one.
-    type_into(until(fields, 90)[0], "10.0.2.2:8080")
+    type_into(server_field(), "10.0.2.2:8080")
     hide_keyboard()
     tap("^Connect$")
     check("Android asks before reaching the home network", wait("(?i)local network|nearby|devices on", secs=30))
@@ -144,7 +153,7 @@ chat = r.get("id")
 assert chat, r
 
 start()
-type_into(until(fields, 90)[0], "localhost:8080")
+type_into(server_field(), "localhost:8080")
 hide_keyboard()
 tap("^Connect$")
 wait("Log in", secs=90)
@@ -156,20 +165,15 @@ sh("input keyevent KEYCODE_ENTER")
 check("signing in with a password", wait("^Settings$", secs=60))
 
 # ---------------------------------------------------------------- sharing from other apps
-share(r"-a android.intent.action.SEND -t text/plain --es android.intent.extra.SUBJECT 'Slow\ bread' --es android.intent.extra.TEXT 'https://example.com/bread'")
+share(r"-a android.intent.action.SEND -t text/plain --es android.intent.extra.SUBJECT Slow-bread --es android.intent.extra.TEXT 'https://example.com/bread'")
 check("a shared link opens a new post with it", wait("example.com/bread") and find("New words"))
 hide_keyboard()
-tap("^Post$", cls="Button")
-check("and it posts", until(lambda: any("example.com/bread" in (p.get("caption") or "") for p in api("GET", f"/users/{ME}/posts", token=token).get("items", []))))
+check("and it posts", press("^Post$", lambda: any("example.com/bread" in (p.get("caption") or "") for p in posts()), cls="Button"))
 
 share_file(os.path.join(HERE, "..", "web", "assets", "splash.png"), "image/png", "images")
 check("a shared photo opens a new post", wait("New post", secs=60))
 shot("shared-photo")
-end = time.time() + 60
-while time.time() < end and find("New post"):
-    tap("^Share$", cls="Button")
-    time.sleep(2)
-check("and it posts too", until(lambda: any(p.get("kind") == "photo" for p in api("GET", f"/users/{ME}/posts", token=token).get("items", []))))
+check("and it posts too", press("^Share$", lambda: any(p.get("kind") == "photo" for p in posts()), cls="Button"))
 
 # ---------------------------------------------------------------- an upload that goes on
 # A real clip with a lot of padding behind it: big enough to still be uploading after leaving the app.

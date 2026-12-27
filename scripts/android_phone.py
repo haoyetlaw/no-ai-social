@@ -25,6 +25,14 @@ def sh(cmd):
     return adb("shell", cmd)
 
 
+def on_error(kind, error, trace):
+    shot("ERROR")
+    sys.__excepthook__(kind, error, trace)
+
+
+sys.excepthook = on_error
+
+
 def shot(name):
     with open(os.path.join(SHOTS, f"{passed:02d}-{name}.png"), "wb") as f:
         f.write(adb("exec-out", "screencap", "-p", binary=True))
@@ -95,6 +103,21 @@ def tap(pattern, cls=None, secs=45):
     time.sleep(1)
 
 
+def press(pattern, done, cls=None):
+    """Taps a button until `done()`: a slow phone misses a tap while the keyboard slides away."""
+    for tries in range(4):
+        if find(pattern, cls):
+            tap(pattern, cls)
+        end = time.time() + 12
+        while time.time() < end:
+            if done():
+                if tries:
+                    print(f"      ({pattern} took {tries + 1} taps)")
+                return True
+            time.sleep(1)
+    return False
+
+
 def fields():
     """The text boxes on the page, top to bottom, without Chrome's address bar."""
     out = []
@@ -134,6 +157,8 @@ def prepare():
     adb("wait-for-device")
     for scale in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
         sh(f"settings put global {scale} 0")
+    # A busy emulator complains that Android's own apps are slow, on top of ours. finish() looks for our own.
+    sh("settings put global hide_error_dialogs 1")
     sh("settings put secure show_ime_with_hard_keyboard 0")
     sh(f"pm uninstall {APP}")
     out = adb("install", "-r", APK, timeout=300)
@@ -144,4 +169,6 @@ def prepare():
 def finish():
     crashes = adb("logcat", "-d", "-b", "crash")
     check("nothing crashed", APP not in crashes, crashes[-3000:])
+    stuck = [line for line in adb("logcat", "-d", "-s", "ActivityManager:E").splitlines() if f"ANR in {APP}" in line]
+    check("nothing got stuck", not stuck, stuck)
     print(f"\nAll {passed} checks passed.")

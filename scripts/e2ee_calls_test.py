@@ -335,6 +335,8 @@ async def calls():
     check("oversized signaling is refused", s == 400, r)
     s, r = call("POST", f"/calls/{c['id']}/signal", {"client_id": "tab-a", "data": {}}, C)
     check("outsiders can't touch a call", s == 404, r)
+    s, r = call("POST", "/calls/decline", {"ticket": "0" * 64})
+    check("a made-up ring ticket can't decline a call", s == 404, r)
     s, r = call("POST", f"/calls/{c['id']}/end", token=B)
     check("hang up", s == 200, r)
     if wa:
