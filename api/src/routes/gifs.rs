@@ -1,5 +1,7 @@
 //! GIF search for comments and messages. Uses GIPHY when GIPHY_API_KEY is set,
 //! otherwise a small set of sample GIFs that the media worker generates.
+use std::time::Duration;
+
 use axum::{
     extract::{Query, State},
     routing::get,
@@ -42,47 +44,54 @@ struct Q {
     q: String,
 }
 
+async fn giphy(s: &AppState, key: &str, term: &str) -> Result<Vec<Value>, reqwest::Error> {
+    let path = if term.is_empty() {
+        "trending"
+    } else {
+        "search"
+    };
+    let mut params = vec![("api_key", key), ("limit", "24"), ("rating", "pg-13")];
+    if !term.is_empty() {
+        params.push(("q", term));
+    }
+    let body: Value = s
+        .http
+        .get(format!("https://api.giphy.com/v1/gifs/{path}"))
+        .query(&params)
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    Ok(body["data"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|g| {
+                    let img = &g["images"]["fixed_height"];
+                    let url = img["url"].as_str()?.split('?').next()?.to_string();
+                    let small = g["images"]["fixed_height_small"]["url"].as_str().unwrap_or(&url);
+                    Some(json!({ "url": url, "preview": small.split('?').next(), "title": g["title"] }))
+                })
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
 async fn search(
     State(s): State<AppState>,
     user: AuthUser,
     Query(q): Query<Q>,
 ) -> AppResult<Json<Value>> {
     ratelimit::check(&s, &format!("gifs:{}", user.id), 300, 3600).await?;
-    let term = q.q.trim().to_lowercase();
+    let term: String = q.q.trim().to_lowercase().chars().take(100).collect();
     if let Some(key) = &s.config.giphy_api_key {
-        let (path, mut params) = if term.is_empty() {
-            ("trending", vec![])
-        } else {
-            ("search", vec![("q", term.clone())])
-        };
-        params.extend([
-            ("api_key", key.clone()),
-            ("limit", "24".into()),
-            ("rating", "pg-13".into()),
-        ]);
-        let res = s
-            .http
-            .get(format!("https://api.giphy.com/v1/gifs/{path}"))
-            .query(&params)
-            .send()
-            .await?;
-        if res.status().is_success() {
-            let body: Value = res.json().await?;
-            let items: Vec<Value> = body["data"]
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|g| {
-                            let img = &g["images"]["fixed_height"];
-                            let url = img["url"].as_str()?.split('?').next()?.to_string();
-                            Some(json!({ "url": url, "preview": g["images"]["fixed_height_small"]["url"].as_str().unwrap_or(&url).split('?').next(), "title": g["title"] }))
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            return Ok(Json(json!({ "source": "giphy", "items": items })));
+        match giphy(&s, key, &term).await {
+            Ok(items) => return Ok(Json(json!({ "source": "giphy", "items": items }))),
+            // The address holds the API key, so it stays out of the log.
+            Err(e) => tracing::warn!("giphy search failed: {}", e.without_url()),
         }
-        tracing::warn!("giphy search failed: {}", res.status());
     }
     let items: Vec<Value> = SAMPLES
         .iter()

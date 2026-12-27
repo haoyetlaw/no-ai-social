@@ -1,7 +1,7 @@
 //! Image stickers: make your own from a picture, use anyone's, and keep
 //! other people's in your tray.
 use axum::{
-    extract::{Multipart, Path, Query, State},
+    extract::{DefaultBodyLimit, Multipart, Path, Query, State},
     routing::{delete, get, post},
     Json, Router,
 };
@@ -15,6 +15,7 @@ use crate::{
     error::{AppError, AppResult},
     ratelimit,
     state::AppState,
+    worker::{self, Picture},
 };
 
 const MAX_BYTES: usize = 8 * 1024 * 1024;
@@ -22,7 +23,12 @@ const MAX_PER_USER: i64 = 300;
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/stickers", get(list).post(create))
+        .route(
+            "/stickers",
+            get(list)
+                .post(create)
+                .layer(DefaultBodyLimit::max(MAX_BYTES + 64 * 1024)),
+        )
         .route("/stickers/{id}", delete(remove))
         .route("/stickers/{id}/save", post(save).delete(unsave))
 }
@@ -123,7 +129,11 @@ async fn create(
                 if bytes.len() > MAX_BYTES {
                     return Err(AppError::BadRequest("Stickers can be at most 8 MB".into()));
                 }
-                file = Some((bytes.to_vec(), fname, mime));
+                file = Some(Picture {
+                    bytes,
+                    name: fname,
+                    mime,
+                });
             }
             Some("name") => {
                 name = field
@@ -138,36 +148,13 @@ async fn create(
             _ => {}
         }
     }
-    let (bytes, fname, mime) =
-        file.ok_or_else(|| AppError::BadRequest("Choose a picture".into()))?;
-    if !mime.starts_with("image/") {
+    let file = file.ok_or_else(|| AppError::BadRequest("Choose a picture".into()))?;
+    if !file.mime.starts_with("image/") {
         return Err(AppError::BadRequest(
             "Stickers are made from pictures".into(),
         ));
     }
-    let part = reqwest::multipart::Part::bytes(bytes)
-        .file_name(fname)
-        .mime_str(&mime)?;
-    let res = s
-        .http
-        .post(format!("{}/images/sticker", s.config.worker_url))
-        .multipart(reqwest::multipart::Form::new().part("file", part))
-        .send()
-        .await?;
-    if !res.status().is_success() {
-        let detail = res
-            .json::<Value>()
-            .await
-            .ok()
-            .and_then(|v| v["detail"].as_str().map(String::from));
-        return Err(AppError::BadRequest(
-            detail.unwrap_or_else(|| "Could not make that sticker".into()),
-        ));
-    }
-    let body: Value = res.json().await?;
-    let url = body["url"]
-        .as_str()
-        .ok_or_else(|| AppError::Internal(anyhow::anyhow!("worker gave no url")))?;
+    let url = worker::store_picture(&s, "sticker", file, "Could not make that sticker").await?;
     let id = Uuid::now_v7();
     sqlx::query("INSERT INTO stickers (id, owner_id, url, name) VALUES ($1, $2, $3, $4)")
         .bind(id)

@@ -22,6 +22,7 @@ use crate::{
     error::{AppError, AppResult},
     ratelimit,
     state::AppState,
+    worker::{self, Picture},
 };
 
 /// Long-form videos: up to an hour and 1 GB, plus room for the form around the file.
@@ -128,6 +129,7 @@ pub async fn stream_to_worker(
         .http
         .post(format!("{}{route}", s.config.worker_url))
         .multipart(reqwest::multipart::Form::new().part("file", part))
+        .timeout(Duration::from_secs(1800))
         .send();
     // Read the browser's bytes and pass them on as they arrive.
     let pump = async move {
@@ -234,7 +236,14 @@ async fn refresh(s: &AppState, row: &mut Row) -> AppResult<f32> {
     let Some(job) = row.job_id.clone() else {
         return Ok(0.0);
     };
-    let j = ask_job(s, &job).await?;
+    let j = match ask_job(s, &job).await {
+        Ok(j) => j,
+        // The worker may be restarting. The video stays "processing"; the app asks again.
+        Err(e) => {
+            tracing::warn!("couldn't ask about a video: {e}");
+            return Ok(0.0);
+        }
+    };
     match (j.state.as_str(), j.result) {
         ("done", Some(p)) => {
             finish(s, row.media.id, &p).await?;
@@ -498,7 +507,7 @@ async fn set_cover(
             "Covers can be set on a video once it's ready".into(),
         ));
     }
-    let mut file: Option<(Bytes, String, String)> = None;
+    let mut file: Option<Picture> = None;
     while let Some(field) = form
         .next_field()
         .await
@@ -514,31 +523,14 @@ async fn set_cover(
             if bytes.len() > MAX_COVER_BYTES {
                 return Err(AppError::BadRequest("Covers can be at most 8 MB".into()));
             }
-            file = Some((bytes, name, mime));
+            file = Some(Picture { bytes, name, mime });
         }
     }
-    let (bytes, name, mime) =
-        file.ok_or_else(|| AppError::BadRequest("Choose a picture for the cover".into()))?;
-    if !mime.starts_with("image/") {
+    let file = file.ok_or_else(|| AppError::BadRequest("Choose a picture for the cover".into()))?;
+    if !file.mime.starts_with("image/") {
         return Err(AppError::BadRequest("A cover must be a picture".into()));
     }
-    let part = reqwest::multipart::Part::bytes(bytes.to_vec())
-        .file_name(name)
-        .mime_str(&mime)?;
-    let res = s
-        .http
-        .post(format!("{}/images/cover", s.config.worker_url))
-        .multipart(reqwest::multipart::Form::new().part("file", part))
-        .send()
-        .await?;
-    let ok = res.status().is_success();
-    let answer = res.json::<Value>().await.ok();
-    if !ok {
-        return Err(worker_error(answer, "We couldn't use that picture"));
-    }
-    let url = answer
-        .and_then(|v| v["url"].as_str().map(String::from))
-        .ok_or_else(|| AppError::Internal(anyhow::anyhow!("worker gave no url")))?;
+    let url = worker::store_picture(&s, "cover", file, "We couldn't use that picture").await?;
     sqlx::query("UPDATE media SET thumb_url = $3 WHERE id = $1 AND owner_id = $2")
         .bind(id)
         .bind(user.id)

@@ -84,7 +84,10 @@ Redis (logins, sign-ups, phone codes, posts, comments, messages, uploads, report
 latency by route and status) are on port 9100, which is not exposed publicly.
 `docker compose --profile monitoring up` adds Prometheus and a Grafana dashboard at http://localhost:3000.
 
-**Housekeeping.** Hourly, the API deletes old revoked sessions and uploads that were never used.
+**Housekeeping.** Hourly, the API (`housekeeping.rs`) deletes old revoked sessions and uploads that were never used.
+Database triggers put the addresses of files whose rows are gone in `media_trash`; a day later housekeeping deletes
+the ones nothing shows any more. A new table with a `media_id` must be added to `unused_uploads`, or its uploads
+are deleted after two days.
 
 **Keeping queries fast.** List queries that scan many posts (Explore, Shorts, search, tags) check who may see a
 post with `content::visible_author`, which Postgres evaluates once per query, rather than the per-row `can_see`
