@@ -27,6 +27,8 @@ unset PGDATABASE
 
 export RCLONE_CONFIG=/tmp/rclone.conf
 : >"$RCLONE_CONFIG"
+# Give up on storage that doesn't answer within minutes, not hours.
+export RCLONE_CONTIMEOUT=15s RCLONE_LOW_LEVEL_RETRIES=3 RCLONE_RETRIES=2
 export RCLONE_CONFIG_STORE_TYPE=s3 RCLONE_CONFIG_STORE_PROVIDER=Other \
     RCLONE_CONFIG_STORE_ENDPOINT="$S3_ENDPOINT" RCLONE_CONFIG_STORE_REGION=us-east-1 \
     RCLONE_CONFIG_STORE_ACCESS_KEY_ID="$S3_ACCESS_KEY" \
@@ -43,6 +45,12 @@ die() {
 sql() { psql -X -q -t -A -v ON_ERROR_STOP=1 "$@"; }
 # rclone without its "config file" chatter. --use-server-modtime saves a request per file.
 copy() { rclone --log-level ERROR --use-server-modtime --transfers 8 "$@"; }
+
+report() { # <name>, with the text on stdin
+    cat >"$STATUS/$1.new"
+    chmod 644 "$STATUS/$1.new"
+    mv "$STATUS/$1.new" "$STATUS/$1"
+}
 
 offsite_on() { [ -n "${OFFSITE_BUCKET:-}" ]; }
 offsite_setup() {
@@ -117,6 +125,8 @@ now() {
     done
     find "$DIR/media-removed" -mindepth 1 -maxdepth 1 -type d -mtime "+$KEEP" -exec rm -rf {} +
 
+    # The admin dashboard reads these.
+    date +%s | report ok
     if offsite_on; then
         say "Copying to the off-site storage"
         offsite_setup
@@ -134,14 +144,10 @@ now() {
             [ "$(printf '%s\n%s\n' "$d" "$cutoff" | sort | head -n 1)" = "$cutoff" ] ||
                 rclone --log-level ERROR purge "sealed:removed/$d"
         done
-        date +%s >"$STATUS/offsite.new"
+        date +%s | report offsite
+    else
+        rm -f "$STATUS/offsite"
     fi
-
-    # The admin dashboard reads these.
-    date +%s >"$STATUS/ok.new"
-    chmod 644 "$STATUS"/*.new
-    if [ -f "$STATUS/offsite.new" ]; then mv "$STATUS/offsite.new" "$STATUS/offsite"; else rm -f "$STATUS/offsite"; fi
-    mv "$STATUS/ok.new" "$STATUS/ok"
     rm -f "$STATUS/error"
     say "Done: backups/db/db-$stamp.dump and $(du -sh "$DIR/media" | cut -f1) of files"
 }
@@ -151,10 +157,10 @@ guarded_now() {
     mkdir -p "$DIR"
     chmod 755 "$STATUS"
     rm -f /tmp/reason
+    flock -n "$DIR/.lock" true || die "Another backup is still running. Try again when it's done"
     if ! flock -n "$DIR/.lock" "$0" run; then
         [ -s /tmp/reason ] || echo "See: docker compose logs backup" >/tmp/reason
-        cp /tmp/reason "$STATUS/error"
-        chmod 644 "$STATUS/error"
+        report error </tmp/reason
         echo "The backup failed" >&2
         return 1
     fi
@@ -172,11 +178,12 @@ loop() {
         due=0
         [ "$(date -u +%-H)" = "$HOUR" ] && [ $((t - ok)) -gt 7200 ] && due=1
         [ $((t - ok)) -gt 90000 ] && due=1
+        [ -e "$STATUS/error" ] && due=1
         if [ $due = 1 ] && [ $((t - tried)) -gt 3600 ]; then
             # Right after the first start, the app may still be making its tables.
             if sql -d "$DB" -c "SELECT 1 FROM users LIMIT 1" >/dev/null 2>&1; then
                 tried=$t
-                guarded_now || true
+                "$0" now || true
             fi
         fi
         sleep 60 &

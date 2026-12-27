@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Run this on the server: says in plain words whether the site is ready for real people.
 # Changes nothing.
-set -uo pipefail
-cd "$(dirname "$0")/.."
+set -u
+cd "$(dirname "$0")/.." || exit
 
 bad=0
 later=0
@@ -58,7 +58,11 @@ to=$(curl "${curl_opts[@]}" -o /dev/null -w '%{redirect_url}' "http://$domain/" 
 echo "Closed doors"
 open=""
 for port in 5432 6379 8000 8001 8080 8333 9100; do
-    ss -Hltn "sport = :$port" | awk '{print $4}' | grep -qvE '^(127\.|\[::1\])' && open="$open $port"
+    # What listens on this port (state 0A) at any address other than this computer's own.
+    cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk -v p="$(printf ':%04X' "$port")" '
+        $4 == "0A" && substr($2, length($2) - 4) == p &&
+        $2 !~ /^[0-9A-F]{6}7F:/ && $2 !~ /^0{24}01000000:/ && $2 !~ /^0{16}FFFF0000[0-9A-F]{6}7F:/ { found = 1 }
+        END { exit !found }' && open="$open $port"
 done
 [ -z "$open" ] && ok "The database, storage and other inside parts can't be reached from outside" ||
     no "These inside ports are open to the world:$open"
