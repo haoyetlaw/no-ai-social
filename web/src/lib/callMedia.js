@@ -1,12 +1,9 @@
 /**
- * What one-to-one calls (calls.js) and group calls (groupCalls.js) share: this tab's id, the
+ * What one-to-one calls (calls.js) and group calls (groupCalls.js) share: the
  * microphone and camera, relay logins, ring tones, and sealing the connection's keys.
  */
 import { api, WEB_HEADERS } from "./api";
 import { chatKeys, openLarge, sealLarge } from "./e2ee";
-
-/** This tab's id. Signaling is addressed to one tab, not every tab of a person. */
-export const clientId = (crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`).replace(/[^a-zA-Z0-9-]/g, "").slice(0, 64);
 
 /** Tells the server something while the tab closes, when normal requests are cut off. */
 export const lastWords = (path, body = {}) =>

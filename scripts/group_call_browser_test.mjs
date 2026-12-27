@@ -142,6 +142,9 @@ try {
   await click(cy, "Mute");
   await tile(ann, cy).locator('[aria-label="Muted"]').waitFor();
   check("news doesn't arrive without a live connection", (await tile(di, bo).locator('[aria-label="Muted"]').count()) === 1);
+  await ann.page.waitForTimeout(10_000);
+  const still = [await tile(ann, di).count(), await hears(di)];
+  check("without it for a while, you're still in the call", still[0] === 1 && still[1].length === 3, still);
   await di.page.unroute("**/ws/ticket");
   await tile(di, cy).locator('[aria-label="Muted"]').waitFor();
   check("and is caught up on when it returns, with the call still going", (await tile(di, bo).locator('[aria-label="Muted"]').count()) === 0 && (await hears(di)).length === 3);
@@ -160,9 +163,16 @@ try {
   await Promise.all([connectedTo(cy, 2, 2), connectedTo(di, 2, 1)]);
   check("the call goes on when its starter leaves", true);
   await ann.page.locator(".group-call-banner").waitFor();
+  // Chrome gives a closing tab half a second, so one that's busy never says that it leaves.
+  bo2.page.evaluate(() => { const end = Date.now() + 4000; while (Date.now() < end); }).catch(() => {});
   await bo2.page.close({ runBeforeUnload: true });
   await connectedTo(di, 1, 0);
-  check("closing the tab leaves the call at once", true);
+  check("a tab that's gone without a word is out of the call soon", true);
+  await bo.page.locator(".group-call-banner").getByRole("button", { name: "Join", exact: true }).click();
+  await connectedTo(di, 2, 1);
+  await bo.page.close({ runBeforeUnload: true });
+  await connectedTo(di, 1, 0);
+  check("so is one that closes normally", true);
   await click(cy, "Shrink");
   await shot(cy, "small-phone");
   await call("DELETE", `/conversations/${group.id}/members/${cy.username}`, null, ann.token);
