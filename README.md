@@ -133,7 +133,7 @@ same tab removes all of it.
 - **Ads:** each login gets its own pattern: the first ad appears 3 to 6 posts in (never first), then one every 20 to 50 posts or reels. Impressions count once per login.
 - **Reporting:** anyone can report posts, comments, stories, messages or accounts, including "looks AI-generated".
 
-- **Design:** black and white, IBM Plex Sans Arabic, Lucide icons, and in-app popups instead of browser alerts. Home has a side rail with suggestions, trending tags and long videos; Explore shows videos, shorts, photos and words in equal measure; Search shows people with bio, followers, mutuals and Follow back.
+- **Design:** soft paper colours with one green accent, Inter (IBM Plex Sans Arabic for Arabic script), Lucide icons, and in-app popups instead of browser alerts. Home has a side rail with suggestions, trending tags and long videos; Explore shows videos, shorts, photos and words in equal measure; Search shows people with bio, followers, mutuals and Follow back.
 - **Profile basics:** gender is a private dropdown in Edit profile.
 
 ## Tests
