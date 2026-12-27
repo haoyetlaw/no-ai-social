@@ -13,11 +13,12 @@
 import { useSyncExternalStore } from "react";
 import { api } from "./api";
 import { onForget } from "./cache";
-import { clientId, getMedia, lastWords, loadIceServers, onAnyCall, registerLine, startTone, stopTone, switchCamera, unwrapDescription, wrapDescription } from "./callMedia";
+import { getMedia, lastWords, loadIceServers, onAnyCall, registerLine, startTone, stopTone, switchCamera, unwrapDescription, wrapDescription } from "./callMedia";
 import { forgetAllKeys } from "./e2ee";
-import { live } from "./live";
+import { clientId, live } from "./live";
 
 const CHECK_IN = 30_000;
+const CHECK_IN_LOST = 2500; // without a live connection
 const RETRY = 10_000; // how long a connection gets before it's tried again
 const GIVE_UP = 45_000; // after this, say that it doesn't work (and keep trying)
 const ALONE = 3 * 60_000; // nobody else in the call for this long: hang up
@@ -319,6 +320,23 @@ async function checkIn() {
   if (r && !r.in_call && state.phase === "in" && state.call.id === id) catchUp();
 }
 
+let lost = null;
+/**
+ * When a tab's live connection drops, the server takes the tab for closed, and out of the call,
+ * unless it hears from it within seconds. Not once but until the connection is back: the server
+ * may notice the drop later than we do.
+ */
+function connectionLost() {
+  if (state.phase !== "in" || lost) return;
+  checkIn();
+  lost = setInterval(checkIn, CHECK_IN_LOST);
+}
+function connectionBack() {
+  clearInterval(lost);
+  lost = null;
+  if (state.phase === "in") checkIn();
+}
+
 let again = null;
 /** After a dropped live connection we may have missed anything: ask for the current state. */
 async function catchUp() {
@@ -365,6 +383,8 @@ function cleanup(note) {
   stopTone();
   timers.forEach(clearInterval);
   timers = [];
+  clearInterval(lost);
+  lost = null;
   [...links.values()].forEach(drop);
   links = new Map();
   early = [];
@@ -480,12 +500,17 @@ export async function flipGroupCamera() {
 export function startGroupCalls(user) {
   me = user;
   const off = live.on((ev) => {
-    if (ev.type === "reconnected") return void catchUp();
+    if (ev.type === "lost") return connectionLost();
+    if (ev.type === "reconnected") {
+      connectionBack();
+      return void catchUp();
+    }
     // Someone has a new device: they may be calling from it.
     if (ev.type === "keys") return forgetAllKeys();
     if (ev.type !== "group_call") return;
     if (ev.event === "update") learn(ev.call);
     else if (ev.event === "signal" && ev.to_client === clientId && (state.phase === "joining" || ev.call_id === state.call?.id)) onSignal(ev);
+    else if (ev.event === "still_there" && ev.to_client === clientId) state.phase === "in" && state.call.id === ev.call_id && checkIn();
     else if (ev.event === "removed") {
       if (state.ring?.id === ev.call_id) stopRing();
       if (state.phase === "in" && state.call.id === ev.call_id) cleanup("You're no longer in this group");
