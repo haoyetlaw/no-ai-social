@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { pagesFor } from "../lib/sources";
 import { useOnScreen } from "../lib/hooks";
+import LoadError from "./LoadError";
 import PostCard from "./PostCard";
 import { FeedSkeleton } from "./Skeleton";
 
@@ -16,6 +17,7 @@ export default function MoreBelow({ from, exclude }) {
   const [cursor, setCursor] = useState(undefined);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [error, setError] = useState("");
   const seen = useRef(new Set([exclude]));
 
   const load = useCallback(async () => {
@@ -23,6 +25,7 @@ export default function MoreBelow({ from, exclude }) {
     const src = sources.current[stage];
     if (!src) return setDone(true);
     setBusy(true);
+    setError("");
     try {
       const page = await src.fetch(cursor);
       const fresh = page.items.filter((p) => !seen.current.has(p.id));
@@ -37,25 +40,21 @@ export default function MoreBelow({ from, exclude }) {
       } else {
         setCursor(page.next);
       }
-    } catch {
-      setDone(true);
+    } catch (e) {
+      setError(e.message);
     } finally {
       setBusy(false);
     }
   }, [busy, done, stage, cursor]);
 
+  // The first page loads on its own; the rest load on scroll.
+  const started = useRef(false);
   useEffect(() => {
+    if (started.current) return;
+    started.current = true;
     load();
-    // Only the first page loads on its own; the rest load on scroll.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const sentinel = useOnScreen(() => load());
-  // The observer only fires when the end comes into view, so keep loading
-  // while it is still in view (for example after a page that was all repeats).
-  useEffect(() => {
-    if (busy || done || !sentinel.current) return;
-    if (sentinel.current.getBoundingClientRect().top < window.innerHeight + 600) load();
-  }, [stage, cursor, busy, done, load, sentinel]);
+  }, [load]);
+  const sentinel = useOnScreen(() => started.current && !error && load());
 
   return (
     <section className="more-below">
@@ -68,6 +67,7 @@ export default function MoreBelow({ from, exclude }) {
         </div>
       ))}
       {busy && <FeedSkeleton count={1} />}
+      {error && <LoadError message={error} onRetry={load} />}
       {done && groups.length > 0 && <p className="muted center small more-end">That's everything for now.</p>}
       <div ref={sentinel} />
     </section>

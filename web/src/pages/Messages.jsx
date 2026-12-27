@@ -538,7 +538,7 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
   };
   return (
     <div id={`msg-${m.id}`} ref={wrap} className={`msg pos-${pos}${mine ? " mine" : ""}${m.reactions?.length ? " has-reactions" : ""}`}>
-      {!mine && (showAvatar ? <Link to={`/${m.sender?.username}`} className="plain msg-avatar" tabIndex={-1}><Avatar user={m.sender} size={28} /></Link> : <span className="msg-avatar-gap" />)}
+      {!mine && (showAvatar ? <Link to={`/${m.sender?.username}`} className="plain msg-avatar" tabIndex={-1} aria-hidden="true"><Avatar user={m.sender} size={28} /></Link> : <span className="msg-avatar-gap" />)}
       <div className="msg-col">
         {showName && !mine && <div className="tiny muted">{m.sender?.username}</div>}
         {m.reply_to && <ReplyQuote r={m.reply_to} mine={mine} meName={me.username} source={replySource} />}

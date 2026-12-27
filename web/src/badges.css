@@ -27,7 +27,7 @@
 .badge-pill {
   display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px 2px 7px; border-radius: 999px;
   font-size: 12px; font-weight: 600; border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
-  background: color-mix(in srgb, currentColor 8%, transparent);
+  background: color-mix(in srgb, currentColor 5%, transparent);
 }
 .badge-pill.badge-beta { padding-left: 9px; }
 
@@ -52,5 +52,11 @@
 .badge-tile-label .human-badge { margin: 0; }
 .holder-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
 .holder-tools > input { flex: 1 1 220px; max-width: 320px; }
-.holder-tools form { display: flex; gap: 8px; align-items: center; }
-.holder-tools form input { width: 180px; }
+.holder-tools form { min-width: 0; display: flex; gap: 8px; align-items: center; }
+.holder-tools form input { flex: 1 1 140px; min-width: 0; width: 180px; }
+
+@media (max-width: 600px) {
+  .verify-human { flex-wrap: wrap; }
+  .verify-human .grow { flex: 1 1 200px; }
+  .verify-human > .btn { flex: 1 0 100%; }
+}

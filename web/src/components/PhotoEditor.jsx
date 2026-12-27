@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Icon from "./Icon";
+import { useEscape } from "../lib/layers";
 import { ADJUSTMENTS, ASPECTS, BLANK, FILTERS, clampPan, exportPhoto, geometry, isBlank, loadImage, render } from "../lib/photoEdit";
 
 const TABS = [
@@ -40,15 +41,7 @@ export default function PhotoEditor({ file, initial, ratio = null, title = "Edit
   }, [file]);
 
   // Escape closes the editor only (not the composer behind it).
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key !== "Escape") return;
-      e.stopImmediatePropagation();
-      onCancel();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onCancel]);
+  useEscape(onCancel);
 
   useLayoutEffect(() => {
     const el = stage.current;

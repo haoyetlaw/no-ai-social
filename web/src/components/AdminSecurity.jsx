@@ -39,10 +39,10 @@ export function Attention({ pulse }) {
     );
   }
   return (
-    <div className="attention" role="list" aria-label="Needs attention">
+    <div className="attention" role="group" aria-label="Needs attention">
       <b className="attention-head">Needs attention</b>
       {items.map(([n, one, many, tab, icon]) => (
-        <Link key={one} role="listitem" className="attention-item" to={`/admin?tab=${tab}`}>
+        <Link key={one} className="attention-item" to={`/admin?tab=${tab}`}>
           <Icon name={icon} size={16} />
           <b>{count(n)}</b> {n === 1 ? one : many}
         </Link>
@@ -206,9 +206,9 @@ export function EmailLog() {
       )}
       {list?.length === 0 && <div className="card center muted">No emails yet.</div>}
       {list && list.length > 0 && (
-        <div className="table-scroll">
+        <div className="table-scroll" tabIndex={0} role="region" aria-label="Table, scrolls sideways">
           <table className="data-table full">
-            <thead><tr><th>To</th><th>What</th><th>Status</th><th>When</th><th /></tr></thead>
+            <thead><tr><th>To</th><th>What</th><th>Status</th><th>When</th><th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
               {list.map((e) => (
                 <FragmentRow key={e.id} e={e} open={open === e.id} toggle={() => setOpen(open === e.id ? null : e.id)} />

@@ -268,9 +268,9 @@ export function Content() {
         </select>
         <label className="row gap small"><input type="checkbox" checked={f.reported} onChange={(e) => setF({ ...f, reported: e.target.checked })} /> Reported only</label>
       </div>
-      <div className="table-scroll">
+      <div className="table-scroll" tabIndex={0} role="region" aria-label="Table, scrolls sideways">
         <table className="data-table full">
-          <thead><tr><th>Post</th><th>Author</th><th>Kind</th><th>Likes</th><th>Comments</th><th>Reports</th><th>Posted</th><th /></tr></thead>
+          <thead><tr><th>Post</th><th>Author</th><th>Kind</th><th>Likes</th><th>Comments</th><th>Reports</th><th>Posted</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {list?.map((p) => (
               <tr key={p.id} className={p.status === "removed" ? "dim" : ""}>
@@ -402,7 +402,7 @@ export function Site() {
           <div className="muted small">Turn off to stop new accounts. People on the admin email list can still join.</div>
         </div>
         <label className="switch">
-          <input type="checkbox" checked={s.signups_open} onChange={(e) => save({ signups_open: e.target.checked }, e.target.checked ? "Sign-ups are open" : "Sign-ups are closed")} />
+          <input type="checkbox" aria-label="Open sign-ups" checked={s.signups_open} onChange={(e) => save({ signups_open: e.target.checked }, e.target.checked ? "Sign-ups are open" : "Sign-ups are closed")} />
           <span />
         </label>
       </section>

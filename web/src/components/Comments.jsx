@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -16,6 +16,7 @@ import { ask } from "./Dialogs";
 import { useWritingLog } from "./HumanSignals";
 import { needAccount, signedIn } from "../lib/join";
 import { RowsSkeleton } from "./Skeleton";
+import LoadError from "./LoadError";
 
 function Attachment({ c }) {
   if (c.attachment_type === "gif" || c.attachment_type === "image") return <img className="comment-img" src={c.attachment_url} alt="" loading="lazy" />;
@@ -29,7 +30,7 @@ function Attachment({ c }) {
   return null;
 }
 
-function Comment({ c, post, onReply, onDeleted, isReply }) {
+function Comment({ c, post, onReply, onDeleted, onReplyDeleted, isReply }) {
   const { user } = useAuth();
   const [liked, setLiked] = useState(c.liked);
   const [likes, setLikes] = useState(c.like_count);
@@ -43,6 +44,10 @@ function Comment({ c, post, onReply, onDeleted, isReply }) {
     },
     [c.id, showReplies, c.reply_count]
   );
+  // Your own reply shows right away instead of hiding behind "View replies".
+  useEffect(() => {
+    if (c.justReplied) setShowReplies(true);
+  }, [c.justReplied]);
   const like = async () => {
     if (!signedIn("like comments")) return;
     const was = liked;
@@ -51,8 +56,10 @@ function Comment({ c, post, onReply, onDeleted, isReply }) {
     try {
       const r = await api(`/comments/${c.id}/like`, { method: was ? "DELETE" : "POST" });
       setLikes(r.like_count);
-    } catch {
+    } catch (e) {
       setLiked(was);
+      setLikes(likes);
+      toast(e.message);
     }
   };
   const canDelete = !!user && (c.author.id === user.id || post.author.id === user.id || user.role === "admin");
@@ -88,11 +95,11 @@ function Comment({ c, post, onReply, onDeleted, isReply }) {
           </button>
         )}
         {showReplies && replies.items.map((r) => (
-          <Comment key={r.id} c={r} post={post} onReply={onReply} isReply onDeleted={() => replies.setItems(replies.items.filter((x) => x.id !== r.id))} />
+          <Comment key={r.id} c={r} post={post} onReply={onReply} isReply onDeleted={(x) => onReplyDeleted(c, x)} />
         ))}
         {showReplies && replies.hasMore && !replies.loading && <button className="btn link tiny" onClick={replies.more}>More replies</button>}
       </div>
-      <button className={liked ? "act small liked" : "act small"} onClick={like} aria-label="Like comment">{liked ? "♥" : "♡"}</button>
+      <button className={liked ? "act small liked" : "act small"} onClick={like} aria-label={liked ? "Unlike comment" : "Like comment"} aria-pressed={liked}><Icon name={liked ? "heartFill" : "heart"} size={16} /></button>
       {reporting && <ReportModal targetType="comment" targetId={c.id} onClose={() => setReporting(false)} />}
     </div>
   );
@@ -107,6 +114,11 @@ export function CommentComposer({ post, replyTo, clearReply, onPosted }) {
   const [picker, setPicker] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const input = useRef(null);
+  // Tapping Reply puts the cursor in the box.
+  useEffect(() => {
+    if (replyTo) input.current?.focus();
+  }, [replyTo]);
 
   const submit = async (extra = {}) => {
     setBusy(true);
@@ -154,7 +166,7 @@ export function CommentComposer({ post, replyTo, clearReply, onPosted }) {
       )}
       {picker && <GifPicker onPick={(u) => { setGif(u); setMedia(null); setPicker(false); }} onClose={() => setPicker(false)} />}
       <form className="composer-row" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-        <input placeholder="Add a comment…" value={body} onChange={(e) => { writing.record(e.target.value); setBody(e.target.value); }} onPaste={writing.markPaste} onDrop={writing.markPaste} maxLength={2200} />
+        <input ref={input} aria-label={replyTo ? `Reply to ${replyTo.author.username}` : "Add a comment"} placeholder="Add a comment…" value={body} onChange={(e) => { writing.record(e.target.value); setBody(e.target.value); }} onPaste={writing.markPaste} onDrop={writing.markPaste} maxLength={2200} />
         <button type="button" className="btn small" onClick={() => setPicker(!picker)}>GIF</button>
         <UploadButton accept="image/*" label={<Icon name="image" size={20} />} title="Add a photo" className="icon-btn" onUploaded={(m) => { setMedia(m); setGif(null); }} />
         <VoiceRecorder maxMs={60000} onDone={(m) => submit({ media_id: m.id, gif_url: undefined, body: "" })} />
@@ -175,12 +187,14 @@ export default function Comments({ post, onCountChange }) {
     <div className="comments">
       <div className="comment-list">
         {list.items.map((c) => (
-          <Comment key={c.id} c={c} post={post} onReply={setReplyTo} onDeleted={(x) => { list.setItems(list.items.filter((y) => y.id !== x.id)); onCountChange?.(-1 - x.reply_count); }} />
+          <Comment key={c.id} c={c} post={post} onReply={setReplyTo} onDeleted={(x) => { list.setItems(list.items.filter((y) => y.id !== x.id)); onCountChange?.(-1 - x.reply_count); }}
+            onReplyDeleted={(parent) => { list.setItems((all) => all.map((y) => (y.id === parent.id ? { ...y, reply_count: Math.max(0, y.reply_count - 1) } : y))); onCountChange?.(-1); }}
+          />
         ))}
         {list.loading && <RowsSkeleton count={list.items.length ? 1 : 3} avatar={32} />}
-        {!list.loading && list.items.length === 0 && <p className="muted small center">No comments yet. Start the conversation.</p>}
-        {list.hasMore && !list.loading && <button className="btn link small" onClick={list.more}>Load more comments</button>}
-        {list.error && <p className="error small">{list.error}</p>}
+        {!list.loading && !list.error && list.items.length === 0 && <p className="muted small center">No comments yet. Start the conversation.</p>}
+        {list.hasMore && !list.loading && !list.error && <button className="btn link small" onClick={list.more}>Load more comments</button>}
+        {list.error && <LoadError message={list.error} onRetry={list.retry} />}
       </div>
       <CommentComposer
         post={post}
@@ -188,7 +202,7 @@ export default function Comments({ post, onCountChange }) {
         clearReply={() => setReplyTo(null)}
         onPosted={(c) => {
           onCountChange?.(1);
-          if (c.parent_id) list.setItems(list.items.map((x) => (x.id === c.parent_id ? { ...x, reply_count: x.reply_count + 1 } : x)));
+          if (c.parent_id) list.setItems(list.items.map((x) => (x.id === c.parent_id ? { ...x, reply_count: x.reply_count + 1, justReplied: c.id } : x)));
           else list.setItems([...list.items, c]);
         }}
       />

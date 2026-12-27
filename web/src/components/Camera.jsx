@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import Icon from "./Icon";
+import { useEscape } from "../lib/layers";
 import { takeNativePhoto, prefersPhoneCamera } from "../lib/native";
 
 /**
@@ -11,11 +12,7 @@ import { takeNativePhoto, prefersPhoneCamera } from "../lib/native";
 export default function Camera(props) {
   const { onClose } = props;
   // Escape (and Android's back button) closes the camera.
-  useEffect(() => {
-    const esc = (e) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, [onClose]);
+  useEscape(onClose);
   return prefersPhoneCamera() ? <PhoneCamera {...props} /> : <LiveCamera {...props} />;
 }
 

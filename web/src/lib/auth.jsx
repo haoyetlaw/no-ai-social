@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api, getToken, setToken } from "./api";
+import { forgetEverything } from "./cache";
 
 const AuthContext = createContext(null);
 
@@ -24,6 +25,7 @@ export function AuthProvider({ children }) {
   }, [refresh]);
 
   const signIn = (res) => {
+    forgetEverything();
     setToken(res.token);
     setJustJoined(!!res.is_new);
     setUser(res.user);
@@ -34,6 +36,7 @@ export function AuthProvider({ children }) {
     } catch {
       // Already logged out on the server: nothing to do.
     }
+    forgetEverything();
     setToken(null);
     setUser(null);
   };
@@ -41,6 +44,7 @@ export function AuthProvider({ children }) {
   // Any request that finds the session gone (logged out elsewhere, banned) signs the app out.
   useEffect(() => {
     const onExpired = () => {
+      forgetEverything();
       setToken(null);
       setUser(null);
     };

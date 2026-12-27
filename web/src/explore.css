@@ -19,7 +19,7 @@
 .shelf-btn.prev { left: -14px; }
 .shelf-btn.next { right: -14px; }
 .shelf-wrap:hover .shelf-btn { opacity: 1; }
-@media (hover: none) { .shelf-btn { display: none; } }
+@media (hover: none) { .icon-btn.shelf-btn { display: none; } }
 
 /* crafts */
 .crafts { display: grid; grid-template-columns: repeat(8, 1fr); gap: 10px; }
@@ -261,7 +261,8 @@ a.tag-pill { text-decoration: none; }
   .photo-tile { padding: 5px 5px 0; }
   .photo-by { font-size: 11px; padding: 5px 1px 6px; }
   .reading-grid { grid-template-columns: 1fr; }
-  .format-door { min-height: 140px; }
+  .format-door { min-height: 158px; }
+  .door-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .fmt-banner { padding: 14px; }
 }
 .gallery .photo-tile:not(.big) .thumb { flex: none; }

@@ -119,8 +119,10 @@ export function BadgeSettings() {
   const pending = req?.status === "pending";
   return (
     <div className="stack">
-      <h2>Badges</h2>
-      <p className="muted small">Badges show next to your name across Human.</p>
+      <header className="settings-head">
+        <h2>Badges</h2>
+        <p className="muted">Badges show next to your name across Human.</p>
+      </header>
       <div className="badge-cards">
         <div className="badge-card">
           <span className="badge-icon"><BadgeMark badge={d.badges.includes("vouched") ? "vouched" : "human"} size={24} /></span>
@@ -400,10 +402,10 @@ function Holders({ onChanged }) {
           <button className="btn small primary" disabled={!grantName.trim()}>Give {BADGES[badge].label}</button>
         </form>
       </div>
-      <div className="table-scroll">
+      <div className="table-scroll" tabIndex={0} role="region" aria-label="Table, scrolls sideways">
         <table className="data-table full">
           <thead>
-            <tr><th>User</th><th>Since</th><th /></tr>
+            <tr><th>User</th><th>Since</th><th><span className="sr-only">Actions</span></th></tr>
           </thead>
           <tbody>
             {list?.map((h) => (

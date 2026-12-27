@@ -80,7 +80,7 @@ export function SupportDesk() {
         </select>
       </div>
       <div className={open ? "desk has-open" : "desk"}>
-        <div className="desk-list" role="list" aria-label="Tickets">
+        <div className="desk-list" role="group" aria-label="Tickets">
           {list === null &&
             Array.from({ length: 5 }, (_, i) => (
               <div key={i} className="desk-row" aria-hidden><span className="skeleton sk-line" /><span className="skeleton sk-line" style={{ height: 10 }} /></div>
@@ -92,7 +92,7 @@ export function SupportDesk() {
             </div>
           )}
           {list?.map((t) => (
-            <button key={t.id} role="listitem" className={`desk-row${open === t.id ? " on" : ""}${t.status === "open" ? " unanswered" : ""}`} onClick={() => select(t.id)}>
+            <button key={t.id} className={`desk-row${open === t.id ? " on" : ""}${t.status === "open" ? " unanswered" : ""}`} onClick={() => select(t.id)}>
               <div className="row gap">
                 {t.priority !== "normal" && <span className={`prio prio-${t.priority}`}>{PRIORITY[t.priority]}</span>}
                 <b className="grow ellipsis">{t.subject}</b>
@@ -399,10 +399,10 @@ export function HelpEditor() {
           </div>
         </div>
       )}
-      <div className="table-scroll">
+      <div className="table-scroll" tabIndex={0} role="region" aria-label="Table, scrolls sideways">
         <table className="data-table full">
           <thead>
-            <tr><th>Article</th><th>Section</th><th>Views</th><th>Helpful</th><th>FAQ</th><th>Live</th><th /></tr>
+            <tr><th>Article</th><th>Section</th><th>Views</th><th>Helpful</th><th>FAQ</th><th>Live</th><th><span className="sr-only">Actions</span></th></tr>
           </thead>
           <tbody>
             {list === null && <tr><td colSpan={7}><span className="skeleton sk-line" /></td></tr>}

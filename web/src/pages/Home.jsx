@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { usePaged, useOnScreen, useScrollMemory } from "../lib/hooks";
@@ -12,6 +12,7 @@ import Icon from "../components/Icon";
 import { TypeChips } from "./Explore";
 import { PromptCard, usePrompt } from "../components/HumanSignals";
 import { useAuth } from "../lib/auth";
+import LoadError from "../components/LoadError";
 import { FeedSkeleton } from "../components/Skeleton";
 
 const FRESH_DAYS = 3;
@@ -48,6 +49,7 @@ function GuestHome() {
   return (
     <div className="home-layout">
     <div className="page feed-page">
+      <h1 className="sr-only">Home</h1>
       <section className="card guest-welcome">
         <h2>Everything here was made by a person.</h2>
         <p className="muted">You're looking at the newest posts from public accounts. Join to follow people, like, comment and share your own work.</p>
@@ -60,7 +62,7 @@ function GuestHome() {
       <TypeChips value={type} onChange={setType} />
       {feed.items.map((it) => it.type === "post" && <PostCard key={it.post.id} post={it.post} />)}
       {feed.loading && <div className="skeleton-card" />}
-      {feed.error && <p className="error center">{feed.error} <button className="btn link" onClick={feed.reload}>Try again</button></p>}
+      {feed.error && <LoadError message={feed.error} onRetry={feed.retry} />}
       {!feed.loading && !feed.error && feed.items.length === 0 && (
         <div className="card center stack">
           <h3>Nothing here yet</h3>
@@ -87,20 +89,27 @@ function MemberHome() {
     return { items: r.items, next: r.next_cursor };
   }, [type], { keep: `home:${type}` });
   useScrollMemory(`home:${type}`, feed.items.length > 0);
+  // Tapping Home while already at the top of Home checks for new posts.
+  const { reload } = feed;
+  useEffect(() => {
+    window.addEventListener("home-again", reload);
+    return () => window.removeEventListener("home-again", reload);
+  });
   const boundary = feed.items.findIndex((i) => i.type === "post" && new Date(i.post.created_at).getTime() < cutoff);
   const paused = !older && boundary >= 0;
   const shown = paused ? feed.items.slice(0, boundary) : feed.items;
   const freshCount = shown.filter((i) => i.type === "post" && new Date(i.post.created_at).getTime() >= cutoff).length;
   const sentinel = useOnScreen(() => !paused && feed.hasMore && feed.more());
-  const remove = (id) => feed.setItems(feed.items.filter((i) => i.type !== "post" || i.post.id !== id));
+  const remove = (id) => feed.setItems((items) => items.filter((i) => i.type !== "post" || i.post.id !== id));
 
   return (
     <div className="home-layout">
     <div className="page feed-page">
+      <h1 className="sr-only">Home</h1>
       <StoryTray onCreate={() => setCreating("story")} />
       <PromptCard prompt={prompt} onAnswer={setAnswering} />
       <TypeChips value={type} onChange={(t) => { setType(t); setOlder(false); sessionStorage.setItem("home:type", t); }} />
-      {!feed.loading && feed.items.length < 4 && <Suggested />}
+      {!feed.loading && !feed.error && feed.items.length < 4 && <Suggested />}
       {shown.map((it, k) => (
         <Fragment key={it.type === "ad" ? `ad-${k}-${it.ad.id}` : `${it.post.id}-${it.post.reposted_by?.id || ""}`}>
           {older && k === boundary && boundary > 0 && <div className="older-divider">Older than {FRESH_DAYS} days</div>}
@@ -110,7 +119,7 @@ function MemberHome() {
       ))}
       {paused && <CaughtUp count={freshCount} onOlder={() => setOlder(true)} />}
       {feed.loading && <FeedSkeleton count={feed.items.length ? 1 : 3} />}
-      {feed.error && <p className="error center">{feed.error} <button className="btn link" onClick={feed.reload}>Try again</button></p>}
+      {feed.error && <LoadError message={feed.error} onRetry={feed.retry} />}
       {!feed.loading && !feed.error && feed.items.length === 0 && (
         <div className="card center stack">
           <h3>Your feed is empty</h3>
