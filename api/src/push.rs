@@ -137,6 +137,9 @@ struct Register {
     /// The app shows incoming calls itself (see `ring`).
     #[serde(default)]
     rings: bool,
+    /// The app shows new messages itself, with a way to answer them (see `message`).
+    #[serde(default)]
+    replies: bool,
 }
 
 fn android() -> String {
@@ -158,15 +161,16 @@ async fn register(
         return Err(AppError::BadRequest("Unknown platform".into()));
     }
     sqlx::query(
-        "INSERT INTO push_devices (token, user_id, session_id, platform, rings) VALUES ($1,$2,$3,$4,$5) \
+        "INSERT INTO push_devices (token, user_id, session_id, platform, rings, replies) VALUES ($1,$2,$3,$4,$5,$6) \
          ON CONFLICT (token) DO UPDATE SET user_id = EXCLUDED.user_id, session_id = EXCLUDED.session_id, \
-         platform = EXCLUDED.platform, rings = EXCLUDED.rings, last_seen = now()",
+         platform = EXCLUDED.platform, rings = EXCLUDED.rings, replies = EXCLUDED.replies, last_seen = now()",
     )
     .bind(token)
     .bind(user.id)
     .bind(user.sid)
     .bind(&b.platform)
     .bind(b.rings)
+    .bind(b.replies)
     .execute(&s.db)
     .await?;
     // Old phones make room, so every push goes to a handful of devices at most.
@@ -297,15 +301,29 @@ pub fn message(s: &AppState, conversation: Uuid, sender: Uuid) {
             (format!("@{name}"), "Sent you a message".into())
         };
         let url = format!("/messages/{conversation}");
-        send_to_users(
-            &s,
-            &to,
-            &title,
-            &body,
-            &url,
-            &format!("chat-{conversation}"),
-        )
-        .await;
+        let tag = format!("chat-{conversation}");
+        let data = json!({
+            "type": "message",
+            "conversation": conversation,
+            "title": title,
+            "body": body,
+        });
+        // Android shows ordinary notifications itself, and those can't be answered. Apps that know
+        // how get the message as data and show it with Reply.
+        tokio::join!(
+            async {
+                let tokens = devices(&s, &to, Shows::Replies(true)).await;
+                send(&s, tokens, |t| {
+                    data_message(t, data.clone(), MESSAGE_TTL_SECS)
+                })
+                .await;
+            },
+            async {
+                let tokens = devices(&s, &to, Shows::Replies(false)).await;
+                send(&s, tokens, |t| notification(t, &title, &body, &url, &tag)).await;
+            },
+            web_push::send(&s, &to, &title, &body, &url, &tag),
+        );
     });
 }
 
@@ -389,9 +407,13 @@ pub fn stop_ringing(s: &AppState, call: Uuid, callee: Uuid) {
     }
     let s = s.clone();
     tokio::spawn(async move {
-        let tokens = devices(&s, &[callee], Some(true)).await;
+        let tokens = devices(&s, &[callee], Shows::Rings(true)).await;
         send(&s, tokens, |t| {
-            data_message(t, json!({ "type": "call_over", "call": call }))
+            data_message(
+                t,
+                json!({ "type": "call_over", "call": call }),
+                RING_TTL_SECS,
+            )
         })
         .await;
     });
@@ -418,9 +440,9 @@ async fn ring(s: &AppState, to: &[Uuid], r: Ring<'_>, title: &str, body: &str) {
         "group": r.group.to_string(),
         "decline": r.decline,
     });
-    let ringing = devices(s, to, Some(true)).await;
-    send(s, ringing, |t| data_message(t, data.clone())).await;
-    let others = devices(s, to, Some(false)).await;
+    let ringing = devices(s, to, Shows::Rings(true)).await;
+    send(s, ringing, |t| data_message(t, data.clone(), RING_TTL_SECS)).await;
+    let others = devices(s, to, Shows::Rings(false)).await;
     let url = format!("/messages/{}", r.conversation);
     let tag = format!("call-{}", r.conversation);
     tokio::join!(
@@ -431,6 +453,8 @@ async fn ring(s: &AppState, to: &[Uuid], r: Ring<'_>, title: &str, body: &str) {
 
 /// How long a ring is worth delivering, and its decline ticket worth keeping.
 const RING_TTL_SECS: u64 = 60;
+/// Google keeps a message for a phone that's off this long: its own default for notifications.
+const MESSAGE_TTL_SECS: u64 = 28 * 24 * 3600;
 
 /// Lets the phone decline this one call without opening the app, which holds the sign-in.
 async fn decline_ticket(s: &AppState, call: Uuid, callee: Uuid) -> Option<String> {
@@ -458,12 +482,12 @@ pub async fn take_decline_ticket(s: &AppState, ticket: &str) -> Option<(Uuid, Uu
     Some((call.parse().ok()?, callee.parse().ok()?))
 }
 
-fn data_message(token: &str, data: Value) -> Value {
+fn data_message(token: &str, data: Value, ttl_secs: u64) -> Value {
     json!({
         "message": {
             "token": token,
             "data": data,
-            "android": { "priority": "HIGH", "ttl": format!("{RING_TTL_SECS}s") }
+            "android": { "priority": "HIGH", "ttl": format!("{ttl_secs}s") }
         }
     })
 }
@@ -492,21 +516,34 @@ async fn send_to_users(
     tag: &str,
 ) {
     tokio::join!(web_push::send(s, users, title, body, url, tag), async {
-        let tokens = devices(s, users, None).await;
+        let tokens = devices(s, users, Shows::Anything).await;
         send(s, tokens, |t| notification(t, title, body, url, tag)).await;
     },);
 }
 
-/// The phones of these people, or only those that do (or don't) ring by themselves.
-async fn devices(s: &AppState, users: &[Uuid], rings: Option<bool>) -> Vec<String> {
+/// Which phones to send to, by what their app shows by itself (or doesn't).
+enum Shows {
+    Anything,
+    Rings(bool),
+    Replies(bool),
+}
+
+/// The phones of these people.
+async fn devices(s: &AppState, users: &[Uuid], shows: Shows) -> Vec<String> {
+    let (rings, replies) = match shows {
+        Shows::Anything => (None, None),
+        Shows::Rings(yes) => (Some(yes), None),
+        Shows::Replies(yes) => (None, Some(yes)),
+    };
     sqlx::query_scalar(
         "SELECT d.token FROM push_devices d JOIN sessions se ON se.id = d.session_id \
          JOIN users u ON u.id = d.user_id \
          WHERE d.user_id = ANY($1) AND se.revoked_at IS NULL AND u.status = 'active' \
-         AND ($2::bool IS NULL OR d.rings = $2)",
+         AND ($2::bool IS NULL OR d.rings = $2) AND ($3::bool IS NULL OR d.replies = $3)",
     )
     .bind(users)
     .bind(rings)
+    .bind(replies)
     .fetch_all(&s.db)
     .await
     .unwrap_or_default()
@@ -626,7 +663,11 @@ mod tests {
 
     #[test]
     fn rings_are_data_only_so_the_app_shows_them() {
-        let m = data_message("t", json!({ "type": "call", "video": "true" }));
+        let m = data_message(
+            "t",
+            json!({ "type": "call", "video": "true" }),
+            RING_TTL_SECS,
+        );
         assert!(m["message"].get("notification").is_none());
         assert_eq!(m["message"]["android"]["priority"], "HIGH");
         // Firebase refuses data values that aren't strings.

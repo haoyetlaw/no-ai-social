@@ -7,6 +7,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.util.Map;
+import java.util.Set;
 import org.junit.Test;
 
 public class HumanAppTest {
@@ -83,5 +84,19 @@ public class HumanAppTest {
             assertNull(bad, RingMessagingService.chatFrom(Map.of("conversation", bad)));
         }
         assertNull(RingMessagingService.chatFrom(Map.of()));
+    }
+
+    @Test
+    public void callsAreHeardWherePeopleExpect() {
+        CallSound.Out ear = CallSound.Out.EARPIECE, speaker = CallSound.Out.SPEAKER, wired = CallSound.Out.WIRED, bluetooth = CallSound.Out.BLUETOOTH;
+        assertEquals(ear, CallSound.choose(Set.of(ear, speaker), null, false));
+        assertEquals(speaker, CallSound.choose(Set.of(ear, speaker), null, true));
+        assertEquals(speaker, CallSound.choose(Set.of(ear, speaker), speaker, false));
+        assertEquals(wired, CallSound.choose(Set.of(wired, speaker), null, true));
+        assertEquals(bluetooth, CallSound.choose(Set.of(bluetooth, ear, speaker), null, false));
+        // A tablet has no earpiece, and a picked headset can be gone.
+        assertEquals(speaker, CallSound.choose(Set.of(speaker), null, false));
+        assertEquals(ear, CallSound.choose(Set.of(ear, speaker), bluetooth, false));
+        assertNull(CallSound.Out.of("somewhere"));
     }
 }

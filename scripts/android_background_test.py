@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from android_phone import APP, adb, check, fail, fields, find, finish, front, hide_keyboard, prepare, press, section, sh, shot, start, tap, tap_red_in_notifications, type_into, wait
+from android_phone import APP, adb, check, fail, fields, find, finish, front, hide_keyboard, labels, nodes, prepare, press, section, sh, shot, start, tap, tap_red_in_notifications, type_into, wait
 
 BASE = "http://localhost:8080"
 RUN = uuid.uuid4().hex[:6]
@@ -245,6 +245,14 @@ def call_on_locked_phone():
     note = until(lambda: service("Call"), 20)
     check("the call may use the microphone in the background", note and front() == APP, front())
     shot("in-call")
+    if wait("^Speaker$", secs=10):
+        loud = lambda: any("Speaker" in labels(n) and n.get("checked") == "true" for n in nodes())  # noqa: E731
+        check("a voice call starts at the ear", not loud())
+        check("the speaker can be turned on", press("^Speaker$", loud))
+        shot("speaker-on")
+        check("and off again", press("^Speaker$", lambda: not loud()))
+    else:
+        print("      (nothing to choose between: this virtual phone has only a speaker)")
     sh("input keyevent KEYCODE_HOME")
     time.sleep(5)
     check("and goes on when the app leaves the screen", service("Call") and status(call_id) == "active", status(call_id))

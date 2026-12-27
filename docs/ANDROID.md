@@ -6,10 +6,12 @@ plus a few things only an app can do:
 
 - **Notifications on your phone** for likes, comments, follows, mentions, new messages and calls, even
   when the app is closed. Message notifications only say who wrote, never what they wrote.
+- **Reply from the notification**, without opening the app. The reply is encrypted like any other message.
 - **Calls that ring like calls**: full screen on a locked phone, with Answer and Decline, and the
-  microphone stays on when you leave the app during a call.
+  microphone stays on when you leave the app during a call. Voice calls start at your ear; a button switches to the speaker or your headphones.
 - **Share to Human** from other apps: photos, videos, links and text open a new post.
-- **Uploads that continue** when you leave the app, with their progress in a notification.
+- **Uploads that continue** when you leave the app, with their progress in a notification. If the connection drops or the app closes, they go on where
+  they stopped, and the post you were making is there again.
 - **The phone's camera** for "Shot on Human" photos.
 - **Android's share sheet** to send a post to WhatsApp, Messages and other apps.
 - **The back button** closes whatever is open, then goes back a page.

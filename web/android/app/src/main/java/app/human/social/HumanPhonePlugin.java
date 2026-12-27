@@ -5,6 +5,7 @@ import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.database.Cursor;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
@@ -27,7 +28,7 @@ import java.util.Set;
  * What the page needs from the phone while it isn't on screen: ringing, keeping a call or an
  * upload going, and staying connected. It also hands over what other apps share to Human.
  *
- * JavaScript: web/src/lib/phone.js. Events: "callAction" ({ action, id, ... }) and "share"
+ * JavaScript: web/src/lib/phone.js. Events: "callAction" ({ action, id, ... }), "sound" ({ now, outputs }) and "share"
  * ({ text, files: [{ uri, name, type, size }] }).
  */
 @CapacitorPlugin(name = "HumanPhone")
@@ -39,6 +40,8 @@ public class HumanPhonePlugin extends Plugin {
     private static HumanPhonePlugin running;
     /** An answer tapped before the page was there. */
     private static JSObject waiting;
+
+    private CallSound sound;
 
     @Override
     public void load() {
@@ -61,6 +64,7 @@ public class HumanPhonePlugin extends Plugin {
         synchronized (HumanPhonePlugin.class) {
             if (running == this) running = null;
         }
+        endSound();
         stop(KeepAliveService.Call.class);
         stop(KeepAliveService.Upload.class);
         // When only the page is being opened again, it takes this over.
@@ -116,6 +120,55 @@ public class HumanPhonePlugin extends Plugin {
     public void callEnded(PluginCall call) {
         stop(KeepAliveService.Call.class);
         call.resolve();
+    }
+
+    /** Where the call is heard. Answers, like the "sound" event, { now, outputs }. */
+    @PluginMethod
+    public void soundStart(PluginCall call) {
+        boolean video = call.getBoolean("video", false);
+        onSound(call, () -> {
+            if (sound == null) sound = new CallSound(getContext(), () -> notifyListeners("sound", soundState()));
+            sound.start(video);
+            // The volume buttons are for the call now.
+            getActivity().setVolumeControlStream(AudioManager.STREAM_VOICE_CALL);
+        });
+    }
+
+    @PluginMethod
+    public void soundUse(PluginCall call) {
+        CallSound.Out out = CallSound.Out.of(call.getString("to"));
+        onSound(call, () -> {
+            if (sound != null && out != null) sound.use(out);
+        });
+    }
+
+    @PluginMethod
+    public void soundStop(PluginCall call) {
+        onSound(call, this::endSound);
+    }
+
+    private void onSound(PluginCall call, Runnable work) {
+        getBridge().executeOnMainThread(() -> {
+            try {
+                work.run();
+                call.resolve(soundState());
+            } catch (RuntimeException e) {
+                call.reject("This phone doesn't let the app choose where a call is heard", e);
+            }
+        });
+    }
+
+    private void endSound() {
+        if (sound == null) return;
+        sound.stop();
+        sound = null;
+        getActivity().setVolumeControlStream(AudioManager.USE_DEFAULT_STREAM_TYPE);
+    }
+
+    private JSObject soundState() {
+        JSArray outputs = new JSArray();
+        if (sound != null) for (CallSound.Out out : sound.outputs()) outputs.put(out.id());
+        return new JSObject().put("now", sound == null ? "" : sound.now().id()).put("outputs", outputs);
     }
 
     /* ---------- uploads ---------- */

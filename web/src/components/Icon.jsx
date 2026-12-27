@@ -14,6 +14,7 @@ import {
   ArrowsIn, ArrowsOut, CameraRotate, Fingerprint, LockKey, LockOpen, MicrophoneSlash, Phone, PhoneIncoming, PhoneOutgoing,
   PhoneSlash, PhoneX, VideoCamera, VideoCameraSlash,
 } from "@phosphor-icons/react";
+import { Bluetooth, DeviceMobileSpeaker, Headphones } from "@phosphor-icons/react";
 import { BookOpen, CaretDown, Clock, Devices, Lifebuoy, Note, Question, ThumbsDown, ThumbsUp, Ticket, Tray, User } from "@phosphor-icons/react";
 
 // name -> [component, always filled?]
@@ -36,7 +37,7 @@ const MAP = {
   crop: [Crop], rotate: [ArrowCounterClockwise], flip: [FlipHorizontal], adjust: [SlidersHorizontal], trim: [Scissors],
   coverImage: [ImageSquare], filters: [CircleHalf],
   // calls and encrypted chats
-  phone: [Phone], phoneOff: [PhoneSlash], videoCam: [VideoCamera], videoOff: [VideoCameraSlash], micOff: [MicrophoneSlash], flipCam: [CameraRotate],
+  phone: [Phone], phoneOff: [PhoneSlash], videoCam: [VideoCamera], videoOff: [VideoCameraSlash], micOff: [MicrophoneSlash], flipCam: [CameraRotate], atEar: [DeviceMobileSpeaker], headphones: [Headphones], bluetooth: [Bluetooth],
   phoneMissed: [PhoneX], phoneIn: [PhoneIncoming], phoneOut: [PhoneOutgoing], expand: [ArrowsOut], shrink: [ArrowsIn],
   e2ee: [LockKey], unlocked: [LockOpen], fingerprint: [Fingerprint],
   // help and support
