@@ -65,9 +65,13 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | GET | `/me/follow-requests` | POST `/me/follow-requests/{username}/accept` or `/decline` |
 | GET | `/users/{username}` | Profile with counts and follow state |
 | POST / DELETE | `/users/{username}/follow` | Follow (pending if private) / unfollow |
+| POST / DELETE | `/users/{username}/post-alerts` | Be told each time someone you follow posts (`post` notifications), or stop. `GET /users/{username}` returns `notify_posts` |
 | DELETE | `/users/{username}/follower` | Remove someone who follows you |
 | GET | `/users/{username}/followers`, `/following` | |
 | GET | `/search/users?q=` | |
+| GET / POST | `/me/invite` | Your invite link: `{code, url, joined}`. POST makes a new one and the old one stops working |
+| GET | `/invites/{code}` | `{from}`: who an invite is from. No sign-in needed |
+| POST | `/invites/{code}` | Joins with an invite: you and the sender follow each other, even if private. Only for accounts under 7 days old, once each, and 50 a day per link; otherwise `connected` is false and nothing changes |
 | GET | `/me/suggestions` | People followed by people you follow (with `mutual_count`, `followed_by`), then popular public accounts that have posted. `?tags=film,music` puts people who post with those tags first (`tag_matches`) |
 
 ## Posts and feeds
@@ -222,10 +226,13 @@ or have a block with the starter. When it's over, the chat gets a `kind: "call"`
 | POST | `/notifications/seen` | The list was opened: clears the badge, leaves items unread |
 | POST | `/notifications/read` | `{ids?, read?}`: marks those (or all, when `ids` is left out) read, or unread with `read: false` |
 | DELETE | `/notifications/{id}` | Removes one from your list |
+| POST | `/email/unsubscribe?token=` | Turns the email summary off with the signed token from one, no sign-in needed |
 
 Live: each new notification is pushed on the WebSocket as `{type: "notification", id, kind, actor, post_id, push}`; `push` says whether the person wants a device notification for it right now (their per-kind choice and the pause switch).
 
-Notification preferences are fields of `PATCH /me`: `notify_off` (kinds turned off everywhere), `notify_push_off` (no device pop-up), `notify_email_off` (left out of the email summary), `email_digest` (`off`, `daily`, `weekly`) and `pause_minutes` (pause pop-ups and emails for up to 30 days; `0` resumes). Privacy adds `mention_policy` (`everyone`, `following`, `none`: whose @mentions notify you) and `show_in_suggestions`.
+Notification preferences are fields of `PATCH /me`: `notify_off` (kinds turned off everywhere), `notify_push_off` (no device pop-up), `notify_email_off` (left out of the email summary), `email_digest` (`off` until the person turns it on, `daily`, `weekly`) and `pause_minutes` (pause pop-ups and emails for up to 30 days; `0` resumes). Privacy adds `mention_policy` (`everyone`, `following`, `none`: whose @mentions notify you) and `show_in_suggestions`.
+
+The email summary also names people you follow who posted since your last visit, once you've been away a day. Leave `post` out of it with `notify_email_off`. These stop about 60 days after your last visit. Every summary has a link, and the headers mail apps use for their own Unsubscribe button, that turn summaries off without signing in.
 
 A live `{"type": "notification"}` event arrives on the WebSocket when a new one is created.
 

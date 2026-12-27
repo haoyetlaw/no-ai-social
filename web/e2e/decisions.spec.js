@@ -70,6 +70,7 @@ test("a banned person logs in to read why, and can appeal", async ({ visit }) =>
   await a.getByLabel("Why was this a mistake?").fill("Someone else used my account");
   await a.getByRole("button", { name: "Send appeal" }).click();
   await expect(a.locator(".decision")).toContainText("Someone else used my account");
+  await expect(a.getByRole("button", { name: "Send appeal" })).toHaveCount(0);
   const [waiting] = (await call("GET", "/admin/appeals", undefined, boss.token)).filter((x) => x.username === ada.username);
   expect(waiting.kind).toBe("ban");
 });

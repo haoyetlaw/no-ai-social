@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { count, duration, plural, timeAgo } from "../lib/format";
+import { count, duration, plural, timeAgo, nameOf } from "../lib/format";
 import { isTeam } from "../lib/moderation";
 import Avatar from "./Avatar";
 import Menu from "./Menu";
@@ -368,11 +368,14 @@ export function PostHeader({ p, onDeleted, onChanged, extra }) {
   return (
     <div className="post-head">
       <Link to={`/${p.author.username}`} className="post-head-avatar" aria-hidden="true" tabIndex={-1}><Avatar user={p.author} size={34} /></Link>
-      <div className="grow">
-        <Link to={`/${p.author.username}`} className="strong plain">{p.author.username}</Link>
-        <HumanBadge user={p.author} />
-        <span className="muted"> · {p.draft ? "Draft" : timeAgo(p.created_at)}</span>
-        {p.pinned && <span className="pin-badge" title="Pinned"><Icon name="pinFill" size={13} /> Pinned</span>}
+      <div className="grow post-head-text">
+        <div className="post-head-line">
+          <Link to={`/${p.author.username}`} className="strong plain post-head-name">{nameOf(p.author)}</Link>
+          <HumanBadge user={p.author} />
+          <span className="tp-handle">@{p.author.username}</span>
+          <span className="muted">· {p.draft ? "Draft" : timeAgo(p.created_at)}</span>
+          {p.pinned && <span className="pin-badge" title="Pinned"><Icon name="pinFill" size={13} /> Pinned</span>}
+        </div>
         {p.tagged.length > 0 && <div className="muted tiny">with {p.tagged.map((t) => `@${t.username}`).join(", ")}</div>}
       </div>
       {extra}
@@ -386,7 +389,7 @@ function RepostLine({ p }) {
   return (
     <div className="repost-line">
       <Icon name="repost" size={14} stroke={2.2} />
-      <Link to={`/${p.reposted_by.username}`} className="plain">{p.reposted_by.username}</Link> reposted
+      <Link to={`/${p.reposted_by.username}`} className="plain">{nameOf(p.reposted_by)}</Link> reposted
     </div>
   );
 }
@@ -412,7 +415,7 @@ function TextCard({ a, onDeleted }) {
         <div className="tp-main">
           <div className="tp-head">
             <Link to={`/${p.author.username}`} className="tp-name plain">
-              <b>{p.author.display_name || p.author.username}</b>
+              <b>{nameOf(p.author)}</b>
               <HumanBadge user={p.author} size={14} />
             </Link>
             <span className="tp-handle">@{p.author.username}</span>
@@ -470,8 +473,8 @@ function VideoCard({ a, onDeleted }) {
         <div className="grow">
           <Link to={`/p/${p.id}`} className="plain"><h3 className="vc-title">{p.title || p.caption.slice(0, 90)}</h3></Link>
           <div className="vc-sub">
-            <Link to={`/${p.author.username}`} className="plain">{p.author.username}</Link>
-            <HumanBadge user={p.author} size={12} />
+            <Link to={`/${p.author.username}`} className="plain">{nameOf(p.author)}</Link>
+            <HumanBadge user={p.author} size={12} /> @{p.author.username}
           </div>
           <div className="vc-sub">
             {!p.likes_hidden && <>{plural(p.like_count, "like")} · </>}
@@ -518,7 +521,7 @@ function MediaCard({ a, onDeleted }) {
         {p.likes_hidden && p.author.id !== user?.id ? (p.liked && <div className="muted small">You liked this</div>) : p.like_count > 0 && <div className="pc-likes">{plural(p.like_count, "like")}</div>}
         {p.caption && (
           <div className={expanded || !long ? "caption" : "caption clamp"}>
-            <Link to={`/${p.author.username}`} className="strong plain">{p.author.username}</Link> <RichText text={p.caption} />
+            <Link to={`/${p.author.username}`} className="strong plain">{nameOf(p.author)}</Link> <RichText text={p.caption} />
           </div>
         )}
         {long && !expanded && <button className="btn link muted pc-more" onClick={() => setExpanded(true)}>more</button>}

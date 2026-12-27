@@ -8,6 +8,7 @@ import CreateWindow from "../components/CreateWindow";
 import PostCard from "../components/PostCard";
 import { StoryTray } from "../components/Stories";
 import Suggested from "../components/Suggested";
+import InviteFriends from "../components/InviteFriends";
 import HomeRail, { RAIL_FITS } from "../components/HomeRail";
 import Icon from "../components/Icon";
 import { TypeChips } from "./Explore";
@@ -209,6 +210,12 @@ function MemberHome() {
       <PromptCard prompt={prompt} onAnswer={setAnswering} />
       <TypeChips value={type} onChange={(t) => { setType(t); setOlder(false); sessionStorage.setItem("home:type", t); }} />
       {few && <Suggested title="People to follow" />}
+      {few && user && (
+        <div className="card invite-card">
+          <span className="grow"><b>Know someone who'd like it here?</b> <span className="muted">Send them your link and you'll follow each other when they join.</span></span>
+          <InviteFriends />
+        </div>
+      )}
       {shown.map((it, k) => (
         <Fragment key={it.type === "ad" ? `ad-${k}-${it.ad.id}` : `${it.post.id}-${it.post.reposted_by?.id || ""}`}>
           {older && k === boundary && boundary > 0 && <div className="older-divider">Older than {FRESH_DAYS} days</div>}

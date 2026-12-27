@@ -11,26 +11,12 @@ import CardTable from "./CardTable";
 /** A profile's badges spelled out under the name. Vouched has its own line, so it's left out. */
 export function ProfileBadges({ user, isMe = false }) {
   const list = badgesOf(user).filter((b) => b !== "vouched");
-  const canApply = isMe && !list.includes("creator") && !list.includes("brand");
-  if (!list.length && !canApply) return null;
+  const canVerify = isMe && !user.vouched && !list.includes("human");
+  if (!list.length && !canVerify) return null;
   return (
     <div className="badge-pills">
       {list.map((b) => <BadgeMark key={b} badge={b} pill size={13} />)}
-      {canApply && <Link className="btn link tiny" to="/settings?s=badges">Get verified</Link>}
-    </div>
-  );
-}
-
-/** One click to the Human badge, shown on your own profile until you have it. */
-export function VerifyHumanCard({ onDone }) {
-  return (
-    <div className="verify-human">
-      <BadgeMark badge="human" size={26} />
-      <div className="grow">
-        <div className="strong">Get your Human badge</div>
-        <div className="muted small">Confirm you're a person and a Human badge shows next to your name.</div>
-      </div>
-      <VerifyHumanButton onDone={onDone} />
+      {canVerify && <Link className="btn link tiny" to="/settings?s=badges">Get your Human badge</Link>}
     </div>
   );
 }

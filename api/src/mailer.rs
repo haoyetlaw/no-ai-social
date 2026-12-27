@@ -9,8 +9,12 @@
 //! expiry), so a leaked Redis dump or outbox row can't be replayed.
 use std::{borrow::Cow, time::Duration};
 
+use hmac::{Hmac, KeyInit, Mac};
 use lettre::{
-    message::{header::ContentType, Mailbox, MultiPart, SinglePart},
+    message::{
+        header::{ContentType, Header, HeaderName, HeaderValue},
+        Mailbox, MultiPart, SinglePart,
+    },
     transport::smtp::authentication::Credentials,
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
 };
@@ -200,6 +204,77 @@ fn stored_link(s: &AppState, link: &str) -> String {
     }
 }
 
+/* ---------- Turning summaries off from the email itself ---------- */
+
+fn unsubscribe_mac(key: &str, user: Uuid) -> Hmac<Sha256> {
+    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key.as_bytes())
+        .expect("HMAC takes a key of any length");
+    mac.update(b"email-summary-off:");
+    mac.update(user.as_bytes());
+    mac
+}
+
+/// Signs "turn off summaries for this person". It works signed out, never expires, and is good
+/// for nothing else.
+pub fn unsubscribe_token(key: &str, user: Uuid) -> String {
+    let sig = unsubscribe_mac(key, user).finalize().into_bytes();
+    format!("{}.{}", user.simple(), hex(&sig))
+}
+
+/// Who an unsubscribe token is for, if we signed it.
+pub fn read_unsubscribe_token(key: &str, token: &str) -> Option<Uuid> {
+    let (user, sig) = token.trim().split_once('.')?;
+    let user: Uuid = user.parse().ok()?;
+    if sig.len() != 64 || !sig.is_ascii() {
+        return None;
+    }
+    let sig: Vec<u8> = (0..64)
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&sig[i..i + 2], 16).ok())
+        .collect::<Option<_>>()?;
+    unsubscribe_mac(key, user).verify_slice(&sig).ok()?;
+    Some(user)
+}
+
+/// The two addresses that turn summaries off: a page for people, and one that mail apps call
+/// themselves from their own "Unsubscribe" button (RFC 8058).
+pub struct Unsubscribe {
+    page: String,
+    one_click: String,
+}
+
+impl Unsubscribe {
+    pub fn new(s: &AppState, user: Uuid) -> Self {
+        let base = s.config.public_url.trim_end_matches('/');
+        let token = unsubscribe_token(&s.config.jwt_secret, user);
+        Self {
+            page: format!("{base}/unsubscribe?token={token}"),
+            one_click: format!("{base}/api/email/unsubscribe?token={token}"),
+        }
+    }
+}
+
+macro_rules! text_header {
+    ($type:ident, $name:literal) => {
+        #[derive(Clone)]
+        struct $type(String);
+
+        impl Header for $type {
+            fn name() -> HeaderName {
+                HeaderName::new_from_ascii_str($name)
+            }
+            fn parse(s: &str) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+                Ok(Self(s.into()))
+            }
+            fn display(&self) -> HeaderValue {
+                HeaderValue::new(Self::name(), self.0.clone())
+            }
+        }
+    };
+}
+text_header!(ListUnsubscribe, "List-Unsubscribe");
+text_header!(ListUnsubscribePost, "List-Unsubscribe-Post");
+
 /// Records an email and sends it in the background. Returns the link when the app may
 /// show it itself (dev mode without an email provider), so flows can be tested locally.
 pub async fn send(
@@ -209,6 +284,19 @@ pub async fn send(
     name: &str,
     t: &Template,
     link: &str,
+) -> AppResult<Option<String>> {
+    send_with(s, user, to, name, t, link, None).await
+}
+
+/// `send`, for emails people can turn off: adds the ways to do that.
+pub async fn send_with(
+    s: &AppState,
+    user: Option<Uuid>,
+    to: &str,
+    name: &str,
+    t: &Template,
+    link: &str,
+    unsubscribe: Option<Unsubscribe>,
 ) -> AppResult<Option<String>> {
     let id = Uuid::now_v7();
     let name = greeting(name);
@@ -234,7 +322,7 @@ pub async fn send(
         return Ok(s.config.dev_mode.then(|| link.to_string()));
     };
 
-    let msg = build_message(&s.config.mail_from, to, t, name, link);
+    let msg = build_message(&s.config.mail_from, to, t, name, link, unsubscribe.as_ref());
     let st = s.clone();
     tokio::spawn(async move {
         let res = match msg {
@@ -290,26 +378,43 @@ pub fn build_message(
     t: &Template,
     name: &str,
     link: &str,
+    unsubscribe: Option<&Unsubscribe>,
 ) -> Result<Message, String> {
     let from: Mailbox = from
         .parse()
         .map_err(|e| format!("MAIL_FROM is not a valid address: {e}"))?;
     let to: Mailbox = to.parse().map_err(|e| format!("bad recipient: {e}"))?;
-    Message::builder()
+    let mut builder = Message::builder()
         .from(from)
         .to(to)
-        .subject(t.subject.as_ref())
+        .subject(t.subject.as_ref());
+    let mut text = render_text(t, name, link);
+    let mut html = render_html(t, name, link);
+    if let Some(u) = unsubscribe {
+        builder = builder
+            .header(ListUnsubscribe(format!("<{}>", u.one_click)))
+            .header(ListUnsubscribePost("List-Unsubscribe=One-Click".into()));
+        text.push_str(&format!("\nTurn off these emails: {}\n", u.page));
+        html = html.replace(
+            "</div></body></html>",
+            &format!(
+                r#"<p style="margin:14px 0 0;font-size:12px"><a href="{}" style="color:#555">Turn off these emails</a></p></div></body></html>"#,
+                esc(&u.page)
+            ),
+        );
+    }
+    builder
         .multipart(
             MultiPart::alternative()
                 .singlepart(
                     SinglePart::builder()
                         .header(ContentType::TEXT_PLAIN)
-                        .body(render_text(t, name, link)),
+                        .body(text),
                 )
                 .singlepart(
                     SinglePart::builder()
                         .header(ContentType::TEXT_HTML)
-                        .body(render_html(t, name, link)),
+                        .body(html),
                 ),
         )
         .map_err(|e| e.to_string())
@@ -420,12 +525,58 @@ mod tests {
             &VERIFY,
             "Ana",
             "https://h.example/x",
+            None,
         )
         .unwrap();
+        assert!(!String::from_utf8(m.formatted())
+            .unwrap()
+            .contains("List-Unsubscribe"));
         let raw = String::from_utf8(m.formatted()).unwrap();
         assert!(raw.contains("Subject: Confirm your email for Human"));
         assert!(raw.contains("text/plain"));
         assert!(raw.contains("text/html"));
-        assert!(build_message("not an address", "ana@example.com", &VERIFY, "Ana", "x").is_err());
+        assert!(build_message(
+            "not an address",
+            "ana@example.com",
+            &VERIFY,
+            "Ana",
+            "x",
+            None
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn summaries_can_be_turned_off_from_the_email() {
+        let u = Unsubscribe {
+            page: "https://h.example/unsubscribe?token=t".into(),
+            one_click: "https://h.example/api/email/unsubscribe?token=t".into(),
+        };
+        let m = build_message(
+            "Human <no-reply@h.example>",
+            "ana@example.com",
+            &VERIFY,
+            "Ana",
+            "https://h.example/x",
+            Some(&u),
+        )
+        .unwrap();
+        let raw = String::from_utf8(m.formatted()).unwrap();
+        assert!(raw.contains("List-Unsubscribe-Post: List-Unsubscribe=One-Click"));
+        assert!(raw.contains("<https://h.example/api/email/unsubscribe?token=t>"));
+        assert_eq!(raw.matches("Turn off these emails").count(), 2);
+    }
+
+    #[test]
+    fn unsubscribe_tokens_only_work_for_whom_they_were_signed() {
+        let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
+        let t = unsubscribe_token("key", a);
+        assert_eq!(read_unsubscribe_token("key", &t), Some(a));
+        assert_eq!(read_unsubscribe_token("other key", &t), None);
+        let forged = t.replace(&a.simple().to_string(), &b.simple().to_string());
+        assert_eq!(read_unsubscribe_token("key", &forged), None);
+        for bad in ["", ".", "x.y", &t[..t.len() - 1], &"é".repeat(40)] {
+            assert_eq!(read_unsubscribe_token("key", bad), None, "{bad}");
+        }
     }
 }

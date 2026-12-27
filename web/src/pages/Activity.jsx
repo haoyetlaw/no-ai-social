@@ -12,7 +12,7 @@ import Menu from "../components/Menu";
 import { toast } from "../components/PostCard";
 import { RowsSkeleton } from "../components/Skeleton";
 
-const BADGE = { like: "heartFill", comment_like: "heartFill", comment: "comment", reply: "comment", mention: "at", follow: "tag", follow_request: "tag", follow_accept: "check", tag: "tag", repost: "repost", vouch: "seal", credit: "seal", credit_accept: "check", met: "handshake", quote: "quote", support_reply: "support", support_status: "support" };
+const BADGE = { like: "heartFill", comment_like: "heartFill", comment: "comment", reply: "comment", mention: "at", follow: "tag", follow_request: "tag", follow_accept: "check", tag: "tag", repost: "repost", vouch: "seal", credit: "seal", credit_accept: "check", met: "handshake", quote: "quote", post: "bell", support_reply: "support", support_status: "support" };
 
 /** The words after the names in a grouped row: "liked your post." */
 const GROUP_TEXT = {
@@ -100,7 +100,7 @@ function Row({ row, onRead, onRemove, onMuteKind }) {
   if (n.ticket) return <SupportRow n={n} onRead={onRead} onRemove={onRemove} />;
   const many = row.items.length > 1;
   const unread = row.items.some((x) => !x.read);
-  const raw = n.comment?.body || (["mention", "quote"].includes(n.kind) && n.post?.caption) || "";
+  const raw = n.comment?.body || (["mention", "quote", "post"].includes(n.kind) && n.post?.caption) || "";
   // The server sends the first 120 characters; show that it was cut.
   const snippet = raw.length >= 120 ? `${raw.trimEnd()}…` : raw;
   const link = n.post ? `/p/${n.post.id}` : `/${n.actor.username}`;
@@ -153,7 +153,7 @@ function Row({ row, onRead, onRemove, onMuteKind }) {
           <FollowButton n={n} />
         ) : n.post?.thumb_url ? (
           <Link to={link} onClick={read}><img className="notif-thumb" src={n.post.thumb_url} alt="" /></Link>
-        ) : n.post ? (
+        ) : n.post && n.kind !== "post" ? (
           <Link to={link} className="notif-thumb text" onClick={read}>{(n.post.caption || "").slice(0, 30)}</Link>
         ) : null}
         <Menu
@@ -175,7 +175,7 @@ const EMPTY = {
   unread: ["You're all caught up", "Nothing unread. Enjoy your day."],
   mentions: ["No comments or mentions yet", "Replies, comments, quotes and @mentions show up here."],
   likes: ["No likes yet", "Likes and reposts of your posts show up here."],
-  people: ["No one new yet", "New followers, requests, vouches and credits show up here."],
+  people: ["No one new yet", "New followers, requests, vouches, credits and posts you asked to hear about show up here."],
 };
 
 export default function Activity() {

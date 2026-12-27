@@ -43,11 +43,11 @@ export function BadgeMark({ badge, size = 15, pill = false }) {
 }
 
 /**
- * The badges shown beside a name. Small spots (size under 13) skip the Beta tag so tight
- * rows stay readable; post headers show it. `beta={false}` leaves it out, as where it's spelled out nearby.
+ * The badges shown beside a name: the ones that say who someone is. Beta only says when they
+ * joined, so it's left to their profile.
  */
-export default function HumanBadge({ user, size = 15, beta = true }) {
-  const list = badgesOf(user).filter((b) => b !== "beta" || (beta && size >= 13));
+export default function HumanBadge({ user, size = 15 }) {
+  const list = badgesOf(user).filter((b) => b !== "beta");
   if (!list.length) return null;
   return (
     <span className="badge-row">

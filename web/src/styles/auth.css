@@ -90,6 +90,10 @@
 .welcome-people .person-row { padding: 12px 8px; }
 .welcome-people .btn.primary.small { min-height: 0; font-size: var(--fs-sm); }
 .welcome-people > p { padding: 24px 12px; }
+.welcome-friend { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--fill); overflow-wrap: anywhere; }
+.welcome-friend .avatar { flex: none; }
+.auth-card .welcome-email { color: var(--text); font-weight: 400; display: flex; align-items: flex-start; gap: 10px; font-size: var(--fs-sm); cursor: pointer; }
+.welcome-email input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
 
 /* Birthday, asked at sign-up and before new Google accounts go in */
 .birthday-field { display: flex; align-items: center; gap: 12px; }

@@ -27,3 +27,6 @@ export function duration(ms) {
   const sec = String(s % 60).padStart(2, "0");
   return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }
+
+/** What to call someone beside what they posted: their name, or their username if they gave none. */
+export const nameOf = (u) => u.display_name || u.username;

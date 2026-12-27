@@ -16,6 +16,38 @@ test("follow someone, see their posts, then unfollow", async ({ visit }) => {
   await expect(page.getByRole("button", { name: "Follow", exact: true })).toBeVisible();
 });
 
+test("the bell on a profile tells you when they post", async ({ visit }) => {
+  const [author, reader] = await Promise.all([signUp("author"), signUp("reader")]);
+  const page = await visit(reader);
+  await page.goto(`/${author.username}`);
+  const bell = page.getByRole("button", { name: `Tell me when ${author.username} posts` });
+  await expect(page.getByRole("button", { name: "Follow", exact: true })).toBeVisible();
+  await expect(bell).toHaveCount(0);
+  await page.getByRole("button", { name: "Follow", exact: true }).click();
+  await bell.click();
+  await expect(bell).toHaveAttribute("aria-pressed", "true");
+
+  const words = `Ring ring ${unique("p")}`;
+  await author.words(words);
+  await page.goto("/activity");
+  const row = page.locator(".notif", { hasText: words });
+  await expect(row).toContainText(`${author.username} shared a new post.`);
+  await row.getByRole("link", { name: /shared a new post/ }).click();
+  await expect(page).toHaveURL(/\/p\//);
+
+  await page.goto(`/${author.username}`);
+  await bell.click();
+  await expect(bell).toHaveAttribute("aria-pressed", "false");
+});
+
+test("the link in an email summary asks before turning summaries off", async ({ visit }) => {
+  const page = await visit(null);
+  await page.goto("/unsubscribe?token=not-a-real-one");
+  await expect(page.getByRole("heading", { name: "Turn off email summaries?" })).toBeVisible();
+  await page.getByRole("button", { name: "Turn off" }).click();
+  await expect(page.getByRole("alert")).toContainText("That link isn't complete");
+});
+
 test("a private account chooses who gets in", async ({ visit }) => {
   const [hana, ivo] = await Promise.all([signUp("hana"), signUp("ivo")]);
   const words = `For friends ${unique("s")}`;

@@ -44,6 +44,10 @@ pub fn router() -> Router<AppState> {
         .route("/users/{username}/followers", get(followers))
         .route("/users/{username}/following", get(following))
         .route("/users/{username}/follow", post(follow).delete(unfollow))
+        .route(
+            "/users/{username}/post-alerts",
+            post(post_alerts_on).delete(post_alerts_off),
+        )
         .route("/users/{username}/follower", delete(remove_follower))
         .route("/search/users", get(search_users))
         .route("/me/suggestions", get(suggestions))
@@ -96,6 +100,7 @@ const NOTIFY_KINDS: &[&str] = &[
     "credit_accept",
     "met",
     "quote",
+    "post",
 ];
 
 fn one_of(v: &Option<String>, allowed: &[&str], what: &str) -> AppResult<()> {
@@ -405,6 +410,17 @@ async fn profile(
         ),
         _ => ("none".to_string(), false),
     };
+    let notify_posts: bool = match viewer_id {
+        Some(v) if status == "accepted" => sqlx::query_scalar(
+            "SELECT notify_posts FROM follows WHERE follower_id = $1 AND followee_id = $2",
+        )
+        .bind(v)
+        .bind(row.id)
+        .fetch_optional(&s.db)
+        .await?
+        .unwrap_or(false),
+        _ => false,
+    };
     let can_view = !blocked && (is_me || !row.is_private || status == "accepted");
     let (vouched_by_me, can_vouch) = match viewer_id {
         Some(v) if !is_me => sqlx::query_as::<_, (bool, bool)>(
@@ -442,6 +458,7 @@ async fn profile(
         following_count: row.following_count,
         posts_count: row.posts_count,
         follow_status: status,
+        notify_posts,
         follows_you,
         is_me,
         can_view,
@@ -568,6 +585,48 @@ async fn unfollow(
         retract(&s, target.id, user.id, kind, Notice::default()).await;
     }
     Ok(Json(json!({ "follow_status": "none" })))
+}
+
+async fn post_alerts_on(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(username): Path<String>,
+) -> AppResult<Json<Value>> {
+    set_post_alerts(&s, &user, &username, true).await
+}
+
+async fn post_alerts_off(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(username): Path<String>,
+) -> AppResult<Json<Value>> {
+    set_post_alerts(&s, &user, &username, false).await
+}
+
+/// Whether to be told each time someone you follow posts. Unfollowing forgets the choice.
+async fn set_post_alerts(
+    s: &AppState,
+    user: &AuthUser,
+    username: &str,
+    on: bool,
+) -> AppResult<Json<Value>> {
+    let target = find_user(s, username).await?;
+    let saved = sqlx::query(
+        "UPDATE follows SET notify_posts = $3 \
+         WHERE follower_id = $1 AND followee_id = $2 AND status = 'accepted'",
+    )
+    .bind(user.id)
+    .bind(target.id)
+    .bind(on)
+    .execute(&s.db)
+    .await?
+    .rows_affected();
+    if on && saved == 0 {
+        return Err(AppError::BadRequest(
+            "Follow them first to hear about new posts".into(),
+        ));
+    }
+    Ok(Json(json!({ "notify_posts": on })))
 }
 
 async fn remove_follower(

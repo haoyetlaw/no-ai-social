@@ -18,6 +18,7 @@ export const TEXT = {
   credit_accept: "accepted your credit.",
   met: "confirmed you met in person.",
   quote: "quoted your post.",
+  post: "shared a new post.",
   support_reply: "replied to your ticket:",
   support_status: "updated your ticket:",
 };
@@ -25,7 +26,7 @@ export const TEXT = {
 /** Settings labels, in the groups the settings page shows. */
 export const KINDS = [
   ["Your posts", [["like", "Likes"], ["comment", "Comments"], ["reply", "Replies to your comments"], ["comment_like", "Likes on your comments"], ["repost", "Reposts"], ["quote", "Quotes"]]],
-  ["People", [["follow", "New followers"], ["follow_request", "Follow requests"], ["follow_accept", "Accepted requests"], ["vouch", "Vouches"], ["met", "Met in person"]]],
+  ["People", [["follow", "New followers"], ["follow_request", "Follow requests"], ["follow_accept", "Accepted requests"], ["vouch", "Vouches"], ["met", "Met in person"], ["post", "New posts"]]],
   ["Mentions and credits", [["mention", "Mentions"], ["tag", "Tags in posts"], ["credit", "Credit requests"], ["credit_accept", "Accepted credits"]]],
 ];
 export const KIND_LABEL = Object.fromEntries(KINDS.flatMap(([, ks]) => ks));

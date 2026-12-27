@@ -76,6 +76,43 @@ export function VerifyEmailPage() {
   );
 }
 
+/** /unsubscribe?token=… from an email summary. Asks first: mail scanners open every link. */
+export function UnsubscribePage() {
+  const [params] = useSearchParams();
+  const { user, refresh } = useAuth();
+  const [state, setState] = useState({ status: "ask" });
+  const turnOff = async () => {
+    setState({ status: "working" });
+    try {
+      await api(`/email/unsubscribe?token=${encodeURIComponent(params.get("token") || "")}`, { method: "POST" });
+      setState({ status: "done" });
+      if (user) refresh();
+    } catch (e) {
+      setState({ status: "ask", error: e.message });
+    }
+  };
+  return (
+    <Shell>
+      {state.status === "done" ? (
+        <div className="stack center">
+          <span className="result-icon ok"><Icon name="check" size={28} /></span>
+          <h1 className="auth-title">Email summaries are off</h1>
+          <p className="muted">We'll still email you about your account, such as password resets. You can turn summaries back on in Settings.</p>
+          <Link className="btn primary" to="/">{user ? "Back to Human" : "Go to Human"}</Link>
+        </div>
+      ) : (
+        <div className="stack center">
+          <h1 className="auth-title">Turn off email summaries?</h1>
+          <p className="muted">You won't get the round-up of notifications and new posts by email any more.</p>
+          {state.error && <p className="error" role="alert">{state.error}</p>}
+          <button className="btn primary" onClick={turnOff} disabled={state.status === "working"}>Turn off</button>
+          <Link className="btn" to="/">Keep them</Link>
+        </div>
+      )}
+    </Shell>
+  );
+}
+
 /** /reset-password?token=… from the reset email. */
 export function ResetPasswordPage() {
   const [params] = useSearchParams();
