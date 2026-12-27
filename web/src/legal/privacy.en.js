@@ -10,8 +10,8 @@ export default {
     ["What we collect",
       "What you give us:",
       [
-        "Your account: name, username, birthday, and an email address or phone number. A password, which we only store scrambled. If you use Google, your name, email and profile picture from Google.",
-        "What you choose to add: photo, bio, pronouns, website and gender. Gender and birthday are never shown to others.",
+        "Your account: name, username, birthday, the country you live in, and an email address or phone number. A password, which we only store scrambled. If you use Google, your name, email and profile picture from Google.",
+        "What you choose to add: photo, bio, pronouns, website and gender. Gender, birthday and country are never shown to others.",
         "What you make and do: posts, stories, comments, likes, follows, votes, reports and messages to support.",
         "For words you type in the app, how you typed them (keystrokes and their timing), to show that a person wrote them. Anyone who can see the post can replay the typing.",
       ],
@@ -33,7 +33,7 @@ export default {
         "To send emails about your account, and the notifications you left on.",
         "To follow the law.",
       ],
-      "In the law's terms, we rely on our agreement with you, our legitimate interest in a safe service, our legal duties, and your consent where you gave it. We need your birthday, username, and an email address, phone number or Google account. Without them we can't open an account. Everything else is up to you.",
+      "In the law's terms, we rely on our agreement with you, our legitimate interest in a safe service, our legal duties, and your consent where you gave it. We need your birthday, country, username, and an email address, phone number or Google account. Without them we can't open an account. Everything else is up to you.",
       "We don't use what you post to train AI, and no automatic system makes decisions about you that have legal effects."],
     ["Who can see it",
       [
@@ -62,7 +62,7 @@ export default {
       "If you're not happy with our answer, you can complain to the data protection authority where you live. In Malaysia that is the Personal Data Protection Commissioner (pdp.gov.my)."],
     ["Children and teenagers",
       "You must be at least 13 to use Human, or older where your country's law says so. If you're under 18, a parent or guardian must agree to this policy with you.",
-      "If we learn that someone is too young, we lock the account and delete it after 30 days. Parents and guardians can write to us to see, correct or delete their child's information."],
+      "If we learn that someone is too young, we lock the account. If they're under 13, we delete it after 30 days. If they're only too young for their country, it stays locked until they're old enough. Parents and guardians can write to us to see, correct or delete their child's information."],
     ["Security",
       "Connections are encrypted, passwords are stored scrambled, and only a few people can reach the servers. No service is perfectly safe. If something goes wrong that could harm you, we'll tell you and the authorities as the law requires."],
     ["Changes",

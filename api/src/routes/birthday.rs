@@ -1,5 +1,6 @@
 //! The minimum age. People give their birthday when they sign up; accounts that don't have one yet
 //! (made with Google or a phone number, or before the app asked) are asked when they open the app.
+//! They also say where they live, because some countries set a higher age.
 use axum::{
     extract::{Path, State},
     routing::post,
@@ -21,6 +22,21 @@ use crate::{
 
 /// Also in the terms and the privacy policy (web/src/legal).
 pub const MIN_AGE: i32 = 13;
+/// Countries whose rules for social media ask for more (as of 27 December 2026) and aren't only for
+/// the biggest platforms, as far as we could find. Brazil, Gabon and Vietnam let parents open or link
+/// a younger child's account; the app can't do that, so the higher age counts. When this list
+/// changes, `lock_too_young` applies it to existing accounts, and the terms need the same change
+/// (web/src/legal/terms.js). docs/LAUNCH.md has the sources and what's coming next.
+const HIGHER_AGES: &[(&str, i32)] = &[
+    ("AE", 15), // United Arab Emirates
+    ("AU", 16), // Australia
+    ("BR", 16), // Brazil
+    ("GA", 16), // Gabon
+    ("GR", 15), // Greece, from 1 January 2027
+    ("ID", 16), // Indonesia
+    ("TR", 15), // Turkey
+    ("VN", 16), // Vietnam
+];
 /// Under this age, a parent or guardian has to agree (Malaysia's data protection rules).
 const ADULT_AGE: i32 = 18;
 
@@ -44,10 +60,34 @@ pub fn is_minor(born: NaiveDate) -> bool {
     age(born) < ADULT_AGE
 }
 
-fn too_young() -> AppError {
-    AppError::Forbidden(format!(
-        "You need to be at least {MIN_AGE} to use Human. If that birthday was a mistake, contact support"
-    ))
+fn min_age(country: Option<&str>) -> i32 {
+    HIGHER_AGES
+        .iter()
+        .find(|(c, _)| Some(*c) == country)
+        .map_or(MIN_AGE, |(_, age)| *age)
+}
+
+/// Fails when someone born then is too young for where they live.
+fn old_enough(born: NaiveDate, country: Option<&str>) -> AppResult<()> {
+    let min = min_age(country);
+    if age(born) >= min {
+        return Ok(());
+    }
+    let place = if min > MIN_AGE {
+        " in your country"
+    } else {
+        ""
+    };
+    Err(AppError::Forbidden(format!(
+        "You need to be at least {min} to use Human{place}. If you made a mistake, contact support"
+    )))
+}
+
+fn check_country(country: &str) -> AppResult<()> {
+    if country.len() != 2 || !country.bytes().all(|b| b.is_ascii_uppercase()) {
+        return Err(AppError::BadRequest("Choose your country".into()));
+    }
+    Ok(())
 }
 
 /// Checks a birthday as typed, except whether the person is old enough.
@@ -68,29 +108,28 @@ fn guardian(born: NaiveDate, agreed: bool) -> AppResult<()> {
 }
 
 /// For new accounts: nothing is saved about someone who is too young.
-pub fn check_new(born: NaiveDate, guardian_ok: bool) -> AppResult<()> {
+pub fn check_new(born: NaiveDate, country: &str, guardian_ok: bool) -> AppResult<()> {
     plausible(born)?;
-    if age(born) < MIN_AGE {
-        return Err(too_young());
-    }
+    check_country(country)?;
+    old_enough(born, Some(country))?;
     guardian(born, guardian_ok)
 }
 
 /// Every way of signing in asks this first.
 pub async fn ensure_old_enough(s: &AppState, id: Uuid) -> AppResult<()> {
-    let born: Option<NaiveDate> = sqlx::query_scalar("SELECT birth_date FROM users WHERE id = $1")
-        .bind(id)
-        .fetch_one(&s.db)
-        .await?;
-    if born.is_some_and(|b| age(b) < MIN_AGE) {
-        return Err(too_young());
-    }
-    Ok(())
+    let (born, country): (Option<NaiveDate>, Option<String>) =
+        sqlx::query_as("SELECT birth_date, country FROM users WHERE id = $1")
+            .bind(id)
+            .fetch_one(&s.db)
+            .await?;
+    born.map_or(Ok(()), |b| old_enough(b, country.as_deref()))
 }
 
 #[derive(Deserialize)]
 struct Birthday {
     birth_date: NaiveDate,
+    #[serde(default)]
+    country: String,
     #[serde(default)]
     guardian_ok: bool,
 }
@@ -104,7 +143,9 @@ async fn set(
 ) -> AppResult<Json<Value>> {
     ratelimit::check(&s, &format!("birthday:{}", user.id), 20, 3600).await?;
     plausible(b.birth_date)?;
-    let young = age(b.birth_date) < MIN_AGE;
+    check_country(&b.country)?;
+    let refused = old_enough(b.birth_date, Some(&b.country));
+    let young = refused.is_err();
     if young && user.role == "admin" {
         return Err(AppError::BadRequest(
             "Check the year: that would lock an admin account".into(),
@@ -115,13 +156,14 @@ async fn set(
     }
     let saved = sqlx::query(
         "UPDATE users SET birth_date = $2, too_young_at = CASE WHEN $3 THEN now() END, \
-           guardian_ok_at = CASE WHEN $4 THEN now() END \
+           guardian_ok_at = CASE WHEN $4 THEN now() END, country = $5 \
          WHERE id = $1 AND birth_date IS NULL",
     )
     .bind(user.id)
     .bind(b.birth_date)
     .bind(young)
     .bind(!young && is_minor(b.birth_date))
+    .bind(&b.country)
     .execute(&s.db)
     .await?
     .rows_affected();
@@ -130,17 +172,20 @@ async fn set(
             "Your birthday is already saved. Contact support to correct it".into(),
         ));
     }
-    if young {
-        sqlx::query(
-            "UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
-        )
-        .bind(user.id)
-        .execute(&s.db)
-        .await?;
-        hub::close(&s, user.id, Ended::All).await;
-        return Err(too_young());
+    if let Err(e) = refused {
+        sign_out(&s, user.id).await?;
+        return Err(e);
     }
     Ok(Json(json!({ "ok": true })))
+}
+
+async fn sign_out(s: &AppState, id: Uuid) -> AppResult<()> {
+    sqlx::query("UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL")
+        .bind(id)
+        .execute(&s.db)
+        .await?;
+    hub::close(s, id, Ended::All).await;
+    Ok(())
 }
 
 /// For support, when someone mistyped it: the app asks them again.
@@ -150,7 +195,7 @@ async fn clear(
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
     let n = sqlx::query(
-        "UPDATE users SET birth_date = NULL, too_young_at = NULL, guardian_ok_at = NULL \
+        "UPDATE users SET birth_date = NULL, country = NULL, too_young_at = NULL, guardian_ok_at = NULL \
          WHERE id = $1 AND birth_date IS NOT NULL",
     )
     .bind(id)
@@ -166,8 +211,29 @@ async fn clear(
     Ok(Json(json!({ "ok": true })))
 }
 
-/// Deletes accounts that were locked for age 30 days ago and are still too young.
+/// Locks accounts that became too young because a country raised its age. They work again once
+/// the person is old enough.
+async fn lock_too_young(s: &AppState) -> AppResult<()> {
+    let (countries, ages): (Vec<&str>, Vec<i32>) = HIGHER_AGES.iter().copied().unzip();
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE users u SET too_young_at = now() FROM unnest($1::text[], $2::int[]) AS c(country, age) \
+         WHERE u.country = c.country AND u.birth_date > current_date - make_interval(years => c.age) \
+           AND u.too_young_at IS NULL AND u.role <> 'admin' RETURNING u.id",
+    )
+    .bind(countries)
+    .bind(ages)
+    .fetch_all(&s.db)
+    .await?;
+    for id in ids {
+        sign_out(s, id).await?;
+    }
+    Ok(())
+}
+
+/// Deletes accounts of under-13s that were locked 30 days ago. Older people who are only too young
+/// for their country stay locked instead, so their posts are still there when they're old enough.
 pub async fn sweep(s: &AppState) -> AppResult<u64> {
+    lock_too_young(s).await?;
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM users WHERE too_young_at < now() - interval '30 days' \
            AND birth_date > current_date - make_interval(years => $1) AND role <> 'admin' LIMIT 200",
@@ -200,11 +266,26 @@ mod tests {
     fn new_accounts_are_checked() {
         let today = Utc::now().date_naive();
         let years_ago = |n: i32| day(today.year() - n, 1, 1);
-        assert!(check_new(years_ago(30), false).is_ok());
-        assert!(check_new(years_ago(11), true).is_err());
-        assert!(check_new(years_ago(15), false).is_err());
-        assert!(check_new(years_ago(15), true).is_ok());
-        assert!(check_new(years_ago(200), true).is_err());
-        assert!(check_new(day(today.year() + 1, 1, 1), true).is_err());
+        assert!(check_new(years_ago(30), "MY", false).is_ok());
+        assert!(check_new(years_ago(11), "MY", true).is_err());
+        assert!(check_new(years_ago(15), "MY", false).is_err());
+        assert!(check_new(years_ago(15), "MY", true).is_ok());
+        assert!(check_new(years_ago(200), "MY", true).is_err());
+        assert!(check_new(day(today.year() + 1, 1, 1), "MY", true).is_err());
+    }
+
+    #[test]
+    fn some_countries_ask_for_more() {
+        let today = Utc::now().date_naive();
+        let years_ago = |n: i32| day(today.year() - n, 1, 1);
+        assert!(check_new(years_ago(14), "MY", true).is_ok());
+        assert!(check_new(years_ago(14), "GR", true).is_err());
+        assert!(check_new(years_ago(15), "GR", true).is_ok());
+        assert!(check_new(years_ago(15), "AU", true).is_err());
+        assert!(check_new(years_ago(16), "AU", true).is_ok());
+        for bad in ["", "my", "MYS", "1A"] {
+            assert!(check_new(years_ago(30), bad, true).is_err());
+        }
+        assert!(HIGHER_AGES.iter().all(|(_, age)| *age > MIN_AGE));
     }
 }

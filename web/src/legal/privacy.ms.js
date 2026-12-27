@@ -9,8 +9,8 @@ export default {
     ["Apa yang kami kumpul",
       "Apa yang anda berikan kepada kami:",
       [
-        "Akaun anda: nama, nama pengguna, tarikh lahir, dan alamat e-mel atau nombor telefon. Kata laluan, yang kami simpan dalam bentuk yang tidak boleh dibaca sahaja. Jika anda menggunakan Google, nama, e-mel dan gambar profil anda daripada Google.",
-        "Apa yang anda pilih untuk tambah: gambar, bio, kata ganti nama, laman web dan jantina. Jantina dan tarikh lahir tidak pernah ditunjukkan kepada orang lain.",
+        "Akaun anda: nama, nama pengguna, tarikh lahir, negara tempat tinggal, dan alamat e-mel atau nombor telefon. Kata laluan, yang kami simpan dalam bentuk yang tidak boleh dibaca sahaja. Jika anda menggunakan Google, nama, e-mel dan gambar profil anda daripada Google.",
+        "Apa yang anda pilih untuk tambah: gambar, bio, kata ganti nama, laman web dan jantina. Jantina, tarikh lahir dan negara tidak pernah ditunjukkan kepada orang lain.",
         "Apa yang anda buat: hantaran, cerita, komen, suka, ikutan, undian, laporan dan mesej kepada pasukan sokongan.",
         "Bagi tulisan yang anda taip dalam aplikasi, cara anda menaipnya (ketukan kekunci dan masanya), untuk menunjukkan bahawa seorang manusia yang menulisnya. Sesiapa yang boleh melihat hantaran itu boleh memainkan semula proses menaip tersebut.",
       ],
@@ -32,7 +32,7 @@ export default {
         "Untuk menghantar e-mel tentang akaun anda, dan pemberitahuan yang anda biarkan hidup.",
         "Untuk mematuhi undang-undang.",
       ],
-      "Dari segi undang-undang, kami bergantung pada perjanjian kami dengan anda, kepentingan sah kami dalam perkhidmatan yang selamat, kewajipan undang-undang kami, dan persetujuan anda jika anda memberikannya. Kami memerlukan tarikh lahir, nama pengguna, dan alamat e-mel, nombor telefon atau akaun Google. Tanpanya kami tidak boleh membuka akaun. Yang lain terpulang kepada anda.",
+      "Dari segi undang-undang, kami bergantung pada perjanjian kami dengan anda, kepentingan sah kami dalam perkhidmatan yang selamat, kewajipan undang-undang kami, dan persetujuan anda jika anda memberikannya. Kami memerlukan tarikh lahir, negara, nama pengguna, dan alamat e-mel, nombor telefon atau akaun Google. Tanpanya kami tidak boleh membuka akaun. Yang lain terpulang kepada anda.",
       "Kami tidak menggunakan hantaran anda untuk melatih AI, dan tiada sistem automatik yang membuat keputusan tentang anda yang mempunyai kesan undang-undang."],
     ["Siapa yang boleh melihatnya",
       [
@@ -61,7 +61,7 @@ export default {
       "Jika anda tidak berpuas hati dengan jawapan kami, anda boleh membuat aduan kepada pihak berkuasa perlindungan data di tempat anda tinggal. Di Malaysia, ia ialah Pesuruhjaya Perlindungan Data Peribadi (pdp.gov.my)."],
     ["Kanak-kanak dan remaja",
       "Anda mesti berumur sekurang-kurangnya 13 tahun untuk menggunakan Human, atau lebih tua jika undang-undang negara anda menetapkannya. Jika anda berumur di bawah 18 tahun, ibu bapa atau penjaga mesti bersetuju dengan dasar ini bersama anda.",
-      "Jika kami mendapat tahu bahawa seseorang terlalu muda, kami mengunci akaun itu dan memadamkannya selepas 30 hari. Ibu bapa dan penjaga boleh menghubungi kami untuk melihat, membetulkan atau memadam maklumat anak mereka."],
+      "Jika kami mendapat tahu bahawa seseorang terlalu muda, kami mengunci akaun itu. Jika dia berumur di bawah 13 tahun, kami memadamkannya selepas 30 hari. Jika dia hanya terlalu muda bagi negaranya, akaun itu kekal dikunci sehingga dia cukup umur. Ibu bapa dan penjaga boleh menghubungi kami untuk melihat, membetulkan atau memadam maklumat anak mereka."],
     ["Keselamatan",
       "Sambungan disulitkan, kata laluan disimpan dalam bentuk yang tidak boleh dibaca, dan hanya beberapa orang boleh mengakses pelayan. Tiada perkhidmatan yang selamat sepenuhnya. Jika berlaku sesuatu yang boleh memudaratkan anda, kami akan memberitahu anda dan pihak berkuasa seperti yang dikehendaki oleh undang-undang."],
     ["Perubahan",

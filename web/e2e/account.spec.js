@@ -8,6 +8,7 @@ test("sign up, log out and log back in", async ({ page }) => {
   await page.getByLabel("Username", { exact: true }).fill(username);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByLabel("Birthday").fill("1995-04-12");
+  await page.getByLabel("Country").selectOption("MY");
   await page.getByRole("button", { name: "Sign up" }).click();
   await expect(page.getByRole("button", { name: "Add to your story" })).toBeVisible();
 
@@ -32,6 +33,7 @@ test("sign-up and log-in mistakes are explained", async ({ page }) => {
   await page.getByLabel("Username", { exact: true }).fill(taken.username);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByLabel("Birthday").fill("1995-04-12");
+  await page.getByLabel("Country").selectOption("MY");
   await page.getByRole("button", { name: "Sign up" }).click();
   await expect(page.getByRole("alert")).toContainText(/taken|already/i);
 
@@ -149,8 +151,12 @@ test("sign-up keeps out under-13s and asks under-18s for a parent", async ({ pag
   const send = page.getByRole("button", { name: "Sign up" });
   const guardian = page.getByLabel(/My parent or guardian/);
 
+  await page.getByLabel("Country").selectOption("AU");
   await page.getByLabel("Birthday").fill(`${year - 9}-01-01`);
   await guardian.check();
+  await send.click();
+  await expect(page.getByRole("alert")).toContainText("at least 16 to use Human in your country");
+  await page.getByLabel("Country").selectOption("MY");
   await send.click();
   await expect(page.getByRole("alert")).toContainText("at least 13");
 
@@ -182,6 +188,7 @@ test("an account without a birthday is asked for it first", async ({ visit }) =>
   await expect(theirs.getByRole("heading", { name: "Privacy policy" })).toBeVisible();
   await theirs.goto("/");
   await theirs.getByLabel("Birthday").fill("1990-02-03");
+  await theirs.getByLabel("Country").selectOption("Malaysia");
   await theirs.getByRole("button", { name: "Continue" }).click();
   await expect(theirs.getByRole("button", { name: "Add to your story" })).toBeVisible();
 });

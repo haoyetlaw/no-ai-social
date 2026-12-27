@@ -273,6 +273,9 @@ struct RegisterBody {
     /// Needed under 18: a parent or guardian agreed.
     #[serde(default)]
     guardian_ok: bool,
+    /// Required with the birthday.
+    #[serde(default)]
+    country: String,
 }
 
 async fn register(
@@ -282,7 +285,7 @@ async fn register(
 ) -> AppResult<Json<AuthResponse>> {
     ratelimit::check(&s, &format!("register:{}", client.ip), 20, 3600).await?;
     match b.birth_date {
-        Some(born) => birthday::check_new(born, b.guardian_ok)?,
+        Some(born) => birthday::check_new(born, &b.country, b.guardian_ok)?,
         None if s.config.dev_mode => {}
         None => return Err(AppError::BadRequest("Enter your birthday".into())),
     }
@@ -293,7 +296,7 @@ async fn register(
     crate::routes::site::ensure_signups_open(&s, Some(&email)).await?;
     let hash = hash_password(&b.password).await?;
     let id = Uuid::now_v7();
-    sqlx::query("INSERT INTO users (id, username, display_name, email, password_hash, role, birth_date, guardian_ok_at) VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8 THEN now() END)")
+    sqlx::query("INSERT INTO users (id, username, display_name, email, password_hash, role, birth_date, guardian_ok_at, country) VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8 THEN now() END, $9)")
         .bind(id)
         .bind(&username)
         .bind(&display_name)
@@ -302,6 +305,7 @@ async fn register(
         .bind(role_for(&s, Some(&email), false))
         .bind(b.birth_date)
         .bind(b.birth_date.is_some_and(birthday::is_minor))
+        .bind(b.birth_date.map(|_| &b.country))
         .execute(&s.db)
         .await?;
     let link = email_verification(&s, id).await?;

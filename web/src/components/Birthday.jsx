@@ -2,9 +2,12 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { COUNTRIES } from "../lib/countries";
 import Brand from "./Brand";
 
 const ADULT = 18; // under this, a parent or guardian agrees too (api/src/routes/birthday.rs)
+
+export const NOTHING_YET = { birth_date: "", country: "", guardian_ok: false };
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -17,19 +20,27 @@ function age(born) {
 export const isMinor = (born) => !!born && age(born) < ADULT;
 
 /** What's missing before the form can be sent, or "". */
-export function birthdayProblem({ birth_date, guardian_ok }) {
+export function birthdayProblem({ birth_date, country, guardian_ok }) {
   if (!birth_date) return "Enter your birthday";
+  if (!country) return "Choose your country";
   if (isMinor(birth_date) && !guardian_ok) return "Ask a parent or guardian to agree first";
   return "";
 }
 
-/** The birthday, and for under-18s the box a parent or guardian agrees to. */
+/** The birthday, the country (some have a higher minimum age), and for under-18s the box a parent or guardian agrees to. */
 export function BirthdayField({ value, onChange }) {
   return (
     <>
       <label className="birthday-field">
         <span>Birthday</span>
-        <input type="date" min="1905-01-01" max={today()} value={value.birth_date} autoComplete="bday" onChange={(e) => onChange({ birth_date: e.target.value, guardian_ok: false })} />
+        <input type="date" min="1905-01-01" max={today()} value={value.birth_date} autoComplete="bday" onChange={(e) => onChange({ ...value, birth_date: e.target.value, guardian_ok: false })} />
+      </label>
+      <label className="birthday-field">
+        <span>Country</span>
+        <select value={value.country} autoComplete="country" onChange={(e) => onChange({ ...value, country: e.target.value })}>
+          <option value="" disabled>Where you live</option>
+          {COUNTRIES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+        </select>
       </label>
       {isMinor(value.birth_date) && (
         <label className="guardian-check small">
@@ -37,7 +48,7 @@ export function BirthdayField({ value, onChange }) {
           <span>My parent or guardian has read the terms and privacy policy and agrees that I can use Human.</span>
         </label>
       )}
-      <p className="muted small birthday-note">Nobody else sees your birthday.</p>
+      <p className="muted small birthday-note">Nobody else sees these. Some countries have a higher minimum age.</p>
     </>
   );
 }
@@ -45,7 +56,7 @@ export function BirthdayField({ value, onChange }) {
 /** Stands in front of the app for accounts that haven't given a birthday, such as new Google ones. */
 export function BirthdayGate() {
   const { refresh, signOut } = useAuth();
-  const [born, setBorn] = useState({ birth_date: "", guardian_ok: false });
+  const [born, setBorn] = useState(NOTHING_YET);
   const [error, setError] = useState("");
   const [locked, setLocked] = useState(false);
   const [busy, setBusy] = useState(false);

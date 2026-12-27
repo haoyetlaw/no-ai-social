@@ -6,9 +6,10 @@ export default {
   sections: [
     ["Who can use Human",
       [
-        "You must be at least 13. Some countries ask for more, such as 16 in Australia. If yours does, that age counts.",
+        "You must be at least 13.",
+        "In some countries you must be older: 16 in Australia, Brazil, Gabon, Indonesia and Vietnam, and 15 in Greece, Turkey and the United Arab Emirates. If the law where you live asks for more than this list, that age counts.",
         "If you're under 18, a parent or guardian must agree to these terms with you.",
-        "Give your real birthday. The rest of your profile can be a pen name, but not someone else's identity.",
+        "Give your real birthday and country. The rest of your profile can be a pen name, but not someone else's identity.",
         "You can't use Human if we banned you before, or if the law forbids it.",
       ]],
     ["Made by people",

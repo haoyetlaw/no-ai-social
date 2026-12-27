@@ -28,10 +28,22 @@ paid plan first.
   before everyone can use Google sign-in.
 - **Choose the name and email people will see there.** Setup asks for them. A company name and a
   separate address, such as `hello@human.example`, keep your own details private.
-- **Know the age rules.** The app keeps out under-13s and asks under-18s for a parent's agreement,
-  as Malaysia's data protection rules require. Malaysia's minimum of 16 is for platforms with 8 million
-  users there. Other countries have their own, such as 16 in Australia, and they change often.
-  Check a country's rules before you advertise there.
+- **Know the age rules.** People must be 13, or older in these countries, and under-18s need a
+  parent's agreement, as Malaysia's data protection rules require. The app goes by the birthday and
+  country people give; it doesn't check papers.
+
+  | Age | Where (checked 27 December 2026) |
+  | --- | --- |
+  | 16 | Australia, Indonesia; Brazil, Gabon and Vietnam, where younger people need a parent's account |
+  | 15 | Greece (from 1 January 2027), Turkey, United Arab Emirates |
+
+  Australia, Greece, Indonesia, Turkey and the Emirates also expect platforms to check ages, so ask a
+  lawyer before you advertise there. Malaysia's own minimum of 16 is for platforms with 8 million users
+  there. Coming next: the United Kingdom (16, planned for 26 May 2027) and Italy (15, or 13 with a
+  parent). Some US states want a parent's consent. These rules change often:
+  [this overview](https://en.wikipedia.org/wiki/Social_media_age_verification_laws_by_country) and
+  [this one](https://wired-parents.com/social-media-age-restrictions-children-by-country/) follow them.
+  The ages are in `HIGHER_AGES` in `api/src/routes/birthday.rs`; change the terms with them.
 - **Decide who reads reports.** People will post things you have to remove. Someone needs to look at
   Admin > Reports every day.
 

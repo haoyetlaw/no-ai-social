@@ -146,6 +146,34 @@ def process_image(data: bytes) -> Output:
 NO_METADATA = ["-map_metadata", "-1", "-map_metadata:s", "-1", "-map_chapters", "-1"]
 
 
+# Tags every converted file has, which say nothing about the person.
+_PLAIN_TAGS = {"major_brand", "minor_version", "compatible_brands", "encoder", "vendor_id", "language"}
+_PLAIN_HANDLERS = {"VideoHandler", "SoundHandler"}
+
+
+def says_too_much(info: dict) -> bool:
+    """Whether a probed file has tags of its own, such as where it was filmed."""
+    tags = [info.get("format", {}).get("tags", {}), *(s.get("tags", {}) for s in info.get("streams", []))]
+    return any(k not in _PLAIN_TAGS and not (k == "handler_name" and v in _PLAIN_HANDLERS) for t in tags for k, v in t.items())
+
+
+def without_metadata(src: str, target: str) -> bool:
+    """Copies a converted file without its tags and without converting it again.
+
+    Answers False, making nothing, when it has none.
+    """
+    before = probe(src)
+    if not says_too_much(before):
+        return False
+    cmd = ["ffmpeg", "-y", "-v", "error", "-protocol_whitelist", "file", "-i", src, "-map", "0:v?", "-map", "0:a?"]
+    if _run([*cmd, "-c", "copy", *NO_METADATA, "-movflags", "+faststart", target]).returncode != 0:
+        raise BadMedia("We couldn't copy that file")
+    after = probe(target)
+    if says_too_much(after) or abs(_duration_ms(after) - _duration_ms(before)) > 250:
+        raise BadMedia("The copy came out wrong")
+    return True
+
+
 def _run(cmd: list[str], timeout: float = FFMPEG_TIMEOUT) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(cmd, capture_output=True, timeout=timeout, check=False)

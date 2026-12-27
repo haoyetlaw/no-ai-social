@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
-import { BirthdayField, birthdayProblem, LegalNote } from "../components/Birthday";
+import { BirthdayField, birthdayProblem, LegalNote, NOTHING_YET } from "../components/Birthday";
 import Brand from "../components/Brand";
 import { PasswordField, passwordProblem, UsernameField, usernameProblem } from "../components/SignupFields";
 import { useAuth } from "../lib/auth";
@@ -109,7 +109,7 @@ function EmailLogin({ resetEnabled }) {
 function EmailSignup() {
   const { run, error, busy } = useSubmit();
   const [f, setF] = useState({ email: "", display_name: "", username: "", password: "" });
-  const [born, setBorn] = useState({ birth_date: "", guardian_ok: false });
+  const [born, setBorn] = useState(NOTHING_YET);
   const [missing, setMissing] = useState("");
   const put = (k) => (v) => setF((now) => ({ ...now, [k]: v }));
   const set = (k) => (e) => put(k)(e.target.value);

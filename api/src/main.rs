@@ -11,6 +11,7 @@ mod housekeeping;
 mod hub;
 mod mailer;
 mod media_links;
+mod media_scrub;
 mod models;
 mod push;
 mod ratelimit;

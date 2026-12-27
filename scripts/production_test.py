@@ -159,9 +159,13 @@ def minimum_age():
     year = time.gmtime().tm_year
     s, r = join()
     check("signing up needs a birthday", s == 400 and "birthday" in str(r), r)
-    s, r = join(birth_date=f"{year - 12}-01-01")
+    s, r = join(birth_date=f"{year - 12}-01-01", country="MY")
     check("under-13s can't sign up", s == 403 and "at least 13" in str(r), r)
-    s, r = join(birth_date=f"{year - 15}-01-01")
+    s, r = join(birth_date=f"{year - 15}-01-01", country="AU", guardian_ok=True)
+    check("some countries ask for more", s == 403 and "at least 16" in str(r), r)
+    s, r = join(birth_date="1990-01-01")
+    check("signing up needs a country", s == 400 and "country" in str(r), r)
+    s, r = join(birth_date=f"{year - 15}-01-01", country="MY")
     check("under-18s need a parent or guardian to agree", s == 400 and "guardian" in str(r), r)
     check("nothing was saved about them", sql(f"SELECT count(*) FROM users WHERE username = 'young_{RUN}'") == "0")
     s, site = api("GET", "/site")
@@ -179,7 +183,7 @@ def main():
     minimum_age()
 
     name = f"keeper_{RUN}"
-    s, me = api("POST", "/auth/register", {"email": f"{name}@test.com", "password": "password123", "username": name, "display_name": "Ünïcode 🎈", "birth_date": "1990-05-17"}, headers={"X-Forwarded-For": "6.6.6.6", "X-Real-IP": "6.6.6.6"})
+    s, me = api("POST", "/auth/register", {"email": f"{name}@test.com", "password": "password123", "username": name, "display_name": "Ünïcode 🎈", "birth_date": "1990-05-17", "country": "MY"}, headers={"X-Forwarded-For": "6.6.6.6", "X-Real-IP": "6.6.6.6"})
     check("someone can sign up", s == 200, me)
     ips = sql(f"SELECT string_agg(DISTINCT ip, ',') FROM sessions se JOIN users u ON u.id = se.user_id WHERE u.username = '{name}'")
     check("the app sees the visitor's real address, not the proxy's or a made-up one", ips in ("127.0.0.1", "::1"), ips)
@@ -208,7 +212,7 @@ def main():
     dump = sorted(p.name for p in (ROOT / "backups/db").glob("*.dump"))[-1]
 
     # Life goes on after the backup: a new account, and the file goes away.
-    s, late = api("POST", "/auth/register", {"email": f"late{RUN}@test.com", "password": "password123", "username": f"late_{RUN}", "display_name": "Late", "birth_date": "1990-05-17"})
+    s, late = api("POST", "/auth/register", {"email": f"late{RUN}@test.com", "password": "password123", "username": f"late_{RUN}", "display_name": "Late", "birth_date": "1990-05-17", "country": "MY"})
     check("someone signs up after the backup", s == 200, late)
 
     r = compose("run", "--rm", "-T", "backup", "restore", dump, ok=False)
