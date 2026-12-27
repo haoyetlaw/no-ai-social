@@ -304,13 +304,13 @@ async fn my_tickets(State(s): State<AppState>, user: AuthUser) -> AppResult<Json
         last_from_staff: Option<bool>,
         preview: Option<String>,
     }
-    let rows = sqlx::query_as::<_, Item>(&format!(
+    let rows = sqlx::query_as::<_, Item>(sqlx::AssertSqlSafe(format!(
         "SELECT {TICKET_COLUMNS}, last.from_staff AS last_from_staff, left(last.body, 140) AS preview \
          FROM support_tickets t \
          LEFT JOIN LATERAL (SELECT from_staff, body FROM support_messages \
                             WHERE ticket_id = t.id AND NOT internal ORDER BY created_at DESC, id DESC LIMIT 1) last ON true \
          WHERE t.user_id = $1 ORDER BY t.updated_at DESC LIMIT 100"
-    ))
+    )))
     .bind(user.id)
     .fetch_all(&s.db)
     .await?;
@@ -318,9 +318,9 @@ async fn my_tickets(State(s): State<AppState>, user: AuthUser) -> AppResult<Json
 }
 
 async fn load_own(s: &AppState, user: Uuid, id: Uuid) -> AppResult<TicketRow> {
-    sqlx::query_as::<_, TicketRow>(&format!(
+    sqlx::query_as::<_, TicketRow>(sqlx::AssertSqlSafe(format!(
         "SELECT {TICKET_COLUMNS} FROM support_tickets t WHERE t.id = $1 AND t.user_id = $2"
-    ))
+    )))
     .bind(id)
     .bind(user)
     .fetch_optional(&s.db)
@@ -482,10 +482,10 @@ struct KeyQ {
 }
 
 async fn load_guest(s: &AppState, id: Uuid, key: &str) -> AppResult<TicketRow> {
-    sqlx::query_as::<_, TicketRow>(&format!(
+    sqlx::query_as::<_, TicketRow>(sqlx::AssertSqlSafe(format!(
         "SELECT {TICKET_COLUMNS} FROM support_tickets t \
          WHERE t.id = $1 AND t.guest_key_hash IS NOT NULL AND t.guest_key_hash = $2"
-    ))
+    )))
     .bind(id)
     .bind(mailer::token_hash(key))
     .fetch_optional(&s.db)
@@ -570,7 +570,7 @@ async fn admin_list(
     let search = q.q.trim();
     // "#1042" or "1042" finds that ticket.
     let number: Option<i64> = search.trim_start_matches('#').parse().ok();
-    let rows = sqlx::query_as::<_, QueueRow>(&format!(
+    let rows = sqlx::query_as::<_, QueueRow>(sqlx::AssertSqlSafe(format!(
         "SELECT {TICKET_COLUMNS}, u.username::text AS requester, u.avatar_url AS requester_avatar, \
                 t.guest_email::text AS guest_email, au.username::text AS assignee, \
                 (SELECT count(*) FROM support_messages WHERE ticket_id = t.id AND NOT internal) AS messages, \
@@ -590,7 +590,7 @@ async fn admin_list(
                   CASE t.status WHEN 'open' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END, \
                   t.updated_at ASC \
          LIMIT 200"
-    ))
+    )))
     .bind(&statuses)
     .bind(search)
     .bind(number.unwrap_or(-1))
@@ -620,11 +620,11 @@ async fn admin_ticket(
         assignee_id: Option<Uuid>,
         first_response_at: Option<DateTime<Utc>>,
     }
-    let t = sqlx::query_as::<_, Detail>(&format!(
+    let t = sqlx::query_as::<_, Detail>(sqlx::AssertSqlSafe(format!(
         "SELECT {TICKET_COLUMNS}, t.user_id, t.guest_email::text AS guest_email, t.guest_name, t.context, \
                 t.assignee_id, t.first_response_at \
          FROM support_tickets t WHERE t.id = $1"
-    ))
+    )))
     .bind(id)
     .fetch_optional(&s.db)
     .await?
@@ -643,13 +643,13 @@ async fn admin_ticket(
         posts: i64,
         open_reports: i64,
     }
-    let requester = sqlx::query_as::<_, Requester>(&format!(
+    let requester = sqlx::query_as::<_, Requester>(sqlx::AssertSqlSafe(format!(
         "SELECT {SUMMARY_COLUMNS}, u.email::text AS email, u.email_verified_at IS NOT NULL AS email_verified, \
                 u.status, u.created_at, \
                 (SELECT count(*) FROM posts WHERE author_id = u.id AND status = 'active') AS posts, \
                 (SELECT count(*) FROM reports r WHERE r.status = 'open' AND r.target_type = 'user' AND r.target_id = u.id) AS open_reports \
          FROM users u WHERE u.id = $1 OR ($1 IS NULL AND lower(u.email::text) = lower($2))"
-    ))
+    )))
     .bind(t.user_id)
     .bind(t.guest_email.as_deref().unwrap_or(""))
     .fetch_optional(&s.db)

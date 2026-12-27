@@ -79,9 +79,9 @@ async fn report(
     } else {
         "$2::uuid IS NOT NULL"
     };
-    let exists: bool = sqlx::query_scalar(&format!(
+    let exists: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS (SELECT 1 FROM {table} WHERE id = $1 AND {mine})"
-    ))
+    )))
     .bind(b.target_id)
     .bind(user.id)
     .fetch_one(&s.db)
@@ -607,9 +607,9 @@ const AD_COLS: &str = "id, advertiser, headline, body, media_url, media_type, ct
 
 async fn list_ads(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Vec<AdAdminRow>>> {
     Ok(Json(
-        sqlx::query_as::<_, AdAdminRow>(&format!(
+        sqlx::query_as::<_, AdAdminRow>(sqlx::AssertSqlSafe(format!(
             "SELECT {AD_COLS} FROM ads ORDER BY created_at DESC"
-        ))
+        )))
         .fetch_all(&s.db)
         .await?,
     ))

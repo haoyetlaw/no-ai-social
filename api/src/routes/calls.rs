@@ -15,7 +15,7 @@ use axum::{
 };
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use chrono::{DateTime, Utc};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha1::Sha1;
@@ -112,9 +112,9 @@ struct CallView {
 
 async fn view(s: &AppState, c: CallRow) -> AppResult<CallView> {
     let ids: Vec<Uuid> = [c.caller_id, c.callee_id].into_iter().flatten().collect();
-    let users = sqlx::query_as::<_, UserSummary>(&format!(
+    let users = sqlx::query_as::<_, UserSummary>(sqlx::AssertSqlSafe(format!(
         "SELECT {SUMMARY_COLUMNS} FROM users u WHERE u.id = ANY($1)"
-    ))
+    )))
     .bind(&ids)
     .fetch_all(&s.db)
     .await?;
@@ -134,9 +134,9 @@ async fn view(s: &AppState, c: CallRow) -> AppResult<CallView> {
 }
 
 async fn load(s: &AppState, id: Uuid, user: Uuid) -> AppResult<CallRow> {
-    sqlx::query_as::<_, CallRow>(&format!(
+    sqlx::query_as::<_, CallRow>(sqlx::AssertSqlSafe(format!(
         "SELECT {CALL_COLS} FROM calls WHERE id = $1 AND (caller_id = $2 OR callee_id = $2)"
-    ))
+    )))
     .bind(id)
     .bind(user)
     .fetch_optional(&s.db)
@@ -205,10 +205,10 @@ async fn start(
     let busy = in_call(&mut db, callee, None).await?;
     drop(db);
     let id = Uuid::now_v7();
-    let row = sqlx::query_as::<_, CallRow>(&format!(
+    let row = sqlx::query_as::<_, CallRow>(sqlx::AssertSqlSafe(format!(
         "INSERT INTO calls (id, conversation_id, caller_id, callee_id, kind, status, caller_client, ended_at) \
          VALUES ($1,$2,$3,$4,$5,$6,$7, CASE WHEN $6 = 'busy' THEN now() END) RETURNING {CALL_COLS}"
-    ))
+    )))
     .bind(id)
     .bind(conv)
     .bind(user.id)
@@ -292,10 +292,10 @@ async fn get_one(
 /// The call that's ringing or going on for you, so a reloaded tab can show it.
 async fn active(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
     close_stale(&s).await?;
-    let row = sqlx::query_as::<_, CallRow>(&format!(
+    let row = sqlx::query_as::<_, CallRow>(sqlx::AssertSqlSafe(format!(
         "SELECT {CALL_COLS} FROM calls WHERE status IN ('ringing', 'active') AND (caller_id = $1 OR callee_id = $1) \
          ORDER BY created_at DESC LIMIT 1"
-    ))
+    )))
     .bind(user.id)
     .fetch_optional(&s.db)
     .await?;
@@ -320,10 +320,10 @@ async fn accept(
     if !valid_client(&b.client_id) {
         return Err(AppError::BadRequest("Unknown app".into()));
     }
-    let row = sqlx::query_as::<_, CallRow>(&format!(
+    let row = sqlx::query_as::<_, CallRow>(sqlx::AssertSqlSafe(format!(
         "UPDATE calls SET status = 'active', answered_at = now(), callee_client = $3 \
          WHERE id = $1 AND callee_id = $2 AND status = 'ringing' RETURNING {CALL_COLS}"
-    ))
+    )))
     .bind(id)
     .bind(user.id)
     .bind(&b.client_id)
@@ -395,11 +395,11 @@ async fn finish(
     reason: &str,
 ) -> AppResult<()> {
     let ringing_status = if status.is_empty() { "missed" } else { status };
-    let row = sqlx::query_as::<_, CallRow>(&format!(
+    let row = sqlx::query_as::<_, CallRow>(sqlx::AssertSqlSafe(format!(
         "UPDATE calls SET status = CASE status WHEN 'ringing' THEN $2 ELSE 'ended' END, ended_at = now() \
          WHERE id = $1 AND (status = 'ringing' OR (status = 'active' AND $3)) \
          RETURNING {CALL_COLS}"
-    ))
+    )))
     .bind(id)
     .bind(ringing_status)
     // The ring timer and a decline only close calls nobody has answered yet.

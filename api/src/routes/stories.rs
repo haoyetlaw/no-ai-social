@@ -107,19 +107,19 @@ async fn tray(
     let Some(user) = user else {
         return Ok(Json(vec![]));
     };
-    let authors = sqlx::query_as::<_, UserSummary>(&format!(
+    let authors = sqlx::query_as::<_, UserSummary>(sqlx::AssertSqlSafe(format!(
         "SELECT {SUMMARY_COLUMNS} FROM users u WHERE u.status = 'active' AND (u.id = $1 OR u.id IN \
            (SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted' \
               AND followee_id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1))) \
          AND EXISTS (SELECT 1 FROM stories s WHERE s.author_id = u.id AND s.status = 'active' AND s.expires_at > now())"
-    ))
+    )))
     .bind(user.id)
     .fetch_all(&s.db)
     .await?;
     let ids: Vec<Uuid> = authors.iter().map(|a| a.id).collect();
-    let stories = sqlx::query_as::<_, StoryView>(&format!(
+    let stories = sqlx::query_as::<_, StoryView>(sqlx::AssertSqlSafe(format!(
         "{STORY_SELECT} WHERE s.author_id = ANY($2) AND s.status = 'active' AND s.expires_at > now() ORDER BY s.created_at"
-    ))
+    )))
     .bind(user.id)
     .bind(&ids)
     .fetch_all(&s.db)
@@ -172,9 +172,9 @@ async fn user_stories(
 ) -> AppResult<Json<Vec<StoryView>>> {
     let viewer = v.map(|v| v.id);
     let uid = find_visible_user(&s, viewer, &username).await?;
-    let list = sqlx::query_as::<_, StoryView>(&format!(
+    let list = sqlx::query_as::<_, StoryView>(sqlx::AssertSqlSafe(format!(
         "{STORY_SELECT} WHERE s.author_id = $2 AND s.status = 'active' AND s.expires_at > now() ORDER BY s.created_at"
-    ))
+    )))
     .bind(viewer)
     .bind(uid)
     .fetch_all(&s.db)
@@ -184,9 +184,9 @@ async fn user_stories(
 
 /// All your stories, including expired ones, to pick from for highlights.
 async fn archive(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Vec<StoryView>>> {
-    let list = sqlx::query_as::<_, StoryView>(&format!(
+    let list = sqlx::query_as::<_, StoryView>(sqlx::AssertSqlSafe(format!(
         "{STORY_SELECT} WHERE s.author_id = $1 AND s.status = 'active' ORDER BY s.created_at DESC LIMIT 1000"
-    ))
+    )))
     .bind(user.id)
     .fetch_all(&s.db)
     .await?;
@@ -237,9 +237,9 @@ async fn viewers(
             "Only the author can see who viewed a story".into(),
         ));
     }
-    let list = sqlx::query_as::<_, UserSummary>(&format!(
+    let list = sqlx::query_as::<_, UserSummary>(sqlx::AssertSqlSafe(format!(
         "SELECT {SUMMARY_COLUMNS} FROM story_views v JOIN users u ON u.id = v.viewer_id WHERE v.story_id = $1 ORDER BY v.viewed_at DESC LIMIT 500"
-    ))
+    )))
     .bind(id)
     .fetch_all(&s.db)
     .await?;
@@ -318,9 +318,9 @@ async fn get_highlight(
         .bind(id)
         .fetch_one(&s.db)
         .await?;
-    let stories = sqlx::query_as::<_, StoryView>(&format!(
+    let stories = sqlx::query_as::<_, StoryView>(sqlx::AssertSqlSafe(format!(
         "{STORY_SELECT} JOIN highlight_items hi ON hi.story_id = s.id WHERE hi.highlight_id = $2 AND s.status = 'active' ORDER BY hi.added_at"
-    ))
+    )))
     .bind(viewer)
     .bind(id)
     .fetch_all(&s.db)
