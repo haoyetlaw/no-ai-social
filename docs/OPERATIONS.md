@@ -122,7 +122,7 @@ Voice and video calls connect browser to browser. When that fails (mobile data, 
 strict routers) they go through the `turn` service (coturn), which only forwards encrypted
 packets. On a server:
 
-1. Open UDP and TCP port 3478 and UDP ports 49160 to 49359 in the firewall. A one-to-one
+1. Open UDP and TCP port 3478 and UDP ports 20160 to 20359 in the firewall. A one-to-one
    call uses up to four of them and a group call of six up to sixty; widen `min-port`/`max-port` in `turn/turnserver.conf` and the port
    range in `docker-compose.yml` for more calls at once.
 2. In `.env`, set `TURN_EXTERNAL_IP` to the server's public IP and `TURN_SECRET` to the output

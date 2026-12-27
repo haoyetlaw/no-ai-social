@@ -71,7 +71,7 @@ services:
         condition: service_healthy
 
   # STUN and TURN for voice and video calls. Unlike the other services, this one must be
-  # reachable from the internet: UDP/TCP 3478 and UDP 49160-49359. On a server, set
+  # reachable from the internet: UDP/TCP 3478 and UDP 20160-20359. On a server, set
   # TURN_EXTERNAL_IP to its public address and TURN_SECRET to a long random string.
   turn:
     <<: *restart
@@ -86,7 +86,7 @@ services:
     ports:
       - "3478:3478/udp"
       - "3478:3478/tcp"
-      - "49160-49359:49160-49359/udp"
+      - "20160-20359:20160-20359/udp"
 
   api:
     <<: *restart

@@ -39,7 +39,7 @@ If the host has a firewall page, open exactly these and nothing else:
 | --- | --- |
 | TCP 22 | you, logging in |
 | TCP 80 and 443, UDP 443 | the website |
-| TCP and UDP 3478, UDP 49160 to 49359 | voice and video calls |
+| TCP and UDP 3478, UDP 20160 to 20359 | voice and video calls |
 
 ## 3. Point the name at the server
 
