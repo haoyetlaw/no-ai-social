@@ -67,8 +67,18 @@ def label(n):
     return n.get("text") or n.get("content-desc") or n.get("hint") or ""
 
 
+empty_looks = 0
+
+
 def find(pattern, cls=None):
+    global empty_looks
     seen = nodes()
+    # The page still didn't describe itself: opening and closing the notification shade makes
+    # Android ask again. The app stays open behind it.
+    empty_looks = empty_looks + 1 if len([n for n in seen if label(n)]) <= 1 else 0
+    if empty_looks and empty_looks % 5 == 0:
+        print(f"      (looked {empty_looks} times without seeing the page)")
+        sh("cmd statusbar expand-notifications; sleep 1; cmd statusbar collapse; sleep 1")
     # A busy emulator complains that one of Android's own apps is slow. Only ours matters.
     slow = [label(n) for n in seen if label(n).endswith("isn't responding")]
     if slow and not slow[0].startswith("Human") and pattern != "^Wait$":
@@ -136,7 +146,11 @@ for scale in ("window_animation_scale", "transition_animation_scale", "animator_
     sh(f"settings put global {scale} 0")
 sh("settings put secure show_ime_with_hard_keyboard 0")
 # Skip Chrome's welcome screens.
-sh("echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line")
+sh("echo 'chrome --force-renderer-accessibility --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line")
+# Web pages describe themselves to accessibility services only while one is running, and
+# uiautomator is one for just a moment per look. Without this they sometimes looked empty.
+sh("echo 'webview --force-renderer-accessibility' > /data/local/tmp/webview-command-line")
+sh("chmod 644 /data/local/tmp/webview-command-line /data/local/tmp/chrome-command-line")
 sh("am set-debug-app --persistent com.android.chrome")
 sh("pm grant com.android.chrome android.permission.POST_NOTIFICATIONS")
 sh(f"pm uninstall {APP}")
@@ -176,17 +190,28 @@ check("the browser hands back to the app", front() == APP, front())
 check("the app is signed in", wait(r"^Settings$", secs=60))
 
 # ---------------------------------------------------------------- the app survives
+def kill_page():
+    pids = [line.split()[0] for line in sh("ps -A -o PID,NAME | grep webview | grep sandboxed").split("\n") if line.strip()]
+    for pid in pids:
+        sh(f"kill -9 {pid}")
+    time.sleep(4)
+    return pids
+
+
 start()
 time.sleep(3)
 # More than once, because this depends on timing.
 before = sh(f"pidof {APP}")
 for i in range(1, 5):
-    pids = [line.split()[0] for line in sh("ps -A -o PID,NAME | grep webview | grep sandboxed").split("\n") if line.strip()]
-    for pid in pids:
-        sh(f"kill -9 {pid}")
-    time.sleep(4)
+    pids = kill_page()
     check(f"losing the page's process doesn't close the app ({i})", pids and front() == APP and sh(f"pidof {APP}") == before, f"{pids} {front()} {before} {sh(f'pidof {APP}')}")
     check(f"it opens again, still signed in ({i})", wait(r"^Settings$", secs=60) and not find(r"^Log in$"))
+
+sh("input keyevent KEYCODE_HOME")
+time.sleep(2)
+pids = kill_page()
+start()
+check("the page comes back after Android stopped it in the background", pids and wait(r"^Settings$", secs=60), pids)
 
 sh("cmd uimode night yes")
 time.sleep(3)

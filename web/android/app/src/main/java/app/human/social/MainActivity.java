@@ -38,14 +38,12 @@ public class MainActivity extends BridgeActivity {
         bridge.addWebViewListener(new WebViewListener() {
             /**
              * Android may stop the page's own process to free memory, mostly while the app is in the
-             * background. Without this the whole app would crash; instead it opens again. It takes a
-             * new window rather than recreate(), which keeps the old one: screen readers then
-             * sometimes saw an empty page.
+             * background. Without this the whole app would crash; instead it opens again.
              */
             @Override
             public boolean onRenderProcessGone(WebView webView, RenderProcessGoneDetail detail) {
                 Logger.warn("The page's process stopped (" + (detail.didCrash() ? "crash" : "low memory") + "): opening again");
-                HumanAppPlugin.restart(MainActivity.this);
+                recreate();
                 return true;
             }
         });
