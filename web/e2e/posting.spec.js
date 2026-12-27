@@ -127,9 +127,11 @@ test("a poll counts votes", async ({ visit }) => {
 
   const other = await visit(voter);
   await other.goto(page.url());
-  await other.getByRole("button", { name: "Tea", exact: true }).click();
-  await expect(other.locator(".poll")).toContainText("100%");
-  await expect(other.locator(".poll")).toContainText("1 vote");
+  // The first poll on the page is this post's; other posts are suggested below it.
+  const poll = other.locator(".poll").first();
+  await poll.getByRole("button", { name: "Tea", exact: true }).click();
+  await expect(poll).toContainText("100%");
+  await expect(poll).toContainText("1 vote");
 });
 
 test("a half-made post isn't lost by accident", async ({ visit }) => {
