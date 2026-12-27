@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { plural } from "../lib/format";
 import { announce } from "../lib/a11y";
-import { clock, MAX_LINES, MAX_TEXT, parseClock, readSubtitles, useSubtitlesOn } from "../lib/subtitles";
+import { clock, direction, MAX_LINES, MAX_TEXT, parseClock, readSubtitles, useSubtitlesOn } from "../lib/subtitles";
 import { ask } from "./Dialogs";
 import Icon from "./Icon";
 import Modal from "./Modal";
@@ -203,7 +203,7 @@ export function SubtitleEditor({ src, fallback, value, onSave, onClose }) {
                 <textarea
                   rows={2}
                   maxLength={MAX_TEXT}
-                  dir="auto"
+                  dir={direction(l.text)}
                   aria-label={`Line ${i + 1}`}
                   placeholder="What is said"
                   value={l.text}

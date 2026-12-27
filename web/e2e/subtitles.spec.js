@@ -31,6 +31,7 @@ test("type subtitles for a short while posting it", async ({ visit }) => {
   await expect(editor.getByLabel("Line 2", { exact: true })).toBeFocused();
   await expect(editor.getByLabel("Line 2 starts")).toHaveValue("0:01.0");
   await page.keyboard.type("[laughter]");
+  await expect(editor.getByLabel("Line 2", { exact: true })).toHaveValue("[laughter]");
   const { violations } = await new AxeBuilder({ page }).include(".modal").analyze();
   expect(violations.map((v) => v.id)).toEqual([]);
   await editor.getByRole("button", { name: "Done" }).click();
