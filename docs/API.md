@@ -302,12 +302,39 @@ Send `reply_to` (a message id from the same chat) with any message to quote it. 
 | POST | `/posts` with `"draft": true` | Saves without publishing (up to 50 drafts). Only the author can open it; it can't be liked, commented on, shared or saved. Tags and mentions notify nobody yet. |
 | PATCH | `/posts/{id}` | Works on drafts too. |
 | POST | `/posts/{id}/publish` | Publishes a draft, dated now, and sends tag and mention notifications. |
-| GET | `/me/drafts` | Your drafts, last edited first. |
+| GET | `/me/drafts` | Your drafts: scheduled ones first, the next to go out on top, then the last edited. |
+| POST | `/posts` with `"publish_at"` | Saves a draft that goes out by itself at that time (up to a year ahead), within about 10 seconds. It's dated then, and tags and mentions notify then. If its author is suspended at that moment, it stays a plain draft. |
+| POST / DELETE | `/posts/{id}/schedule` | `{publish_at}`: pick or change a draft's time. DELETE keeps it as a plain draft. |
 | POST / DELETE | `/posts/{id}/pin` | Pin or unpin one of your posts. Up to 3 posts and, separately, up to 3 reels. |
 | GET | `/users/{username}/pinned?tab=posts\|reels` | Pinned posts (default) or pinned reels, newest pin first. The profile "posts" and "reels" tabs leave them out so they aren't shown twice. |
 | POST / DELETE | `/posts/{id}/home` | Reels only. DELETE keeps the reel off the home feed (yours, your followers' and reposts of it); POST puts it back. It stays on your Reels tab and in Reels either way. |
 
-Posts now carry `draft`, `pinned` and `hidden_from_home`.
+Posts now carry `draft`, `pinned` and `hidden_from_home`, and `publish_at` while they're scheduled.
+
+## Your numbers
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/views` | `{seen: [post ids], finished: [post ids]}`, up to 100 together: posts that were on screen, and videos watched to the end. Posts the person can't see and their own are left out. |
+| GET | `/me/numbers?days=7\|28\|90` | Your posts in that time: `views`, `likes`, `comments`, `followers` (new ones), views for each of the `days`, and your most viewed `posts`. |
+| GET | `/posts/{id}/numbers` | Your own post since it was posted: `views`, `finished`, `likes`, `comments`, `reposts`, `shares`, `saves`, and `days` (the last 28 at most). |
+
+A view is one signed-in person on one day (UTC). Only counts are kept, and nothing tells who viewed. `counting_since` is
+the day this server began counting. Totals follow within about 10 seconds and are estimates: exact while small, within about 1% for large ones.
+
+## Series
+
+Long videos that belong together, in order. A video is in one series at most.
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/series` | `{title, description?}`. Up to 100 each. |
+| GET | `/series/{id}` | `{series, author, posts}`, the videos in order. An empty series is only there for its author. |
+| PATCH | `/series/{id}` | `{title?, description?, post_ids?}`. `post_ids` is the new order; videos left out leave the series. |
+| DELETE | `/series/{id}` | The videos stay. |
+| GET | `/users/{username}/series` | Last changed first, with `count` and `cover_url`. |
+| GET | `/posts/{id}/series` | `{series, posts}` of the series a video is in, or `null`. |
+| POST | `/posts/{id}/series` | `{series_id}` adds your video at the end (`null` takes it out). `POST /posts` takes `series_id` too. |
 
 ## Vouched humans
 

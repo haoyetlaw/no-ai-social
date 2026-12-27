@@ -59,6 +59,15 @@ async fn export(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Val
     .bind(user.id)
     .fetch_all(&s.db)
     .await?;
+    let series: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object('id', x.id, 'title', x.title, 'description', x.description, 'created_at', x.created_at, \
+           'posts', ARRAY(SELECT sp.post_id FROM series_posts sp JOIN posts p ON p.id = sp.post_id \
+                          WHERE sp.series_id = x.id AND p.status IN ('active', 'draft') ORDER BY sp.position)) \
+         FROM series x WHERE x.author_id = $1 ORDER BY x.created_at",
+    )
+    .bind(user.id)
+    .fetch_all(&s.db)
+    .await?;
     let chats: Vec<Value> = sqlx::query_scalar(
         "SELECT jsonb_build_object('id', c.id, 'is_group', c.is_group, 'title', c.title, 'joined_at', me.joined_at, \
            'members', ARRAY(SELECT u.username::text FROM conversation_members x JOIN users u ON u.id = x.user_id WHERE x.conversation_id = c.id ORDER BY 1)) \
@@ -90,6 +99,7 @@ async fn export(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Val
             "id": id, "post_id": post, "body": body, "created_at": at
         })).collect::<Vec<_>>(),
         "stories": stories,
+        "series": series,
         "chats": chats,
         "following": following,
         "followers": followers,

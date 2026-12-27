@@ -224,6 +224,8 @@ fn app(state: AppState, config: &Config) -> Router {
         .merge(routes::credits::router())
         .merge(routes::prompts::router())
         .merge(routes::polls::router())
+        .merge(routes::numbers::router())
+        .merge(routes::series::router())
         .merge(routes::meet::router())
         .merge(routes::invites::router())
         .merge(routes::support::router())

@@ -20,6 +20,8 @@ import { SplashSkeleton } from "./components/Skeleton";
 
 // Opened less often: their code loads on first visit.
 const Admin = lazyPage(() => import("./pages/Admin"));
+const Numbers = lazyPage(() => import("./pages/Numbers"));
+const SeriesPage = lazyPage(() => import("./pages/SeriesPage"));
 const Activity = lazyPage(() => import("./pages/Activity"));
 const Messages = lazyPage(() => import("./pages/Messages"));
 const PostPage = lazyPage(() => import("./pages/PostPage"));
@@ -83,7 +85,7 @@ function Pages() {
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/unsubscribe" element={<UnsubscribePage />} />
         <Route path="/invite/:code" element={<Invite />} />
-        {["/activity", "/messages/*", "/settings", "/link-device", "/prompt/*", "/admin", "/support", "/support/:id", "/welcome"].map((path) => (
+        {["/activity", "/messages/*", "/settings", "/link-device", "/prompt/*", "/me/numbers", "/admin", "/support", "/support/:id", "/welcome"].map((path) => (
           <Route key={path} path={path} element={<LoginFirst />} />
         ))}
         <Route element={<Layout />}>
@@ -92,6 +94,7 @@ function Pages() {
           <Route path="explore" element={<Explore />} />
           <Route path="reels" element={<Reels />} />
           <Route path="p/:id" element={<PostPage />} />
+          <Route path="series/:id" element={<SeriesPage />} />
           <Route path="tags/:tag" element={<TagPage />} />
           <Route path="terms" element={<TermsPage />} />
         <Route path="privacy" element={<PrivacyPage />} />
@@ -130,6 +133,8 @@ function Pages() {
         <Route path="messages" element={<Messages />} />
         <Route path="messages/:id" element={<Messages />} />
         <Route path="p/:id" element={<PostPage />} />
+        <Route path="series/:id" element={<SeriesPage />} />
+        <Route path="me/numbers" element={<Numbers />} />
         <Route path="tags/:tag" element={<TagPage />} />
         <Route path="prompt" element={FEATURES.dailyPrompt ? <Prompt /> : <Navigate to="/" replace />} />
         <Route path="prompt/:day" element={FEATURES.dailyPrompt ? <Prompt /> : <Navigate to="/" replace />} />

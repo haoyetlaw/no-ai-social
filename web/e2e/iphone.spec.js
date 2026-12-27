@@ -150,11 +150,22 @@ test.describe("with a service worker", () => {
     await page.waitForTimeout(500);
     expect(await shown()).toEqual([]);
     const [worker] = page.context().serviceWorkers();
-    await worker.evaluate(() => { self.clients.matchAll = async () => []; });
+    // Chrome can lose a notification when it's asked for the list while putting that one up, so the
+    // list is only asked for once it's there.
+    await worker.evaluate(() => {
+      self.clients.matchAll = async () => [];
+      const { registration } = self;
+      const put = registration.showNotification.bind(registration);
+      self.putUp = 0;
+      registration.showNotification = async (...all) => { await put(...all); self.putUp += 1; };
+    });
+    const putUp = () => worker.evaluate(() => self.putUp);
     await push(chat);
+    await expect.poll(putUp).toBe(1);
     await expect.poll(shown).toEqual([["@bo", "Sent you a message", "chat-1", "/activity"]]);
     // Looking at the list takes away the ones about it.
     await push({ title: "Human", body: "@bo liked your post", url: "/p/1", tag: "activity-like" });
+    await expect.poll(putUp).toBe(2);
     await expect.poll(async () => (await shown()).length).toBe(2);
     await page.getByRole("banner").getByRole("link", { name: /Notifications/ }).tap();
     await expect.poll(async () => (await shown()).map((n) => n[2])).toEqual(["chat-1"]);

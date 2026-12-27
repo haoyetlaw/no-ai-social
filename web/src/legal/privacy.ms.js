@@ -18,6 +18,7 @@ export default {
       [
         "Peranti dan pelayar yang anda gunakan untuk log masuk, alamat internet (IP) anda dan bila anda kali terakhir aktif.",
         "Tetapan anda, cerita yang telah anda lihat, dan iklan yang ditunjukkan kepada anda.",
+        "Bilangan orang yang melihat setiap hantaran, supaya penulisnya tahu. Kami menyimpan bilangannya, bukan siapa mereka. Supaya tiada sesiapa dikira dua kali, kami menggunakan tanda teracak yang tidak boleh dibaca semula, dan memadamkannya selepas tiga hari.",
         "Apa yang dicari dalam Bantuan, tanpa merekodkan siapa yang mencari.",
       ],
       "Telefon anda menyimpan lokasi dan butiran kamera di dalam gambar dan video. Kami membuangnya sebelum orang lain melihat fail itu."],

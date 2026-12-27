@@ -23,6 +23,7 @@ import { tr, trn } from "../lib/tr";
 import LoadError from "../components/LoadError";
 import { SubtitlesButton, SubtitleText } from "../components/Subtitles";
 import { useSubtitles } from "../lib/subtitles";
+import { usePlayed } from "../lib/views";
 
 /*
  * Shorts: one vertical video per screen, swipe or scroll to move on.
@@ -54,6 +55,7 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
   const own = p.author.id === user?.id;
   const [follow, doFollow] = useFollow(p.author.username, active && !own);
   const m = p.media[0];
+  const played = usePlayed(p.id);
   const line = useSubtitles(video, { postId: p.id, media: m, ready: active });
 
   // Tell the feed which short fills the screen.
@@ -155,7 +157,11 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
           playsInline
           preload={active ? "auto" : near ? "metadata" : "none"}
           aria-label={m.alt || tr("Short")}
-          onTimeUpdate={(e) => e.currentTarget.duration && setProgress(e.currentTarget.currentTime / e.currentTarget.duration)}
+          onTimeUpdate={(e) => {
+            const v = e.currentTarget;
+            if (v.duration) setProgress(v.currentTime / v.duration);
+            played(v);
+          }}
         />
         <div className="short-tap" onClick={onTap} />
         {paused && active && <div className="short-paused" aria-hidden="true"><Icon name="play" size={56} /></div>}

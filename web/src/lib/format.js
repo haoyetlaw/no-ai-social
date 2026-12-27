@@ -37,3 +37,6 @@ export function describePost(p) {
   const words = p.title || p.caption || p.media?.[0]?.alt || "";
   return `${tr("{what} by {name}", { what: KIND[p.kind] || tr("Post"), name: p.author.username })}${words ? `: ${words.length > 100 ? `${words.slice(0, 100).trimEnd()}…` : words}` : ""}${p.pinned ? `, ${tr("pinned")}` : ""}${p.draft ? `, ${tr("draft")}` : ""}`;
 }
+
+/** "Tue 5 Jan, 18:00" */
+export const whenText = (iso) => new Date(iso).toLocaleString(locale, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
