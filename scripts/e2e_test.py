@@ -7,6 +7,8 @@ Uses only the Python standard library; the live-chat check also uses the
 `websockets` package when it is installed.
 """
 import asyncio
+import base64
+import hashlib
 import io
 import json
 import os
@@ -1416,6 +1418,24 @@ s, r = call("GET", f"/support/guest/{g['id']}?key={key}")
 check("each email gets a fresh link and the old one stops working", s == 404, r)
 s, r = call("GET", "/admin/emails", token=ADMIN)
 check("guests get an email when the team replies", s == 200 and any(e["kind"] == "support_reply" and e["to_email"] == f"lost_{RUN}@test.com" for e in (r if isinstance(r, list) else r.get("items", []))), str(r)[:300])
+
+# ---------------------------------------------------------------- signing in to the Android app
+verifier = base64.urlsafe_b64encode(os.urandom(32)).rstrip(b"=").decode()
+challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+google_app = {"challenge": challenge, "dev_email": f"app{RUN}@gmail.com", "dev_name": "App Person"}
+s, r = call("POST", "/auth/app/google", {**google_app, "challenge": "short"})
+check("the browser hand-off refuses a broken challenge", s == 400, r)
+s, r = call("POST", "/auth/app/google", google_app)
+check("signing in for the app gives a code, not a session", s == 200 and len(r["code"]) == 64 and "token" not in r, r)
+s, bad = call("POST", "/auth/app/finish", {"code": r["code"], "verifier": verifier[::-1]})
+check("the code is useless without the app's secret", s == 400, bad)
+s, bad = call("POST", "/auth/app/finish", {"code": r["code"], "verifier": verifier})
+check("and a wrong guess uses the code up", s == 400, bad)
+s, r = call("POST", "/auth/app/google", google_app)
+s, done = call("POST", "/auth/app/finish", {"code": r["code"], "verifier": verifier})
+check("the app trades its code for a session", s == 200 and done["token"] and done["user"]["email"] == google_app["dev_email"], done)
+s, bad = call("POST", "/auth/app/finish", {"code": r["code"], "verifier": verifier})
+check("a code works once", s == 400, bad)
 
 # ---------------------------------------------------------------- push (Android app)
 s, r = call("GET", "/push/status")

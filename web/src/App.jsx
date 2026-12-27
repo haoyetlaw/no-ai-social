@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./lib/auth";
 import { lazyPage } from "./lib/lazyPage";
 import Layout from "./components/Layout";
+import AppSignIn from "./pages/AppSignIn";
 import AuthPage from "./pages/AuthPage";
 import Explore from "./pages/Explore";
 import Home from "./pages/Home";
@@ -49,6 +50,7 @@ function Pages() {
       <Routes>
         <Route path="/login" element={<AuthPage mode="login" />} />
         <Route path="/signup" element={<AuthPage mode="signup" />} />
+        <Route path="/app-signin" element={<AppSignIn />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         {["/activity", "/messages/*", "/settings", "/link-device", "/prompt/*", "/admin", "/support", "/support/:id"].map((path) => (
@@ -77,6 +79,7 @@ function Pages() {
       {/* Where you land after logging in. New accounts go finish their profile. */}
       <Route path="/login" element={<BackToWhereYouWere />} />
       <Route path="/signup" element={<BackToWhereYouWere />} />
+      <Route path="/app-signin" element={<AppSignIn />} />
       <Route path="/verify-email" element={<VerifyEmailPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route element={<Layout />}>

@@ -62,9 +62,11 @@ it installs over the old app and keeps you signed in.
 Type the server address from step 1 and tap **Connect**. The app remembers it. If the server is
 ever unreachable, the app shows **Try again** and **Use a different address**.
 
-Sign in with your email or phone number. Google blocks its sign-in inside apps that show web pages,
-so **Sign in with Google** only works in a browser. If your account was made with Google, set a
-password first in Settings on the website, then sign in with your email in the app.
+Sign in with your email or phone number, or with Google. Google blocks its sign-in inside apps that
+show web pages, so **Continue with Google** opens your phone's browser and brings you back to the app
+when you're done. It uses the same `GOOGLE_CLIENT_ID` as the website, with nothing extra to set up,
+but Google only allows it on an **https** address. On a home `http://192.168…` address, use your
+email: if your account was made with Google, set a password first in Settings on the website.
 
 ## Turn on push notifications
 
@@ -86,7 +88,9 @@ works the same, just without notifications on your phone. It takes about 10 minu
 6. Build a new APK: on GitHub open **Actions > CI > Run workflow** (or wait for the next change on
    `main`), then install it from the release page as above.
 
-Open the app and sign in: Android asks if Human may send notifications. Tap **Allow**.
+Open the app and sign in: Android asks if Human may send notifications. Tap **Allow**. You can turn
+them off for one phone in **Settings > Notifications**, and give messages, calls and activity
+different sounds in Android's own settings for the app.
 
 To check the server side, open `http://localhost:8000/api/push/status` on the computer. It says
 `"enabled": true` when the service account was found.
@@ -106,15 +110,17 @@ cd web
 npm ci
 npx cap sync android            # copies the first-launch screen and plugins into android/
 cd android
-./gradlew assembleDebug         # Windows: gradlew.bat assembleDebug
-# The APK is at android/app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease       # Windows: gradlew.bat assembleRelease
+# The APK is at android/app/build/outputs/apk/release/app-release.apk
 ```
 
 Or open `web/android` in Android Studio and press Run with your phone plugged in (turn on
 **USB debugging** in Developer options first).
 
-To debug the pages inside the app, open `chrome://inspect` in Chrome on your computer while the
-phone is plugged in.
+To debug the pages inside the app, install the debug build (`./gradlew assembleDebug`, or Run in
+Android Studio) and open `chrome://inspect` in Chrome on your computer while the phone is plugged in.
+The published app is the release build, which can't be inspected this way, so a computer the phone is
+plugged into can't read your sign-in.
 
 ### Changing the app icon or splash screen
 
@@ -135,6 +141,7 @@ npx @capacitor/assets generate --android
 | First-launch and "can't reach" screen | `web/android-shell/index.html` |
 | Opening the saved server, status bar colour | `web/android/app/src/main/java/app/human/social/` |
 | Back button, notification taps, share, camera in the web app | `web/src/lib/native.js`, `web/src/components/NativeBridge.jsx` |
+| Signing in with Google through the browser | `HumanAppPlugin.java`, `SignInSecret.java`, `web/src/pages/AppSignIn.jsx`, `api/src/routes/app_signin.rs` |
 | Push sending and device list | `api/src/push.rs`, table `push_devices` |
 | APK build and release | `android` job in `.github/workflows/ci.yml` |
 
@@ -142,6 +149,15 @@ npx @capacitor/assets generate --android
   restarts with your address as Capacitor's `server.url`, so the web app runs with the Capacitor
   bridge and can call native plugins. In a normal browser `web/src/lib/native.js` does nothing and
   the plugin code is never downloaded.
+- **Continue with Google** opens `/app-signin` on your server in the phone's browser, with the hash of
+  a secret the app just made. After Google confirms who you are, the server gives that page a
+  one-time code, and the page opens the app with it. The app trades the code and its secret for a
+  session. The code works once, for two minutes, and only together with the secret, so another app
+  on the phone can't use it.
+- Web views ignore downloads, so the app saves files (chat photos and videos, your data export) to the
+  phone's Downloads folder itself.
+- The app's storage holds your sign-in and the private keys for encrypted chats, so Android's backups
+  are turned off for it. On a new phone, sign in again.
 - After you sign in, the app asks for notification permission and sends its Firebase token to
   `POST /api/push/devices`. The token is tied to that sign-in: signing out, or signing that device
   out from Settings, stops its notifications. Whenever the server saves a notification or a chat

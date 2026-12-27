@@ -22,6 +22,8 @@ commenting, following, messaging, posting) answers 401 without a token.
 | POST | `/auth/phone/start` | `{phone}`; sends a code (in dev mode the code is returned as `dev_code`) |
 | POST | `/auth/phone/verify` | `{phone, code, username?, display_name?}` (name needed only the first time) |
 | POST | `/auth/google` | `{credential}` (Google ID token); in dev mode `{dev_email, dev_name}` |
+| POST | `/auth/app/google` | For the Android app's browser sign-in: `{challenge}` plus the same fields as `/auth/google`. Returns a one-time `{code}` instead of a session |
+| POST | `/auth/app/finish` | `{code, verifier}`: the app trades the code for a session. `challenge` is the base64url SHA-256 of `verifier` |
 | POST | `/auth/logout`, `/auth/logout-all` | Ends this session, or every session |
 | POST | `/auth/email/verify/send` | Signed in. Emails a new link to confirm your address (5 an hour). Test mode returns it as `dev_link` |
 | POST | `/auth/email/verify` | `{token}` from the link. Works signed in or out. Makes listed `ADMIN_EMAILS` admins |
