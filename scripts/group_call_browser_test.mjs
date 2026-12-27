@@ -11,6 +11,8 @@ import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
 
 const BASE = (process.argv[2] || "http://localhost:8080").replace(/\/$/, "");
+// The API itself, past the limits nginx has for one address: all the browsers here share it.
+const API = (process.env.E2E_API_URL || process.argv[2] || "http://localhost:8000").replace(/\/$/, "");
 const RUN = Math.random().toString(36).slice(2, 8);
 let passed = 0;
 const check = (name, ok, detail) => {
@@ -19,12 +21,7 @@ const check = (name, ok, detail) => {
   console.log(`ok    ${name}`);
 };
 async function call(method, path, body, token) {
-  const r = await fetch(`${BASE}/api${path}`, { method, headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) }, body: body && JSON.stringify(body) });
-  if (r.status === 429) {
-    // nginx's per-address limit; wait for it to refill
-    await new Promise((done) => setTimeout(done, 300));
-    return call(method, path, body, token);
-  }
+  const r = await fetch(`${API}/api${path}`, { method, headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) }, body: body && JSON.stringify(body) });
   return { status: r.status, ...(await r.json().catch(() => ({}))) };
 }
 
