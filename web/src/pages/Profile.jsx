@@ -16,7 +16,7 @@ import ReportModal from "../components/ReportModal";
 import { Highlights } from "../components/Stories";
 import UserRow from "../components/UserRow";
 import HumanBadge from "../components/HumanBadge";
-import { ProfileBadges, VerifyHumanCard } from "../components/Badges";
+import { ProfileBadges } from "../components/Badges";
 import Icon from "../components/Icon";
 import { Grid } from "./Explore";
 import { ask, tell } from "../components/Dialogs";
@@ -24,14 +24,12 @@ import { MeetModal, MetLine, MetList } from "../components/Meet";
 import { signedIn } from "../lib/join";
 import { GridSkeleton, ProfileSkeleton, RowsSkeleton } from "../components/Skeleton";
 
-const TABS = [
-  ["posts", "Posts"],
-  ["reels", "Shorts"],
-  ["reposts", "Reposts"],
-  ["tagged", "Tagged"],
-  ["credited", "Credited"],
-  ["commented", "Commented"],
-];
+// What people come for stays in view; the rest is one tap away under More.
+const REPOSTS = ["reposts", "Reposts"];
+const EXTRA = [["tagged", "Tagged"], ["credited", "Credited"], ["commented", "Commented"]];
+const TABS = [["posts", "Posts"], ["reels", "Shorts"], REPOSTS];
+const YOUR_TABS = [["posts", "Posts"], ["reels", "Shorts"], ["saved", "Saved"]];
+const YOUR_EXTRA = [["drafts", "Drafts"], REPOSTS, ...EXTRA];
 
 const EMPTY = {
   posts: "No posts yet.",
@@ -187,8 +185,10 @@ export default function Profile() {
   };
 
   const followLabel = p.follow_status === "accepted" ? "Following" : p.follow_status === "pending" ? "Requested" : p.follows_you ? "Follow back" : "Follow";
-  const tabs = p.is_me ? [...TABS, ["saved", "Saved"], ["drafts", "Drafts"]] : TABS;
-  const tab = tabs.some(([k]) => k === params.get("tab")) ? params.get("tab") : "posts";
+  const [main, extra] = p.is_me ? [YOUR_TABS, YOUR_EXTRA] : [TABS, EXTRA];
+  const tab = [...main, ...extra].some(([k]) => k === params.get("tab")) ? params.get("tab") : "posts";
+  // One picked from More takes its place in the row.
+  const picked = extra.find(([k]) => k === tab)?.[1];
   const setTab = (k) => setParams(k === "posts" ? {} : { tab: k }, { replace: true, preventScrollReset: true });
 
   return (
@@ -197,7 +197,7 @@ export default function Profile() {
         <Avatar user={p} size={150} />
         <div className="profile-info">
           <div className="row gap">
-            <h1 className="username"><span className="username-text" title={p.username}>{p.username}</span><HumanBadge user={p} size={20} beta={false} /></h1>
+            <h1 className="username"><span className="username-text" title={p.username}>{p.username}</span><HumanBadge user={p} size={20} /></h1>
             {p.is_me ? (
               <>
                 <Link className="btn" to="/settings">Edit profile</Link>
@@ -264,17 +264,22 @@ export default function Profile() {
         </div>
       </header>
 
-      {p.is_me && !p.vouched && !p.badges?.includes("human") && <VerifyHumanCard onDone={load} />}
-      {/* One step at a time: being vouched for comes after confirming you're human. */}
-      {p.is_me && !p.vouched && (p.badges?.includes("human") || p.vouch_count > 0) && <GetVouched count={p.vouch_count} />}
       {p.can_view && <Highlights username={p.username} isMe={p.is_me} />}
 
       {p.can_view ? (
         <>
-          <div className="profile-tabs" role="tablist" aria-label="Posts by kind">
-            {tabs.map(([k, label]) => (
-              <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "ptab active" : "ptab"} onClick={() => setTab(k)}>{label}</button>
-            ))}
+          <div className="profile-tabs">
+            <div className="ptabs" role="tablist" aria-label="Posts by kind">
+              {main.map(([k, label]) => (
+                <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "ptab active" : "ptab"} onClick={() => setTab(k)}>{label}</button>
+              ))}
+            </div>
+            <Menu
+              label={picked ? `${picked}, more kinds of posts` : "More kinds of posts"}
+              triggerClass={picked ? "ptab ptab-more active" : "ptab ptab-more"}
+              trigger={<>{picked || "More"} <Icon name="chevronDown" size={14} stroke={2.4} /></>}
+              items={extra.map(([k, label]) => k !== tab && { label, onClick: () => setTab(k) })}
+            />
           </div>
           {tab === "drafts" ? <Drafts /> : <Tab key={`${p.username}-${tab}`} username={p.username} tab={tab} me={p.is_me ? p : null} />}
         </>
@@ -340,25 +345,6 @@ function FollowList({ username, kind, onClose, isMe }) {
         </UserRow>
       ))}
     </Modal>
-  );
-}
-
-function GetVouched({ count }) {
-  return (
-    <div className="get-vouched">
-      <Icon name="seal" size={28} />
-      <div className="grow">
-        <div className="strong">Get your Vouched human badge</div>
-        <div className="muted small">
-          When 3 vouched members who know you vouch for you, you get the badge, and then you can vouch for others.
-          It's how Human stays real without asking for your ID.
-        </div>
-        <div className="vouch-progress" aria-label={`${Math.min(count, 3)} of 3 vouches`}>
-          {[0, 1, 2].map((i) => <span key={i} className={i < count ? "on" : ""} />)}
-          <span className="tiny muted">{Math.min(count, 3)} of 3</span>
-        </div>
-      </div>
-    </div>
   );
 }
 

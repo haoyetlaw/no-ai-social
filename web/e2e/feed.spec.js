@@ -15,6 +15,7 @@ test("likes, saves and reposts last, and the feed agrees after going back", asyn
   await detail.getByRole("button", { name: "Save", exact: true }).click();
   await detail.getByRole("button", { name: "Repost", exact: true }).click();
   await expect(detail.getByRole("button", { name: "Undo repost" })).toBeVisible();
+  await expect(page.getByText("Reposted to your profile")).toBeVisible();
   await expect(detail.locator(".tp-stats")).toContainText("1 Like");
 
   await page.goBack();
@@ -23,7 +24,9 @@ test("likes, saves and reposts last, and the feed agrees after going back", asyn
 
   await page.goto(`/${reader.username}?tab=saved`);
   await expect(page.getByText(words)).toBeVisible();
-  await page.getByRole("tab", { name: "Reposts" }).click();
+  await page.getByRole("button", { name: "More kinds of posts" }).click();
+  await page.getByRole("menuitem", { name: "Reposts" }).click();
+  await expect(page.getByRole("button", { name: "Reposts, more kinds of posts" })).toBeVisible();
   await expect(page.getByText(words)).toBeVisible();
 });
 

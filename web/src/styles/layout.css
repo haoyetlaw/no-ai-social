@@ -1,15 +1,4 @@
 /* App shell: sidebar, top bar, page widths, the home rail and banners. */
-.verify-human {
-  display: flex; gap: 14px; align-items: center; margin: 0 0 14px; padding: 14px 18px; border: 1.5px solid var(--human);
-  border-radius: var(--r-lg, 14px); color: var(--human);
-}
-.verify-human .strong { color: var(--ink); }
-@media (max-width: 600px) {
-  .verify-human { flex-wrap: wrap; }
-  .verify-human .grow { flex: 1 1 200px; }
-  .verify-human > .btn { flex: 1 0 100%; }
-}
-
 /* app shell */
 .brand { font-size: 26px; -webkit-background-clip: text; }
 .shell { display: flex; min-height: 100vh; }

@@ -8,6 +8,11 @@
 }
 .post-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
 .post-head a { color: var(--text); }
+.post-head-text { min-width: 0; }
+.post-head-line { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.post-head-line > * { flex: none; }
+.post-head-line .post-head-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.post-head-line .tp-handle { flex: 0 20 auto; }
 .post-media { position: relative; overflow: hidden; background: #000; width: 100%; }
 .post-media.reel { aspect-ratio: 9 / 16; max-height: 680px; }
 .post-media:hover .nav-arrow, .nav-arrow:focus-visible { opacity: 1; }
