@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from android_phone import APP, adb, check, fail, fields, find, finish, front, hide_keyboard, prepare, press, sh, shot, start, tap, type_into, wait
+from android_phone import APP, adb, check, fail, fields, find, finish, front, hide_keyboard, prepare, press, section, sh, shot, start, tap, type_into, wait
 
 BASE = "http://localhost:8080"
 RUN = uuid.uuid4().hex[:6]
@@ -119,7 +119,8 @@ def share_file(path, mime, table):
     if not found:
         fail(f"find {name} on the phone")
     uri = f"content://media/external/{table}/media/{found.group(1)}"
-    share(f"-a android.intent.action.SEND -t {mime} --eu android.intent.extra.STREAM {uri} --grant-read-uri-permission")
+    # Between apps, Android itself passes on access to what's in EXTRA_STREAM. "am" only does so for the -d address.
+    share(f"-a android.intent.action.SEND -d {uri} -t {mime} --eu android.intent.extra.STREAM {uri} --grant-read-uri-permission")
 
 
 # ---------------------------------------------------------------- set up
@@ -166,100 +167,121 @@ sh("input keyevent KEYCODE_ENTER")
 check("signing in with a password", wait("(?i)^settings$", secs=60))
 
 # ---------------------------------------------------------------- sharing from other apps
-share(r"-a android.intent.action.SEND -t text/plain --es android.intent.extra.SUBJECT Slow-bread --es android.intent.extra.TEXT 'https://example.com/bread'")
-check("a shared link opens a new post with it", wait("example.com/bread") and find("New words"))
-hide_keyboard()
-check("and it posts", press("^Post$", lambda: any("example.com/bread" in (p.get("caption") or "") for p in posts()), cls="Button"))
+@section
+def share_a_link():
+    share(r"-a android.intent.action.SEND -t text/plain --es android.intent.extra.SUBJECT Slow-bread --es android.intent.extra.TEXT 'https://example.com/bread'")
+    check("a shared link opens a new post with it", wait("example.com/bread") and find("New words"))
+    hide_keyboard()
+    check("and it posts", press("^Post$", lambda: any("example.com/bread" in (p.get("caption") or "") for p in posts()), cls="Button"))
 
-share_file(os.path.join(HERE, "..", "web", "assets", "splash.png"), "image/png", "images")
-check("a shared photo opens a new post", wait("New post", secs=60))
-shot("shared-photo")
-check("and it posts too", press("^Share$", lambda: any(p.get("kind") == "photo" for p in posts()), cls="Button"))
+
+@section
+def share_a_photo():
+    share_file(os.path.join(HERE, "..", "web", "assets", "splash.png"), "image/png", "images")
+    check("a shared photo opens a new post", wait("New post", secs=60))
+    shot("shared-photo")
+    check("and it posts too", press("^Share$", lambda: any(p.get("kind") == "photo" for p in posts()), cls="Button"))
+
 
 # ---------------------------------------------------------------- an upload that goes on
-# A real clip with a lot of padding behind it: big enough to still be uploading after leaving the app.
-big = "/tmp/human-big-clip.mp4"
-size = 400 * 1024 * 1024
-with open(os.path.join(HERE, "fixtures", "clip.mp4"), "rb") as f, open(big, "wb") as out:
-    out.write(f.read())
-    out.write(size.to_bytes(4, "big") + b"free")
-    out.truncate(out.tell() + size - 8)
-share_file(big, "video/mp4", "video")
-uploading = until(lambda: service("Upload"), 90, 0.3)
-check("an upload keeps the app going", uploading)
-sh("input keyevent KEYCODE_HOME")
-check("it goes on after leaving the app", front() != APP and service("Upload"), front())
-check("and says when it's done", until(lambda: "Upload finished" in notifications(), 180))
-check("without staying around", not service("Upload"))
-start()
-wait("New post")
-shot("after-upload")
-tap("^Close$")
-tap("^Discard$")
+@section
+def upload_in_background():
+    # A real clip with a lot of padding behind it: big enough to still be uploading after leaving the app.
+    big = "/tmp/human-big-clip.mp4"
+    size = 400 * 1024 * 1024
+    with open(os.path.join(HERE, "fixtures", "clip.mp4"), "rb") as f, open(big, "wb") as out:
+        out.write(f.read())
+        out.write(size.to_bytes(4, "big") + b"free")
+        out.truncate(out.tell() + size - 8)
+    share_file(big, "video/mp4", "video")
+    uploading = until(lambda: service("Upload"), 90, 0.3)
+    check("an upload keeps the app going", uploading)
+    sh("input keyevent KEYCODE_HOME")
+    check("it goes on after leaving the app", front() != APP and service("Upload"), front())
+    check("and says when it's done", until(lambda: "Upload finished" in notifications(), 180))
+    check("without staying around", not service("Upload"))
+    start()
+    wait("New post")
+    shot("after-upload")
+    tap("^Close$")
+    tap("^Discard$")
+
 
 # ---------------------------------------------------------------- staying connected without Firebase
-tap("(?i)^settings$")
-tap("^Notifications$", cls="Button")
-tap("Stay connected in the background", cls="CheckBox")
-if wait("(?i)always run|battery", secs=15) and front() != APP:
-    shot("battery-question")
-    tap("(?i)^allow$")
-check("the app can stay connected", until(lambda: service("Standby"), 20))
-check("Android won't cut it off", APP in sh("dumpsys deviceidle whitelist"))
-shot("settings-standby")
-sh("input keyevent KEYCODE_HOME")
-time.sleep(20)
-api("POST", f"/conversations/{chat}/messages", {"kind": "text", "body": "hello"}, friend)
-check("a message arrives as a notification", until(lambda: "Sent you a message" in notifications(), 40))
+@section
+def stay_connected():
+    tap("(?i)^settings$")
+    tap("^Notifications$", cls="Button")
+    tap("Stay connected in the background", cls="CheckBox")
+    if wait("(?i)always run|battery", secs=15) and front() != APP:
+        shot("battery-question")
+        tap("(?i)^allow$")
+    check("the app can stay connected", until(lambda: service("Standby"), 20))
+    check("Android won't cut it off", APP in sh("dumpsys deviceidle whitelist"))
+    shot("settings-standby")
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(20)
+    api("POST", f"/conversations/{chat}/messages", {"kind": "text", "body": "hello"}, friend)
+    check("a message arrives as a notification", until(lambda: "Sent you a message" in notifications(), 40))
+
 
 # ---------------------------------------------------------------- a call on a locked phone
-sh("input keyevent KEYCODE_SLEEP")
-time.sleep(3)
-call_id = ring()
-check("a call lights up the locked phone", wait("Incoming voice call", secs=30) and find("^Answer$"))
-tap("^Answer$")
-check("answering connects it", until(lambda: status(call_id) == "active", 40), status(call_id))
-note = until(lambda: service("Call"), 20)
-check("the call may use the microphone in the background", note and front() == APP, front())
-shot("in-call")
-sh("input keyevent KEYCODE_HOME")
-time.sleep(5)
-check("and goes on when the app leaves the screen", service("Call") and status(call_id) == "active", status(call_id))
-mic = sh(f"cmd appops get {APP} RECORD_AUDIO")
-print("      microphone:", mic)
-check("with the microphone on", "running" in mic, mic)
-tap_in_notification("(?i)^hang up$|^End$")
-check("hanging up from the notification ends it", until(lambda: status(call_id) == "ended", 20), status(call_id))
-check("and lets go of the microphone", until(lambda: not service("Call"), 15))
+@section
+def call_on_locked_phone():
+    sh("input keyevent KEYCODE_SLEEP")
+    time.sleep(3)
+    call_id = ring()
+    check("a call lights up the locked phone", wait("Incoming voice call", secs=30) and find("^Answer$"))
+    tap("^Answer$")
+    check("answering connects it", until(lambda: status(call_id) == "active", 40), status(call_id))
+    note = until(lambda: service("Call"), 20)
+    check("the call may use the microphone in the background", note and front() == APP, front())
+    shot("in-call")
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(5)
+    check("and goes on when the app leaves the screen", service("Call") and status(call_id) == "active", status(call_id))
+    mic = sh(f"cmd appops get {APP} RECORD_AUDIO")
+    print("      microphone:", mic)
+    check("with the microphone on", "running" in mic, mic)
+    tap_in_notification("(?i)^hang up$|^End$")
+    check("hanging up from the notification ends it", until(lambda: status(call_id) == "ended", 20), status(call_id))
+    check("and lets go of the microphone", until(lambda: not service("Call"), 15))
+
 
 # ---------------------------------------------------------------- declining from the notification
-sh("input keyevent KEYCODE_HOME")
-call_id = ring("video")
-check("a call rings while using another app", until(lambda: "Incoming video call" in notifications(), 30))
-shot("heads-up")
-tap_in_notification("(?i)^decline$")
-check("declining tells the caller", until(lambda: status(call_id) == "declined", 20), status(call_id))
+@section
+def decline_from_notification():
+    sh("input keyevent KEYCODE_HOME")
+    call_id = ring("video")
+    check("a call rings while using another app", until(lambda: "Incoming video call" in notifications(), 30))
+    shot("heads-up")
+    tap_in_notification("(?i)^decline$")
+    check("declining tells the caller", until(lambda: status(call_id) == "declined", 20), status(call_id))
+
 
 # ---------------------------------------------------------------- a call while the app is closed
-start()
-wait("(?i)^settings$|^Stay connected")
-sh(f"am stack list > /dev/null; am kill {APP}")
-sh("input keyevent KEYCODE_HOME")
-for pid in sh(f"pidof {APP}").split():
-    sh(f"kill -9 {pid}")
-time.sleep(3)
-gone = sh(f"pidof {APP}")
-sh("input keyevent KEYCODE_SLEEP")
-time.sleep(2)
-call_id = ring()
-print("     ", push(type="call", call=call_id, conversation=chat, name=f"@{FRIEND}", video="false", group="false", decline=""))
-check("a push rings while the app is closed", not gone and wait("Incoming voice call", secs=30), gone)
-push(type="call_over", call=call_id)
-check("and stops when the caller gives up", until(lambda: not find("Incoming voice call"), 20))
-push(type="call", call=call_id, conversation=chat, name=f"@{FRIEND}", video="false", group="false", decline="")
-wait("Incoming voice call")
-tap("^Answer$")
-check("answering opens the app and connects", until(lambda: status(call_id) == "active", 60), status(call_id))
-api("POST", f"/calls/{call_id}/end", token=friend)
+@section
+def call_while_closed():
+    start()
+    wait("(?i)^settings$|^Stay connected")
+    sh(f"am stack list > /dev/null; am kill {APP}")
+    sh("input keyevent KEYCODE_HOME")
+    for pid in sh(f"pidof {APP}").split():
+        sh(f"kill -9 {pid}")
+    time.sleep(3)
+    gone = sh(f"pidof {APP}")
+    sh("input keyevent KEYCODE_SLEEP")
+    time.sleep(2)
+    call_id = ring()
+    print("     ", push(type="call", call=call_id, conversation=chat, name=f"@{FRIEND}", video="false", group="false", decline=""))
+    check("a push rings while the app is closed", not gone and wait("Incoming voice call", secs=30), gone)
+    push(type="call_over", call=call_id)
+    check("and stops when the caller gives up", until(lambda: not find("Incoming voice call"), 20))
+    push(type="call", call=call_id, conversation=chat, name=f"@{FRIEND}", video="false", group="false", decline="")
+    wait("Incoming voice call")
+    tap("^Answer$")
+    check("answering opens the app and connects", until(lambda: status(call_id) == "active", 60), status(call_id))
+    api("POST", f"/calls/{call_id}/end", token=friend)
+
 
 finish()

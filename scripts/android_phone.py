@@ -14,6 +14,7 @@ SHOTS = sys.argv[2] if len(sys.argv) > 2 else "android-screenshots"
 APP = "app.human.social"
 os.makedirs(SHOTS, exist_ok=True)
 passed = 0
+failed = []
 
 
 def adb(*args, binary=False, timeout=120):
@@ -174,9 +175,25 @@ def prepare():
     print("      Android", sh("getprop ro.build.version.release"), sh("dumpsys webviewupdate | grep 'Current WebView package'").strip())
 
 
+def section(run):
+    """Runs a part of a test right away. When it fails, the rest still runs from a fresh start of the app, and finish() fails."""
+    try:
+        run()
+    except SystemExit as e:
+        if e.code != 1:
+            raise
+        failed.append(run.__name__)
+        sh(f"am force-stop {APP}")
+        sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; cmd statusbar collapse")
+        start()
+    return run
+
+
 def finish():
     crashes = adb("logcat", "-d", "-b", "crash")
     check("nothing crashed", APP not in crashes, crashes[-3000:])
     stuck = [line for line in adb("logcat", "-d", "-s", "ActivityManager:E").splitlines() if f"ANR in {APP}" in line]
     check("nothing got stuck", not stuck, stuck)
+    if failed:
+        sys.exit(f"\nFAIL  {passed} checks passed, but not these parts: {', '.join(failed)}")
     print(f"\nAll {passed} checks passed.")
