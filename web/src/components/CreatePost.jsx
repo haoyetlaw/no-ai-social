@@ -87,13 +87,13 @@ function Section({ title, hint, children, open: initial = false }) {
  * Create: Instagram-style for photos and shorts, YouTube-style for long videos,
  * and a Threads/X-style composer for words.
  */
-export default function CreatePost({ onClose, initialType = "photo", prompt = null, quote = null }) {
+export default function CreatePost({ onClose, initialType = "photo", prompt = null, quote = null, shared = null }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [type, setType] = useState(initialType);
   const [files, setFiles] = useState([]); // {key, name, preview, file, u (upload state), media, error, isVideo, live}
   const [active, setActive] = useState(0);
-  const [caption, setCaption] = useState("");
+  const [caption, setCaption] = useState((shared?.text || "").slice(0, MAX_WORDS));
   const [title, setTitle] = useState("");
   const [tagged, setTagged] = useState([]);
   const [commentsOff, setCommentsOff] = useState(false);
@@ -108,6 +108,15 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const [alt, setAlt] = useState([]);
   const [editing, setEditing] = useState(null); // {key, tab}: the photo or video open in an editor
   const writing = useWritingLog();
+  // Words from another app count as pasted, not typed.
+  const { markPaste, record } = writing;
+  const start = useRef(caption);
+  useEffect(() => {
+    if (!start.current) return;
+    markPaste();
+    record(start.current);
+    start.current = "";
+  }, [markPaste, record]);
   const input = useRef(null);
   const stepInput = useRef(null);
 
@@ -130,15 +139,24 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
 
   const box = useDialog(requestClose);
 
+  // Plain files can come along to a kind that takes them: a shared photo becomes a story, a clip a
+  // short. Edits and live shots can't.
+  const movable = (k) =>
+    k !== "text" &&
+    files.length <= (maxFiles[k] || 1) &&
+    files.every((f) => !f.live && !f.pedit && !f.vedit && (f.isVideo || k === "photo" || k === "story"));
+
   const switchMode = async (k) => {
     if (k === type) return;
-    // Each kind takes different files, so the ones already picked don't carry over.
-    if (files.length) {
+    // Each kind takes different files, so some of the ones already picked can't come along.
+    const keep = files.length > 0 && movable(k);
+    if (files.length && !keep) {
       const what = files.length === 1 ? (files[0].isVideo ? "video" : "photo") : `${files.length} files`;
       const ok = await ask(`Switch to ${MODES.find((m) => m.key === k).label}?`, { body: `The ${what} you picked will be removed. Your words stay.`, confirm: "Switch", cancel: "Keep editing" });
       if (!ok) return;
     }
     files.forEach((f) => uploads.current.get(f.key)?.abort());
+    if (keep) moving.current = files.map((f) => f.file);
     setType(k);
     setFiles([]);
     setAlt([]);
@@ -261,6 +279,22 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       if (ms > SHORT_MS + 999) setEditing({ key: entries[0].key, tab: "trim", why: "long" });
     }
   };
+  const addRef = useRef(add);
+  addRef.current = add;
+  // Files from another app's share sheet.
+  const fresh = useRef(shared);
+  useEffect(() => {
+    const s = fresh.current;
+    fresh.current = null;
+    if (s?.files.length) addRef.current(s.files);
+  }, []);
+  // Files that go with someone to another kind of post, once it has changed.
+  const moving = useRef(null);
+  useEffect(() => {
+    const files = moving.current;
+    moving.current = null;
+    if (files) addRef.current(files);
+  }, [type]);
   const shot = (file, ticket) => {
     setCamera(false);
     if (files.length >= (maxFiles[type] || 1)) return;
@@ -274,8 +308,6 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     picked.filter((_, i) => !checks[i]).forEach((f) => startUpload(setSteps, entryFor(f, { note: "" })));
   };
   // Paste a photo or video straight in.
-  const addRef = useRef(add);
-  addRef.current = add;
   useEffect(() => {
     const onPaste = (e) => {
       const pasted = [...(e.clipboardData?.files || [])];

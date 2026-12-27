@@ -8,10 +8,13 @@ import { showDeviceNotification } from "../lib/notifications";
 import Avatar from "./Avatar";
 import CreatePost from "./CreatePost";
 import Icon from "./Icon";
+import { toast } from "../lib/toast";
 import Brand from "./Brand";
 import CalmTime from "./CalmTime";
 import { rememberReturnPath } from "../lib/join";
 import CallScreen from "./CallScreen";
+import UpdateNotice from "./UpdateNotice";
+import { clearShared, useShared } from "../lib/phone";
 import { startCalls } from "../lib/calls";
 import GroupCallScreen from "./GroupCallScreen";
 import { startGroupCalls } from "../lib/groupCalls";
@@ -87,6 +90,22 @@ function MemberLayout({ user }) {
     navigate.current = nav;
   }, [nav]);
   const [creating, setCreating] = useState(false);
+  // What another app shared to Human opens the new-post screen, once no other dialog is in the way.
+  const shared = useShared();
+  const [posting, setPosting] = useState(null);
+  useEffect(() => {
+    if (!shared) return;
+    const take = () => {
+      if (document.querySelector(".creator")) return false;
+      setPosting(shared);
+      clearShared();
+      return true;
+    };
+    if (take()) return;
+    toast("Finish or close this post to use what you shared");
+    const t = setInterval(() => take() && clearInterval(t), 500);
+    return () => clearInterval(t);
+  }, [shared]);
   const [unread, setUnread] = useState(0);
   const [alerts, setAlerts] = useState(0);
 
@@ -218,12 +237,14 @@ function MemberLayout({ user }) {
       </nav>
       <main className={wideContent ? "content wide fit" : "content"}>
         <Announcement />
+        <UpdateNotice />
         <VerifyBanner />
         <div key={location.pathname.split("/")[1]} className="page-enter">
           <Outlet />
         </div>
       </main>
       {creating && <CreatePost onClose={() => setCreating(false)} />}
+      {posting && <CreatePost initialType={posting.files.length ? "photo" : "text"} shared={posting} onClose={() => setPosting(null)} />}
       <CalmTime />
       <CallScreen />
       <GroupCallScreen />

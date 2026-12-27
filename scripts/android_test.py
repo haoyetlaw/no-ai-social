@@ -6,143 +6,20 @@ the Human stack on port 8080 of this computer, in test mode (DEV_MODE=true).
 Uses only the Python standard library. Screenshots of every step help when something fails.
 """
 import json
-import os
-import re
-import subprocess
-import sys
 import time
 import uuid
-import xml.etree.ElementTree as ET
 
-APK = sys.argv[1]
-SHOTS = sys.argv[2] if len(sys.argv) > 2 else "android-screenshots"
-APP = "app.human.social"
+from android_phone import APP, adb, check, fields, find, finish, front, prepare, sh, shot, start, tap, type_into, wait
+
 HOST = "10.0.2.2:8080"  # how an emulator reaches the computer it runs on
 RUN = uuid.uuid4().hex[:6]
-os.makedirs(SHOTS, exist_ok=True)
-passed = 0
-
-
-def adb(*args, binary=False, timeout=120):
-    r = subprocess.run(["adb", *args], capture_output=True, timeout=timeout)
-    return r.stdout if binary else (r.stdout + r.stderr).decode(errors="replace").strip()
-
-
-def sh(cmd):
-    return adb("shell", cmd)
-
-
-def shot(name):
-    with open(os.path.join(SHOTS, f"{passed:02d}-{name}.png"), "wb") as f:
-        f.write(adb("exec-out", "screencap", "-p", binary=True))
-
-
-def fail(name, detail=""):
-    shot("FAILED")
-    print("FAIL ", name, detail)
-    print("On screen:", [label(n) for n in nodes() if label(n)][:60])
-    print(adb("logcat", "-d", "-s", "Capacitor", "Capacitor/Console", "AndroidRuntime:E", "ActivityTaskManager", "DEBUG")[-6000:])
-    sys.exit(1)
-
-
-def check(name, ok, detail=""):
-    global passed
-    if not ok:
-        fail(name, detail)
-    passed += 1
-    print("ok   ", name)
-    shot(re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:50])
-
-
-def nodes():
-    """Everything on screen, web page included, as Android's accessibility services see it."""
-    sh("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml")
-    try:
-        return list(ET.fromstring(adb("exec-out", "cat", "/sdcard/ui.xml")).iter("node"))
-    except ET.ParseError:
-        return []
-
-
-def label(n):
-    return n.get("text") or n.get("content-desc") or n.get("hint") or ""
-
-
-def find(pattern, cls=None):
-    seen = nodes()
-    # A busy emulator complains that one of Android's own apps is slow. Only ours matters.
-    slow = [label(n) for n in seen if label(n).endswith("isn't responding")]
-    if slow and not slow[0].startswith("Human") and pattern != "^Wait$":
-        at = find("^Wait$")
-        if at:
-            sh(f"input tap {at[0]} {at[1]}")
-        return None
-    for n in seen:
-        if re.search(pattern, label(n)) and (cls is None or n.get("class", "").endswith(cls)):
-            x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", n.get("bounds")))
-            if x2 > x1 and y2 > y1:
-                return (x1 + x2) // 2, (y1 + y2) // 2
-    return None
-
-
-def wait(pattern, cls=None, secs=45):
-    end = time.time() + secs
-    while time.time() < end:
-        at = find(pattern, cls)
-        if at:
-            return at
-        time.sleep(1)
-    return None
-
-
-def tap(pattern, cls=None, secs=45):
-    at = wait(pattern, cls, secs)
-    if not at:
-        fail(f"find {pattern!r} to tap")
-    sh(f"input tap {at[0]} {at[1]}")
-    time.sleep(1)
-
-
-def fields():
-    """The text boxes on the page, top to bottom, without Chrome's address bar."""
-    out = []
-    for n in nodes():
-        if n.get("class", "").endswith("EditText") and not n.get("resource-id", "").endswith("url_bar"):
-            x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", n.get("bounds")))
-            out.append(((x1 + x2) // 2, (y1 + y2) // 2))
-    return out
-
-
-def type_into(at, text):
-    sh(f"input tap {at[0]} {at[1]}")
-    time.sleep(1)
-    sh(f"input text '{text.replace(' ', '%s')}'")
-    time.sleep(1)
-
-
-def front():
-    m = re.search(r"mCurrentFocus=.*?([\w.]+)/", sh("dumpsys window | grep mCurrentFocus"))
-    return m.group(1) if m else ""
-
-
-def start():
-    sh(f"am start -W -n {APP}/.MainActivity")
-
 
 # ---------------------------------------------------------------- set up the phone
-adb("root")
-time.sleep(3)
-adb("wait-for-device")
-for scale in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
-    sh(f"settings put global {scale} 0")
-sh("settings put secure show_ime_with_hard_keyboard 0")
+prepare()
 # Skip Chrome's welcome screens.
 sh("echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line")
 sh("am set-debug-app --persistent com.android.chrome")
 sh("pm grant com.android.chrome android.permission.POST_NOTIFICATIONS")
-sh(f"pm uninstall {APP}")
-out = adb("install", "-r", APK, timeout=300)
-check("the app installs", "Success" in out, out)
-print("      WebView", sh("dumpsys webviewupdate | grep 'Current WebView package'").strip())
 
 # ---------------------------------------------------------------- first launch
 start()
@@ -223,6 +100,4 @@ check("back leaves the app from the first page", front() != APP, front())
 start()
 check("and it opens again where it was", wait(r"^Settings$", secs=60))
 
-crashes = adb("logcat", "-d", "-b", "crash")
-check("nothing crashed", APP not in crashes, crashes[-3000:])
-print(f"\nAll {passed} checks passed.")
+finish()

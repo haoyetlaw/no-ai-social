@@ -22,9 +22,13 @@ import com.getcapacitor.WebViewListener;
  */
 public class MainActivity extends BridgeActivity {
 
+    /** Whether the person can see the app. While they can, the page rings and shows things itself. */
+    static volatile boolean onScreen;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(HumanAppPlugin.class);
+        registerPlugin(HumanPhonePlugin.class);
         String server = HumanAppPlugin.savedUrl(this);
         if (server != null) {
             CapConfig withServer = HumanAppPlugin.configFor(this, server);
@@ -49,5 +53,19 @@ public class MainActivity extends BridgeActivity {
         });
         // Shows behind the status bar until the page sets its own colour.
         getWindow().getDecorView().setBackgroundColor(ContextCompat.getColor(this, R.color.app_background));
+    }
+
+    @Override
+    public void onStart() {
+        onScreen = true;
+        super.onStart();
+        // The page takes over the ringing.
+        Rings.stop(this, null);
+    }
+
+    @Override
+    public void onStop() {
+        onScreen = false;
+        super.onStop();
     }
 }

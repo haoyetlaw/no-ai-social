@@ -2,13 +2,17 @@ import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { clearNotificationsFor, enablePush, isNative, startNative } from "../lib/native";
+import { listenForShares, useShared } from "../lib/phone";
 import { tell } from "./Dialogs";
+import PhoneCalls from "./PhoneCalls";
+import { toast } from "../lib/toast";
 
 /** Hooks the Android app into the page: back button, notification taps, push and browser sign-in. */
 export default function NativeBridge() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { user, signIn } = useAuth();
+  const { user, loading, signIn } = useAuth();
+  const shared = useShared();
   const userId = user?.id;
 
   // The app's listeners are set up once, so they reach the current versions through a ref.
@@ -26,6 +30,7 @@ export default function NativeBridge() {
       },
       onSignInError: (message) => tell("Couldn't sign you in", message),
     });
+    listenForShares((message) => tell("Couldn't open what you shared", message));
   }, []);
 
   useEffect(() => {
@@ -36,5 +41,13 @@ export default function NativeBridge() {
     if (isNative && userId) enablePush();
   }, [userId]);
 
-  return null;
+  // Kept until they're signed in; then the new-post screen opens with it (Layout).
+  const signInFirst = !!shared && !loading && !userId;
+  useEffect(() => {
+    if (!signInFirst) return;
+    now.current.navigate("/login");
+    toast("Log in to post what you shared");
+  }, [signInFirst]);
+
+  return isNative && userId ? <PhoneCalls navigate={(to) => now.current.navigate(to)} /> : null;
 }
