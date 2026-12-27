@@ -117,7 +117,16 @@ test("a series plays in order and its author can change it", async ({ visit }) =
   await expect(visitor.locator(".series-line")).toContainText("Part 1 of 3");
   await accessible(visitor, ".series-box");
   const player = visitor.locator(".watch-player video").first();
-  await player.evaluate((v) => { v.muted = true; v.currentTime = v.duration - 0.1; return v.play(); });
+  // Safari can stay on the last frame without ending when it's sent there before the video is ready.
+  await expect.poll(() => player.evaluate((v) => v.readyState)).toBeGreaterThanOrEqual(3);
+  await player.evaluate(async (v) => {
+    v.muted = true;
+    await new Promise((done) => {
+      v.addEventListener("seeked", done, { once: true });
+      v.currentTime = v.duration - 0.6;
+    });
+    await v.play();
+  });
   await expect(visitor.locator(".vp-next-card")).toContainText("The sail");
   await visitor.locator(".series-line a").click();
   await expect(visitor.getByRole("heading", { name: "Building a kite" })).toBeVisible();
@@ -130,6 +139,8 @@ test("a series plays in order and its author can change it", async ({ visit }) =
   await expect(titles).toHaveText(["The frame", "The tail", "The sail"]);
   await page.getByRole("button", { name: "Options for The frame" }).click();
   await page.getByRole("menuitem", { name: "Take out of the series" }).click();
+  // Reloading before it's saved would call it off.
+  await expect(page.locator(".toast")).toContainText("Taken out of the series");
   await page.reload();
   await expect(titles).toHaveText(["The tail", "The sail"]);
   await accessible(page, ".series-page");
