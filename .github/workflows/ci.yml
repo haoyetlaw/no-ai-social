@@ -102,12 +102,12 @@ jobs:
           VERSION_CODE: ${{ github.run_number }}
           # Optional repository variable: the address pre-filled on the app's first screen.
           HUMAN_SERVER_URL: ${{ vars.HUMAN_SERVER_URL }}
-        run: ./gradlew assembleDebug --no-daemon
+        run: ./gradlew :app:testDebugUnitTest assembleRelease --no-daemon
       - name: Name the APK
         run: |
           mkdir -p ../out
-          cp android/app/build/outputs/apk/debug/app-debug.apk "../out/Human-1.0.${{ github.run_number }}.apk"
-          cp android/app/build/outputs/apk/debug/app-debug.apk ../out/Human.apk
+          cp android/app/build/outputs/apk/release/app-release.apk "../out/Human-1.0.${{ github.run_number }}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk ../out/Human.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Human-android-1.0.${{ github.run_number }}
@@ -146,3 +146,45 @@ jobs:
         run: docker compose logs --tail 200
       - if: always()
         run: docker compose down -v
+
+  # Installs the APK from the job above on a virtual phone and uses it against the real stack.
+  android-phone:
+    name: Android app on a virtual phone
+    runs-on: ubuntu-latest
+    needs: android
+    env:
+      DEV_MODE: "true"
+      SDK_IMAGE: system-images;android-36;google_apis;x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Human-android-1.0.${{ github.run_number }}
+          path: apk
+      - name: Allow hardware acceleration for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start the virtual phone
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install emulator platform-tools "$SDK_IMAGE" > /dev/null
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n phone -k "$SDK_IMAGE" -d pixel_6
+          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect > emulator.log 2>&1 &
+          sleep 10; pgrep -f qemu-system > /dev/null || { cat emulator.log; exit 1; }
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - run: docker compose up -d --build --wait --wait-timeout 600
+      - name: Wait for the phone
+        run: timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+      - run: python scripts/android_test.py apk/*.apk android-screenshots
+      - if: failure()
+        run: tail -50 emulator.log; docker compose logs --tail 50
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-screenshots
+          path: android-screenshots

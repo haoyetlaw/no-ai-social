@@ -4,6 +4,7 @@
  */
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { api } from "./api";
+import { live } from "./live";
 
 export const isNative = Capacitor.isNativePlatform();
 
@@ -12,11 +13,16 @@ const HumanApp = registerPlugin("HumanApp");
 
 let started = false;
 
+/** What the browser says when an installed app is older than the website it opened. */
+const outdated = (e) => e?.code === "UNIMPLEMENTED";
+
 /**
- * Wires up the Android back button, notification taps and the status bar colour.
+ * Wires up the Android back button, notification taps, the status bar colour and the way back
+ * from signing in with Google.
  * `navigate` is react-router's, so links from notifications open without a reload.
+ * `onSignIn` gets the server's answer once a browser sign-in is finished, `onSignInError` a message.
  */
-export async function startNative(navigate) {
+export async function startNative({ navigate, onSignIn, onSignInError }) {
   if (!isNative || started) return;
   started = true;
   const [{ App }, { SplashScreen }, { PushNotifications }] = await Promise.all([
@@ -45,8 +51,22 @@ export async function startNative(navigate) {
     if (typeof url === "string" && url.startsWith("/")) navigate(url);
   });
   PushNotifications.addListener("registration", ({ value }) => {
+    localStorage.setItem(PUSH_TOKEN, value);
     api("/push/devices", { method: "POST", body: { token: value, platform: "android" } }).catch(() => {});
   });
+
+  HumanApp.addListener("signIn", async ({ code, verifier }) => {
+    try {
+      onSignIn(await api("/auth/app/finish", { method: "POST", body: { code, verifier } }));
+    } catch (e) {
+      onSignInError(e.message);
+    }
+  });
+
+  // Android cuts the connection of an app in the background without telling it.
+  let left = 0;
+  App.addListener("pause", () => { left = Date.now(); });
+  App.addListener("resume", () => { if (Date.now() - left > 15000) live.wake(); });
 
   syncSystemBars();
   window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener?.("change", syncSystemBars);
@@ -57,34 +77,155 @@ export async function startNative(navigate) {
 
 /** Matches the strip behind Android's status bar to the page background. */
 function syncSystemBars() {
-  const bg = getComputedStyle(document.body).backgroundColor;
-  const m = bg.match(/\d+(\.\d+)?/g);
-  if (!m || m.length < 3) return;
-  const [r, g, b] = m.map(Number);
+  // The colour is on <html>; <body> is see-through, which would come out as black.
+  const rgba = [document.body, document.documentElement]
+    .map((el) => (getComputedStyle(el).backgroundColor.match(/\d+(\.\d+)?/g) || []).map(Number))
+    .find((c) => c.length >= 3 && c[3] !== 0);
+  if (!rgba) return;
+  const [r, g, b] = rgba;
   const hex = "#" + [r, g, b].map((n) => Math.round(n).toString(16).padStart(2, "0")).join("");
   const dark = 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
   HumanApp.setSystemBars({ color: hex, dark }).catch(() => {});
 }
 
 /**
+ * Opens the phone's browser to sign in with Google, which Google refuses inside apps like this
+ * one. The browser hands back to the app, and the "signIn" listener above finishes the job.
+ */
+export async function startGoogleSignIn() {
+  try {
+    await HumanApp.startGoogleSignIn();
+  } catch (e) {
+    throw outdated(e) ? new Error("Update the Human app to sign in with Google, or use your email") : e;
+  }
+}
+
+/* ---------- push notifications ---------- */
+
+const PUSH_OFF = "human.pushOff";
+const PUSH_TOKEN = "human.pushToken";
+
+/** What people see and can tune one by one in Android's settings. Ids match api/src/push.rs. */
+const CHANNELS = [
+  { id: "messages", name: "Messages", description: "New chat messages", importance: 4, vibration: true },
+  { id: "calls", name: "Calls", description: "Someone is calling you", importance: 5, vibration: true },
+  { id: "activity", name: "Activity", description: "Likes, comments, follows and mentions", importance: 3 },
+];
+
+/**
+ * "on", "off" (turned off here), "ask" (Android hasn't asked yet), "blocked" (in Android's
+ * settings) or "unavailable" (the server or this build has no Firebase setup).
+ */
+export async function pushState() {
+  try {
+    const [{ push }, status] = await Promise.all([HumanApp.get(), api("/push/status")]);
+    if (!push || !status.enabled) return "unavailable";
+    const { PushNotifications } = await import("@capacitor/push-notifications");
+    const { receive } = await PushNotifications.checkPermissions();
+    if (receive === "denied") return "blocked";
+    if (localStorage.getItem(PUSH_OFF)) return "off";
+    return receive === "granted" ? "on" : "ask";
+  } catch {
+    return "unavailable";
+  }
+}
+
+/**
  * Asks for permission to show notifications and registers this phone for pushes, once per
- * sign-in. Does nothing when the server or this build has push turned off.
+ * sign-in. Does nothing when push was turned off on this phone, or isn't set up.
  */
 export async function enablePush() {
   if (!isNative) return;
   try {
-    const [{ push }, status] = await Promise.all([HumanApp.get(), api("/push/status")]);
-    if (!push || !status.enabled) return;
+    const state = await pushState();
+    if (state !== "on" && state !== "ask") return;
     const { PushNotifications } = await import("@capacitor/push-notifications");
-    let perm = await PushNotifications.checkPermissions();
-    if (perm.receive === "prompt" || perm.receive === "prompt-with-rationale") {
-      perm = await PushNotifications.requestPermissions();
+    if (state === "ask") {
+      const { receive } = await PushNotifications.requestPermissions();
+      if (receive !== "granted") return;
     }
-    if (perm.receive !== "granted") return;
+    await Promise.all(CHANNELS.map((c) => PushNotifications.createChannel(c)));
     await PushNotifications.register();
   } catch {
     // Push is a nice-to-have: the app works the same without it.
   }
+}
+
+/** Turns pushes to this phone on or off, and returns the new state. */
+export async function setPush(on) {
+  if (on) {
+    localStorage.removeItem(PUSH_OFF);
+    await enablePush();
+  } else {
+    const token = localStorage.getItem(PUSH_TOKEN);
+    if (token) await api(`/push/devices/${encodeURIComponent(token)}`, { method: "DELETE" });
+    localStorage.setItem(PUSH_OFF, "1");
+    localStorage.removeItem(PUSH_TOKEN);
+  }
+  return pushState();
+}
+
+export const openNotificationSettings = () => HumanApp.openNotificationSettings();
+
+/** Takes away the notifications about something once the person is looking at it. */
+export async function clearNotificationsFor(path) {
+  if (!isNative) return;
+  const chat = path.match(/^\/messages\/([\w-]+)/)?.[1];
+  const about = chat ? (tag) => tag === `chat-${chat}` || tag === `call-${chat}` : path === "/activity" ? (tag) => tag.startsWith("activity-") : null;
+  if (!about) return;
+  try {
+    const { PushNotifications } = await import("@capacitor/push-notifications");
+    const { notifications } = await PushNotifications.getDeliveredNotifications();
+    const seen = notifications.filter((n) => about(n.tag || ""));
+    if (seen.length) await PushNotifications.removeDeliveredNotifications({ notifications: seen });
+  } catch {
+    // They can still be swiped away.
+  }
+}
+
+/* ---------- saving files ---------- */
+
+const PIECE = 1024 * 1024;
+
+const toBase64 = (blob) => new Promise((resolve, reject) => {
+  const r = new FileReader();
+  r.onload = () => resolve(r.result.slice(r.result.indexOf(",") + 1));
+  r.onerror = () => reject(r.error);
+  r.readAsDataURL(blob);
+});
+
+/**
+ * Saves a file to the device. A browser downloads it; Android's web view ignores downloads, so
+ * the app writes it to the Downloads folder itself. Resolves to false if the person cancelled.
+ */
+export async function saveFile(blob, name) {
+  if (!isNative) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    return true;
+  }
+  let id;
+  try {
+    ({ id } = await HumanApp.saveStart({ name, mime: blob.type || "application/octet-stream" }));
+  } catch (e) {
+    if (e?.code === "CANCELLED") return false;
+    throw outdated(e) ? new Error("Update the Human app to download files") : e;
+  }
+  try {
+    for (let at = 0; at < blob.size; at += PIECE) {
+      await HumanApp.saveWrite({ id, data: await toBase64(blob.slice(at, at + PIECE)) });
+    }
+  } catch (e) {
+    HumanApp.saveEnd({ id, discard: true }).catch(() => {});
+    throw e;
+  }
+  await HumanApp.saveEnd({ id });
+  return true;
 }
 
 /**

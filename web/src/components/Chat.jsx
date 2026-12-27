@@ -7,6 +7,7 @@ import { useEscape } from "../lib/layers";
 import Icon from "./Icon";
 import { ask } from "./Dialogs";
 import { toast } from "./PostCard";
+import { isNative, saveFile } from "../lib/native";
 
 const EmojiPickerLib = lazy(() => import("emoji-picker-react"));
 
@@ -279,16 +280,12 @@ const EXTENSIONS = { "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif"
 
 export async function download(url, name) {
   try {
-    const local = url.startsWith("blob:"); // already decrypted here
-    const a = document.createElement("a");
-    a.href = local ? url : URL.createObjectURL(await (await fetch(url)).blob());
-    a.download = name || url.split("/").pop().split("?")[0] || "download";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    if (!local) setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  } catch {
-    toast("Couldn't download that file");
+    // A blob: address is a chat attachment that was already decrypted here.
+    const blob = await (await fetch(url)).blob();
+    const saved = await saveFile(blob, name || url.split("/").pop().split("?")[0] || "download");
+    if (saved && isNative) toast("Saved to your phone");
+  } catch (e) {
+    toast(isNative && e?.message ? e.message : "Couldn't download that file");
   }
 }
 
