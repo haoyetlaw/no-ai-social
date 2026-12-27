@@ -34,7 +34,11 @@ pub async fn get_all(s: &AppState) -> AppResult<Value> {
 
 /// What every visitor needs to know: the banner, and whether sign-up is open.
 async fn public(State(s): State<AppState>) -> AppResult<Json<Value>> {
-    Ok(Json(get_all(&s).await?))
+    let mut m = get_all(&s).await?;
+    // Who runs the site, for the terms and the privacy policy.
+    m["operator_name"] = json!(s.config.operator_name);
+    m["contact_email"] = json!(s.config.contact_email);
+    Ok(Json(m))
 }
 
 /// Stops new accounts while sign-ups are closed. Emails on the admin list

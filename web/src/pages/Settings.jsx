@@ -171,6 +171,7 @@ export default function Settings() {
           <Link className="settings-admin settings-help" to="/help">Help and support →</Link>
           <Link className="settings-admin" to="/support/decisions">Account status →</Link>
           {isTeam(user) && <Link className="settings-admin" to="/admin">Admin dashboard →</Link>}
+          <p className="small muted settings-legal"><Link to="/privacy">Privacy policy</Link> · <Link to="/terms">Terms of use</Link></p>
           <div className="settings-nav-foot">
             <button className="link danger-text" onClick={() => logOut()}>Log out</button>
           </div>
