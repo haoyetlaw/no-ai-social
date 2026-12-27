@@ -34,7 +34,8 @@ test("a private account chooses who gets in", async ({ visit }) => {
 
   await mine.goto("/activity");
   await mine.locator(".notif", { hasText: ivo.username }).getByRole("button", { name: "Confirm" }).click();
-  await expect(mine.locator(".notif", { hasText: ivo.username })).toContainText("Accepted");
+  // "Accepted", until the list refreshes itself and says they follow you now.
+  await expect(mine.locator(".notif", { hasText: ivo.username })).toContainText(/Accepted|started following you/);
   await theirs.reload();
   await expect(theirs.getByText(words)).toBeVisible();
 });
