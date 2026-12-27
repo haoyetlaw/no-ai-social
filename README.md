@@ -132,6 +132,7 @@ same tab removes all of it.
 | Android APK (Node 24, Java 21, Android SDK) | `cd web && npx cap sync android && cd android && ./gradlew assembleDebug` |
 | Accounts end-to-end (stack running) | `python scripts/smoke_test.py` |
 | Everything else end-to-end (stack running, `DEV_MODE=true`, `ADMIN_EMAILS=admin@test.com`; it waits and retries if nginx rate-limits it) | `pip install websockets && python scripts/e2e_test.py` |
+| The main flows in a real browser (same stack; the first time, also run `npx playwright install chromium`) | `cd web && npm ci && npm run e2e` |
 
 GitHub Actions runs all of these on every push (`.github/workflows/ci.yml`).
 

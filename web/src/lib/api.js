@@ -39,19 +39,28 @@ export async function api(path, { method = "GET", body, form, signal, headers: e
   }
   // Once you're logged out here, an old cookie mustn't make the server think otherwise.
   const credentials = signedIn || path.startsWith("/auth/") ? "same-origin" : "omit";
-  let res;
-  try {
-    res = await fetch(`/api${path}`, { method, headers, body: payload, signal, credentials });
-  } catch (e) {
-    if (e.name === "AbortError") throw e;
-    throw new ApiError("Can't reach the server. Check your connection", 0);
+  let res, data;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      res = await fetch(`/api${path}`, { method, headers, body: payload, signal, credentials });
+    } catch (e) {
+      if (e.name === "AbortError") throw e;
+      throw new ApiError("Can't reach the server. Check your connection", 0);
+    }
+    data = await res.json().catch(() => ({}));
+    // The web server turned it away for coming in a burst (the API's own limits explain
+    // themselves). It never reached the API, so asking again can't do anything twice, and the
+    // limit passes within a second or two.
+    const burst = res.status === 429 && !data.error;
+    if (!burst || attempt === 3) break;
+    await new Promise((r) => setTimeout(r, attempt * 800 + Math.random() * 400));
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
   }
-  const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     expired(res.status, path, method);
     // Whichever way someone signs in, SecondStepHost asks for the code.
     if (data.second_step) window.dispatchEvent(new CustomEvent("second-step", { detail: data.second_step }));
-    const message = res.status === 401 && !signedIn ? "Log in to do that" : data.error || "Something went wrong";
+    const message = res.status === 401 && !signedIn ? "Log in to do that" : data.error || (res.status === 429 ? "That was a lot at once. Try again in a moment" : "Something went wrong");
     throw new ApiError(message, res.status);
   }
   return data;
@@ -63,4 +72,16 @@ export async function moveOldSession() {
   if (!token) return;
   await api("/auth/web-session", { method: "POST", headers: { Authorization: `Bearer ${token}` } });
   setSession(true);
+}
+
+let list = null;
+/**
+ * Your chats. The unread badge and the Messages page both refresh on the same live event;
+ * calls from the same moment share one answer.
+ */
+export function conversations() {
+  if (list) return list;
+  list = api("/conversations");
+  setTimeout(() => (list = null), 30);
+  return list;
 }

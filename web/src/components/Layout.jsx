@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { VerifyBanner } from "../pages/EmailPages";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { api } from "../lib/api";
+import { api, conversations } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { live } from "../lib/live";
 import { showDeviceNotification } from "../lib/notifications";
@@ -91,7 +91,7 @@ function MemberLayout({ user }) {
   const [alerts, setAlerts] = useState(0);
 
   const loadUnread = useCallback(
-    () => api("/conversations").then((cs) => setUnread(cs.filter((c) => c.unread_count > 0 && !c.muted).length)).catch(() => {}),
+    () => conversations().then((cs) => setUnread(cs.filter((c) => c.unread_count > 0 && !c.muted).length)).catch(() => {}),
     []
   );
   const loadAlerts = useCallback(() => api("/notifications/unread").then((r) => setAlerts(r.count)).catch(() => {}), []);
@@ -106,8 +106,10 @@ function MemberLayout({ user }) {
     live.start();
     loadUnread();
     loadAlerts();
+    let soon = null;
     const off = live.on((ev) => {
-      if (ev.type === "message" || ev.type === "read") loadUnread();
+      // A busy chat sends many events at once: count again once for all of them.
+      if (ev.type === "message" || ev.type === "read") soon ||= setTimeout(() => { soon = null; loadUnread(); }, 250);
       if (ev.type === "notification") {
         loadAlerts();
         showDeviceNotification(ev, (to) => navigate.current(to));
@@ -117,6 +119,7 @@ function MemberLayout({ user }) {
     window.addEventListener("notifications-read", cleared);
     return () => {
       off();
+      clearTimeout(soon);
       window.removeEventListener("notifications-read", cleared);
       live.stop();
     };
