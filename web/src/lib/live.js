@@ -1,12 +1,16 @@
 import { api, hasSession } from "./api";
 import { isHandheld, isWeb } from "./device";
 
+/** This tab's id. Signaling is addressed to one tab, not every tab of a person. */
+export const clientId = (crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`).replace(/[^a-zA-Z0-9-]/g, "").slice(0, 64);
+
 /**
  * One WebSocket per tab for chat events. Reconnects with backoff.
  * Components subscribe with live.on(handler) and get every event object. Each time the
  * connection is up, also the first time, they get { type: "reconnected" }: anything sent
  * before that was missed, so they fetch what they show again. (The first time matters because
- * a page usually has its data before the connection is ready.)
+ * a page usually has its data before the connection is ready.) While it's down, they get
+ * { type: "lost" } after each failed try.
  */
 class Live {
   handlers = new Set();
@@ -36,7 +40,7 @@ class Live {
       const { ticket } = await api("/ws/ticket", { method: "POST" });
       if (gen !== this.gen || this.stopped) return;
       const proto = location.protocol === "https:" ? "wss" : "ws";
-      const ws = new WebSocket(`${proto}://${location.host}/api/ws?ticket=${ticket}`);
+      const ws = new WebSocket(`${proto}://${location.host}/api/ws?ticket=${ticket}&client=${clientId}`);
       this.ws = ws;
       ws.onopen = () => (this.retry = 0);
       ws.onmessage = (e) => {
@@ -47,7 +51,7 @@ class Live {
           return;
         }
         if (ev.type === "hello") ev = { type: "reconnected" };
-        this.handlers.forEach((h) => h(ev));
+        this.tell(ev);
       };
       ws.onclose = () => gen === this.gen && this.schedule();
     } catch {
@@ -55,8 +59,13 @@ class Live {
     }
   }
 
+  tell(ev) {
+    this.handlers.forEach((h) => h(ev));
+  }
+
   schedule() {
     if (this.stopped) return;
+    this.tell({ type: "lost" });
     const wait = Math.min(30000, 1000 * 2 ** this.retry++);
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.connect(), wait);

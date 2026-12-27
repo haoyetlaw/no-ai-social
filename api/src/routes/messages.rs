@@ -22,7 +22,7 @@ use crate::{
     hub,
     models::{UserSummary, SUMMARY_COLUMNS},
     ratelimit,
-    routes::e2ee,
+    routes::{calls, e2ee, group_calls},
     routes::{gifs::allowed_gif_url, posts::owned_media},
     state::AppState,
 };
@@ -688,7 +688,7 @@ async fn remove_member(
     if removed == 0 {
         return Err(AppError::NotFound("They aren't in this group".into()));
     }
-    super::group_calls::left_group(&s, id, target).await?;
+    group_calls::left_group(&s, id, target).await?;
     // Keep the group usable: promote someone if the last admin left.
     sqlx::query(
         "UPDATE conversation_members SET role = 'admin' WHERE conversation_id = $1 AND user_id = \
@@ -1490,6 +1490,8 @@ async fn ws_ticket(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<
 #[derive(Deserialize)]
 struct WsQuery {
     ticket: String,
+    /// The tab, as calls know it, so its group call notices when the tab goes away.
+    client: Option<String>,
 }
 
 /// Live events: new messages, read receipts, typing and unsends.
@@ -1511,10 +1513,11 @@ async fn ws(
     if !session_live(&s, uid, sid).await? {
         return Err(AppError::Unauthorized);
     }
+    let client = q.client.filter(|c| calls::valid_client(c));
     // Apps only listen here; everything they send goes through the normal routes.
     Ok(upgrade
         .max_message_size(4096)
-        .on_upgrade(move |socket| run_socket(s, uid, sid, socket)))
+        .on_upgrade(move |socket| run_socket(s, uid, sid, client, socket)))
 }
 
 /// Whether the login session behind a socket still counts. A database problem doesn't end it.
@@ -1533,7 +1536,7 @@ async fn session_live(s: &AppState, user: Uuid, sid: Uuid) -> AppResult<bool> {
     .await?)
 }
 
-async fn run_socket(s: AppState, user: Uuid, sid: Uuid, socket: WebSocket) {
+async fn run_socket(s: AppState, user: Uuid, sid: Uuid, client: Option<String>, socket: WebSocket) {
     let (conn, mut rx) = s.hub.register(user, sid).await;
     let (mut sink, mut stream) = socket.split();
     let _ = sink
@@ -1561,6 +1564,9 @@ async fn run_socket(s: AppState, user: Uuid, sid: Uuid, socket: WebSocket) {
         }
     }
     s.hub.unregister(user, conn).await;
+    if let Some(client) = client {
+        group_calls::connection_lost(s, user, client);
+    }
 }
 
 #[derive(Deserialize)]

@@ -38,6 +38,10 @@ const MAX_IN_CALL: i64 = 6;
 const RING_UP_TO: i64 = 12;
 /// Someone whose app stopped checking in (every 30 seconds) has left.
 const GONE_AFTER: &str = "interval '90 seconds'";
+/// After a tab's live connection drops: when to ask whether it's still there, and how much
+/// longer it has to answer.
+const ASK_AFTER: Duration = Duration::from_secs(4);
+const ANSWER_WITHIN: Duration = Duration::from_secs(4);
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -234,19 +238,28 @@ async fn save(
 }
 
 /// Marks someone as no longer in (or no longer ringing for) a call. `client` limits it to one
-/// tab, so an old tab closing doesn't take out the one the call moved to.
-async fn remove(s: &AppState, id: Uuid, user: Uuid, client: Option<&str>) -> AppResult<()> {
+/// tab, so an old tab closing doesn't take out the one the call moved to. `silent_since` limits it
+/// to an app that hasn't checked in after that moment.
+async fn remove(
+    s: &AppState,
+    id: Uuid,
+    user: Uuid,
+    client: Option<&str>,
+    silent_since: Option<DateTime<Utc>>,
+) -> AppResult<()> {
     let mut tx = s.db.begin().await?;
     if lock(&mut tx, id).await?.is_none() {
         return Ok(());
     }
     let changed = sqlx::query(
         "UPDATE group_call_people SET state = 'left' WHERE call_id = $1 AND user_id = $2 \
-         AND state <> 'left' AND ($3::text IS NULL OR client_id = $3)",
+         AND state <> 'left' AND ($3::text IS NULL OR client_id = $3) \
+         AND ($4::timestamptz IS NULL OR alive_at <= $4)",
     )
     .bind(id)
     .bind(user)
     .bind(client)
+    .bind(silent_since)
     .execute(&mut *tx)
     .await?
     .rows_affected();
@@ -254,6 +267,42 @@ async fn remove(s: &AppState, id: Uuid, user: Uuid, client: Option<&str>) -> App
         save(s, tx, id).await?;
     }
     Ok(())
+}
+
+/// A tab's live connection dropped. A closing tab says goodbye, but not when it's busy at that
+/// moment (browsers give it about half a second) or when it crashed, and then the others would
+/// look at a frozen picture until `GONE_AFTER`. So ask the tab, and take it out if it's silent.
+/// One that only lost its connection checks in on its own, or answers over its next connection.
+pub fn connection_lost(s: AppState, user: Uuid, client: String) {
+    tokio::spawn(async move {
+        if let Err(e) = still_there(&s, user, &client).await {
+            tracing::warn!("checking on someone in a group call failed: {e}");
+        }
+    });
+}
+
+async fn still_there(s: &AppState, user: Uuid, client: &str) -> AppResult<()> {
+    // The database's clock, because that's the one `alive_at` goes by.
+    let row: Option<(Uuid, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT call_id, clock_timestamp() FROM group_call_people \
+         WHERE user_id = $1 AND client_id = $2 AND state = 'joined'",
+    )
+    .bind(user)
+    .bind(client)
+    .fetch_optional(&s.db)
+    .await?;
+    let Some((id, dropped)) = row else {
+        return Ok(());
+    };
+    tokio::time::sleep(ASK_AFTER).await;
+    hub::publish(
+        s,
+        &[user],
+        &json!({ "type": "group_call", "event": "still_there", "call_id": id, "to_client": client }),
+    )
+    .await;
+    tokio::time::sleep(ANSWER_WITHIN).await;
+    remove(s, id, user, Some(client), Some(dropped)).await
 }
 
 /// Someone left the group or was removed from it: they're out of its call too.
@@ -265,7 +314,7 @@ pub async fn left_group(s: &AppState, conv: Uuid, user: Uuid) -> AppResult<()> {
     .fetch_optional(&s.db)
     .await?;
     let Some(id) = live else { return Ok(()) };
-    remove(s, id, user, None).await?;
+    remove(s, id, user, None, None).await?;
     // They no longer get the group's updates, so tell their app on its own.
     hub::publish(
         s,
@@ -508,7 +557,7 @@ async fn leave(
     Path(id): Path<Uuid>,
     Json(b): Json<Client>,
 ) -> AppResult<Json<Value>> {
-    remove(&s, id, user.id, Some(&b.client_id)).await?;
+    remove(&s, id, user.id, Some(&b.client_id), None).await?;
     Ok(Json(json!({ "ok": true })))
 }
 
