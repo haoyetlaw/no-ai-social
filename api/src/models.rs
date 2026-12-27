@@ -77,6 +77,8 @@ pub struct Profile {
     pub posts_count: i64,
     /// "none", "pending" or "accepted": whether the viewer follows this user.
     pub follow_status: String,
+    /// The viewer asked to be told when this person posts.
+    pub notify_posts: bool,
     pub follows_you: bool,
     pub is_me: bool,
     /// False when the account is private and the viewer is not an accepted follower,

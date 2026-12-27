@@ -322,6 +322,38 @@ s, _ = call("PATCH", "/me", {"notify_email_off": ["not_a_kind"]}, A)
 check("unknown notification kinds are refused", s == 400, s)
 call("PATCH", "/me", {"mention_policy": "everyone", "pause_minutes": 0}, A)
 
+# ---------------------------------------------------------------- new posts from people you follow
+watcher = f"watcher_{RUN}"
+W = signup(watcher)
+post_news = lambda: [n["post"]["caption"] for n in call("GET", "/notifications?filter=people", token=W)[1]["items"] if n["kind"] == "post"]
+s, r = call("POST", f"/users/{carol}/post-alerts", token=W)
+check("only followers can ask to hear about posts", s == 400, (s, r))
+call("POST", f"/users/{carol}/follow", token=W)
+call("POST", "/posts", {"kind": "text", "caption": "Before the bell"}, C)
+s, r = call("POST", f"/users/{carol}/post-alerts", token=W)
+check("asking to hear about someone's posts", s == 200 and r["notify_posts"] and call("GET", f"/users/{carol}", token=W)[1]["notify_posts"], r)
+call("POST", "/posts", {"kind": "text", "caption": "After the bell"}, C)
+s, waiting = call("POST", "/posts", {"kind": "text", "caption": "Still a draft", "draft": True}, C)
+call("POST", "/posts", {"kind": "text", "caption": f"Hi @{watcher}"}, C)
+for _ in range(20):
+    if post_news():
+        break
+    time.sleep(0.25)
+time.sleep(1)
+check("told once about a new post, not about older ones, drafts or mentions", post_news() == ["After the bell"], post_news())
+call("POST", f"/posts/{waiting['id']}/publish", token=C)
+for _ in range(20):
+    if len(post_news()) > 1:
+        break
+    time.sleep(0.25)
+check("told when a draft is published", post_news() == ["Still a draft", "After the bell"], post_news())
+call("DELETE", f"/users/{carol}/post-alerts", token=W)
+call("POST", "/posts", {"kind": "text", "caption": "Bell off"}, C)
+time.sleep(1)
+check("the bell can be turned off again", len(post_news()) == 2, post_news())
+s, _ = call("POST", "/email/unsubscribe?token=" + "0" * 32 + "." + "0" * 64)
+check("a made-up link can't turn off someone's email summary", s == 400, s)
+
 # ---------------------------------------------------------------- profile tabs
 tab = lambda t, tok=A, u=alice: [p["id"] for p in items(call("GET", f"/users/{u}/posts?tab={t}", token=tok)[1])]
 check("posts tab excludes reels", tab("posts") == [carousel["id"], photo["id"], text_post["id"]])

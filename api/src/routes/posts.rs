@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::routes::notifications::{notify, notify_mentions, retract, Target};
+use crate::routes::notifications::{notify, notify_followers, notify_mentions, retract, Target};
 use crate::routes::{credits, polls, prompts};
 use crate::{
     ads,
@@ -458,6 +458,7 @@ async fn create_post(
     if !b.draft {
         announce(&s, user.id, id, &caption).await?;
         tell_quoted(&s, quoted, user.id, id).await;
+        notify_followers(&s, user.id, id);
     }
     Ok(Json(content::one_or_draft(&s, Some(user.id), id).await?))
 }
@@ -521,6 +522,7 @@ async fn publish_draft(
     tx.commit().await?;
     announce(&s, user.id, id, &caption).await?;
     tell_quoted(&s, quoted, user.id, id).await;
+    notify_followers(&s, user.id, id);
     Ok(Json(content::one(&s, Some(user.id), id).await?))
 }
 

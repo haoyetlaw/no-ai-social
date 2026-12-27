@@ -36,6 +36,10 @@
   .profile-info { gap: 12px; }
   .profile-info > .row .username { flex: 1 0 100%; font-size: 21px; }
   .profile-info > .row > .btn { flex: 1 1 auto; min-width: 0; padding-left: 10px; padding-right: 10px; }
+  .profile-info > .row > .btn.icon-only { flex: 0 0 auto; }
+  /* "…" sits beside the name, so the buttons keep one line to themselves. */
+  .profile-info > .row:has(> .menu) .username { flex-basis: calc(100% - 64px); order: -2; }
+  .profile-info > .row > .menu { order: -1; }
 }
 @media (max-width: 380px) {
   /* small phones */

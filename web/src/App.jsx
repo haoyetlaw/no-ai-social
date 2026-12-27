@@ -7,7 +7,7 @@ import AuthPage from "./pages/AuthPage";
 import Explore from "./pages/Explore";
 import Home from "./pages/Home";
 import Search from "./pages/Search";
-import { ResetPasswordPage, VerifyEmailPage } from "./pages/EmailPages";
+import { ResetPasswordPage, UnsubscribePage, VerifyEmailPage } from "./pages/EmailPages";
 import { LinkDevicePage } from "./components/LinkDevice";
 import NotFound from "./pages/NotFound";
 import { PageTitles, ScrollToTop } from "./lib/nav";
@@ -61,6 +61,7 @@ function Pages() {
         <Route path="/app-signin" element={<AppSignIn />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/unsubscribe" element={<UnsubscribePage />} />
         {["/activity", "/messages/*", "/settings", "/link-device", "/prompt/*", "/admin", "/support", "/support/:id", "/welcome"].map((path) => (
           <Route key={path} path={path} element={<LoginFirst />} />
         ))}
@@ -91,6 +92,7 @@ function Pages() {
       <Route path="/app-signin" element={<AppSignIn />} />
       <Route path="/verify-email" element={<VerifyEmailPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/unsubscribe" element={<UnsubscribePage />} />
       <Route element={<Layout />}>
         <Route index element={<Home />} />
         <Route path="search" element={<Search />} />

@@ -750,7 +750,7 @@ function NotificationSection({ go }) {
             <div className="strong">Email summary</div>
             <div className="muted small">
               {user.email && user.email_verified
-                ? `A short round-up of what you haven't seen, sent to ${user.email}. Only sent when there's something new.`
+                ? `A short round-up of what you haven't seen, including new posts from people you follow, sent to ${user.email}. Only sent when there's something new.`
                 : user.email
                   ? "Confirm your email address first, then we can send you a summary."
                   : "Add an email address first, then we can send you a summary."}
@@ -771,7 +771,7 @@ function NotificationSection({ go }) {
 
       <h3 className="settings-sub" id="set-kinds">What you hear about</h3>
       <p className="muted small settings-note">
-        <b>In app</b> puts it in your notifications list; turning it off stops that kind everywhere. <b>Device</b> pops up on this device. <b>Email</b> includes it in your summary.
+        <b>In app</b> puts it in your notifications list; turning it off stops that kind everywhere. <b>Device</b> pops up on this device. <b>Email</b> includes it in your summary. To hear about someone's new posts, tap the bell on their profile.
       </p>
       {KINDS.map(([group, kinds]) => {
         const keys = kinds.map(([k]) => k);

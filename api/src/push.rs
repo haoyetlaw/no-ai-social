@@ -215,6 +215,7 @@ pub fn activity_text(kind: &str) -> &'static str {
         "met" => "says you met in person",
         "vouch" => "vouched that you're a real person",
         "credit" => "credited you on a post",
+        "post" => "shared a new post",
         _ => "has something new for you",
     }
 }
@@ -515,6 +516,7 @@ mod tests {
             "follow_request",
             "mention",
             "met",
+            "post",
         ] {
             assert_ne!(
                 activity_text(kind),

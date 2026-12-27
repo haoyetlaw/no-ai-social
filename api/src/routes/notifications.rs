@@ -34,6 +34,7 @@ pub fn router() -> Router<AppState> {
         .route("/notifications/seen", post(mark_seen))
         .route("/notifications/read", post(mark_read))
         .route("/notifications/{id}", delete(remove))
+        .route("/email/unsubscribe", post(unsubscribe))
 }
 
 /// The list's filter tabs and the kinds each one shows.
@@ -49,6 +50,7 @@ fn filter_kinds(filter: &str) -> Option<&'static [&'static str]> {
             "met",
             "credit",
             "credit_accept",
+            "post",
         ]),
         _ => None,
     }
@@ -172,6 +174,39 @@ pub async fn notify_mentions(s: &AppState, actor: Uuid, text: &str, t: Target, s
     for id in ids.into_iter().filter(|id| !skip.contains(id)) {
         notify(s, id, actor, "mention", t).await;
     }
+}
+
+/// Tells followers who asked to hear about this person's posts. Runs in the background: posting
+/// doesn't wait for it. Anyone the post already reached another way (tagged, mentioned, quoted)
+/// isn't told twice.
+pub fn notify_followers(s: &AppState, author: Uuid, post: Uuid) {
+    let s = s.clone();
+    tokio::spawn(async move {
+        let ids: Vec<Uuid> = match sqlx::query_scalar(
+            "SELECT f.follower_id FROM follows f \
+             WHERE f.followee_id = $1 AND f.notify_posts AND f.status = 'accepted' \
+               AND NOT EXISTS (SELECT 1 FROM mutes m WHERE m.muter_id = f.follower_id AND m.muted_id = $1) \
+               AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.post_id = $2 AND n.user_id = f.follower_id)",
+        )
+        .bind(author)
+        .bind(post)
+        .fetch_all(&s.db)
+        .await
+        {
+            Ok(ids) => ids,
+            Err(e) => {
+                tracing::warn!("followers not told about a post: {e}");
+                return;
+            }
+        };
+        let target = Target {
+            post: Some(post),
+            comment: None,
+        };
+        for id in ids {
+            notify(&s, id, author, "post", target).await;
+        }
+    });
 }
 
 #[derive(Deserialize)]
@@ -402,47 +437,116 @@ fn digest_phrase(kind: &str) -> &'static str {
         "credit_accept" => "accepted your credit",
         "met" => "confirmed you met in person",
         "quote" => "quoted your post",
+        "post" => "shared a new post",
         _ => "did something on your posts",
     }
 }
 
-/// Builds the summary email from (actor, kind) lines, newest first, and the total.
-pub fn digest_template(lines: &[(String, String)], total: i64, period: &str) -> mailer::Template {
-    let shown: Vec<String> = lines
-        .iter()
-        .take(6)
-        .map(|(who, kind)| format!("@{who} {}.", digest_phrase(kind)))
-        .collect();
-    let more = total - shown.len() as i64;
-    let mut intro = format!(
-        "Here's what you missed on Human{}: {}",
-        if period == "daily" {
-            " today"
-        } else {
-            " this week"
-        },
-        shown.join(" ")
-    );
-    if more > 0 {
-        intro.push_str(&format!(" And {more} more."));
+/// What a summary is made of.
+#[derive(Default)]
+pub struct Digest {
+    /// (actor, kind), newest first; the first few of `total`.
+    pub lines: Vec<(String, String)>,
+    pub total: i64,
+    /// (author, how many posts), most recent first; the first few of `posters`.
+    pub posts: Vec<(String, i64)>,
+    pub posters: i64,
+}
+
+fn people_posted(posts: &[(String, i64)], posters: i64) -> String {
+    let names: Vec<String> = posts.iter().take(3).map(|(w, _)| format!("@{w}")).collect();
+    let others = posters - names.len() as i64;
+    match (names.as_slice(), others) {
+        (names, n) if n > 0 => format!(
+            "{} and {n} {}",
+            names.join(", "),
+            if n == 1 { "other" } else { "others" }
+        ),
+        ([one], _) => one.clone(),
+        ([rest @ .., last], _) => format!("{} and {last}", rest.join(", ")),
+        ([], _) => String::new(),
     }
+}
+
+/// Builds the summary email: what happened to you, then who you follow has posted.
+pub fn digest_template(d: &Digest, period: &str) -> mailer::Template {
+    let when = if period == "daily" {
+        " today"
+    } else {
+        " this week"
+    };
+    let mut intro = String::new();
+    if !d.lines.is_empty() {
+        let shown: Vec<String> = d
+            .lines
+            .iter()
+            .take(6)
+            .map(|(who, kind)| format!("@{who} {}.", digest_phrase(kind)))
+            .collect();
+        intro = format!("Here's what you missed on Human{when}: {}", shown.join(" "));
+        let more = d.total - shown.len() as i64;
+        if more > 0 {
+            intro.push_str(&format!(" And {more} more."));
+        }
+    }
+    if !d.posts.is_empty() {
+        if !intro.is_empty() {
+            intro.push(' ');
+        }
+        let count: i64 = d.posts.iter().map(|(_, n)| n).sum();
+        intro.push_str(&format!(
+            "{} shared {} since you were last here.",
+            people_posted(&d.posts, d.posters),
+            if d.posters == 1 && count == 1 {
+                "a new post"
+            } else {
+                "new posts"
+            }
+        ));
+    }
+    let only_posts = d.lines.is_empty();
     mailer::Template {
         kind: "notification_digest",
-        subject: Cow::Owned(if total == 1 {
+        subject: Cow::Owned(if only_posts {
+            format!("{} posted on Human", people_posted(&d.posts, d.posters))
+        } else if d.total == 1 {
             "You have 1 new notification on Human".into()
         } else {
-            format!("You have {total} new notifications on Human")
+            format!("You have {} new notifications on Human", d.total)
         }),
         intro: Cow::Owned(intro),
-        button: Cow::Borrowed("See your notifications"),
+        button: Cow::Borrowed(if only_posts {
+            "See what's new"
+        } else {
+            "See your notifications"
+        }),
         outro: Cow::Borrowed(
             "You get this because email summaries are on. Change how often, or turn them off, in Settings, Notifications.",
         ),
     }
 }
 
+/// Unread notifications that belong in `u`'s summary: kinds they want by email, newer than
+/// their last summary and last look at the list. New posts are counted on their own.
+const DIGEST_NOTIFICATIONS: &str = "FROM notifications n \
+     JOIN users a ON a.id = n.actor_id AND a.status = 'active' \
+     WHERE n.user_id = u.id AND n.read_at IS NULL AND n.kind <> 'post' AND n.ticket_id IS NULL \
+       AND NOT (n.kind = ANY(u.notify_email_off))";
+
+/// Posts by people `u` follows and hasn't muted, unless they turned that off. Only for someone
+/// who has been away a day, and only what's newer than their last visit. A session is
+/// forgotten after 60 days unused, so these stop for people who have left for good.
+const DIGEST_POSTS: &str =
+    "FROM (SELECT max(last_seen) AS at FROM sessions WHERE user_id = u.id) seen \
+     JOIN follows f ON f.follower_id = u.id AND f.status = 'accepted' \
+     JOIN users a ON a.id = f.followee_id AND a.status = 'active' \
+     JOIN posts p ON p.author_id = a.id AND p.status = 'active' AND p.created_at > seen.at \
+     WHERE seen.at < now() - interval '1 day' \
+       AND NOT ('post' = ANY(u.notify_email_off)) AND NOT ('post' = ANY(u.notify_off)) \
+       AND NOT EXISTS (SELECT 1 FROM mutes m WHERE m.muter_id = u.id AND m.muted_id = a.id)";
+
 /// Every 10 minutes, emails a summary to people whose daily or weekly summary is due and
-/// who have unread notifications of the kinds they want by email. Claims each person with
+/// who have unread notifications of the kinds they want by email, or new posts to catch up on. Claims each person with
 /// SKIP LOCKED, so several API instances never send the same summary twice.
 pub fn spawn_digest(s: AppState) {
     tokio::spawn(async move {
@@ -464,52 +568,103 @@ async fn send_due_digests(s: &AppState) -> AppResult<()> {
         display_name: String,
         email_digest: String,
         since: DateTime<Utc>,
+        last_sent: DateTime<Utc>,
     }
-    let due: Vec<Due> = sqlx::query_as(
+    let since = "greatest(coalesce(u.email_digest_sent_at, u.created_at), coalesce(u.notifications_seen_at, '-infinity'))";
+    let last_sent = "coalesce(u.email_digest_sent_at, u.created_at)";
+    let due: Vec<Due> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "WITH due AS ( \
-            SELECT u.id, greatest(coalesce(u.email_digest_sent_at, u.created_at), coalesce(u.notifications_seen_at, '-infinity')) AS since \
+            SELECT u.id, {since} AS since, {last_sent} AS last_sent \
             FROM users u \
             WHERE u.email_digest <> 'off' AND u.status = 'active' AND u.email IS NOT NULL AND u.email_verified_at IS NOT NULL \
-              AND coalesce(u.email_digest_sent_at, u.created_at) < now() - CASE u.email_digest WHEN 'daily' THEN interval '1 day' ELSE interval '7 days' END \
+              AND {last_sent} < now() - CASE u.email_digest WHEN 'daily' THEN interval '1 day' ELSE interval '7 days' END \
               AND (u.notify_paused_until IS NULL OR u.notify_paused_until < now()) \
-              AND EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = u.id AND n.read_at IS NULL \
-                          AND NOT (n.kind = ANY(u.notify_email_off)) AND n.ticket_id IS NULL \
-                          AND n.created_at > greatest(coalesce(u.email_digest_sent_at, u.created_at), coalesce(u.notifications_seen_at, '-infinity'))) \
+              AND (EXISTS (SELECT 1 {DIGEST_NOTIFICATIONS} AND n.created_at > {since}) \
+                   OR EXISTS (SELECT 1 {DIGEST_POSTS} AND p.created_at > {last_sent})) \
             ORDER BY u.email_digest_sent_at NULLS FIRST LIMIT 200 FOR UPDATE SKIP LOCKED) \
          UPDATE users u SET email_digest_sent_at = now() FROM due WHERE u.id = due.id \
-         RETURNING u.id, u.email::text AS email, u.display_name, u.email_digest, due.since",
-    )
+         RETURNING u.id, u.email::text AS email, u.display_name, u.email_digest, due.since, due.last_sent"
+    )))
     .fetch_all(&s.db)
     .await?;
     for d in due {
-        let (total,): (i64,) = sqlx::query_as(
-            "SELECT count(*) FROM notifications n JOIN users u ON u.id = n.user_id \
-             WHERE n.user_id = $1 AND n.read_at IS NULL AND n.created_at > $2 AND NOT (n.kind = ANY(u.notify_email_off)) AND n.ticket_id IS NULL",
-        )
-        .bind(d.id)
-        .bind(d.since)
-        .fetch_one(&s.db)
-        .await?;
-        let lines: Vec<(String, String)> = sqlx::query_as(
-            "SELECT a.username::text, n.kind FROM notifications n \
-             JOIN users u ON u.id = n.user_id JOIN users a ON a.id = n.actor_id AND a.status = 'active' \
-             WHERE n.user_id = $1 AND n.read_at IS NULL AND n.created_at > $2 AND NOT (n.kind = ANY(u.notify_email_off)) AND n.ticket_id IS NULL \
-             ORDER BY n.created_at DESC LIMIT 6",
-        )
+        let lines: Vec<(String, String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT x.* FROM users u CROSS JOIN LATERAL ( \
+                SELECT a.username::text, n.kind, count(*) OVER () {DIGEST_NOTIFICATIONS} AND n.created_at > $2 \
+                ORDER BY n.created_at DESC LIMIT 6) x WHERE u.id = $1"
+        )))
         .bind(d.id)
         .bind(d.since)
         .fetch_all(&s.db)
         .await?;
-        if lines.is_empty() {
+        let posts: Vec<(String, i64, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT x.* FROM users u CROSS JOIN LATERAL ( \
+                SELECT a.username::text, count(*), count(*) OVER () {DIGEST_POSTS} AND p.created_at > $2 \
+                GROUP BY a.id, a.username ORDER BY max(p.created_at) DESC LIMIT 3) x WHERE u.id = $1"
+        )))
+        .bind(d.id)
+        .bind(d.last_sent)
+        .fetch_all(&s.db)
+        .await?;
+        if lines.is_empty() && posts.is_empty() {
             continue;
         }
-        let t = digest_template(&lines, total, &d.email_digest);
-        let link = format!("{}/activity", s.config.public_url.trim_end_matches('/'));
-        if let Err(e) = mailer::send(s, Some(d.id), &d.email, &d.display_name, &t, &link).await {
+        let digest = Digest {
+            total: lines.first().map_or(0, |l| l.2),
+            posters: posts.first().map_or(0, |p| p.2),
+            lines: lines
+                .into_iter()
+                .map(|(who, kind, _)| (who, kind))
+                .collect(),
+            posts: posts.into_iter().map(|(who, n, _)| (who, n)).collect(),
+        };
+        let t = digest_template(&digest, &d.email_digest);
+        let page = if digest.lines.is_empty() {
+            ""
+        } else {
+            "activity"
+        };
+        let link = format!("{}/{page}", s.config.public_url.trim_end_matches('/'));
+        let off = mailer::Unsubscribe::new(s, d.id);
+        if let Err(e) = mailer::send_with(
+            s,
+            Some(d.id),
+            &d.email,
+            &d.display_name,
+            &t,
+            &link,
+            Some(off),
+        )
+        .await
+        {
             tracing::warn!(user = %d.id, "summary email not sent: {e}");
         }
     }
     Ok(())
+}
+
+#[derive(Deserialize)]
+struct UnsubscribeQ {
+    token: String,
+}
+
+/// Turns email summaries off with the signed link from one, signed in or not. A POST, because
+/// mail scanners open every link in an email.
+async fn unsubscribe(
+    State(s): State<AppState>,
+    Query(q): Query<UnsubscribeQ>,
+) -> AppResult<Json<Value>> {
+    let user = mailer::read_unsubscribe_token(&s.config.jwt_secret, &q.token).ok_or_else(|| {
+        AppError::BadRequest(
+            "That link isn't complete. Turn summaries off in Settings, Notifications instead."
+                .into(),
+        )
+    })?;
+    sqlx::query("UPDATE users SET email_digest = 'off' WHERE id = $1")
+        .bind(user)
+        .execute(&s.db)
+        .await?;
+    Ok(Json(json!({ "email_digest": "off" })))
 }
 
 #[cfg(test)]
@@ -536,16 +691,53 @@ mod tests {
 
     #[test]
     fn digest_lists_a_few_and_counts_the_rest() {
-        let lines: Vec<(String, String)> = (0..6)
-            .map(|i| (format!("user{i}"), "like".to_string()))
-            .collect();
-        let t = digest_template(&lines, 9, "weekly");
+        let mut d = Digest {
+            lines: (0..6)
+                .map(|i| (format!("user{i}"), "like".to_string()))
+                .collect(),
+            total: 9,
+            ..Default::default()
+        };
+        let t = digest_template(&d, "weekly");
         assert_eq!(t.subject, "You have 9 new notifications on Human");
         assert!(t.intro.contains("@user0 liked your post."));
         assert!(t.intro.contains("this week"));
         assert!(t.intro.ends_with("And 3 more."));
-        let one = digest_template(&lines[..1], 1, "daily");
+        d.lines.truncate(1);
+        d.total = 1;
+        let one = digest_template(&d, "daily");
         assert_eq!(one.subject, "You have 1 new notification on Human");
         assert!(!one.intro.contains("more."));
+        d.posts = vec![("ana".into(), 1)];
+        d.posters = 1;
+        let both = digest_template(&d, "daily");
+        assert!(both
+            .intro
+            .ends_with("@ana shared a new post since you were last here."));
+        assert_eq!(both.button, "See your notifications");
+    }
+
+    #[test]
+    fn digest_of_only_posts_names_who_posted() {
+        let posts = |names: &[&str], posters| {
+            let d = Digest {
+                posts: names.iter().map(|n| (n.to_string(), 2)).collect(),
+                posters,
+                ..Default::default()
+            };
+            digest_template(&d, "weekly")
+        };
+        let t = posts(&["ana"], 1);
+        assert_eq!(t.subject, "@ana posted on Human");
+        assert_eq!(t.intro, "@ana shared new posts since you were last here.");
+        assert_eq!(t.button, "See what's new");
+        assert_eq!(
+            posts(&["ana", "ben"], 2).subject,
+            "@ana and @ben posted on Human"
+        );
+        assert_eq!(
+            posts(&["ana", "ben", "cy"], 4).subject,
+            "@ana, @ben, @cy and 1 other posted on Human"
+        );
     }
 }

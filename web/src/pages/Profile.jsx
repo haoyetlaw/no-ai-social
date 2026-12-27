@@ -170,6 +170,13 @@ export default function Profile() {
     forgetLists();
     toast(on ? `Blocked ${p.username}` : `Unblocked ${p.username}`);
   };
+  const togglePostAlerts = async () => {
+    const on = !p.notify_posts;
+    if (!(await change(() => api(`/users/${p.username}/post-alerts`, { method: on ? "POST" : "DELETE" })))) return;
+    if (!on) toast(`You won't be told when ${p.username} posts`);
+    else if (user.notify_off?.includes("post")) toast("New post notifications are turned off in Settings, so nothing will come yet.");
+    else toast(`You'll be told when ${p.username} posts`);
+  };
   const unvouch = async () => {
     if (await change(() => api(`/users/${p.username}/vouch`, { method: "DELETE" }))) toast("Vouch withdrawn");
   };
@@ -203,6 +210,18 @@ export default function Profile() {
                 ) : (
                   <>
                     <button className={p.follow_status === "none" ? "btn primary" : "btn"} onClick={toggleFollow} disabled={busy}>{followLabel}</button>
+                    {p.follow_status === "accepted" && !p.muted && (
+                      <button
+                        className={p.notify_posts ? "btn icon-only on" : "btn icon-only"}
+                        aria-pressed={p.notify_posts}
+                        aria-label={`Tell me when ${p.username} posts`}
+                        title={p.notify_posts ? "You'll hear about new posts" : "Tell me about new posts"}
+                        onClick={togglePostAlerts}
+                        disabled={busy}
+                      >
+                        <Icon name="bell" size={18} filled={p.notify_posts} />
+                      </button>
+                    )}
                     <button className="btn" onClick={message}>Message</button>
                   </>
                 )}
