@@ -687,6 +687,16 @@ function ChatIntro({ conv, me, keys }) {
   );
 }
 
+/** Up to 5 messages before a reported one, for people who want to show what led to it. */
+function leadingTo(items, reported) {
+  const at = items.findIndex((m) => m.id === reported.id);
+  return items
+    .slice(0, Math.max(at, 0))
+    .filter((m) => !m.deleted && !["system", "call"].includes(m.kind) && (!m.encrypted || m.messageKey))
+    .slice(-5)
+    .map((m) => ({ id: m.id, message_key: m.messageKey }));
+}
+
 /** What stays of a message after it's unsent. */
 const emptied = (m) => ({ ...m, deleted: true, body: "", attachment_url: null, media: undefined, messageKey: undefined });
 
@@ -1265,7 +1275,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       </form>
       {info && <ChatInfo conv={conv} keys={keys} onClose={() => setInfo(false)} onChanged={onChanged} onPrefs={onPrefs} onLeft={onLeft} onSearch={() => { setInfo(false); setFindIn(true); }} />}
       {findIn && <ChatSearch me={me} conv={conv} title={chatTitle(conv, me)} onClose={() => setFindIn(false)} />}
-      {reporting && <ReportModal targetType="message" targetId={reporting.id} sharedText={reporting.encrypted && reporting.e2ee === "ok" ? reporting.body : undefined} sharedFile={reporting.media ? () => openFile(reporting) : undefined} messageKey={reporting.messageKey} onClose={() => setReporting(null)} />}
+      {reporting && <ReportModal targetType="message" targetId={reporting.id} sharedText={reporting.encrypted && reporting.e2ee === "ok" ? reporting.body : undefined} sharedFile={reporting.media ? () => openFile(reporting) : undefined} messageKey={reporting.messageKey} before={leadingTo(items, reporting)} onClose={() => setReporting(null)} />}
     </>
   );
 }

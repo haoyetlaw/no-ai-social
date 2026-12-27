@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { count, timeAgo } from "../lib/format";
+import { day } from "../lib/moderation";
 import Avatar from "../components/Avatar";
 import HumanBadge from "../components/HumanBadge";
 import { Thumb } from "../components/PostMedia";
@@ -15,12 +16,14 @@ import { SecondStepNudge } from "../components/SecondStep";
 import { HelpEditor, SupportDesk } from "../components/AdminSupport";
 import CardTable from "../components/CardTable";
 import Reports from "../components/AdminReports";
+import Appeals from "../components/AdminAppeals";
 import BulkBar, { bulk, useSelection } from "../components/BulkBar";
 
 const TABS = [
   ["overview", "Overview"],
   ["support", "Support"],
   ["reports", "Reports"],
+  ["appeals", "Appeals"],
   ["ai", "AI disputes"],
   ["users", "Users"],
   ["badges", "Badges"],
@@ -33,16 +36,22 @@ const TABS = [
   ["site", "Site"],
 ];
 
+/** What moderators who aren't admins work with. */
+const MODERATOR_TABS = ["reports", "appeals", "ai", "content"];
+
 /** Small counts on tabs that have work waiting. */
 function badgeFor(tab, pulse) {
   const a = pulse?.attention;
   if (!a) return 0;
-  return { support: a.open_tickets, reports: a.open_reports, ai: a.ai_disputes, email: a.failed_emails_7d, badges: a.badge_requests, security: a.config_warnings }[tab] || 0;
+  return { support: a.open_tickets, reports: a.open_reports, appeals: a.open_appeals, ai: a.ai_disputes, email: a.failed_emails_7d, badges: a.badge_requests, security: a.config_warnings }[tab] || 0;
 }
 
 export default function Admin() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") || (params.get("user") ? "users" : params.get("ticket") ? "support" : "overview");
+  const { user: me } = useAuth();
+  const tabs = me.role === "admin" ? TABS : TABS.filter(([k]) => MODERATOR_TABS.includes(k));
+  const asked = params.get("tab") || (params.get("user") ? "users" : params.get("ticket") ? "support" : "");
+  const tab = tabs.some(([k]) => k === asked) ? asked : tabs[0][0];
   const [pulse, reloadPulse] = usePulse();
   useEffect(() => {
     reloadPulse();
@@ -57,9 +66,10 @@ export default function Admin() {
   }, [tab, loaded]);
   return (
     <div className="page admin">
-      <h1 className="large-title">Admin</h1>
+      <h1 className="large-title">{me.role === "admin" ? "Admin" : "Moderation"}</h1>
+      {me.role !== "admin" && <SecondStepNudge />}
       <div className="tabs left admin-tabs" role="tablist" aria-label="Admin sections" ref={tabsRef}>
-        {TABS.map(([k, label]) => {
+        {tabs.map(([k, label]) => {
           const n = badgeFor(k, pulse);
           return (
             <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "tab active" : "tab"} onClick={() => setParams({ tab: k })}>
@@ -73,6 +83,7 @@ export default function Admin() {
       {tab === "security" && <Security />}
       {tab === "email" && <EmailLog />}
       {tab === "reports" && <Reports onChanged={reloadPulse} />}
+      {tab === "appeals" && <Appeals onChanged={reloadPulse} />}
       {tab === "ai" && <AiDisputes />}
       {tab === "users" && <Users initial={params.get("user") || ""} initialVerified={params.get("verified") || ""} />}
       {tab === "badges" && <AdminBadges onChanged={reloadPulse} />}
@@ -237,15 +248,6 @@ function Users({ initial, initialVerified }) {
     const t = setTimeout(load, 250);
     return () => clearTimeout(t);
   }, [load]);
-  const update = async (u, body, confirmText) => {
-    if (confirmText && !(await ask(confirmText, { confirm: "Continue", danger: true }))) return;
-    try {
-      await api(`/admin/users/${u.id}`, { method: "PATCH", body });
-      load();
-    } catch (e) {
-      toast(e.message);
-    }
-  };
   const chosen = (list || []).filter((u) => picked.has(u.id));
   const people = chosen.length === 1 ? `@${chosen[0].username}` : `${chosen.length} accounts`;
   const actOnAll = async (action, note) => {
@@ -259,14 +261,6 @@ function Users({ initial, initialVerified }) {
     const done = await bulk("/admin/users/bulk", { ids, action, note }, { said, undo: opposite, names: (id) => `@${chosen.find((u) => u.id === id)?.username}`, onDone: load });
     if (done) clear();
   };
-  const setVouched = async (u, on) => {
-    try {
-      await api(`/admin/users/${u.id}/vouched`, { method: on ? "POST" : "DELETE" });
-      load();
-    } catch (e) {
-      toast(e.message);
-    }
-  };
   return (
     <>
       <div className="row gap">
@@ -274,11 +268,13 @@ function Users({ initial, initialVerified }) {
         <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">Everyone</option>
           <option value="active">Active</option>
+          <option value="suspended">Suspended</option>
           <option value="banned">Banned</option>
         </select>
         <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Role">
           <option value="">Any role</option>
           <option value="admin">Admins</option>
+          <option value="moderator">Moderators</option>
           <option value="user">Members</option>
         </select>
         <select value={verified} onChange={(e) => setVerified(e.target.value)} aria-label="Email">
@@ -290,7 +286,7 @@ function Users({ initial, initialVerified }) {
       <CardTable label="Users" columns={["User", "Contact", "Posts", "Reports", "Joined", "Last seen", "Status", ""]} empty={list?.length === 0 && "No users found."}>
         {list?.map((u) => (
           <tr key={u.id} className={picked.has(u.id) ? "picked" : ""}>
-            <td><span className="row gap pick-cell"><input type="checkbox" aria-label={`Select @${u.username}`} disabled={u.id === me.id} checked={picked.has(u.id)} onChange={() => picked.toggle(u.id)} /><Link to={`/${u.username}`} className="row gap plain"><Avatar user={u} size={28} /> <span><b>{u.username}</b><HumanBadge user={u} size={13} />{u.role === "admin" && <span className="pill">admin</span>}<br /><span className="muted tiny">{u.display_name}</span></span></Link></span></td>
+            <td><span className="row gap pick-cell"><input type="checkbox" aria-label={`Select @${u.username}`} disabled={u.id === me.id} checked={picked.has(u.id)} onChange={() => picked.toggle(u.id)} /><Link to={`/${u.username}`} className="row gap plain"><Avatar user={u} size={28} /> <span><b>{u.username}</b><HumanBadge user={u} size={13} />{u.role !== "user" && <span className="pill">{u.role}</span>}<br /><span className="muted tiny">{u.display_name}</span></span></Link></span></td>
             <td className="small">
               {u.email || u.phone || "—"}
               {u.email && !u.email_verified && <span className="pill warn" title="Email not verified">unverified</span>}
@@ -300,18 +296,9 @@ function Users({ initial, initialVerified }) {
             <td>{u.report_count}</td>
             <td className="small">{new Date(u.created_at).toLocaleDateString()}</td>
             <td className="small">{u.last_seen ? `${timeAgo(u.last_seen)} ago` : "—"}</td>
-            <td>{u.status === "banned" ? <span className="pill bad">⛔ Banned</span> : <span className="pill ok">✓ Active</span>}</td>
+            <td>{u.status === "banned" ? <span className="pill bad">⛔ Banned</span> : u.suspended_until ? <span className="pill warn" title={`Until ${day(u.suspended_until)}`}>Suspended</span> : <span className="pill ok">✓ Active</span>}</td>
             <td className="nowrap">
-              <button className="btn small primary" onClick={() => setOpen(u.id)}>Details</button>{" "}
-              {u.status === "banned" ? (
-                <button className="btn small" onClick={() => update(u, { status: "active" })}>Unban</button>
-              ) : (
-                <button className="btn small danger-solid" onClick={() => update(u, { status: "banned" }, `Ban @${u.username}? They will be logged out everywhere.`)}>Ban</button>
-              )}{" "}
-              <button className="btn small" onClick={() => setVouched(u, !u.vouched)}>{u.vouched ? "Remove badge" : "Grant badge"}</button>{" "}
-              <button className="btn small" onClick={() => update(u, { role: u.role === "admin" ? "user" : "admin" }, u.role === "admin" ? `Remove admin from @${u.username}?` : `Make @${u.username} an admin?`)}>
-                {u.role === "admin" ? "Remove admin" : "Make admin"}
-              </button>
+              <button className="btn small primary" onClick={() => setOpen(u.id)}>Details</button>
             </td>
           </tr>
         ))}

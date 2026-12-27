@@ -203,3 +203,12 @@
   .report > .grow { flex: 1 1 100%; }
   .report-actions .btn { min-height: 40px; }
 }
+
+/* Deciding about someone, and appeals */
+.decide .radio-row { align-items: flex-start; }
+.decide select, .decide input:not([type=radio]), .decide textarea { width: 100%; margin-top: 4px; }
+.report-before summary { cursor: pointer; color: var(--text-2); }
+.report-before ul { margin: 8px 0 0; padding-left: 12px; border-left: 3px solid var(--line); overflow-wrap: anywhere; }
+.appeal-words, .decision { overflow-wrap: anywhere; white-space: pre-line; }
+.decision blockquote { margin: 0; }
+.role-pick { margin-top: 12px; }

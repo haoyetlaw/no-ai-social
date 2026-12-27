@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { count, duration, plural, timeAgo } from "../lib/format";
+import { isTeam } from "../lib/moderation";
 import Avatar from "./Avatar";
 import Menu from "./Menu";
 import Modal from "./Modal";
@@ -347,7 +348,7 @@ export function PostMenu({ p, onDeleted, onChanged }) {
           own && p.kind === "reel" && { label: p.hidden_from_home ? "Show on home feed" : "Remove from home feed", onClick: () => setOnHome(p.hidden_from_home) },
           own && { label: "Edit", onClick: () => setEditing(true) },
           own && { label: "Delete", danger: true, onClick: remove },
-          (!own && user?.role === "admin") && { label: "Remove (admin)", danger: true, onClick: remove },
+          (!own && isTeam(user)) && { label: "Remove (moderator)", danger: true, onClick: remove },
           !own && !p.draft && (p.ai_flagged ? { label: "Withdraw AI flag", onClick: unflag } : { label: "Looks AI-made…", onClick: () => signedIn("flag posts") && setFlagging(true) }),
           !own && { label: "Report", danger: true, onClick: () => signedIn("report posts") && setReporting(true) },
         ]}

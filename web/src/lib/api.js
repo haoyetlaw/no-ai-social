@@ -60,6 +60,8 @@ export async function api(path, { method = "GET", body, form, signal, headers: e
     expired(res.status, path, method);
     // Whichever way someone signs in, SecondStepHost asks for the code.
     if (data.second_step) window.dispatchEvent(new CustomEvent("second-step", { detail: data.second_step }));
+    // A banned account signed in with the right password: they can read why and appeal.
+    if (data.appeal) window.dispatchEvent(new CustomEvent("account-banned", { detail: data.appeal }));
     const message = res.status === 401 && !signedIn ? "Log in to do that" : data.error || (res.status === 429 ? "That was a lot at once. Try again in a moment" : "Something went wrong");
     throw new ApiError(message, res.status);
   }
