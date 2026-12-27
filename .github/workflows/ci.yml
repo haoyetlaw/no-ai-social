@@ -183,7 +183,7 @@ jobs:
       - run: docker compose up -d --build --wait --wait-timeout 600
       - name: Wait for the phone
         run: timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
-      - run: python scripts/android_test.py apk/*.apk android-screenshots
+      - run: for i in 1 2 3; do python scripts/android_test.py apk/*.apk android-screenshots/$i; done
       - if: failure()
         run: tail -50 emulator.log; docker compose logs --tail 50
       - if: always()

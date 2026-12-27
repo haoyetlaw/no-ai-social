@@ -112,8 +112,18 @@ def tap(pattern, cls=None, secs=45):
     time.sleep(1)
 
 
-def fields():
+def fields(count, secs=30):
     """The text boxes on the page, top to bottom, without Chrome's address bar."""
+    end = time.time() + secs
+    while time.time() < end:
+        out = text_boxes()
+        if len(out) == count:
+            return out
+        time.sleep(1)
+    fail(f"find {count} text boxes")
+
+
+def text_boxes():
     out = []
     for n in nodes():
         if n.get("class", "").endswith("EditText") and not n.get("resource-id", "").endswith("url_bar"):
@@ -161,10 +171,10 @@ print("      WebView", sh("dumpsys webviewupdate | grep 'Current WebView package
 # ---------------------------------------------------------------- first launch
 start()
 check("first launch asks for the server", wait("Connect to Human", secs=90))
-type_into(fields()[0], "10.0.2.2:9")
+type_into(fields(1)[0], "10.0.2.2:9")
 tap("^Connect$")
 check("a wrong address says nothing answered", wait("Nothing answered"))
-at = fields()[0]
+at = fields(1)[0]
 sh(f"input tap {at[0]} {at[1]}")
 sh("input keyevent KEYCODE_MOVE_END")
 sh("input keyevent " + " ".join(["KEYCODE_DEL"] * 20))
@@ -177,9 +187,9 @@ tap(r"^Log in$")
 tap(r"^Google$")
 tap(r"^Continue with Google$")
 check("Google sign-in opens the browser", wait("Sign in to the Human app", secs=90) and front() == "com.android.chrome", front())
-type_into(fields()[0], f"phone{RUN}@gmail.com")
+type_into(fields(2)[0], f"phone{RUN}@gmail.com")
 # The keyboard may have moved the page, so look again.
-type_into(fields()[-1], "Phone Person")
+type_into(fields(2)[1], "Phone Person")
 sh("input keyevent KEYCODE_ENTER")
 end = time.time() + 40
 while time.time() < end and front() != APP:
