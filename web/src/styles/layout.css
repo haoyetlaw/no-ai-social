@@ -143,7 +143,7 @@
 
 /* Long tags pushed past the card edge. */
 .rail-tags .grow { display: flex; flex-direction: column; min-width: 0; }
-.rail-rank { width: 22px; font-weight: 700; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.rail-rank { width: 22px; font-weight: 700; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .rail-video { display: flex; gap: 10px; align-items: center; color: inherit; }
 .rail-thumb {
   position: relative; width: 112px; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--fill); flex: none;

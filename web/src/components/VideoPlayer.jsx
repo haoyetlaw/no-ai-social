@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { duration as fmt } from "../lib/format";
+import { access, byKeyboard } from "../lib/a11y";
 import { isApple } from "../lib/device";
 import Icon from "./Icon";
 
@@ -116,6 +117,10 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
   const [countdown, setCountdown] = useState(null);
   const [error, setError] = useState("");
 
+  const gear = useRef(null);
+  const menuBox = useRef(null);
+  const helpBox = useRef(null);
+
   const v = () => video.current;
 
   // Pick the starting quality once we know the player's size.
@@ -204,6 +209,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
     savePrefs({ quality: q });
     const target = q === "auto" ? pickAuto(sources, wrap.current) : sources.find((s) => s.height === q) || sources[0];
     setMenu(null);
+    if (byKeyboard()) gear.current?.focus({ preventScroll: true });
     if (target.url === src.url) return;
     const el = v();
     pendingSeek.current = { t: el?.currentTime || 0, play: el ? !el.paused : false };
@@ -263,7 +269,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
       setResumed(saved);
       setTimeout(() => setResumed(0), 7000);
     }
-    if (autoPlay) {
+    if (autoPlay && access().autoplay) {
       el.play().catch(() => {
         // The browser wants a tap before sound plays; start muted instead.
         el.muted = true;
@@ -353,9 +359,15 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
       if (!el) return;
       const k = e.key;
       const d = el.duration || dur;
+      const inside = wrap.current?.contains(e.target);
+      // Letters, digits and signs can be turned off in Settings.
+      if (k.length === 1 && k !== " " && !access().shortcuts) return;
+      // These scroll the page, unless the player is what's being used.
+      if (["ArrowUp", "ArrowDown", "Home", "End"].includes(k) && !inside && !document.fullscreenElement) return;
       let handled = true;
       if (k === " " || k === "k" || k === "K") {
-        if (k === " " && e.target?.tagName === "BUTTON" && !wrap.current?.contains(e.target)) return;
+        // Space presses the button the keyboard is on. After a click with the mouse it plays or pauses.
+        if (k === " " && e.target?.closest?.("button, a") && (!inside || byKeyboard())) return;
         toggle();
       } else if (k === "j" || k === "J") skip(-10);
       else if (k === "l" || k === "L") skip(10);
@@ -375,7 +387,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
       else if (k === "<") setSpeed(SPEEDS[Math.max(0, SPEEDS.indexOf(rate) - 1)] ?? 1);
       else if (k === ">") setSpeed(SPEEDS[Math.min(SPEEDS.length - 1, SPEEDS.indexOf(rate) + 1)] ?? 1);
       else if (k === "?") setHelp((h) => !h);
-      else if (k === "Escape" && (menu || help)) { setMenu(null); setHelp(false); }
+      else if (k === "Escape" && (menu || help)) { setMenu(null); setHelp(false); gear.current?.focus({ preventScroll: true }); }
       else handled = false;
       if (handled) {
         e.preventDefault();
@@ -385,6 +397,26 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [toggle, skip, setVol, toggleMute, toggleFull, togglePip, seekTo, setSpeed, volume, rate, dur, theater, onTheater, menu, help, poke]);
+
+  // The keyboard goes along into the settings menu, from one list to the next, and into the help.
+  useEffect(() => {
+    if (menu && byKeyboard()) (menuBox.current?.querySelector('[aria-checked="true"]') || menuBox.current?.querySelector("button"))?.focus({ preventScroll: true });
+  }, [menu]);
+  useEffect(() => {
+    if (help && byKeyboard()) helpBox.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [help]);
+  const closeMenu = () => {
+    setMenu(null);
+    if (byKeyboard()) gear.current?.focus({ preventScroll: true });
+  };
+  const onMenuKey = (e) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (e.key === "ArrowLeft" && menu !== "main") { e.preventDefault(); return setMenu("main"); }
+    if (!step) return;
+    e.preventDefault();
+    const all = [...menuBox.current.querySelectorAll("button")];
+    all[(all.indexOf(document.activeElement) + step + all.length) % all.length]?.focus();
+  };
 
   // ---------- seek bar ----------
   const timeAt = (clientX) => {
@@ -528,7 +560,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
         </div>
       )}
 
-      {error && <div className="vp-error">{error}</div>}
+      {error && <div className="vp-error" role="alert">{error}</div>}
 
       {ended && (
         <div className="vp-end">
@@ -555,7 +587,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
 
       {help && (
         <div className="vp-help" onClick={() => setHelp(false)}>
-          <div className="vp-help-card" onClick={(e) => e.stopPropagation()}>
+          <div ref={helpBox} role="dialog" aria-label="Keyboard shortcuts" className="vp-help-card" onClick={(e) => e.stopPropagation()}>
             <div className="vp-help-head"><b>Keyboard shortcuts</b><button className="vp-btn" onClick={() => setHelp(false)} aria-label="Close"><Icon name="close" size={18} /></button></div>
             <dl>{SHORTCUTS.map(([k, d]) => <div key={k}><dt>{k}</dt><dd>{d}</dd></div>)}</dl>
           </div>
@@ -618,12 +650,12 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
           <span className="grow" />
           {rate !== 1 && <span className="vp-chip" title="Playback speed">{rate}×</span>}
           <div className="vp-menu-wrap">
-            <button className={`vp-btn vp-gear${menu ? " on" : ""}`} onClick={() => setMenu(menu ? null : "main")} aria-label="Settings" aria-expanded={!!menu} title="Settings">
+            <button ref={gear} className={`vp-btn vp-gear${menu ? " on" : ""}`} onClick={() => setMenu(menu ? null : "main")} aria-label="Settings" aria-expanded={!!menu} title="Settings">
               <SettingsGlyph />
               {sources.length > 1 && <span className="vp-hd">{qualityLabel(src).replace("p", "")}</span>}
             </button>
             {menu && (
-              <div className="vp-menu" role="menu">
+              <div className="vp-menu" role="menu" ref={menuBox} onKeyDown={onMenuKey}>
                 {menu === "main" && (
                   <>
                     <button role="menuitem" onClick={() => setMenu("speed")}><span>Playback speed</span><span className="muted-in">{rate === 1 ? "Normal" : `${rate}×`} ›</span></button>
@@ -633,9 +665,9 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
                 )}
                 {menu === "speed" && (
                   <>
-                    <button className="vp-menu-back" onClick={() => setMenu("main")}>‹ Playback speed</button>
+                    <button role="menuitem" className="vp-menu-back" onClick={() => setMenu("main")}>‹ Playback speed</button>
                     {SPEEDS.map((s) => (
-                      <button key={s} role="menuitemradio" aria-checked={rate === s} className={rate === s ? "on" : ""} onClick={() => { setSpeed(s); setMenu(null); }}>
+                      <button key={s} role="menuitemradio" aria-checked={rate === s} className={rate === s ? "on" : ""} onClick={() => { setSpeed(s); closeMenu(); }}>
                         <span>{s === 1 ? "Normal" : `${s}×`}</span>{rate === s && <Icon name="check" size={16} />}
                       </button>
                     ))}
@@ -643,7 +675,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
                 )}
                 {menu === "quality" && (
                   <>
-                    <button className="vp-menu-back" onClick={() => setMenu("main")}>‹ Quality</button>
+                    <button role="menuitem" className="vp-menu-back" onClick={() => setMenu("main")}>‹ Quality</button>
                     {sources.map((s) => (
                       <button key={s.url} role="menuitemradio" aria-checked={quality === s.height} className={quality === s.height ? "on" : ""} onClick={() => changeQuality(s.height)}>
                         <span>{qualityLabel(s)}{s.height >= 720 && <sup className="vp-hd-tag">HD</sup>}</span>{quality === s.height && <Icon name="check" size={16} />}

@@ -382,7 +382,7 @@ function Ads() {
           <div className="row gap">
             <button className="btn primary" onClick={save}>{form.id ? "Save" : "Create"}</button>
             <button className="btn" onClick={() => setForm(null)}>Cancel</button>
-            {error && <span className="error small">{error}</span>}
+            {error && <span role="alert" className="error small">{error}</span>}
           </div>
         </div>
       )}
@@ -448,7 +448,7 @@ function AiDisputes() {
     <div className="dispute-list">
       {list.map((d) => (
         <div key={d.post.id} className="card dispute">
-          <Link to={`/p/${d.post.id}`} className="plain dispute-thumb"><Thumb post={d.post} /></Link>
+          <Link to={`/p/${d.post.id}`} className="plain dispute-thumb" aria-label="Open the post"><Thumb post={d.post} /></Link>
           <div className="grow stack">
             <div><Link to={`/${d.post.author.username}`} className="strong plain">@{d.post.author.username}</Link><HumanBadge user={d.post.author} size={13} /> <span className="muted small">· {Object.values(d.reasons).reduce((a, b) => a + b, 0)} flags</span></div>
             {d.post.ai_status !== "disputed" && <div className="muted tiny">Not marked as disputed: some flags come from new accounts, or people whose flags were often wrong. Only you see this.</div>}

@@ -366,7 +366,7 @@ function VouchModal({ p, onClose, onDone }) {
   };
   return (
     <Modal title={`Vouch for ${p.username}?`} onClose={onClose}
-      footer={<div className="row gap">{error && <span className="error small grow">{error}</span>}<span className="grow" /><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={send}>Vouch</button></div>}>
+      footer={<div className="row gap">{error && <span role="alert" className="error small grow">{error}</span>}<span className="grow" /><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={send}>Vouch</button></div>}>
       <div className="stack">
         <p className="small">You're saying <b>{p.username}</b> is a real person you know, and that what they post is their own work. Only vouch for people you'd stand behind.</p>
         <input aria-label="How do you know them? (optional)" placeholder="How do you know them? (optional)" maxLength={140} value={note} onChange={(e) => setNote(e.target.value)} />

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Icon from "./Icon";
-import { useEscape } from "../lib/layers";
+import { useDialog } from "../lib/layers";
 import { ADJUSTMENTS, ASPECTS, BLANK, FILTERS, clampPan, exportPhoto, geometry, isBlank, loadImage, render } from "../lib/photoEdit";
 
 const TABS = [
@@ -41,7 +41,7 @@ export default function PhotoEditor({ file, initial, ratio = null, title = "Edit
   }, [file]);
 
   // Escape closes the editor only (not the composer behind it).
-  useEscape(onCancel);
+  const dialog = useDialog(onCancel);
 
   useLayoutEffect(() => {
     const el = stage.current;
@@ -98,6 +98,13 @@ export default function PhotoEditor({ file, initial, ratio = null, title = "Edit
     drag.current = null;
     setDragging(false);
   };
+  /** Arrow keys move the photo inside the frame, like dragging does. */
+  const nudge = (e) => {
+    const [x, y] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key] || [];
+    if (x === undefined) return;
+    e.preventDefault();
+    change({ pan: { x: edit.pan.x + x * 0.02, y: edit.pan.y + y * 0.02 } });
+  };
   const wheel = (e) => change({ zoom: Math.min(4, Math.max(1, edit.zoom * (e.deltaY < 0 ? 1.06 : 1 / 1.06))) });
 
   const save = async () => {
@@ -117,26 +124,30 @@ export default function PhotoEditor({ file, initial, ratio = null, title = "Edit
 
   return createPortal(
     <div className="ed-backdrop" onMouseDown={(e) => e.stopPropagation()}>
-      <div className="ed" role="dialog" aria-label={title}>
-        <header className="ed-head">
+      <div className="ed" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="ed-head">
           <button className="btn small" onClick={onCancel}>Cancel</button>
           <b className="ed-title">{title}</b>
           <button className="btn primary small" disabled={!img || saving} onClick={save}>{saving ? "Saving…" : saveLabel}</button>
-        </header>
+        </div>
         <div className="ed-main">
           <div className="ed-stage" ref={stage} onWheel={wheel}>
-            {failed && <p className="error small">{failed}</p>}
+            {failed && <p role="alert" className="error small">{failed}</p>}
             {!img && !failed && <p className="muted small">Opening the photo…</p>}
             {img && (
               <div
                 className={dragging ? "ed-canvas grabbing" : "ed-canvas"}
                 style={{ width: shown, height: g ? (shown * g.fh) / g.fw : 0 }}
+                tabIndex={0}
+                role="group"
+                aria-label="Photo. Arrow keys move it inside the frame"
+                onKeyDown={nudge}
                 onPointerDown={down}
                 onPointerMove={move}
                 onPointerUp={up}
                 onPointerCancel={up}
               >
-                <canvas ref={canvas} />
+                <canvas ref={canvas} aria-hidden="true" />
                 {comparing && <img className="ed-original" src={src} alt="The photo before your edits" />}
                 {(tab === "crop" || dragging) && !comparing && <div className="ed-grid" aria-hidden="true" />}
               </div>
@@ -155,13 +166,13 @@ export default function PhotoEditor({ file, initial, ratio = null, title = "Edit
             )}
           </div>
           <aside className="ed-side">
-            <nav className="ed-tabs" role="tablist">
+            <div className="ed-tabs" role="tablist" aria-label="Edit">
               {TABS.map((t) => (
                 <button key={t.key} role="tab" aria-selected={tab === t.key} className={tab === t.key ? "ed-tab on" : "ed-tab"} onClick={() => setTab(t.key)}>
                   <Icon name={t.icon} size={18} /> {t.label}
                 </button>
               ))}
-            </nav>
+            </div>
             <div className="ed-panel">
               {tab === "crop" && (
                 <>
@@ -170,7 +181,7 @@ export default function PhotoEditor({ file, initial, ratio = null, title = "Edit
                       <span className="ed-label">Shape</span>
                       <div className="chips">
                         {aspects.map((a) => (
-                          <button key={a.key} className={edit.aspect === a.key ? "chip on" : "chip"} onClick={() => change({ aspect: a.key, pan: { x: 0, y: 0 } })}>
+                          <button key={a.key} aria-pressed={edit.aspect === a.key} className={edit.aspect === a.key ? "chip on" : "chip"} onClick={() => change({ aspect: a.key, pan: { x: 0, y: 0 } })}>
                             {a.label}
                           </button>
                         ))}
@@ -187,14 +198,14 @@ export default function PhotoEditor({ file, initial, ratio = null, title = "Edit
                   </div>
                   <Slider label="Straighten" min={-45} max={45} step={0.5} value={edit.straighten} unit="°" onChange={(v) => change({ straighten: v })} />
                   <Slider label="Zoom" min={1} max={4} step={0.01} value={edit.zoom} format={(v) => `${v.toFixed(1)}×`} reset={1} onChange={(v) => change({ zoom: v })} />
-                  <p className="muted tiny">Drag the photo to move it inside the frame.</p>
+                  <p className="muted tiny">Drag the photo to move it inside the frame, or use the arrow keys on it.</p>
                 </>
               )}
               {tab === "filters" && (
                 <>
                   <div className="ed-filters">
                     {FILTERS.map((f) => (
-                      <button key={f.key} className={edit.filter === f.key ? "ed-filter on" : "ed-filter"} onClick={() => setEdit((e) => ({ ...e, filter: f.key, strength: 100 }))}>
+                      <button key={f.key} aria-pressed={edit.filter === f.key} className={edit.filter === f.key ? "ed-filter on" : "ed-filter"} onClick={() => setEdit((e) => ({ ...e, filter: f.key, strength: 100 }))}>
                         {thumbs[f.key] ? <img src={thumbs[f.key]} alt="" /> : <span className="ed-filter-blank" />}
                         <span>{f.label}</span>
                       </button>
@@ -231,7 +242,7 @@ export function Slider({ label, min, max, step, value, onChange, unit = "", form
         <span>{label}</span>
         <span className={value !== reset ? "ed-value on" : "ed-value"}>{shownValue}</span>
       </span>
-      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
+      <input type="range" aria-label={label} aria-valuetext={shownValue} min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
     </label>
   );
 }

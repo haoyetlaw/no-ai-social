@@ -72,7 +72,7 @@ export function MeetModal({ onClose, onMet }) {
           />
           <button className="btn primary" disabled={busy || theirs.replace(/[^A-Za-z0-9]/g, "").length !== 6} onClick={send}>Confirm</button>
         </div>
-        {error && <p className="error small">{error}</p>}
+        {error && <p role="alert" className="error small">{error}</p>}
       </div>
     </Modal>
   );

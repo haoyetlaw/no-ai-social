@@ -88,6 +88,10 @@
 .shelf-btn.prev { left: -14px; }
 .shelf-btn.next { right: -14px; }
 .shelf-wrap:hover .shelf-btn { opacity: 1; }
+@media (max-width: 760px) {
+  .shelf-btn.prev { left: 0; }
+  .shelf-btn.next { right: 0; }
+}
 @media (hover: none) {
   .icon-btn.shelf-btn { display: none; }
 }
@@ -126,7 +130,7 @@
 .trend .grow { display: flex; flex-direction: column; min-width: 0; }
 .trend > svg { color: var(--text-3); transition: transform .2s; }
 .trend:hover > svg { transform: translateX(3px); color: var(--ink); }
-.trend-n { width: 26px; text-align: center; font-size: 15px; font-weight: 700; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.trend-n { width: 26px; text-align: center; font-size: 15px; font-weight: 700; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .trend:hover .trend-n { color: var(--ink); }
 
 /* shelves */
@@ -222,7 +226,7 @@
 /* words: ruled paper, big type, a quote mark, no pictures */
 .words-card {
   display: flex; flex-direction: column; gap: 10px; height: 100%; color: var(--ink); background: var(--paper);
-  background-image: repeating-linear-gradient(transparent 0 27px, rgba(30,26,21,.08) 27px 28px); transition: transform .15s, box-shadow .15s;
+  background-image: repeating-linear-gradient(transparent 0 calc(1.75rem - 1px), rgba(30,26,21,.08) calc(1.75rem - 1px) 1.75rem); transition: transform .15s, box-shadow .15s;
   position: relative; background-color: var(--paper); border: 1px solid var(--line); border-left: 3px solid var(--ink);
   border-radius: 4px 12px 12px 4px; padding: 16px 18px 14px 20px;
 }

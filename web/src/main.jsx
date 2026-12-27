@@ -8,6 +8,7 @@ import StaleLinks from "./components/StaleLinks";
 import NativeBridge from "./components/NativeBridge";
 import { WebNotifications } from "./components/Phone";
 import { AuthProvider } from "./lib/auth";
+import { setUpAccess } from "./lib/a11y";
 import { setUpDevice } from "./lib/device";
 import { JoinHost } from "./lib/join";
 import "@fontsource-variable/inter/opsz.css";
@@ -17,6 +18,7 @@ import "@fontsource/ibm-plex-sans-arabic/arabic-600.css";
 import "./styles/index.css";
 
 setUpDevice();
+setUpAccess();
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>

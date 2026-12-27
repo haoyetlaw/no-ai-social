@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
+import { announce } from "./a11y";
 
 /**
  * Goes back a page inside the app. When this page was opened straight from a link there is no
@@ -40,9 +41,30 @@ const TITLES = {
   privacy: "Privacy policy", terms: "Terms of use", p: "Post",
 };
 
+/**
+ * A browser reads a new page out and starts at its top. Pages change here without the browser
+ * knowing, so this says the new page's name, and brings the keyboard along when what it was on
+ * went away with the old page.
+ */
+function useSayPage(pathname) {
+  const first = useRef(pathname);
+  useEffect(() => {
+    if (first.current === pathname) return;
+    first.current = null;
+    // Long enough for most pages to have their own name by then.
+    const t = setTimeout(() => {
+      announce(document.title.replace(` · ${SITE}`, ""));
+      const at = document.activeElement;
+      if (!at || at === document.body) document.querySelector("main")?.focus({ preventScroll: true });
+    }, 400);
+    return () => clearTimeout(t);
+  }, [pathname]);
+}
+
 /** The tab name for each part of the app. Profiles, posts and tags give a more exact one themselves. */
 export function PageTitles() {
   const { pathname } = useLocation();
+  useSayPage(pathname);
   useLayoutEffect(() => {
     const [, first, second] = pathname.split("/");
     const known = Object.hasOwn(TITLES, first) ? TITLES[first] : first === "tags" && second ? `#${second}` : first;

@@ -55,7 +55,7 @@ a.help-row:hover { background: var(--fill); }
 .help-article .large-title { margin-bottom: 6px; }
 .help-lede { font-size: 18px; color: var(--text-2); margin: 0 0 20px; line-height: 1.45; }
 .help-text { line-height: 1.6; font-size: 16px; }
-.help-text h3 { font-size: 17px; margin: 22px 0 6px; }
+.help-text h2, .help-text h3 { font-size: 17px; margin: 22px 0 6px; }
 .help-text p { margin: 0 0 12px; }
 .help-text ul { margin: 0 0 12px; padding-left: 22px; }
 .help-text li { margin: 4px 0; }

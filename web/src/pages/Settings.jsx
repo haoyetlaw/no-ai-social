@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { isTeam } from "../lib/moderation";
 import { useAuth } from "../lib/auth";
 import { timeAgo } from "../lib/format";
+import { access, deviceWants, glide, setAccess } from "../lib/a11y";
 import Avatar from "../components/Avatar";
 import AvatarEditor from "../components/AvatarEditor";
 import UserRow from "../components/UserRow";
@@ -35,7 +36,7 @@ function useLogOut() {
 const GROUPS = [
   ["Your account", [["profile", "Edit profile", "tag"], ["account", "Sign-in details", "key"], ["badges", "Badges", "seal"]]],
   ["Privacy and safety", [["privacy", "Privacy", "lock"], ["people", "Blocked and muted", "shieldAlert"], ["sessions", "Where you're signed in", "devices"]]],
-  ["Preferences", [["notifications", "Notifications", "bell"], ["time", "Your time", "clock"]]],
+  ["Preferences", [["notifications", "Notifications", "bell"], ["access", "Accessibility", "access"], ["time", "Your time", "clock"]]],
   ["Your data", [["data", "Download or delete", "download"]]],
 ];
 const SECTIONS = GROUPS.flatMap(([, items]) => items);
@@ -77,6 +78,11 @@ const INDEX = [
   ["notifications", "device", "Notifications on this device", "push browser pop up alerts iphone home screen install app"],
   ["notifications", "email", "Email summary", "digest weekly daily newsletter"],
   ["notifications", "kinds", "Choose which notifications you get", "likes comments followers mentions tags reposts vouches credits"],
+  ["access", "text", "Text size", "larger bigger font zoom read"],
+  ["access", "contrast", "Stronger contrast", "colors darker lighter low vision see"],
+  ["access", "still", "Less motion", "reduce animations moving dizzy"],
+  ["access", "autoplay", "Videos and stories start by themselves", "autoplay play pause"],
+  ["access", "shortcuts", "Single-key shortcuts", "keyboard letters voice control"],
   ["time", "limit", "Daily time reminder", "screen time limit minutes"],
   ["data", "download", "Download your data", "export backup"],
   ["data", "delete", "Delete your account", "remove close deactivate"],
@@ -117,7 +123,7 @@ export default function Settings() {
       const el = document.getElementById(`set-${focus}`);
       if (el || ++tries > 20) clearInterval(t);
       if (!el) return;
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.scrollIntoView({ behavior: glide(), block: "center" });
       el.classList.remove("setting-flash");
       void el.offsetWidth;
       el.classList.add("setting-flash");
@@ -186,6 +192,7 @@ export default function Settings() {
           {section === "badges" && <div id="set-badges"><BadgeSettings /></div>}
           {section === "privacy" && <PrivacySection go={go} />}
           {section === "notifications" && <NotificationSection go={go} />}
+          {section === "access" && <AccessSettings />}
           {section === "time" && <TimeSettings />}
           {section === "people" && <PeopleSection />}
           {section === "sessions" && <SessionSection />}
@@ -219,8 +226,9 @@ function useSaver() {
 function Status({ state }) {
   return (
     <>
-      {state.msg && <span className="saved-tick">✓ {state.msg}</span>}
-      {state.error && <p className="error">{state.error}</p>}
+      {/* Always there, so a screen reader notices when words appear in it. */}
+      <span role="status">{state.msg && <span className="saved-tick"><span aria-hidden="true">✓ </span>{state.msg}</span>}</span>
+      {state.error && <p role="alert" className="error">{state.error}</p>}
     </>
   );
 }
@@ -239,10 +247,10 @@ function Toggle({ id, title, hint, checked, onChange, disabled }) {
     <div className="setting-row" id={id && `set-${id}`}>
       <div className="grow">
         <div className="strong">{title}</div>
-        {hint && <div className="muted small">{hint}</div>}
+        {hint && <div className="muted small" id={id && `hint-${id}`}>{hint}</div>}
       </div>
       <label className="switch">
-        <input type="checkbox" aria-label={title} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+        <input type="checkbox" aria-label={title} aria-describedby={id && hint ? `hint-${id}` : undefined} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
         <span />
       </label>
     </div>
@@ -483,7 +491,7 @@ function PasswordForm({ done }) {
       <PasswordField value={f.current} onChange={(v) => setF({ ...f, current: v })} />
       <label>{user.has_password ? "New password" : "Password"}<input type="password" autoComplete="new-password" minLength={8} value={f.next} onChange={(e) => setF({ ...f, next: e.target.value })} required /></label>
       <label>Type it again<input type="password" autoComplete="new-password" value={f.again} onChange={(e) => setF({ ...f, again: e.target.value })} required /></label>
-      {mismatch && <p className="error">The passwords don't match</p>}
+      {mismatch && <p role="alert" className="error">The passwords don't match</p>}
       <p className="muted small">At least 8 characters. Changing it signs you out everywhere else.</p>
       <div className="row gap"><button className="btn primary" disabled={state.busy || mismatch}>{user.has_password ? "Change password" : "Set password"}</button><Status state={state} /></div>
     </form>
@@ -715,7 +723,7 @@ function PhoneBackground({ push }) {
             {on && !allows.battery && (
               <p className="small">Your phone may still cut the connection while it sleeps. <button className="text-btn" onClick={askBattery}>Allow it to stay on</button></p>
             )}
-            {error && <p className="error">{error}</p>}
+            {error && <p role="alert" className="error">{error}</p>}
           </div>
           <label className="switch">
             <input type="checkbox" aria-label="Stay connected in the background" checked={on} onChange={(e) => flip(e.target.checked)} />
@@ -766,7 +774,7 @@ function PhoneNotifications() {
       <div className="grow">
         <div className="strong">Notifications on this phone</div>
         <div className="muted small">{PHONE_TEXT[state]}</div>
-        {error && <p className="error">{error}</p>}
+        {error && <p role="alert" className="error">{error}</p>}
       </div>
       {state === "blocked" && <button className="btn small" onClick={openNotificationSettings}>Open settings</button>}
       {["on", "off", "ask"].includes(state) && (
@@ -888,6 +896,58 @@ function NotificationSection({ go }) {
         );
       })}
       <Status state={state} />
+    </>
+  );
+}
+
+/* ---------- Accessibility ---------- */
+
+const TEXT_SIZES = [["normal", "Normal"], ["large", "Large"], ["larger", "Larger"], ["largest", "Largest"]];
+
+function AccessSettings() {
+  const [now, setNow] = useState(access);
+  const device = deviceWants();
+  const set = (patch) => {
+    setAccess(patch);
+    setNow(access());
+  };
+  return (
+    <>
+      <Head title="Accessibility">Make Human easier to see, hear and use. These stay on this device and change right away.</Head>
+      <div className="card list-card">
+        <Choice id="text" title="Text size" hint="Comes on top of the text size of your browser." value={now.text} options={TEXT_SIZES} onChange={(text) => set({ text })} />
+        <Toggle
+          id="contrast"
+          title="Stronger contrast"
+          hint={device.contrast ? "On, because this device asks for more contrast." : "Darker grey text and clearer edges around buttons and boxes."}
+          checked={now.contrast || device.contrast}
+          disabled={device.contrast}
+          onChange={(contrast) => set({ contrast })}
+        />
+        <Toggle
+          id="still"
+          title="Less motion"
+          hint={device.still ? "On, because this device asks for less motion." : "No sliding or fading, and videos and stories wait until you press Play."}
+          checked={now.still || device.still}
+          disabled={device.still}
+          onChange={(still) => set({ still })}
+        />
+        <Toggle
+          id="autoplay"
+          title="Videos and stories start by themselves"
+          hint={now.still || device.still ? "Off while Less motion is on." : "Turn this off to start each one yourself."}
+          checked={now.autoplay && !now.still && !device.still}
+          disabled={now.still || device.still}
+          onChange={(autoplay) => set({ autoplay })}
+        />
+        <Toggle
+          id="shortcuts"
+          title="Single-key shortcuts"
+          hint="Letters like L to like a short and M to mute. Turn them off if you use voice control or press keys by accident."
+          checked={now.shortcuts}
+          onChange={(shortcuts) => set({ shortcuts })}
+        />
+      </div>
     </>
   );
 }

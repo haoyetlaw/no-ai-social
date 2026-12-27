@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { api } from "../lib/api";
 import { duration } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
-import { useEscape } from "../lib/layers";
+import { useDialog } from "../lib/layers";
 import Icon from "./Icon";
 import { ask } from "./Dialogs";
 import { toast } from "./PostCard";
@@ -42,7 +42,7 @@ export function MediaPanel({ onGif, onSticker, onClose }) {
   return (
     <div className="chat-panel media-panel">
       <div className="chat-panel-head">
-        <div className="seg" role="tablist">
+        <div className="seg" role="tablist" aria-label="Kind">
           <button type="button" role="tab" aria-selected={tab === "stickers"} className={tab === "stickers" ? "on" : ""} onClick={() => setTab("stickers")}>Stickers</button>
           <button type="button" role="tab" aria-selected={tab === "gifs"} className={tab === "gifs" ? "on" : ""} onClick={() => setTab("gifs")}>GIFs</button>
         </div>
@@ -135,8 +135,8 @@ function Stickers({ onPick }) {
     <>
       <div className="panel-sub">
         <div className="seg small">
-          <button type="button" className={scope === "mine" ? "on" : ""} onClick={() => setScope("mine")}>Yours</button>
-          <button type="button" className={scope === "all" ? "on" : ""} onClick={() => setScope("all")}>Everyone's</button>
+          <button type="button" aria-pressed={scope === "mine"} className={scope === "mine" ? "on" : ""} onClick={() => setScope("mine")}>Yours</button>
+          <button type="button" aria-pressed={scope === "all"} className={scope === "all" ? "on" : ""} onClick={() => setScope("all")}>Everyone's</button>
         </div>
         <div className="panel-search grow"><Icon name="search" size={16} /><input placeholder="Search stickers or @maker" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       </div>
@@ -201,9 +201,13 @@ export function Waveform({ peaks, progress = 0, onSeek }) {
   return (
     <div
       className="wave"
-      role={onSeek ? "slider" : undefined}
-      aria-label={onSeek ? "Seek" : undefined}
-      aria-valuenow={onSeek ? Math.round(progress * 100) : undefined}
+      {...(onSeek ? { role: "slider", tabIndex: 0, "aria-label": "Seek", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(progress * 100), "aria-valuetext": `${Math.round(progress * 100)}%` } : { "aria-hidden": true })}
+      onKeyDown={(e) => {
+        const to = onSeek && { ArrowRight: progress + 0.1, ArrowLeft: progress - 0.1, Home: 0, End: 1 }[e.key];
+        if (typeof to !== "number") return;
+        e.preventDefault();
+        onSeek(Math.min(1, Math.max(0, to)));
+      }}
       onClick={(e) => {
         if (!onSeek) return;
         const r = e.currentTarget.getBoundingClientRect();
@@ -266,7 +270,7 @@ export function VoicePlayer({ src, durationMs, peaks: known }) {
           setSpeed(n);
           audio.current.playbackRate = n;
         }}
-        aria-label="Playback speed"
+        aria-label={`Playback speed, ${speed}×`}
       >
         {speed}×
       </button>
@@ -291,25 +295,18 @@ export async function download(url, name) {
 
 /** Shows a photo, GIF or video large, with a download button. */
 export function Lightbox({ src, kind = "image", type, caption, onClose }) {
-  useEscape(onClose);
+  const box = useDialog(onClose);
   const [unplayable, setUnplayable] = useState(false);
   const name = type && `${kind}.${EXTENSIONS[type] || "bin"}`;
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, [onClose]);
   return createPortal(
-    <div className="lightbox" onClick={(e) => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true" aria-label="Media viewer">
+    <div className="lightbox" ref={box} tabIndex={-1} onClick={(e) => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true" aria-label="Media viewer">
       <div className="lightbox-bar">
         <button type="button" className="lb-btn" onClick={() => download(src, name)}><Icon name="download" size={18} /> Download</button>
         <button type="button" className="lb-btn icon" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button>
       </div>
       {unplayable ? (
         <p className="lightbox-note">This browser can't play this video's format. Download it to watch it in another app.</p>
-      ) : kind === "video" ? <video src={src} controls autoPlay playsInline className="lightbox-media" onError={() => setUnplayable(true)} /> : <img src={src} alt="" className="lightbox-media" />}
+      ) : kind === "video" ? <video src={src} controls autoPlay playsInline className="lightbox-media" onError={() => setUnplayable(true)} /> : <img src={src} alt={caption || "Photo"} className="lightbox-media" />}
       {caption && <div className="lightbox-caption">{caption}</div>}
     </div>,
     document.body

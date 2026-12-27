@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
+import { glide } from "../lib/a11y";
 import { useAuth } from "../lib/auth";
 import { timeAgo } from "../lib/format";
 import { usePaged, useOnScreen } from "../lib/hooks";
@@ -223,7 +224,7 @@ export default function Activity() {
 
   const showNew = () => {
     setFresh(false);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: glide() });
     feed.reload();
   };
 

@@ -7,6 +7,7 @@ import Icon from "./Icon";
 import Modal from "./Modal";
 import { FEATURES } from "../lib/features";
 import { signedIn } from "../lib/join";
+import { announce, byKeyboard } from "../lib/a11y";
 
 // ---------------------------------------------------------------------------------------
 // Typed by hand
@@ -165,7 +166,7 @@ export function WritingReplay({ p, onClose }) {
               {f.doc.slice(f.caret).join("")}
             </div>
             <input
-              type="range" className="replay-scrub" min={0} max={events.length} value={i}
+              type="range" className="replay-scrub" aria-valuetext={`${i} of ${events.length} changes`} min={0} max={events.length} value={i}
               onChange={(e) => { setPlaying(false); setI(Number(e.target.value)); }}
               aria-label="Position in the replay"
             />
@@ -177,7 +178,7 @@ export function WritingReplay({ p, onClose }) {
               )}
               <span className="grow" />
               {[1, 2, 5, 20].map((s) => (
-                <button key={s} className={s === speed ? "chip on" : "chip"} onClick={() => setSpeed(s)}>{s}×</button>
+                <button key={s} aria-pressed={s === speed} aria-label={`Speed ${s}×`} className={s === speed ? "chip on" : "chip"} onClick={() => setSpeed(s)}>{s}×</button>
               ))}
             </div>
             <p className="muted tiny">Every keystroke was recorded as {p.author.username} wrote this in Human, and the server checked that they add up to the post. Long pauses are shortened.</p>
@@ -237,6 +238,7 @@ function left(iso) {
 export function Poll({ p, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const box = useRef(null);
   const poll = p.poll;
   if (!poll) return null;
   const vote = async (k) => {
@@ -245,6 +247,9 @@ export function Poll({ p, onChanged }) {
     setError("");
     try {
       onChanged?.(await api(`/posts/${p.id}/vote`, { method: "POST", body: { choice: k } }));
+      announce(`You voted for ${poll.options[k].text}`);
+      // The choices turn into results, which can't hold the keyboard.
+      if (byKeyboard()) box.current?.focus({ preventScroll: true });
     } catch (e) {
       setError(e.message);
     } finally {
@@ -254,7 +259,7 @@ export function Poll({ p, onChanged }) {
   const canVote = !poll.closed && poll.voted == null;
   const top = poll.results_visible ? Math.max(...poll.options.map((o) => o.votes || 0)) : 0;
   return (
-    <div className="poll" onClick={(e) => e.stopPropagation()}>
+    <div className="poll" ref={box} tabIndex={-1} role="group" aria-label="Poll" onClick={(e) => e.stopPropagation()}>
       {poll.options.map((o, k) => {
         const pct = poll.total ? Math.round(((o.votes || 0) * 100) / poll.total) : 0;
         if (canVote) {
@@ -263,7 +268,7 @@ export function Poll({ p, onChanged }) {
         return (
           <div key={k} className={`poll-result${poll.voted === k ? " mine" : ""}${poll.results_visible && o.votes === top && top > 0 ? " top" : ""}`}>
             <div className="poll-bar" style={{ width: `${poll.results_visible ? pct : 0}%` }} />
-            <span className="poll-text">{o.text}{poll.voted === k && <Icon name="check" size={14} stroke={2.6} />}</span>
+            <span className="poll-text">{o.text}{poll.voted === k && <Icon name="check" size={14} stroke={2.6} label="your vote" />}</span>
             {poll.results_visible && <span className="poll-pct">{pct}%</span>}
           </div>
         );
@@ -272,7 +277,7 @@ export function Poll({ p, onChanged }) {
         {plural(poll.total, "vote")} · {poll.closed ? "Final results" : left(poll.closes_at)}
         {canVote && " · results show after you vote"}
       </div>
-      {error && <div className="error tiny">{error}</div>}
+      {error && <div role="alert" className="error tiny">{error}</div>}
     </div>
   );
 }

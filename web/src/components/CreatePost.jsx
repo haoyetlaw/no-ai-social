@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { barValue, checkFile, describe, editVideo, kindOf, retryable, setCover, upload, videoDuration } from "../lib/upload";
+import { announce } from "../lib/a11y";
 import { useAuth } from "../lib/auth";
 import { useDebounced } from "../lib/hooks";
 import { forgetLists } from "../lib/cache";
@@ -424,7 +425,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
                   <li key={st.key}>
                     <span className="step-num">{i + 1}</span>
                     {st.isVideo ? <video src={st.preview} muted /> : <img src={st.preview} alt="" />}
-                    <input placeholder={i === 0 ? "e.g. first pencil sketch" : "What changed?"} value={st.note} maxLength={120} onChange={(e) => setSteps(steps.map((x) => (x.key === st.key ? { ...x, note: e.target.value } : x)))} />
+                    <input aria-label={`What step ${i + 1} shows`} placeholder={i === 0 ? "e.g. first pencil sketch" : "What changed?"} value={st.note} maxLength={120} onChange={(e) => setSteps(steps.map((x) => (x.key === st.key ? { ...x, note: e.target.value } : x)))} />
                     {st.error ? (
                       <span className="error tiny">{st.error} {st.canRetry && <button className="btn link tiny" onClick={() => retry(st, setSteps)}>Retry</button>}</span>
                     ) : !st.media && <span className="muted tiny">{describe(st.u) || "Uploading…"}</span>}
@@ -530,9 +531,9 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
               {edited(f) && !f.error && <span className="cr-thumb-edited" title="Edited"><Icon name="adjust" size={10} stroke={2.4} /></span>}
               {!f.media && !f.error && <span className="cr-thumb-bar"><span style={{ width: `${Math.round(barValue(f.u) * 100)}%` }} /></span>}
               <div className="cr-thumb-tools">
-                <button onClick={(e) => { e.stopPropagation(); move(i, -1); }} aria-label="Move left">‹</button>
-                <button onClick={(e) => { e.stopPropagation(); removeFile(f.key); }} aria-label="Remove">✕</button>
-                <button onClick={(e) => { e.stopPropagation(); move(i, 1); }} aria-label="Move right">›</button>
+                <button onClick={(e) => { e.stopPropagation(); move(i, -1); announce(`Moved to place ${Math.max(1, i)} of ${files.length}`); }} aria-label={`Move item ${i + 1} left`}>‹</button>
+                <button onClick={(e) => { e.stopPropagation(); removeFile(f.key); }} aria-label={`Remove item ${i + 1}`}>✕</button>
+                <button onClick={(e) => { e.stopPropagation(); move(i, 1); announce(`Moved to place ${Math.min(files.length, i + 2)} of ${files.length}`); }} aria-label={`Move item ${i + 1} right`}>›</button>
               </div>
             </div>
           ))}
@@ -580,6 +581,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
             <textarea
               autoFocus
               className="cr-words-input"
+              aria-label={prompt ? "Your answer" : "Your words"}
               placeholder={prompt ? "Type your answer…" : "What's on your mind?"}
               value={caption}
               onChange={(e) => { writing.record(e.target.value); setCaption(e.target.value); }}
@@ -590,7 +592,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
             <div className="cr-words-tools">
               <TypingMeter stats={writing.stats(caption)} text={caption} />
               <span className="grow" />
-              <svg className={left < 0 ? "ring over" : left < 100 ? "ring warn" : "ring"} viewBox="0 0 24 24" width="26" height="26" aria-label={`${left} characters left`}>
+              <svg className={left < 0 ? "ring over" : left < 100 ? "ring warn" : "ring"} viewBox="0 0 24 24" width="26" height="26" role="img" aria-label={`${left} characters left`}>
                 <circle cx="12" cy="12" r="10" />
                 <circle cx="12" cy="12" r="10" className="fill" style={{ strokeDasharray: `${pct * 62.8} 62.8` }} />
               </svg>
@@ -641,6 +643,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
           <div className="row gap cr-me"><Avatar user={user} size={32} /><b>{user.username}</b></div>
           <textarea
             className="cr-caption"
+            aria-label="Caption"
             rows={type === "story" ? 3 : 6}
             placeholder={type === "story" ? "Add a caption (optional)" : "Write a caption… use #tags"}
             value={caption}
@@ -663,11 +666,11 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   return createPortal(
     <div className="cr-backdrop" onMouseDown={requestClose}>
       <div className="creator" ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Create" onMouseDown={(e) => e.stopPropagation()}>
-        <header className="cr-head">
+        <div className="cr-head">
           <button className="icon-btn" onClick={requestClose} aria-label="Close"><Icon name="close" size={20} /></button>
           <b className="cr-title">{quote ? "Quote" : prompt ? "Answer today's prompt" : type === "video" && files.length ? "Upload video" : `New ${mode.label.toLowerCase()}`}</b>
           <span className="grow" />
-          {error && (type === "text" || files.length > 0) && <span className="error small cr-err">{error}</span>}
+          {error && (type === "text" || files.length > 0) && <span role="alert" className="error small cr-err">{error}</span>}
           {type !== "story" && !prompt && (type === "text" || files.length > 0) && (
             <button className="btn" disabled={!canShare} onClick={() => share(true)}>Save draft</button>
           )}
@@ -676,14 +679,14 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
               {busy ? "Sharing…" : type === "video" ? "Publish" : type === "text" ? "Post" : "Share"}
             </button>
           )}
-        </header>
+        </div>
         {prompt && (
           <div className="cr-prompt"><span className="prompt-kicker"><Icon name="sun" size={14} /> Today's prompt</span> <b>{prompt.text}</b></div>
         )}
         <div className="cr-main">
           <nav className="cr-modes" aria-label="What to create">
             {MODES.filter((m) => (!prompt || m.key === "photo" || m.key === "text") && (!quote || m.key === "text")).map((m) => (
-              <button key={m.key} className={m.key === type ? "cr-mode on" : "cr-mode"} onClick={() => switchMode(m.key)} title={m.hint}>
+              <button key={m.key} aria-pressed={m.key === type} className={m.key === type ? "cr-mode on" : "cr-mode"} onClick={() => switchMode(m.key)} title={m.hint}>
                 <Icon name={m.icon} size={20} />
                 <span>{m.label}</span>
               </button>

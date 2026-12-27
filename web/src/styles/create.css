@@ -41,6 +41,9 @@
   display: flex; align-items: center; justify-content: center; padding: 24px; animation: fade-in .2s ease;
 }
 .cr-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1.5px solid var(--line); }
+/* large text on a phone: Share moves to a second line instead of off the screen */
+.cr-head { flex-wrap: wrap; }
+.cr-head .primary { margin-left: auto; }
 .cr-title { font-family: var(--serif); font-size: 19px; }
 .cr-err { max-width: 40%; text-align: right; }
 .cr-main { flex: 1; display: grid; grid-template-columns: 92px 1fr; min-height: 0; }
@@ -64,7 +67,7 @@
   width: 110px; height: 110px; border-radius: 50%; border: 1.5px solid var(--ink); display: grid; place-items: center;
   background: var(--paper); box-shadow: var(--press-shadow);
 }
-.cr-live { color: var(--human); border-color: var(--human) !important; }
+.cr-live { color: var(--accent-press); border-color: var(--human) !important; }
 .cr-split { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); height: 100%; }
 .cr-preview { display: flex; flex-direction: column; gap: 10px; padding: 16px; min-height: 0; background: rgba(30,26,21,.04); border-right: 1.5px solid var(--line); }
 .cr-stage {
@@ -222,7 +225,7 @@
 .ed-label { font-size: 12px; font-weight: 600; color: var(--text-2, inherit); text-transform: uppercase; letter-spacing: .04em; }
 .ed-slider { display: flex; flex-direction: column; gap: 4px; }
 .ed-slider-head { display: flex; justify-content: space-between; font-size: 13px; font-weight: 500; cursor: default; }
-.ed-value { color: var(--text-3, inherit); font-variant-numeric: tabular-nums; }
+.ed-value { color: var(--text-2); font-variant-numeric: tabular-nums; }
 .ed-value.on { color: var(--accent); font-weight: 600; }
 .ed-slider input[type="range"] { width: 100%; accent-color: var(--accent); }
 .ed-filters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
@@ -275,7 +278,7 @@
 .ve-cover-image { display: flex; gap: 12px; align-items: center; }
 .ve-cover-image img, .ve-cover-empty {
   width: 120px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: var(--fill); display: grid; place-items: center;
-  color: var(--text-3, inherit);
+  color: var(--text-2);
 }
 
 /* in the composer */
@@ -292,7 +295,7 @@
 .cr-cover { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; }
 .cr-cover-pic {
   flex: none; width: 96px; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--fill); display: grid;
-  place-items: center; color: var(--text-3, inherit);
+  place-items: center; color: var(--text-2);
 }
 .cr-cover-pic.tall { width: 48px; aspect-ratio: 9 / 16; }
 .cr-cover-pic img { width: 100%; height: 100%; object-fit: cover; }

@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import Avatar from "./Avatar";
 import Icon from "./Icon";
 import { isHandheld, keepAwake } from "../lib/device";
+import { announce } from "../lib/a11y";
 import { useAuth } from "../lib/auth";
+import { useHoldFocus } from "../lib/layers";
 import { accept, decline, flipCamera, hangUp, toggleCam, toggleMic, useCall } from "../lib/calls";
 
 export function Media({ stream, version, muted, mirror, className, audioOnly }) {
@@ -44,6 +46,20 @@ export default function CallScreen() {
   // A phone that locks itself ends the call.
   const talking = !["idle", "incoming", "ended"].includes(c.phase);
   useEffect(() => (talking ? keepAwake() : undefined), [talking]);
+  const box = useRef(null);
+  const ringing = c.phase === "incoming";
+  const open = c.phase !== "idle" && !!c.call;
+  // The keyboard goes to the card itself and not to Answer, so someone typing doesn't pick up by accident.
+  useHoldFocus(box, open && ringing, { beside: true });
+  useHoldFocus(box, open && !ringing, { beside: small });
+  const said = c.phase === "ended" ? c.note : c.phase === "connected" ? (c.reconnecting ? "Reconnecting" : "Connected") : { outgoing: "Ringing", connecting: "Connecting" }[c.phase];
+  useEffect(() => announce(said), [said]);
+  const theyMuted = c.phase === "connected" && c.remoteMic === false;
+  const wasMuted = useRef(false);
+  useEffect(() => {
+    if (theyMuted !== wasMuted.current && c.phase === "connected") announce(theyMuted ? "They muted their microphone" : "They turned their microphone on");
+    wasMuted.current = theyMuted;
+  }, [theyMuted, c.phase]);
   if (c.phase === "idle" || !c.call) return null;
   const call = c.call;
   const video = call.kind === "video";
@@ -52,7 +68,7 @@ export default function CallScreen() {
 
   if (c.phase === "incoming") {
     return (
-      <div className="call-ring" role="alertdialog" aria-label={`${video ? "Video" : "Voice"} call from ${name}`}>
+      <div className="call-ring" key="ring" ref={box} tabIndex={-1} role="alertdialog" aria-label={`${video ? "Video" : "Voice"} call from ${name}`}>
         <div className="call-ring-who">
           <span className="call-pulse"><Avatar user={peer} size={56} /></span>
           <div className="grow">
@@ -62,7 +78,7 @@ export default function CallScreen() {
         </div>
         <div className="call-ring-actions">
           <button type="button" className="call-btn end" onClick={decline} aria-label="Decline"><Icon name="phoneOff" /></button>
-          <button type="button" className="call-btn answer" onClick={accept} aria-label="Answer" autoFocus><Icon name={video ? "videoCam" : "phone"} /></button>
+          <button type="button" className="call-btn answer" onClick={accept} aria-label="Answer"><Icon name={video ? "videoCam" : "phone"} /></button>
         </div>
       </div>
     );
@@ -80,7 +96,7 @@ export default function CallScreen() {
   const live = c.phase !== "ended";
 
   return (
-    <div className={`call-screen${small ? " small" : ""}${video ? " is-video" : ""}`} role="dialog" aria-label={`Call with ${name}`}>
+    <div className={`call-screen${small ? " small" : ""}${video ? " is-video" : ""}`} key="call" ref={box} tabIndex={-1} role="dialog" aria-label={`Call with ${name}`}>
       {c.remoteStream && (video ? <Media stream={c.remoteStream} version={c.remoteVersion} className={showRemoteVideo ? "call-remote" : "call-remote hidden"} /> : <Media stream={c.remoteStream} version={c.remoteVersion} audioOnly />)}
       {!showRemoteVideo && (
         <div className="call-center">
@@ -105,8 +121,8 @@ export default function CallScreen() {
       )}
       {live && (
         <div className="call-controls">
-          <button type="button" className={c.mic ? "call-btn" : "call-btn off"} onClick={toggleMic} aria-pressed={!c.mic} aria-label={c.mic ? "Mute" : "Unmute"} title={c.mic ? "Mute" : "Unmute"}><Icon name={c.mic ? "mic" : "micOff"} /></button>
-          {video && <button type="button" className={c.cam ? "call-btn" : "call-btn off"} onClick={toggleCam} aria-pressed={!c.cam} aria-label={c.cam ? "Turn camera off" : "Turn camera on"} title={c.cam ? "Camera off" : "Camera on"}><Icon name={c.cam ? "videoCam" : "videoOff"} /></button>}
+          <button type="button" className={c.mic ? "call-btn" : "call-btn off"} onClick={toggleMic} aria-label={c.mic ? "Mute" : "Unmute"} title={c.mic ? "Mute" : "Unmute"}><Icon name={c.mic ? "mic" : "micOff"} /></button>
+          {video && <button type="button" className={c.cam ? "call-btn" : "call-btn off"} onClick={toggleCam} aria-label={c.cam ? "Turn camera off" : "Turn camera on"} title={c.cam ? "Camera off" : "Camera on"}><Icon name={c.cam ? "videoCam" : "videoOff"} /></button>}
           {video && isHandheld && <button type="button" className="call-btn" onClick={flipCamera} aria-label="Switch camera"><Icon name="flipCam" /></button>}
           <button type="button" className="call-btn desktop-only" onClick={() => setSmall(!small)} aria-label={small ? "Full screen" : "Shrink"} title={small ? "Full screen" : "Shrink"}><Icon name={small ? "expand" : "shrink"} /></button>
           <button type="button" className="call-btn end" onClick={() => hangUp()} aria-label="End call" title="End call"><Icon name="phoneOff" /></button>

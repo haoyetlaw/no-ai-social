@@ -15,6 +15,7 @@ import {
   PhoneSlash, PhoneX, VideoCamera, VideoCameraSlash,
 } from "@phosphor-icons/react";
 import { BookOpen, CaretDown, Clock, Devices, Lifebuoy, Note, Question, ThumbsDown, ThumbsUp, Ticket, Tray, User } from "@phosphor-icons/react";
+import { PersonArmsSpread } from "@phosphor-icons/react";
 
 // name -> [component, always filled?]
 const MAP = {
@@ -43,7 +44,7 @@ const MAP = {
   support: [Lifebuoy], help: [Question], ticket: [Ticket], inbox: [Tray], note: [Note], chevronDown: [CaretDown],
   book: [BookOpen], thumbUp: [ThumbsUp], thumbDown: [ThumbsDown], clock: [Clock],
   // settings
-  devices: [Devices], copy: [Copy], user: [User],
+  devices: [Devices], copy: [Copy], user: [User], access: [PersonArmsSpread],
 };
 
 /**

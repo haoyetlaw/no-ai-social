@@ -1,19 +1,28 @@
 import { useEffect, useRef, useState } from "react";
 import { useOnScreen } from "../lib/hooks";
+import { byKeyboard, glide, playsItself } from "../lib/a11y";
 import { duration } from "../lib/format";
 import RichText from "./RichText";
 import Icon from "./Icon";
 import { AltBadge } from "./HumanSignals";
 import VideoPlayer from "./VideoPlayer";
 
-/** Plays when on screen, pauses when not. Tap toggles sound. */
+/** Plays when on screen, pauses when not. Tap toggles sound. Waits for Play when videos shouldn't start by themselves. */
 export function AutoVideo({ media, className, loop = true, controls = false, onEnded }) {
   const ref = useRef(null);
   const [muted, setMuted] = useState(true);
+  const [stopped, setStopped] = useState(() => !playsItself());
+  const held = useRef(stopped);
+  const toggle = () => {
+    held.current = !stopped;
+    setStopped(!stopped);
+    if (stopped) ref.current.play().catch(() => {});
+    else ref.current.pause();
+  };
   useEffect(() => {
     const v = ref.current;
     if (!v) return;
-    const io = new IntersectionObserver(([e]) => (e.intersectionRatio > 0.6 ? v.play().catch(() => {}) : v.pause()), { threshold: [0, 0.6, 1] });
+    const io = new IntersectionObserver(([e]) => (e.intersectionRatio > 0.6 && !held.current ? v.play().catch(() => {}) : v.pause()), { threshold: [0, 0.6, 1] });
     io.observe(v);
     return () => io.disconnect();
   }, []);
@@ -29,12 +38,18 @@ export function AutoVideo({ media, className, loop = true, controls = false, onE
         preload="metadata"
         controls={controls}
         onEnded={onEnded}
-        onClick={() => setMuted(!muted)}
+        onClick={() => (stopped ? toggle() : setMuted(!muted))}
+        aria-label={media.alt || "Video"}
       />
       {!controls && (
-        <button className="mute-btn" onClick={() => setMuted(!muted)} aria-label={muted ? "Unmute" : "Mute"}>
-          <Icon name={muted ? "mute" : "volume"} size={16} stroke={2} />
-        </button>
+        <>
+          <button className="mute-btn play-btn" onClick={toggle} aria-label={stopped ? "Play video" : "Pause video"}>
+            <Icon name={stopped ? "play" : "pause"} size={16} stroke={2} />
+          </button>
+          <button className="mute-btn" onClick={() => setMuted(!muted)} aria-label={muted ? "Unmute" : "Mute"}>
+            <Icon name={muted ? "mute" : "volume"} size={16} stroke={2} />
+          </button>
+        </>
       )}
     </div>
   );
@@ -42,7 +57,7 @@ export function AutoVideo({ media, className, loop = true, controls = false, onE
 
 function Item({ m }) {
   if (m.media_type === "video") return <AutoVideo media={m} />;
-  return <img src={m.url} alt={m.alt || ""} loading="lazy" draggable={false} />;
+  return <img src={m.url} alt={m.alt || "Photo without a description"} loading="lazy" draggable={false} />;
 }
 
 export default function PostMedia({ post, onDoubleTap, playerProps }) {
@@ -74,7 +89,9 @@ export default function PostMedia({ post, onDoubleTap, playerProps }) {
   const goTo = (k, e) => {
     e?.stopPropagation();
     const el = track.current;
-    if (el) el.scrollTo({ left: k * el.clientWidth, behavior: "smooth" });
+    // At the first and last photo the arrow that was pressed goes away.
+    if (e && byKeyboard()) el?.focus({ preventScroll: true });
+    if (el) el.scrollTo({ left: k * el.clientWidth, behavior: glide() });
   };
   const onKey = (e) => {
     if (e.key === "ArrowRight" && i < media.length - 1) { e.preventDefault(); goTo(i + 1); }
@@ -94,8 +111,8 @@ export default function PostMedia({ post, onDoubleTap, playerProps }) {
         </div>
         {media.length > 1 && (
           <>
-            {i > 0 && <button className="nav-arrow left" onClick={(e) => goTo(i - 1, e)} aria-label="Previous"><Icon name="back" size={16} stroke={2.4} /></button>}
-            {i < media.length - 1 && <button className="nav-arrow right" onClick={(e) => goTo(i + 1, e)} aria-label="Next"><Icon name="forward" size={16} stroke={2.4} /></button>}
+            {i > 0 && <button className="nav-arrow left" onClick={(e) => goTo(i - 1, e)} aria-label="Previous photo"><Icon name="back" size={16} stroke={2.4} /></button>}
+            {i < media.length - 1 && <button className="nav-arrow right" onClick={(e) => goTo(i + 1, e)} aria-label="Next photo"><Icon name="forward" size={16} stroke={2.4} /></button>}
             <div className="counter">{i + 1}/{media.length}</div>
           </>
         )}
