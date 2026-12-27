@@ -13,10 +13,10 @@ use uuid::Uuid;
 
 use crate::{error::AppResult, state::AppState};
 
-/// On a small network the answer is made fresh each time: it takes no time, and a new post shows
-/// up at once.
-const QUICK: Duration = Duration::from_millis(20);
-/// A slow answer is kept for this many times as long as it took, so making it never takes more
+/// Until this many posts (of one kind, or with tags) answers are made fresh each time: that's quick,
+/// and a new post shows up at once.
+const SMALL: usize = 2000;
+/// After that, an answer is kept for this many times as long as it took, so making it never takes more
 /// than about a fiftieth of one processor.
 const KEEP_TIMES: u32 = 50;
 const KEEP_MOST: Duration = Duration::from_secs(600);
@@ -45,8 +45,8 @@ impl<T> Default for Kept<T> {
 }
 
 /// How long an answer that took `took` to make is used.
-fn keep(took: Duration) -> Duration {
-    if took < QUICK {
+fn keep(took: Duration, small: bool) -> Duration {
+    if small {
         Duration::ZERO
     } else {
         (took * KEEP_TIMES).min(KEEP_MOST)
@@ -68,23 +68,24 @@ impl<T: Send + Sync + 'static> Kept<T> {
         }
     }
 
-    async fn make<F>(&self, making: F) -> AppResult<Arc<T>>
+    async fn make<F>(&self, making: F, small: fn(&T) -> bool) -> AppResult<Arc<T>>
     where
         F: Future<Output = AppResult<T>>,
     {
         let started = Instant::now();
         let value = Arc::new(making.await?);
+        let keep = keep(started.elapsed(), small(&value));
         *self.answer.write().unwrap_or_else(|p| p.into_inner()) = Some(Answer {
             value: value.clone(),
             started,
-            keep: keep(started.elapsed()),
+            keep,
         });
         Ok(value)
     }
 
-    /// The kept answer, or a new one from `f`. When a slow one runs out, people still get it
+    /// The kept answer, or a new one from `f`. A `small` one isn't kept. When a slow one runs out, people still get it
     /// while the next is made in the background, so nobody waits.
-    pub async fn get<F>(self: &Arc<Self>, f: F) -> AppResult<Arc<T>>
+    pub async fn get<F>(self: &Arc<Self>, f: F, small: fn(&T) -> bool) -> AppResult<Arc<T>>
     where
         F: Future<Output = AppResult<T>> + Send + 'static,
     {
@@ -96,7 +97,7 @@ impl<T: Send + Sync + 'static> Kept<T> {
                     let this = self.clone();
                     tokio::spawn(async move {
                         let _turn = turn;
-                        if let Err(e) = this.make(f).await {
+                        if let Err(e) = this.make(f, small).await {
                             tracing::warn!("a shared answer wasn't renewed: {e}");
                         }
                     });
@@ -109,7 +110,7 @@ impl<T: Send + Sync + 'static> Kept<T> {
         match self.look(asked) {
             // Someone else made it while we waited.
             Some((v, true)) => Ok(v),
-            _ => self.make(f).await,
+            _ => self.make(f, small).await,
         }
     }
 }
@@ -129,7 +130,7 @@ pub struct Hot {
 }
 
 /// How many popular posts of each kind are kept: more than anyone scrolls through.
-const HOT_EACH: i64 = 2000;
+const HOT_EACH: i64 = SMALL as i64;
 const HOT_KINDS: [(&str, &str); 4] = [
     ("videos", "p.kind = 'video'"),
     ("shorts", "p.kind = 'reel'"),
@@ -168,7 +169,7 @@ pub async fn hot(s: &AppState) -> AppResult<Arc<HashMap<&'static str, Vec<Hot>>>
                 all.insert(name, list);
             }
             Ok(all)
-        })
+        }, |all| all.values().all(|list| list.len() < SMALL))
         .await
 }
 
@@ -227,7 +228,7 @@ pub async fn tags(s: &AppState) -> AppResult<Arc<Tags>> {
             .fetch_all(&db)
             .await?;
             Ok(Tags::new(rows))
-        })
+        }, |t| t.all.iter().map(|(_, n)| *n as usize).sum::<usize>() < SMALL)
         .await
 }
 
@@ -246,10 +247,13 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
-    fn quick_answers_are_not_kept_and_slow_ones_not_forever() {
-        assert_eq!(keep(Duration::from_millis(5)), Duration::ZERO);
-        assert_eq!(keep(Duration::from_millis(400)), Duration::from_secs(20));
-        assert_eq!(keep(Duration::from_secs(60)), KEEP_MOST);
+    fn small_answers_are_not_kept_and_slow_ones_not_forever() {
+        assert_eq!(keep(Duration::from_millis(400), true), Duration::ZERO);
+        assert_eq!(
+            keep(Duration::from_millis(400), false),
+            Duration::from_secs(20)
+        );
+        assert_eq!(keep(Duration::from_secs(60), false), KEEP_MOST);
     }
 
     #[tokio::test]
@@ -260,17 +264,17 @@ mod tests {
             Ok(MADE.fetch_add(1, Ordering::SeqCst))
         }
         let kept: Arc<Kept<usize>> = Default::default();
-        let all = futures::future::join_all((0..20).map(|_| kept.get(slow()))).await;
+        let all = futures::future::join_all((0..20).map(|_| kept.get(slow(), |_| false))).await;
         assert!(all.into_iter().all(|v| *v.unwrap() == 0));
-        assert_eq!(*kept.get(slow()).await.unwrap(), 0);
+        assert_eq!(*kept.get(slow(), |_| false).await.unwrap(), 0);
         assert_eq!(MADE.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]
-    async fn a_quick_answer_is_made_again() {
+    async fn a_small_answer_is_made_again() {
         let kept: Arc<Kept<u8>> = Default::default();
-        assert_eq!(*kept.get(async { Ok(1) }).await.unwrap(), 1);
-        assert_eq!(*kept.get(async { Ok(2) }).await.unwrap(), 2);
+        assert_eq!(*kept.get(async { Ok(1) }, |_| true).await.unwrap(), 1);
+        assert_eq!(*kept.get(async { Ok(2) }, |_| true).await.unwrap(), 2);
     }
 
     #[test]

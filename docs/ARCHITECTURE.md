@@ -74,7 +74,9 @@ each next one 20 to 50 items later. `ads::plan` is a pure function with tests co
 **Chat delivery.** Each API instance keeps its own WebSockets and subscribes to Redis. Sending
 a message publishes to `user:<id>` for each member, so it reaches people connected to any
 instance. Browsers open the socket with a one-time, 60-second ticket instead of the login token,
-so tokens never appear in URLs or logs. The web app never sees its token: `web_session.rs` moves it
+so tokens never appear in URLs or logs. Each connection takes about 35 KB in the API and two of
+nginx's connections (`nginx.main.conf` allows 16,384 per process). After a restart, browsers come back spread
+out over time rather than all at once. The web app never sees its token: `web_session.rs` moves it
 into a cookie on the way out.
 
 **Rate limits.** nginx limits per address; the API adds per-account and per-action limits in
@@ -98,5 +100,13 @@ are deleted after two days.
 **Keeping queries fast.** List queries that scan many posts (Explore, Shorts, search, tags) check who may see a
 post with `content::visible_author`, which Postgres evaluates once per query, rather than the per-row `can_see`
 SQL function; `can_see` is fine for single posts and short id lists. Follower and following counts are kept on
-the `users` row by a trigger on `follows`, so lists don't count follows again. `scripts/perf/` has a seed and a
-timing script to measure changes on a 400,000-post database.
+the `users` row by a trigger on `follows`, so lists don't count follows again. `scripts/perf/`
+fills a test database with 100,000 people and measures the app under load; use it before and after changing
+a list query. Lists read a bounded number of rows however large the network gets: Home takes the newest page
+of each person you follow, search ranks the newest 400 matches, and unread notifications count to 200.
+
+**Answers everyone shares.** Which posts and tags are popular is the same question for everybody, so
+`shared.rs` works it out once and keeps it in memory, for longer when it took longer (at most 10 minutes). The
+old answer is served while a new one is made in the background. On a small network (under 2,000
+posts of each kind) nothing is kept, so new posts show at once. Only ids and scores are kept: each request still
+checks what this person may see. Tag counts cover public accounts only.

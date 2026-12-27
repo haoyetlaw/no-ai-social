@@ -17,6 +17,16 @@ Prices were checked on 27 December 2026 and don't include VAT.
 Any server with Ubuntu, 4 cores and 8 GB of memory works. Hetzner's CX33 is just as good for about
 the same price, but has been sold out for weeks. Pick a location close to your users.
 
+**How many people fit on it?** About 1,500 using the app at the same moment. If one in twenty of your daily users is
+on at the busiest time, that's around 30,000 people a day; the one in twenty is a guess, so watch your own
+numbers. The 1,500 was measured on a 4-core test machine with 100,000 made-up accounts, each person doing
+something every 10 seconds. A real server may be somewhat faster or slower, and it was not measured with
+HTTPS in front. Two things can run out sooner:
+
+- **Videos.** A one-minute video takes about a minute to convert, one or two at a time. If many people post videos
+  at once, they wait longer, but the app stays usable for everyone else.
+- **Disk.** Photos and videos fill the 75 GB long before the accounts do.
+
 100 emails a day means roughly 100 sign-ups a day. If you expect more in the first week, take the
 paid plan first.
 

@@ -1523,6 +1523,7 @@ fn tag_list<'a>(tags: impl Iterator<Item = (&'a str, i64)>) -> Value {
 
 async fn search_tags(
     State(s): State<AppState>,
+    MaybeUser(user): MaybeUser,
     Query(q): Query<SearchQuery>,
 ) -> AppResult<Json<Value>> {
     let term = q.q.trim().trim_start_matches('#').to_lowercase();
@@ -1530,7 +1531,27 @@ async fn search_tags(
         return Ok(Json(json!([])));
     }
     let tags = shared::tags(&s).await?;
-    Ok(Json(tag_list(tags.starting_with(&term, 20).into_iter())))
+    let mut found = tags.starting_with(&term, 20);
+    // The shared counts leave out private accounts, so people with one get their own tags added.
+    let own: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT lower(h.tag::text), count(*) FROM posts p JOIN users u ON u.id = p.author_id \
+         JOIN post_hashtags h ON h.post_id = p.id \
+         WHERE p.author_id = $1 AND u.is_private AND p.status = 'active' AND starts_with(lower(h.tag::text), $2) \
+         GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 20",
+    )
+    .bind(user.map(|u| u.id))
+    .bind(&term)
+    .fetch_all(&s.db)
+    .await?;
+    for (tag, n) in &own {
+        match found.iter_mut().find(|(t, _)| t == tag) {
+            Some(both) => both.1 += n,
+            None => found.push((tag, *n)),
+        }
+    }
+    found.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    found.truncate(20);
+    Ok(Json(tag_list(found.into_iter())))
 }
 
 /// A one-time ticket the in-app camera asks for right before it takes a photo.

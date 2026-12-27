@@ -123,6 +123,8 @@ the links on screen instead.
 | `FCM_SERVICE_ACCOUNT` | api | empty | The same service account as JSON text, instead of a file |
 | `CORS_ORIGINS` | api | empty | Only needed if the web app is served from a different domain |
 | `LOG_FORMAT` | api | `text` | `json` for structured logs |
+| `DB_CACHE`, `DB_CACHE_TOTAL` | db | `256MB`, `1GB` (server: `1536MB`, `4GB`) | Memory Postgres keeps data in, and how much it can expect to be cached in all. About a fifth and half of the server's memory |
+| `WORKER_CPUS` | worker (compose) | `2` | The most processor cores that converting photos and videos may use. Can't be more than the machine has |
 | `METRICS_ADDR` | api | `0.0.0.0:9100` | Prometheus metrics |
 | `BACKUP_HOUR`, `BACKUP_KEEP_DAYS` | backup | `3`, `14` | Hour (UTC) of the nightly backup, and how long copies are kept |
 | `OFFSITE_ENDPOINT`, `OFFSITE_REGION`, `OFFSITE_BUCKET`, `OFFSITE_ACCESS_KEY`, `OFFSITE_SECRET_KEY`, `OFFSITE_PASSPHRASE` | backup | empty | Encrypted second copy on S3-compatible storage |
@@ -157,6 +159,13 @@ used to reach the database or other internal services.
 
 ## Scaling
 
+One server from the [launch guide](LAUNCH.md#what-you-need) handles about 1,500 people using the app at the same
+moment; [Speed checks](../scripts/perf/README.md) has the measurements and how to repeat them. Past that:
+
+- Move video conversion to its own machine first. It takes all the processor it's given, so on one server it is
+  held to `WORKER_CPUS` cores and gives way when others are busy; uploads then take longer to be ready.
+- Next, give Postgres its own machine, with `DB_CACHE` at about a quarter of its memory. Slow answers come
+  from the database long before the API.
 - The API is stateless apart from WebSockets, and chat fan-out goes through Redis, so you can
   run several API instances behind nginx or a load balancer.
 - The media worker does CPU-heavy video conversion. Run more worker containers (or raise
