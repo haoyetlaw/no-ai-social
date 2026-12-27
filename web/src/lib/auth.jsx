@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, startTransition, useCallback, useContext, useEffect, useState } from "react";
 import { api, getToken, setToken } from "./api";
 import { forgetEverything } from "./cache";
 
@@ -30,7 +30,8 @@ export function AuthProvider({ children }) {
     setJustJoined(!!res.is_new);
     setUser(res.user);
   };
-  const signOut = async (everywhere = false) => {
+  /** `leave` goes to a page for visitors, so the next person to log in doesn't land where this one was. */
+  const signOut = async (everywhere = false, leave) => {
     try {
       await api(everywhere ? "/auth/logout-all" : "/auth/logout", { method: "POST" });
     } catch {
@@ -38,7 +39,10 @@ export function AuthProvider({ children }) {
     }
     forgetEverything();
     setToken(null);
-    setUser(null);
+    startTransition(() => {
+      leave?.();
+      setUser(null);
+    });
   };
 
   // Any request that finds the session gone (logged out elsewhere, banned) signs the app out.

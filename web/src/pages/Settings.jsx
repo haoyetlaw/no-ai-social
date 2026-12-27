@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { DevLink, EmailStatus } from "./EmailPages";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { timeAgo } from "../lib/format";
@@ -17,6 +17,13 @@ import { KINDS, deviceState, deviceSupported, setDevice } from "../lib/notificat
 import { BadgeSettings } from "../components/Badges";
 import { isNative, openNotificationSettings, pushState, saveFile, setPush } from "../lib/native";
 import E2eeDevices from "../components/E2eeDevices";
+
+/** Logs out and goes Home, which visitors can see too. */
+function useLogOut() {
+  const { signOut } = useAuth();
+  const navigate = useNavigate();
+  return (everywhere = false) => signOut(everywhere, () => navigate("/"));
+}
 
 const GROUPS = [
   ["Your account", [["profile", "Edit profile", "tag"], ["account", "Sign-in details", "key"], ["badges", "Badges", "seal"]]],
@@ -76,7 +83,8 @@ function searchSettings(q) {
 }
 
 export default function Settings() {
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
+  const logOut = useLogOut();
   const [params, setParams] = useSearchParams();
   const chosen = SECTIONS.some(([k]) => k === params.get("s")) ? params.get("s") : null;
   const section = chosen || "profile";
@@ -151,7 +159,7 @@ export default function Settings() {
           <Link className="settings-admin settings-help" to="/help">Help and support →</Link>
           {user.role === "admin" && <Link className="settings-admin" to="/admin">Admin dashboard →</Link>}
           <div className="settings-nav-foot">
-            <button className="link danger-text" onClick={() => signOut(false)}>Log out</button>
+            <button className="link danger-text" onClick={() => logOut()}>Log out</button>
           </div>
         </nav>
         <section className="settings-panel" key={section}>
@@ -887,7 +895,7 @@ function device(ua) {
 }
 
 function SessionSection() {
-  const { signOut } = useAuth();
+  const logOut = useLogOut();
   const [list, setList] = useState(null);
   const load = () => api("/me/sessions").then(setList);
   useEffect(() => { load(); }, []);
@@ -911,7 +919,7 @@ function SessionSection() {
       </div>
       <div className="row gap">
         <button className="btn" disabled={!others} onClick={async () => { await api("/me/sessions", { method: "DELETE" }); load(); }}>Sign out all other devices</button>
-        <button className="btn danger" onClick={async () => (await ask("Log out on every device?", { body: "Including this one.", confirm: "Log out everywhere", danger: true })) && signOut(true)}>Log out everywhere</button>
+        <button className="btn danger" onClick={async () => (await ask("Log out on every device?", { body: "Including this one.", confirm: "Log out everywhere", danger: true })) && logOut(true)}>Log out everywhere</button>
       </div>
       <E2eeDevices />
     </>
@@ -921,7 +929,8 @@ function SessionSection() {
 /* ---------- Your data ---------- */
 
 function DataSection() {
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
+  const logOut = useLogOut();
   const [state, run] = useSaver();
   const [confirm, setConfirm] = useState("");
   const [pw, setPw] = useState("");
@@ -932,7 +941,7 @@ function DataSection() {
     await saveFile(file, `human-${user.username}-${new Date().toISOString().slice(0, 10)}.json`);
   }, isNative ? "Saved to your phone" : "Downloaded");
   const del = async () => {
-    if (await run(() => api("/me/delete", { method: "POST", body: { confirm, password: pw } }), "Deleted")) signOut(false);
+    if (await run(() => api("/me/delete", { method: "POST", body: { confirm, password: pw } }), "Deleted")) logOut();
   };
   return (
     <>

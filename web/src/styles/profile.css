@@ -6,7 +6,7 @@
 .profile-head > .avatar { box-shadow: 0 0 0 4px var(--surface), 0 12px 32px rgba(0, 0, 0, .15); }
 
 /* On tablets the ⋯ button dropped onto a line of its own; on phones the buttons wrapped unevenly. Name on its own line on narrow screens, then the buttons sharing one row. */
-.profile-info { display: flex; flex-direction: column; gap: 16px; min-width: 0; flex: 1; }
+.profile-info { display: flex; flex-direction: column; gap: 16px; min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .stats { gap: 28px; font-size: 15px; }
 .stats b { font-size: 17px; }
 .bio { margin: 4px 0 0; white-space: pre-wrap; }
