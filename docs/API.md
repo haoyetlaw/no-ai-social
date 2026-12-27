@@ -115,21 +115,29 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 
 ## End-to-end encryption
 
-One-to-one text and emoji messages are sealed in the browser with libsodium `crypto_box`
-(X25519 + XSalsa20-Poly1305), once for every current device of both people. See
+Messages are encrypted in the browser with libsodium, in one-to-one chats and groups. See
 [SECURITY.md](SECURITY.md#end-to-end-encrypted-messages) for what is and isn't protected.
 
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET / POST | `/e2ee/devices` | Your devices' public keys. POST `{public_key (base64, 32 bytes), label?}` registers this browser and returns `{id}`. Up to 10; past that, the longest-quiet one is removed |
-| POST | `/e2ee/devices/{id}/seen` | Keeps a device active (devices quiet for 90 days stop getting messages). 404 means the key was removed; make a new one |
+| POST | `/e2ee/devices/{id}/seen` | Keeps a device active. After 90 quiet days a device stops getting messages, unless it is the last one that person used. 404 means the key was removed; make a new one |
 | DELETE | `/e2ee/devices/{id}` | Remove one of your device keys |
-| GET | `/conversations/{id}/keys` | `{end_to_end, is_group, members: [{user_id, devices, past_devices}]}`. `end_to_end` is true for a one-to-one chat where both people have a device |
-| POST | `/conversations/{id}/messages` | Sealed: `{kind: text or sticker, body: "", sender_device, envelopes: [{device_id, nonce, ciphertext}]}`, one envelope per current device of both people. 409 `keys_changed` means the device list changed; fetch keys and seal again |
+| GET | `/conversations/{id}/keys` | `{end_to_end, is_group, members: [{user_id, devices, past_devices, former?}]}`, each device `{id, public_key}`. `end_to_end` is true once everyone has a device; a group that has started stays true. `former` marks people who left |
+| POST | `/media/sealed` | Multipart `file`, already encrypted, up to 101 MB. Returns `{id, url}`. Use it in a message within a day |
+| POST | `/conversations/{id}/messages` | Sealed: `{kind, body: "", sender_device, sealed: {nonce, ciphertext}, envelopes: [{device_id, nonce, ciphertext}], file_id?}`. `kind` is text, sticker, gif, image, video or voice; the last three need `file_id`. One envelope per current device of everyone in the chat. 409 `keys_changed` means that set changed; fetch keys and seal again |
+| POST | `/stories/{id}/reply` | `{message: <sealed text or sticker>}` instead of `{body}` or `{reaction}` |
 
 Encrypted messages come back with `encrypted: true`, an empty `body`, `sender_device`,
-`sender_key` and only the `envelopes` for the viewer's own devices. The sealed payload is
-JSON `{v: 1, c: conversation_id, body}`.
+`sender_key`, `sealed`, and only the `envelopes` for the viewer's own devices.
+
+- An envelope (`crypto_box`) holds JSON `{v: 2, k: message key, h: BLAKE2b-256 of the ciphertext}`.
+- `sealed` (`crypto_secretbox` with that key) holds JSON padded to a multiple of 160 bytes:
+  `{c: conversation_id, kind, r: reply_to or null, body, url?, media?}`. `url` is a GIF's or
+  sticker's address. `media` is `{key, type, size, w?, h?, ms?, cover?, peaks?}`.
+- The file is a `crypto_secretstream` header, then chunks of 256 KB.
+- Older one-to-one messages have no `sealed`; their envelopes hold `{v: 1, c, body}`. The API still
+  accepts them.
 
 ## Calls
 
@@ -144,6 +152,7 @@ TURN logins; audio and video go between the browsers, or through the TURN server
 | GET | `/calls/{id}` | One call |
 | POST | `/calls/{id}/accept` | `{client_id}`, the person being called. Other tabs stop ringing |
 | POST | `/calls/{id}/decline`, `/calls/{id}/end` | Decline (callee) or hang up (either side). Unanswered calls end as missed after 45 seconds |
+| POST | `/calls/{id}/alive` | Each side checks in every 30 seconds. An active call nobody checks in on for 90 seconds is over |
 | POST | `/calls/{id}/signal` | `{client_id, data}` relayed to the other side's tab. The web app sends `{kind: sealed, sender_device, envelopes}` for offers and answers (sealed like messages), `{kind: ice, candidate}` and `{kind: media, mic, cam}` |
 
 Live events have `type: "call"` and `event`: `ring` (with `call`), `accepted` (with `call`),
@@ -172,7 +181,7 @@ A live `{"type": "notification"}` event arrives on the WebSocket when a new one 
 | Method | Path | Notes |
 | --- | --- | --- |
 | POST | `/ads/{id}/impression`, `/ads/{id}/click` | Impressions count once per session |
-| POST | `/reports` | `{target_type: post/comment/user/message, target_id, reason, details?}` |
+| POST | `/reports` | `{target_type: post/comment/user/message, target_id, reason, details?, media_id?}`. `media_id`: a readable copy of an encrypted attachment, uploaded by the reporter |
 | GET | `/admin/stats` | Totals and 14-day sign-up and post series |
 | GET / PATCH | `/admin/users`, `/admin/users/{id}` | PATCH `{status?: active/banned, role?, note?}`; GET supports `?q=&status=&offset=` |
 | GET | `/admin/reports?status=` | POST `/admin/reports/{id}/resolve` `{action: dismiss/remove/ban, note?}` |

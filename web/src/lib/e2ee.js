@@ -1,10 +1,12 @@
 /**
- * End-to-end encryption for one-to-one chats and call setup.
+ * End-to-end encryption for chats (one-to-one and groups) and call setup.
  *
  * Each browser makes its own key pair with libsodium (X25519). The private key stays in
- * this browser's IndexedDB; only the public key goes to the server. A message is sealed
- * with libsodium's crypto_box (X25519 + XSalsa20-Poly1305) once for every device of both
- * people, so the server only ever stores and relays ciphertext.
+ * this browser's IndexedDB; only the public key goes to the server. A message is encrypted
+ * once with a random key (crypto_secretbox), and that key is sealed with crypto_box
+ * (X25519 + XSalsa20-Poly1305) for every device of everyone in the chat. The sealed part
+ * also holds a hash of the encrypted message, so someone in a group who knows the key still
+ * can't pass off different words as the sender's.
  *
  * What this does not do (see docs/SECURITY.md): no forward secrecy (a stolen device key
  * opens every message that was sealed for it), a new browser can't read older messages,
@@ -86,6 +88,9 @@ function label() {
   return `${app} on ${os}`;
 }
 
+/** Two tabs opened at once must not each make a key: the second would replace the first. */
+const oneAtATime = (name, fn) => (navigator.locks ? navigator.locks.request(name, fn) : fn());
+
 async function makeDevice(userId) {
   const s = await sodium();
   const kp = s.crypto_box_keypair();
@@ -104,7 +109,7 @@ export function myDevice(user) {
   if (!user) return Promise.resolve(null);
   if (deviceP && deviceUser === user.id) return deviceP;
   deviceUser = user.id;
-  deviceP = (async () => {
+  deviceP = oneAtATime(`e2ee-device:${user.id}`, async () => {
     const stored = await load(`device:${user.id}`);
     if (stored?.id) {
       try {
@@ -116,7 +121,7 @@ export function myDevice(user) {
       }
     }
     return makeDevice(user.id);
-  })().catch(() => {
+  }).catch(() => {
     deviceP = null;
     return null;
   });
@@ -162,7 +167,7 @@ function knownKey(keys, userId, publicKey) {
 const enc = (s, bytes) => s.to_base64(bytes, s.base64_variants.ORIGINAL);
 const dec = (s, text) => s.from_base64(text, s.base64_variants.ORIGINAL);
 
-/** Seals `payload` for every current device in the chat. Null when the chat isn't encrypted. */
+/** Seals `payload` for every current device in the chat. Null when that isn't possible. */
 export async function seal(user, convId, payload, { fresh = false } = {}) {
   const [s, device, keys] = await Promise.all([sodium(), myDevice(user), chatKeys(convId, { fresh })]);
   if (!device || !keys.end_to_end) return null;
@@ -172,7 +177,7 @@ export async function seal(user, convId, payload, { fresh = false } = {}) {
     if (!fresh) return seal(user, convId, payload, { fresh: true });
     return null;
   }
-  const plain = s.from_string(JSON.stringify({ v: 1, ...payload }));
+  const plain = s.from_string(JSON.stringify(payload));
   const envelopes = keys.members.flatMap((m) =>
     m.devices.map((d) => {
       const nonce = s.randombytes_buf(s.crypto_box_NONCEBYTES);
@@ -186,12 +191,13 @@ export async function seal(user, convId, payload, { fresh = false } = {}) {
 /**
  * Opens a sealed payload sent by `senderId` from the device with `senderKey`.
  * Returns the payload object, or throws with .reason "missing" (not sealed for this
- * browser), "unknown_key" (the key isn't one of the sender's) or "broken".
+ * browser), "unknown_key" (the key isn't one of the sender's) or "broken". Without a
+ * .reason it was a passing problem, such as no connection.
  */
 export async function open(user, convId, { senderId, senderKey, envelopes }) {
   const [s, device] = await Promise.all([sodium(), myDevice(user)]);
-  const fail = (reason) => Object.assign(new Error(reason), { reason });
-  const env = device && envelopes?.find((e) => e.device_id === device.id);
+  if (!device) throw new Error("no key on this device yet");
+  const env = envelopes?.find((e) => e.device_id === device.id);
   if (!env) throw fail("missing");
   let keys = await chatKeys(convId);
   if (!knownKey(keys, senderId, senderKey)) {
@@ -208,42 +214,109 @@ export async function open(user, convId, { senderId, senderKey, envelopes }) {
 
 /* ---------- Messages ---------- */
 
-const opened = new Map(); // message id -> { body } or { failed }
+const PAD = 160; // lengths are rounded up to this, so the server can't tell "yes" from "no"
+
+/**
+ * Encrypts one message: { kind, reply_to, body, url, media }. `media` describes an encrypted
+ * file, key included. Resolves to what the API stores, or null when it can't be sealed.
+ */
+export async function sealMessage(user, convId, { kind, reply_to, body = "", url, media }, opts) {
+  const s = await sodium();
+  const inner = JSON.stringify({ c: convId, kind, r: reply_to || null, body, url, media });
+  const key = s.randombytes_buf(s.crypto_secretbox_KEYBYTES);
+  const nonce = s.randombytes_buf(s.crypto_secretbox_NONCEBYTES);
+  const box = s.crypto_secretbox_easy(s.pad(s.from_string(inner), PAD), nonce, key);
+  const sealedKey = await seal(user, convId, { v: 2, k: enc(s, key), h: enc(s, s.crypto_generichash(32, box)) }, opts);
+  return sealedKey && { ...sealedKey, sealed: { nonce: enc(s, nonce), ciphertext: enc(s, box) } };
+}
+
+const fail = (reason) => Object.assign(new Error(reason), { reason });
+
+/** Opens one sealed message and checks it is what the server says it is. */
+async function openMessage(user, m) {
+  const env = await open(user, m.conversation_id, { senderId: m.sender?.id, senderKey: m.sender_key, envelopes: m.envelopes });
+  if (env.v !== 2) {
+    // From before group encryption: the text itself was sealed for each device.
+    if (env.c !== m.conversation_id) throw fail("unknown_key");
+    return { body: String(env.body ?? "") };
+  }
+  const s = await sodium();
+  let p;
+  try {
+    const box = dec(s, m.sealed.ciphertext);
+    if (enc(s, s.crypto_generichash(32, box)) !== env.h) throw fail("broken");
+    p = JSON.parse(s.to_string(s.unpad(s.crypto_secretbox_open_easy(box, dec(s, m.sealed.nonce), dec(s, env.k)), PAD)));
+  } catch {
+    throw fail("broken");
+  }
+  if (p.c !== m.conversation_id || p.kind !== m.kind) throw fail("unknown_key");
+  return { body: String(p.body ?? ""), url: safeUrl(p.kind, p.url), media: p.media, replyTo: p.r };
+}
+
+/**
+ * The address of a GIF or sticker someone sent. The server can't check these for us, so only
+ * our own files and GIPHY's are loaded; anything else could be used to track who opens it.
+ */
+export function safeUrl(kind, url) {
+  if (typeof url !== "string" || url.includes("..") || url.length > 500) return undefined;
+  if (/^\/media\/[\w./-]+$/.test(url)) return url;
+  return kind === "gif" && /^https:\/\/(i|media\d*)\.giphy\.com\//.test(url) ? url : undefined;
+}
+
+const opened = new Map(); // message id -> what was inside, or { failed }
 
 const FAILED_TEXT = {
-  missing: "This message was sealed before this browser was set up, so it can't be read here.",
+  missing: "This message was sent before this browser had a key for the chat, so it can't be read here.",
   unknown_key: "This message couldn't be verified, so it isn't shown.",
   broken: "This message couldn't be decrypted.",
+  offline: "Couldn't check this message. Reload to try again.",
 };
 
-/** Fills in `body` of sealed messages (in place) and marks how each one went. */
+/** Fills in the content of sealed messages (in place) and marks how each one went. */
 export async function openMessages(user, list) {
   await Promise.all(
     list.map(async (m) => {
-      if (!m || !m.encrypted || m.deleted) return;
+      if (!m || !m.encrypted || m.deleted || m.e2ee) return;
       let r = opened.get(m.id);
       if (!r) {
         try {
-          const p = await open(user, m.conversation_id, { senderId: m.sender?.id, senderKey: m.sender_key, envelopes: m.envelopes });
-          r = p.c === m.conversation_id ? { body: String(p.body ?? "") } : { failed: "unknown_key" };
+          r = await openMessage(user, m);
         } catch (e) {
-          r = { failed: e.reason || "broken" };
+          r = { failed: e.reason || "offline" };
         }
-        opened.set(m.id, r);
+        // Trouble reaching the server passes; don't remember it as a broken message.
+        if (r.failed !== "offline") opened.set(m.id, r);
       }
       m.body = r.body ?? "";
+      if (r.url) m.attachment_url = r.url;
+      m.media = r.media;
+      if (r.media?.ms) m.duration_ms = r.media.ms;
+      // The server can't change which message a reply answers.
+      if (m.reply_to && r.replyTo !== undefined && r.replyTo !== m.reply_to.id) m.reply_to = null;
       m.e2ee = r.failed ? "failed" : "ok";
       m.e2eeNote = r.failed ? FAILED_TEXT[r.failed] : "";
       m.envelopes = undefined;
+      m.sealed = undefined;
     })
   );
   return list;
 }
 
 /** Remembers what we sent, so our own message shows at once. */
-export function rememberSent(id, body) {
-  opened.set(id, { body });
+export function rememberSent(id, { body = "", url, media }) {
+  opened.set(id, { body, url, media });
 }
+
+/* ---------- Never quietly turning encryption off ---------- */
+
+const onKey = (meId, convId) => `e2ee-on:${meId}:${convId}`;
+/** Notes that this chat is encrypted, so a later "it isn't" from the server is questioned. */
+export const noteEncrypted = (meId, convId) => localStorage.setItem(onKey(meId, convId), "1");
+export const wasEncrypted = (meId, convId) => localStorage.getItem(onKey(meId, convId)) === "1";
+export const allowPlain = (meId, convId) => localStorage.removeItem(onKey(meId, convId));
+
+/** People in the chat who have no key, so they can't read new encrypted messages. */
+export const withoutKeys = (keys) => (keys?.members || []).filter((m) => !m.former && !m.devices.length).map((m) => m.user_id);
 
 /* ---------- Safety numbers ---------- */
 
@@ -266,15 +339,18 @@ export async function safetyNumber(keys) {
   return groups;
 }
 
-/** Keeps the other person's keys we've seen, to warn when they change. */
-export function keysChanged(meId, keys) {
-  const other = keys.members.find((m) => m.user_id !== meId);
-  if (!other) return false;
-  const k = `e2ee-seen:${meId}:${other.user_id}`;
-  const now = other.devices.map((d) => d.public_key).sort();
-  const before = JSON.parse(localStorage.getItem(k) || "null");
-  localStorage.setItem(k, JSON.stringify([...new Set([...(before || []), ...now])]));
-  return !!before && now.some((x) => !before.includes(x));
+/** Remembers everyone's keys we've seen. Returns the ids of people who have a new one. */
+export function changedKeys(meId, keys) {
+  return keys.members
+    .filter((m) => m.user_id !== meId && !m.former)
+    .filter((m) => {
+      const k = `e2ee-seen:${meId}:${m.user_id}`;
+      const now = m.devices.map((d) => d.public_key).sort();
+      const before = JSON.parse(localStorage.getItem(k) || "null");
+      localStorage.setItem(k, JSON.stringify([...new Set([...(before || []), ...now])]));
+      return !!before && now.some((x) => !before.includes(x));
+    })
+    .map((m) => m.user_id);
 }
 
 /** "Verified" is a local mark: the safety number you compared in person. */

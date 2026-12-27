@@ -1,9 +1,9 @@
-//! Public keys for end-to-end encrypted direct messages.
+//! Public keys for end-to-end encrypted chats.
 //!
 //! Each browser (or app install) makes its own key pair with libsodium and uploads only
-//! the public half. Senders seal every message once per device of both people in the
-//! chat (libsodium `crypto_box`: X25519 + XSalsa20-Poly1305), so the server stores and
-//! relays text it cannot read. The server is trusted to hand out the right keys; people
+//! the public half. A message is encrypted once with a random key, and that key is sealed
+//! for every device of everyone in the chat (libsodium `crypto_box`: X25519 +
+//! XSalsa20-Poly1305), so the server stores and relays messages it cannot read. The server is trusted to hand out the right keys; people
 //! check that it did by comparing the safety number shown in the chat details.
 use std::collections::{HashMap, HashSet};
 
@@ -25,8 +25,6 @@ use crate::{
     state::AppState,
 };
 
-/// A device that hasn't checked in for this long stops getting new messages.
-const STALE_DAYS: i32 = 90;
 const MAX_DEVICES: i64 = 10;
 /// Upper bound for one sealed message, in base64 characters.
 pub const MAX_CIPHERTEXT: usize = 24_000;
@@ -39,8 +37,17 @@ pub fn router() -> Router<AppState> {
         .route("/conversations/{id}/keys", get(conversation_keys))
 }
 
-/// SQL for "this device still gets new messages".
-pub const ACTIVE: &str = "revoked_at IS NULL AND last_seen_at > now() - make_interval(days => 90)";
+/// Upper bound for an encrypted message body, in base64 characters. Fits the longest text
+/// plus a small video cover.
+const MAX_SEALED: usize = 128_000;
+
+/// SQL for "this device still gets new messages": seen in the last 90 days, or, for someone
+/// who has been away longer, the last device they used. Without that second part a quiet
+/// friend would silently turn a chat's encryption off. Use it on an unaliased `e2ee_devices`.
+pub const ACTIVE: &str =
+    "revoked_at IS NULL AND (last_seen_at > now() - make_interval(days => 90) \
+    OR NOT EXISTS (SELECT 1 FROM e2ee_devices newer WHERE newer.user_id = e2ee_devices.user_id \
+        AND newer.revoked_at IS NULL AND newer.last_seen_at > e2ee_devices.last_seen_at))";
 
 #[derive(Serialize, sqlx::FromRow)]
 struct DeviceView {
@@ -126,26 +133,29 @@ async fn my_devices(State(s): State<AppState>, user: AuthUser) -> AppResult<Json
     Ok(Json(json!({ "items": rows })))
 }
 
-/// Called when the app opens, so the device keeps getting messages. 404 means the key was
-/// removed (from another device, or for being quiet too long) and the app makes a new one.
+/// Called when the app opens, so the device keeps getting messages (or gets them again after
+/// a long break). 404 means the key was removed and the app makes a new one.
 async fn seen(
     State(s): State<AppState>,
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
-    let ok = sqlx::query(
-        "UPDATE e2ee_devices SET last_seen_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL \
-         AND last_seen_at > now() - make_interval(days => $3)",
-    )
+    let was_active: Option<bool> = sqlx::query_scalar(&format!(
+        "SELECT ({ACTIVE}) FROM e2ee_devices WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL"
+    ))
     .bind(id)
     .bind(user.id)
-    .bind(STALE_DAYS)
-    .execute(&s.db)
-    .await?
-    .rows_affected()
-        == 1;
-    if !ok {
+    .fetch_optional(&s.db)
+    .await?;
+    let Some(was_active) = was_active else {
         return Err(AppError::NotFound("This device's key was removed".into()));
+    };
+    sqlx::query("UPDATE e2ee_devices SET last_seen_at = now() WHERE id = $1")
+        .bind(id)
+        .execute(&s.db)
+        .await?;
+    if !was_active {
+        announce(&s, user.id).await?;
     }
     Ok(Json(json!({ "ok": true })))
 }
@@ -172,13 +182,12 @@ async fn revoke(
     Ok(Json(json!({ "revoked": true })))
 }
 
-/// Tells everyone this person has a one-to-one chat with (and their own other devices)
+/// Tells everyone this person shares a chat with (and their own other devices)
 /// that their keys changed, so open chats re-fetch keys instead of sealing for a stale set.
 async fn announce(s: &AppState, user: Uuid) -> AppResult<()> {
     let mut people: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT other.user_id FROM conversation_members me \
-         JOIN conversations c ON c.id = me.conversation_id AND NOT c.is_group \
-         JOIN conversation_members other ON other.conversation_id = c.id AND other.user_id <> $1 \
+         JOIN conversation_members other ON other.conversation_id = me.conversation_id AND other.user_id <> $1 \
          WHERE me.user_id = $1 LIMIT 2000",
     )
     .bind(user)
@@ -189,63 +198,100 @@ async fn announce(s: &AppState, user: Uuid) -> AppResult<()> {
     Ok(())
 }
 
+/// Another person's device as shown to the rest of a chat. Its name and when it was last
+/// used stay private to its owner.
+#[derive(sqlx::FromRow)]
+struct ChatDevice {
+    id: Uuid,
+    user_id: Uuid,
+    public_key: String,
+    active: bool,
+}
+
 /// Everyone's keys in a chat. `devices` are the ones a new message must be sealed for;
-/// `past_devices` are older keys that may still have sent earlier messages.
+/// `past_devices` are older keys that may still have sent earlier messages. People who left
+/// a group are listed with `former: true` and only past devices, so what they wrote while
+/// they were in it still opens.
 async fn conversation_keys(
     State(s): State<AppState>,
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
-    let conv: Option<bool> = sqlx::query_scalar(
-        "SELECT c.is_group FROM conversations c JOIN conversation_members cm ON cm.conversation_id = c.id \
+    let conv: Option<(bool, bool)> = sqlx::query_as(
+        "SELECT c.is_group, c.e2ee_since IS NOT NULL FROM conversations c \
+         JOIN conversation_members cm ON cm.conversation_id = c.id \
          WHERE c.id = $1 AND cm.user_id = $2",
     )
     .bind(id)
     .bind(user.id)
     .fetch_optional(&s.db)
     .await?;
-    let is_group = conv.ok_or_else(|| AppError::NotFound("That chat doesn't exist".into()))?;
-    let rows = sqlx::query_as::<_, DeviceView>(&device_query(
-        "user_id IN (SELECT user_id FROM conversation_members WHERE conversation_id = $1)",
-    ))
+    let (is_group, started) =
+        conv.ok_or_else(|| AppError::NotFound("That chat doesn't exist".into()))?;
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT user_id FROM conversation_members WHERE conversation_id = $1 ORDER BY joined_at, user_id",
+    )
     .bind(id)
     .fetch_all(&s.db)
     .await?;
-    let mut members: HashMap<Uuid, (Vec<&DeviceView>, Vec<&DeviceView>)> = HashMap::new();
-    for d in &rows {
-        let e = members.entry(d.user_id).or_default();
-        if d.active {
-            e.0.push(d);
-        } else {
-            e.1.push(d);
-        }
-    }
-    let ids: Vec<Uuid> =
-        sqlx::query_scalar("SELECT user_id FROM conversation_members WHERE conversation_id = $1")
-            .bind(id)
-            .fetch_all(&s.db)
-            .await?;
-    let list: Vec<Value> = ids
+    let former: Vec<Uuid> = if is_group {
+        sqlx::query_scalar(
+            "SELECT DISTINCT sender_id FROM messages WHERE conversation_id = $1 AND encrypted \
+             AND sender_id IS NOT NULL AND sender_id <> ALL($2)",
+        )
+        .bind(id)
+        .bind(&ids)
+        .fetch_all(&s.db)
+        .await?
+    } else {
+        vec![]
+    };
+    let everyone: Vec<Uuid> = ids.iter().chain(&former).copied().collect();
+    let rows = sqlx::query_as::<_, ChatDevice>(&format!(
+        "SELECT id, user_id, public_key, ({ACTIVE}) AS active FROM e2ee_devices \
+         WHERE user_id = ANY($1) ORDER BY created_at"
+    ))
+    .bind(&everyone)
+    .fetch_all(&s.db)
+    .await?;
+    let keys = |who: Uuid, pick: &dyn Fn(&ChatDevice) -> bool| -> Vec<Value> {
+        rows.iter()
+            .filter(|d| d.user_id == who && pick(d))
+            .map(|d| json!({ "id": d.id, "public_key": d.public_key }))
+            .collect()
+    };
+    let mut list: Vec<Value> = ids
         .iter()
         .map(|uid| {
-            let (active, past) = members.remove(uid).unwrap_or_default();
-            json!({ "user_id": uid, "devices": active, "past_devices": past })
+            json!({
+                "user_id": uid,
+                "devices": keys(*uid, &|d| d.active),
+                "past_devices": keys(*uid, &|d| !d.active),
+            })
         })
         .collect();
-    // Only one-to-one chats are end-to-end encrypted for now.
-    let encrypted = !is_group
-        && ids.len() == 2
-        && list.iter().all(|m| {
-            m["devices"]
-                .as_array()
-                .map(|a| !a.is_empty())
-                .unwrap_or(false)
-        });
+    list.extend(former.iter().map(|uid| {
+        json!({
+            "user_id": uid, "former": true, "devices": [], "past_devices": keys(*uid, &|_| true),
+        })
+    }));
+    let has_key = |uid: &Uuid| rows.iter().any(|d| d.user_id == *uid && d.active);
     Ok(Json(json!({
-        "end_to_end": encrypted,
+        "end_to_end": is_encrypted(is_group, started, ids.len(), ids.iter().all(has_key)),
         "is_group": is_group,
         "members": list,
     })))
+}
+
+/// Whether new messages in a chat are end-to-end encrypted. It takes a key from everyone to
+/// start. A group that has started stays encrypted: someone added without a key can't read
+/// along until they open the app, instead of dropping the whole group to plain text.
+fn is_encrypted(is_group: bool, started: bool, members: usize, all_have_keys: bool) -> bool {
+    if is_group {
+        started || all_have_keys
+    } else {
+        members == 2 && all_have_keys
+    }
 }
 
 #[derive(Deserialize, Clone)]
@@ -255,23 +301,40 @@ pub struct Envelope {
     pub ciphertext: String,
 }
 
-/// Checks a sealed message before it's stored: a one-to-one chat, sent from one of the
-/// sender's own current devices, and sealed for exactly the current devices of both
-/// people. A mismatch means someone added or removed a device; the app fetches the keys
-/// again and re-seals.
+/// A message body encrypted with a random key (libsodium `crypto_secretbox`). The
+/// envelopes carry that key.
+#[derive(Deserialize, Clone)]
+pub struct SealedBody {
+    pub nonce: String,
+    pub ciphertext: String,
+}
+
+impl SealedBody {
+    pub fn check(&self) -> AppResult<()> {
+        if !valid_nonce(&self.nonce)
+            || self.ciphertext.is_empty()
+            || self.ciphertext.len() > MAX_SEALED
+            || B64.decode(&self.ciphertext).is_err()
+        {
+            return Err(AppError::BadRequest("That message is malformed".into()));
+        }
+        Ok(())
+    }
+}
+
+/// Checks a sealed message before it's stored: sent from one of the sender's own current
+/// devices, and sealed for exactly the current devices of everyone in the chat. A mismatch
+/// means a person or a device was added or removed; the app fetches the keys again and
+/// re-seals.
 pub async fn check_envelopes(
     s: &AppState,
     sender: Uuid,
+    conv: Uuid,
     members: &[Uuid],
     is_group: bool,
     sender_device: Option<Uuid>,
     envelopes: &[Envelope],
 ) -> AppResult<Uuid> {
-    if is_group || members.len() != 2 {
-        return Err(AppError::BadRequest(
-            "Only one-to-one chats are end-to-end encrypted".into(),
-        ));
-    }
     let device = sender_device
         .ok_or_else(|| AppError::BadRequest("Say which device sealed the message".into()))?;
     let current: Vec<(Uuid, Uuid)> = sqlx::query_as(&format!(
@@ -285,8 +348,13 @@ pub async fn check_envelopes(
             "This device's encryption key was removed. Reload to set it up again".into(),
         ));
     }
-    // Both people need a key; otherwise the message would be unreadable for one of them.
-    if members.iter().any(|m| !current.iter().any(|(_, u)| u == m)) {
+    let started: bool =
+        sqlx::query_scalar("SELECT e2ee_since IS NOT NULL FROM conversations WHERE id = $1")
+            .bind(conv)
+            .fetch_one(&s.db)
+            .await?;
+    let all_have_keys = members.iter().all(|m| current.iter().any(|(_, u)| u == m));
+    if !is_encrypted(is_group, started, members.len(), all_have_keys) {
         return Err(AppError::Conflict("keys_changed".into()));
     }
     let want: HashSet<Uuid> = current.iter().map(|(d, _)| *d).collect();
@@ -304,6 +372,27 @@ pub async fn check_envelopes(
         }
     }
     Ok(device)
+}
+
+/// One message's sealed keys for each of these people, for live delivery.
+pub async fn envelopes_by_member(
+    s: &AppState,
+    message: Uuid,
+) -> AppResult<HashMap<Uuid, Vec<Value>>> {
+    let rows: Vec<(Uuid, Uuid, String, String)> = sqlx::query_as(
+        "SELECT d.user_id, e.device_id, e.nonce, e.ciphertext FROM message_envelopes e \
+         JOIN e2ee_devices d ON d.id = e.device_id WHERE e.message_id = $1",
+    )
+    .bind(message)
+    .fetch_all(&s.db)
+    .await?;
+    let mut map: HashMap<Uuid, Vec<Value>> = HashMap::new();
+    for (user, dev, nonce, ct) in rows {
+        map.entry(user)
+            .or_default()
+            .push(json!({ "device_id": dev, "nonce": nonce, "ciphertext": ct }));
+    }
+    Ok(map)
 }
 
 /// Sealed copies of these messages that the given user's devices can open, by message.
@@ -343,5 +432,29 @@ mod tests {
         assert!(!valid_public_key("not base64!"));
         assert!(valid_nonce(&B64.encode([1u8; 24])));
         assert!(!valid_nonce(&B64.encode([1u8; 12])));
+    }
+
+    #[test]
+    fn encryption_starts_with_everyone_and_groups_keep_it() {
+        // One-to-one: exactly two people, both with a key.
+        assert!(is_encrypted(false, false, 2, true));
+        assert!(!is_encrypted(false, true, 2, false));
+        assert!(!is_encrypted(false, false, 1, true));
+        // Groups: everyone to start, then it stays on.
+        assert!(is_encrypted(true, false, 5, true));
+        assert!(!is_encrypted(true, false, 5, false));
+        assert!(is_encrypted(true, true, 5, false));
+    }
+
+    #[test]
+    fn sealed_bodies_are_checked() {
+        let body = |nonce: usize, len: usize| SealedBody {
+            nonce: B64.encode(vec![1u8; nonce]),
+            ciphertext: B64.encode(vec![2u8; len]),
+        };
+        assert!(body(24, 300).check().is_ok());
+        assert!(body(12, 300).check().is_err());
+        assert!(body(24, 0).check().is_err());
+        assert!(body(24, MAX_SEALED).check().is_err());
     }
 }

@@ -84,9 +84,12 @@ pub struct MessageView {
     reactions: Vec<Value>,
     created_at: DateTime<Utc>,
     deleted: bool,
-    /// End-to-end encrypted: `body` is empty and the text is in `envelopes`, sealed for
-    /// each of the viewer's devices. The server can't read it.
+    /// End-to-end encrypted: `body` is empty. The message is in `sealed`, and its key is in
+    /// `envelopes`, sealed for each of the viewer's devices. (Older messages have no
+    /// `sealed`; their text is in the envelopes.) The server can't read either.
     encrypted: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sealed: Option<Value>,
     /// The sender's device and its public key, needed to open the envelope.
     #[serde(skip_serializing_if = "Option::is_none")]
     sender_device: Option<Uuid>,
@@ -126,9 +129,11 @@ struct MessageRow {
     deleted_at: Option<DateTime<Utc>>,
     encrypted: bool,
     sender_device: Option<Uuid>,
+    sealed_nonce: Option<String>,
+    sealed_body: Option<String>,
 }
 
-const MSG_COLS: &str = "id, conversation_id, sender_id, kind, body, attachment_url, duration_ms, post_id, story_id, reply_to, created_at, deleted_at, encrypted, sender_device";
+const MSG_COLS: &str = "id, conversation_id, sender_id, kind, body, attachment_url, duration_ms, post_id, story_id, reply_to, created_at, deleted_at, encrypted, sender_device, sealed_nonce, sealed_body";
 
 /// Reactions on these messages, grouped by message id.
 async fn reactions_for(
@@ -282,6 +287,11 @@ async fn to_views(
                 created_at: r.created_at,
                 deleted,
                 encrypted: r.encrypted,
+                sealed: r
+                    .sealed_nonce
+                    .zip(r.sealed_body)
+                    .filter(|_| !deleted)
+                    .map(|(nonce, ct)| json!({ "nonce": nonce, "ciphertext": ct })),
                 sender_key: r.sender_device.and_then(|d| keys.get(&d).cloned()),
                 sender_device: r.sender_device,
                 envelopes: if deleted {
@@ -725,24 +735,32 @@ async fn set_prefs(
     Ok(Json(view_conversation(&s, user.id, id).await?))
 }
 
-/// Photos, videos and GIFs sent in a chat, newest first, for the details panel.
+/// Photos, videos and GIFs sent in a chat, newest first, for the details panel. Encrypted
+/// ones come as the whole `message`, which the app opens itself.
 async fn shared_media(
     State(s): State<AppState>,
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
     members_of(&s, id, user.id).await?;
-    let rows: Vec<(Uuid, String, Option<String>, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT id, kind, attachment_url, created_at FROM messages \
-         WHERE conversation_id = $1 AND kind IN ('image','video','gif') AND deleted_at IS NULL AND attachment_url IS NOT NULL \
-         ORDER BY created_at DESC LIMIT 60",
-    )
+    let rows = sqlx::query_as::<_, MessageRow>(&format!(
+        "SELECT {MSG_COLS} FROM messages \
+         WHERE conversation_id = $1 AND kind IN ('image','video','gif') AND deleted_at IS NULL \
+         AND (attachment_url IS NOT NULL OR encrypted) ORDER BY created_at DESC LIMIT 60"
+    ))
     .bind(id)
     .fetch_all(&s.db)
     .await?;
-    let items: Vec<Value> = rows
+    let items: Vec<Value> = to_views(&s, user.id, rows)
+        .await?
         .into_iter()
-        .map(|(id, kind, url, at)| json!({ "id": id, "kind": kind, "url": url, "created_at": at }))
+        .map(|m| {
+            let mut item = json!({ "id": m.id, "kind": m.kind, "url": m.attachment_url, "created_at": m.created_at });
+            if m.encrypted {
+                item["message"] = json!(m);
+            }
+            item
+        })
         .collect();
     Ok(Json(json!({ "items": items })))
 }
@@ -762,11 +780,39 @@ pub struct NewMessage {
     /// Set by the story reply route only, never from the request body.
     #[serde(skip)]
     pub story_id: Option<Uuid>,
-    /// End-to-end encrypted text: one sealed copy per device of both people, and the
-    /// device that sealed them. `body` stays empty.
+    /// End-to-end encrypted: the encrypted message, its key sealed once per device of
+    /// everyone in the chat, and the device that sealed it. `body` stays empty.
+    pub sealed: Option<e2ee::SealedBody>,
     #[serde(default)]
     pub envelopes: Option<Vec<e2ee::Envelope>>,
     pub sender_device: Option<Uuid>,
+    /// The encrypted photo, video or voice message (from POST /media/sealed).
+    pub file_id: Option<Uuid>,
+}
+
+/// Whether an encrypted message has the right parts for its kind. Kinds with a file need
+/// one; nothing may name its content in the clear.
+fn check_sealed_shape(m: &NewMessage, is_group: bool) -> Result<(), &'static str> {
+    let has_file = matches!(m.kind.as_str(), "image" | "video" | "voice");
+    if !has_file && !matches!(m.kind.as_str(), "text" | "sticker" | "gif") {
+        return Err("That kind of message can't be end-to-end encrypted");
+    }
+    if !m.body.trim().is_empty()
+        || m.sticker_id.is_some()
+        || m.gif_url.is_some()
+        || m.media_id.is_some()
+        || m.post_id.is_some()
+    {
+        return Err("An encrypted message can't also carry readable content");
+    }
+    if has_file != m.file_id.is_some() {
+        return Err("Attach the encrypted file");
+    }
+    // Apps from before group encryption seal one-to-one text straight into the envelopes.
+    if m.sealed.is_none() && (is_group || !matches!(m.kind.as_str(), "text" | "sticker")) {
+        return Err("Update the app to send this");
+    }
+    Ok(())
 }
 
 /// Saves a message and pushes it to every member's open apps.
@@ -799,17 +845,19 @@ pub async fn deliver(
     let (mut url, mut media_id, mut duration) = (None, None, None);
     let sealed = match &m.envelopes {
         Some(list) => {
-            if !body.is_empty()
-                || !matches!(m.kind.as_str(), "text" | "sticker")
-                || m.sticker_id.is_some()
-            {
-                return Err(AppError::BadRequest(
-                    "Only text and emoji can be end-to-end encrypted".into(),
-                ));
+            check_sealed_shape(&m, is_group).map_err(|e| AppError::BadRequest(e.into()))?;
+            if let Some(b) = &m.sealed {
+                b.check()?;
             }
             let device =
-                e2ee::check_envelopes(s, sender, &members, is_group, m.sender_device, list).await?;
+                e2ee::check_envelopes(s, sender, conv, &members, is_group, m.sender_device, list)
+                    .await?;
             Some((device, list.clone()))
+        }
+        None if m.sealed.is_some() || m.file_id.is_some() => {
+            return Err(AppError::BadRequest(
+                "An encrypted message needs its sealed keys".into(),
+            ))
         }
         None => None,
     };
@@ -893,9 +941,24 @@ pub async fn deliver(
     }
     let id = Uuid::now_v7();
     let mut tx = s.db.begin().await?;
+    if let Some(file) = m.file_id {
+        // Locked until the message exists, so one file can't end up in two messages.
+        url = sqlx::query_scalar(
+            "SELECT url FROM sealed_files WHERE id = $1 AND owner_id = $2 AND message_id IS NULL FOR UPDATE",
+        )
+        .bind(file)
+        .bind(sender)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if url.is_none() {
+            return Err(AppError::BadRequest(
+                "The file is missing. Attach it again".into(),
+            ));
+        }
+    }
     let row = sqlx::query_as::<_, MessageRow>(&format!(
-        "INSERT INTO messages (id, conversation_id, sender_id, kind, body, attachment_url, media_id, duration_ms, post_id, story_id, reply_to, encrypted, sender_device) \
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING {MSG_COLS}"
+        "INSERT INTO messages (id, conversation_id, sender_id, kind, body, attachment_url, media_id, duration_ms, post_id, story_id, reply_to, encrypted, sender_device, sealed_nonce, sealed_body) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING {MSG_COLS}"
     ))
     .bind(id)
     .bind(conv)
@@ -910,8 +973,17 @@ pub async fn deliver(
     .bind(m.reply_to)
     .bind(sealed.is_some())
     .bind(sealed.as_ref().map(|(d, _)| *d))
+    .bind(m.sealed.as_ref().map(|b| &b.nonce))
+    .bind(m.sealed.as_ref().map(|b| &b.ciphertext))
     .fetch_one(&mut *tx)
     .await?;
+    if let Some(file) = m.file_id {
+        sqlx::query("UPDATE sealed_files SET message_id = $2 WHERE id = $1")
+            .bind(file)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
     if let Some((_, list)) = &sealed {
         let devices: Vec<Uuid> = list.iter().map(|e| e.device_id).collect();
         let nonces: Vec<&str> = list.iter().map(|e| e.nonce.as_str()).collect();
@@ -924,6 +996,12 @@ pub async fn deliver(
         .bind(&devices)
         .bind(&nonces)
         .bind(&cts)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "UPDATE conversations SET e2ee_since = now() WHERE id = $1 AND is_group AND e2ee_since IS NULL",
+        )
+        .bind(conv)
         .execute(&mut *tx)
         .await?;
     }
@@ -960,12 +1038,10 @@ pub async fn publish_message(
         .await;
         return Ok(());
     }
+    let mut envelopes = e2ee::envelopes_by_member(s, view.id).await?;
     for member in members {
         let mut v = view.clone();
-        v.envelopes = e2ee::envelopes_for(s, *member, &[view.id])
-            .await?
-            .remove(&view.id)
-            .unwrap_or_default();
+        v.envelopes = envelopes.remove(member).unwrap_or_default();
         hub::publish(
             s,
             &[*member],
@@ -1097,7 +1173,7 @@ async fn unsend(
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
     let conv: Option<Uuid> = sqlx::query_scalar(
-        "UPDATE messages SET deleted_at = now() WHERE id = $1 AND sender_id = $2 AND deleted_at IS NULL RETURNING conversation_id",
+        "UPDATE messages SET deleted_at = now(), sealed_nonce = NULL, sealed_body = NULL WHERE id = $1 AND sender_id = $2 AND deleted_at IS NULL RETURNING conversation_id",
     )
     .bind(id)
     .bind(user.id)
@@ -1105,11 +1181,12 @@ async fn unsend(
     .await?;
     let conv =
         conv.ok_or_else(|| AppError::NotFound("That message isn't yours or is gone".into()))?;
-    // Unsending an encrypted message deletes the sealed copies too.
+    // Unsending an encrypted message deletes its keys and its file too.
     sqlx::query("DELETE FROM message_envelopes WHERE message_id = $1")
         .bind(id)
         .execute(&s.db)
         .await?;
+    super::sealed::forget(&s, id).await?;
     let members: Vec<Uuid> =
         sqlx::query_scalar("SELECT user_id FROM conversation_members WHERE conversation_id = $1")
             .bind(conv)
@@ -1186,8 +1263,9 @@ async fn share_post(
     .bind(post_id)
     .fetch_one(&s.db)
     .await?;
+    // The chats it went to, so the app can send an encrypted note there itself.
     Ok(Json(
-        json!({ "share_count": count, "sent_to": convs.len() }),
+        json!({ "share_count": count, "sent_to": convs.len(), "conversation_ids": convs }),
     ))
 }
 
@@ -1271,6 +1349,8 @@ struct StoryReply {
     body: String,
     /// An emoji reaction instead of words.
     reaction: Option<String>,
+    /// An encrypted reply, as in POST /conversations/{id}/messages (kind text or sticker).
+    message: Option<NewMessage>,
 }
 
 /// Replies to (or reacts to) someone's live story in your one-to-one chat with them.
@@ -1294,7 +1374,13 @@ async fn reply_to_story(
             "You can't reply to your own story".into(),
         ));
     }
+    let sealed = b.message.filter(|m| m.envelopes.is_some());
     let msg = match b.reaction.as_deref() {
+        _ if sealed.is_some() => NewMessage {
+            story_id: Some(id),
+            reply_to: None,
+            ..sealed.unwrap_or_default()
+        },
         Some(r) if is_emoji(r) => NewMessage {
             kind: "sticker".into(),
             body: r.into(),
@@ -1409,7 +1495,33 @@ pub fn is_emoji(e: &str) -> bool {
 
 #[cfg(test)]
 mod emoji_tests {
-    use super::is_emoji;
+    use super::{check_sealed_shape, e2ee, is_emoji, NewMessage, Uuid};
+
+    #[test]
+    fn sealed_messages_need_the_right_parts() {
+        let msg = |kind: &str, sealed: bool, file: bool| NewMessage {
+            kind: kind.into(),
+            sealed: sealed.then(|| e2ee::SealedBody {
+                nonce: String::new(),
+                ciphertext: String::new(),
+            }),
+            file_id: file.then(Uuid::nil),
+            ..Default::default()
+        };
+        assert!(check_sealed_shape(&msg("text", true, false), true).is_ok());
+        assert!(check_sealed_shape(&msg("voice", true, true), true).is_ok());
+        assert!(check_sealed_shape(&msg("image", true, false), false).is_err());
+        assert!(check_sealed_shape(&msg("text", true, true), false).is_err());
+        assert!(check_sealed_shape(&msg("post", true, false), false).is_err());
+        // The older format only works for one-to-one text.
+        assert!(check_sealed_shape(&msg("text", false, false), false).is_ok());
+        assert!(check_sealed_shape(&msg("text", false, false), true).is_err());
+        assert!(check_sealed_shape(&msg("image", false, true), false).is_err());
+        let mut leaky = msg("gif", true, false);
+        leaky.gif_url = Some("/media/gifs/lol.gif".into());
+        assert!(check_sealed_shape(&leaky, false).is_err());
+    }
+
     #[test]
     fn accepts_emoji_only() {
         for e in ["❤️", "👍🏽", "👩‍💻", "🇲🇾", "🫶", "🏳️‍🌈", "1️⃣"]
