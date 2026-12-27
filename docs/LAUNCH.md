@@ -22,9 +22,28 @@ paid plan first.
 
 ## 1. Before anything else
 
-- **Write a privacy policy and terms of use.** The app doesn't have these pages yet. Most countries
-  require a privacy policy when you collect emails, and Google asks for one before everyone can use
-  Google sign-in. Decide your minimum age too.
+- **Read the privacy policy and terms.** They're in the app at `/privacy` (English and Malay) and
+  `/terms`, and the texts are in `web/src/legal`. They describe what the app really does, but ask a
+  lawyer to check them, and a native speaker to read the Malay one. Google asks for a privacy policy
+  before everyone can use Google sign-in.
+- **Choose the name and email people will see there.** Setup asks for them. A company name and a
+  separate address, such as `hello@human.example`, keep your own details private.
+- **Know the age rules.** People must be 13, or older in these countries, and under-18s need a
+  parent's agreement, as Malaysia's data protection rules require. The app goes by the birthday and
+  country people give; it doesn't check papers.
+
+  | Age | Where (checked 27 December 2026) |
+  | --- | --- |
+  | 16 | Australia, Indonesia; Brazil, Gabon and Vietnam, where younger people need a parent's account |
+  | 15 | Greece (from 1 January 2027), Turkey, United Arab Emirates |
+
+  Australia, Greece, Indonesia, Turkey and the Emirates also expect platforms to check ages, so ask a
+  lawyer before you advertise there. Malaysia's own minimum of 16 is for platforms with 8 million users
+  there. Coming next: the United Kingdom (16, planned for 26 May 2027) and Italy (15, or 13 with a
+  parent). Some US states want a parent's consent. These rules change often:
+  [this overview](https://en.wikipedia.org/wiki/Social_media_age_verification_laws_by_country) and
+  [this one](https://wired-parents.com/social-media-age-restrictions-children-by-country/) follow them.
+  The ages are in `HIGHER_AGES` in `api/src/routes/birthday.rs`; change the terms with them.
 - **Decide who reads reports.** People will post things you have to remove. Someone needs to look at
   Admin > Reports every day.
 
@@ -70,7 +89,7 @@ cd human
 sudo scripts/setup-server.sh
 ```
 
-It asks for the name, your email and the server's address, makes up all the passwords, and starts
+It asks for the name, your email, the server's address and who runs the site, makes up all the passwords, and starts
 the site. The first time takes 10 to 20 minutes. HTTPS sets itself up and renews by itself.
 
 **Now copy the settings somewhere safe.** Show them with `sudo cat .env` and save the text in your

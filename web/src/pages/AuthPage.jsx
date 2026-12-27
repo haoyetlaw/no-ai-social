@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
+import { BirthdayField, birthdayProblem, LegalNote, NOTHING_YET } from "../components/Birthday";
 import Brand from "../components/Brand";
 import { PasswordField, passwordProblem, suggestUsername, UsernameField, usernameProblem } from "../components/SignupFields";
 import { useAuth } from "../lib/auth";
@@ -45,6 +46,7 @@ export default function AuthPage({ mode }) {
             {method === "phone" && <PhoneAuth />}
             {method === "google" && config && (isNative ? <GoogleInApp config={config} /> : <GoogleAuth config={config} />)}
           </div>
+          {(signup || method !== "email") && <LegalNote />}
         </div>
         <p className="auth-switch">
           {signup ? (
@@ -54,7 +56,7 @@ export default function AuthPage({ mode }) {
           )}
         </p>
         <p className="auth-switch small">
-          <Link to="/">Look around first</Link> · <Link to="/help">Help</Link> · <Link to="/support/new?category=login">Trouble signing in?</Link>
+          <Link to="/">Look around first</Link> · <Link to="/help">Help</Link> · <Link to="/support/new?category=login">Trouble signing in?</Link> · <Link to="/privacy">Privacy</Link> · <Link to="/terms">Terms</Link>
         </p>
       </section>
     </main>
@@ -107,6 +109,7 @@ function EmailLogin({ resetEnabled }) {
 function EmailSignup() {
   const { run, error, busy } = useSubmit();
   const [f, setF] = useState({ email: "", display_name: "", username: "", password: "" });
+  const [born, setBorn] = useState(NOTHING_YET);
   const [missing, setMissing] = useState("");
   const [ownName, setOwnName] = useState(false); // they typed a username themselves
   const put = (k) => (v) => setF((now) => ({ ...now, [k]: v }));
@@ -120,16 +123,17 @@ function EmailSignup() {
       className="stack"
       onSubmit={(e) => {
         e.preventDefault();
-        const problem = !f.username ? "Pick a username" : usernameProblem(f.username) ? "Fix your username first" : passwordProblem(f.password);
+        const problem = !f.username ? "Pick a username" : usernameProblem(f.username) ? "Fix your username first" : passwordProblem(f.password) || birthdayProblem(born);
         setMissing(problem);
         if (problem) return;
-        run(() => api("/auth/register", { method: "POST", body: f }));
+        run(() => api("/auth/register", { method: "POST", body: { ...f, ...born } }));
       }}
     >
       <input aria-label="Email" placeholder="Email" type="email" value={f.email} onChange={set("email")} autoComplete="email" />
       <input aria-label="Full name" placeholder="Full name" value={f.display_name} onChange={setName} autoComplete="name" />
       <UsernameField value={f.username} onChange={(v) => { setOwnName(!!v); put("username")(v); }} />
       <PasswordField fresh placeholder="Password" value={f.password} onChange={put("password")} about={[f.username, f.email.split("@")[0]]} />
+      <BirthdayField value={born} onChange={setBorn} />
       <button className="btn primary" disabled={busy}>Sign up</button>
       {(missing || error) && <p className="error" role="alert">{missing || error}</p>}
     </form>

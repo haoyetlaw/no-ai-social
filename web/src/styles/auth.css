@@ -94,3 +94,11 @@
 .welcome-friend .avatar { flex: none; }
 .auth-card .welcome-email { color: var(--text); font-weight: 400; display: flex; align-items: flex-start; gap: 10px; font-size: var(--fs-sm); cursor: pointer; }
 .welcome-email input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+
+/* Birthday, asked at sign-up and before new Google accounts go in */
+.birthday-field { display: flex; align-items: center; gap: 12px; }
+.birthday-field span { width: 64px; color: var(--text-2); white-space: nowrap; }
+.birthday-field input, .birthday-field select { flex: 1; min-width: 0; }
+.birthday-note { margin: -4px 0 0; }
+.guardian-check { display: flex; align-items: flex-start; gap: 10px; line-height: 1.45; cursor: pointer; }
+.guardian-check input { width: 18px; height: 18px; margin: 2px 0 0; flex-shrink: 0; }

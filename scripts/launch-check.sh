@@ -31,7 +31,7 @@ fi
 while read -r w; do
     [ -n "$w" ] || continue
     case "$w" in
-        *SMTP_HOST* | *MAIL_FROM* | *ADMIN_EMAILS*) no "$w" ;;
+        *SMTP_HOST* | *MAIL_FROM* | *ADMIN_EMAILS* | *OPERATOR_NAME*) no "$w" ;;
         *) hmm "$w" ;;
     esac
 done < <(echo "$out" | sed -n 's/^warning: //p')

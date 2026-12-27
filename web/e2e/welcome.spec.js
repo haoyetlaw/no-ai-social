@@ -12,6 +12,8 @@ test("a new person adds a photo and a bio, follows someone by interest, and land
   // The username follows the name until you write your own.
   await expect(page.getByLabel("Username", { exact: true })).toHaveValue(who.toLowerCase().replace(" ", "."));
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Birthday").fill("1995-04-12");
+  await page.getByLabel("Country").selectOption("MY");
   await page.getByRole("button", { name: "Sign up" }).click();
 
   const chooser = page.waitForEvent("filechooser");
@@ -50,6 +52,8 @@ test("joining from a post goes back to it after the welcome steps", async ({ vis
   await page.getByLabel("Email", { exact: true }).fill(`${unique("bo")}@test.com`);
   await page.getByLabel("Username", { exact: true }).fill(unique("bo"));
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Birthday").fill("1995-04-12");
+  await page.getByLabel("Country").selectOption("MY");
   await page.getByRole("button", { name: "Sign up" }).click();
   await page.getByRole("button", { name: "Skip for now" }).click();
   await page.getByRole("heading", { name: "Follow a few people" }).waitFor();

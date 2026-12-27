@@ -18,6 +18,8 @@ test("a friend joins with an invite link, and both follow each other", async ({ 
   await page.getByLabel("Email", { exact: true }).fill(`${name}@test.com`);
   await page.getByLabel("Username", { exact: true }).fill(name);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Birthday").fill("1995-04-12");
+  await page.getByLabel("Country").selectOption("MY");
   await page.getByRole("button", { name: "Sign up" }).click();
   await expect(page.getByText("now follow each other")).toBeVisible();
   await page.getByRole("button", { name: "Skip for now" }).click();
