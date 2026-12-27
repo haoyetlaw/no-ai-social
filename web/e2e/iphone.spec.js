@@ -164,8 +164,8 @@ test.describe("with a service worker", () => {
     await page.getByRole("button", { name: "Log out", exact: true }).tap();
     await expect(page.getByRole("link", { name: "Log in" }).first()).toBeVisible();
     await expect.poll(shown).toEqual([]);
-    // Chrome won't sign up for real pushes in the private windows tests run in.
-    const refused = problems.findIndex((p) => p.includes("incognito"));
-    if (refused >= 0) problems.splice(refused, 1);
+    // Chrome won't sign up for real pushes in the private windows tests run in, and says so on each page.
+    const others = problems.filter((p) => !p.includes("Push API in incognito"));
+    problems.splice(0, problems.length, ...others);
   });
 });

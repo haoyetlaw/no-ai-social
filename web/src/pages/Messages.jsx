@@ -716,6 +716,8 @@ function leadingTo(items, reported) {
 /** What stays of a message after it's unsent. */
 const emptied = (m) => ({ ...m, deleted: true, body: "", attachment_url: null, media: undefined, messageKey: undefined });
 
+const laterThan = (a, b) => !b || new Date(a.created_at) - new Date(b.created_at) > 0 || (a.created_at === b.created_at && a.id > b.id);
+
 function Thread({ conv, onChanged, onPrefs, onLeft }) {
   const { user: me } = useAuth();
   const [items, setItems] = useState([]); // oldest first
@@ -724,6 +726,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   const [newer, showNewer] = useState(null);
   const newerRef = useRef(null);
   const setNewer = (cursor) => showNewer((newerRef.current = cursor || null));
+  const newest = useRef(conv.last_message); // the last message this tab knows of, on screen or not
   const [findIn, setFindIn] = useState(false);
   const place = useLocation();
   const target = new URLSearchParams(place.search).get("m"); // a search result to open at
@@ -838,6 +841,14 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   // Newer messages aren't loaded while an older part is on screen; scrolling down gets them.
   const latest = useCallback(() => (newerRef.current ? Promise.resolve() : loadOlder().then(() => setLoadError("")).catch((e) => setLoadError(e.message))), [loadOlder]);
 
+  /** With an older part on screen, says how many messages came while the connection was down. */
+  const countMissed = useCallback(async () => {
+    const { items: page } = await fetchPage({});
+    const missed = page.filter((m) => m.sender?.id !== me.id && laterThan(m, newest.current)).length;
+    if (page[0] && laterThan(page[0], newest.current)) newest.current = page[0];
+    if (missed && newerRef.current) setFresh((n) => n + missed);
+  }, [fetchPage, me.id]);
+
   const gettingNewer = useRef(false);
   const loadNewer = async () => {
     const cursor = newerRef.current;
@@ -929,11 +940,14 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       live.on((ev) => {
         if (ev.type === "reconnected") {
           // Messages sent while the connection was down never reached this tab.
-          latest();
+          if (newerRef.current) countMissed().catch(() => {});
+          else latest();
           markRead();
         }
         if (ev.conversation_id !== conv.id) return;
         if (ev.type === "message") {
+          const counted = !laterThan(ev.message, newest.current);
+          if (!counted) newest.current = ev.message;
           openMessages(me, [ev.message])
             .catch(() => {})
             // With an older part on screen it would leave a hole; it loads when you scroll down.
@@ -943,7 +957,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
             })
             .then(() => newerRef.current || setItems((old) => (old.some((m) => m.id === ev.message.id) ? old : [...old, ev.message])));
           setTyping(null);
-          if (!stick.current && ev.message.sender?.id !== me.id) setFresh((n) => n + 1);
+          if (!stick.current && !counted && ev.message.sender?.id !== me.id) setFresh((n) => n + 1);
           if (ev.message.sender?.id !== me.id) markRead();
         }
         if (ev.type === "reaction") setItems((old) => old.map((m) => (m.id === ev.message_id ? { ...m, reactions: ev.reactions } : m)));
@@ -955,7 +969,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
           setTyping.t = setTimeout(() => setTyping(null), 4000);
         }
       }),
-    [conv.id, conv.members, me, latest, markRead, putBack]
+    [conv.id, conv.members, me, latest, countMissed, markRead, putBack]
   );
 
   useLayoutEffect(() => {
