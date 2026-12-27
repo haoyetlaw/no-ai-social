@@ -115,6 +115,26 @@ def tap(pattern, cls=None, secs=45, last=False):
     time.sleep(1)
 
 
+def tap_red(secs=20):
+    """Taps the middle of the red button on screen. Android can't list what's on a screen with a running clock, such as a call's."""
+    end = time.time() + secs
+    while time.time() < end:
+        raw = adb("exec-out", "screencap", binary=True)
+        w, h = int.from_bytes(raw[:4], "little"), int.from_bytes(raw[4:8], "little")
+        start_at = len(raw) - w * h * 4
+        red = []
+        for y in range(0, h, 8):
+            for x in range(0, w, 8):
+                i = start_at + (y * w + x) * 4
+                if raw[i] > 190 and raw[i + 1] < 75 and raw[i + 2] < 75:
+                    red.append((x, y))
+        if len(red) > 100:
+            sh(f"input tap {sorted(x for x, _ in red)[len(red) // 2]} {sorted(y for _, y in red)[len(red) // 2]}")
+            return
+        time.sleep(1)
+    fail("find the red button to tap")
+
+
 def press(pattern, done, cls=None, last=False):
     """Taps a button until `done()`: a slow phone misses a tap while the keyboard slides away."""
     for tries in range(4):

@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from android_phone import APP, adb, check, fail, fields, find, finish, front, hide_keyboard, prepare, press, section, sh, shot, start, tap, type_into, wait
+from android_phone import APP, adb, check, fail, fields, find, finish, front, hide_keyboard, prepare, press, section, sh, shot, start, tap, tap_red, type_into, wait
 
 BASE = "http://localhost:8080"
 RUN = uuid.uuid4().hex[:6]
@@ -92,11 +92,11 @@ def status(call_id):
     return api("GET", f"/calls/{call_id}", token=friend).get("status")
 
 
-def tap_in_notification(button, secs=45):
+def tap_in_notification(button):
     sh("cmd statusbar expand-notifications")
     time.sleep(2)
     shot("notifications")
-    tap(button, secs=secs)
+    tap(button)
     sh("cmd statusbar collapse")
 
 
@@ -265,7 +265,11 @@ def hang_up_from_notification():
     check("answering from the notification connects it", until(lambda: status(call_id) == "active", 30), status(call_id))
     check("and shows the call in a notification", until(lambda: service("Call") and "|7002|" in sh("cmd notification list"), 10))
     sh("input keyevent KEYCODE_HOME")
-    tap_in_notification("(?i)^hang up$|^End$", secs=25)
+    sh("cmd statusbar expand-notifications")
+    time.sleep(2)
+    shot("hang-up")
+    tap_red()
+    sh("cmd statusbar collapse")
     check("hanging up from the notification ends it", until(lambda: status(call_id) == "ended", 20), status(call_id))
     check("and lets go of the microphone", until(lambda: not service("Call"), 15))
 
