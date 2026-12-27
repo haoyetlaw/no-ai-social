@@ -6,6 +6,7 @@ import { count, duration } from "../lib/format";
 import Avatar from "./Avatar";
 import HumanBadge from "./HumanBadge";
 import Icon from "./Icon";
+import InviteFriends from "./InviteFriends";
 import { toast } from "./PostCard";
 import { signedIn } from "../lib/join";
 
@@ -58,6 +59,7 @@ export default function HomeRail({ people: withPeople = true }) {
           <span className="small rail-link">Profile</span>
         </Link>
       )}
+      {user && withPeople && <InviteFriends className="btn small rail-invite" />}
 
       {withPeople && people?.length > 0 && (
         <section className="rail-card">

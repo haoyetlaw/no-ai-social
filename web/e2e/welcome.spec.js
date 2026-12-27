@@ -22,6 +22,9 @@ test("a new person adds a photo and a bio, follows someone by interest, and land
   await page.getByRole("dialog").getByRole("button", { name: /save/i }).click();
   await expect(page.getByRole("button", { name: "Change photo" })).toBeVisible();
   await page.getByLabel(/^About you/).fill("Learning to throw pots.");
+  const weekly = page.getByLabel(/^Email me a weekly summary/);
+  await expect(weekly).not.toBeChecked();
+  await weekly.check();
   await page.getByRole("button", { name: "Continue" }).click();
 
   await page.getByRole("button", { name: "Handmade", exact: true }).click();
@@ -31,6 +34,8 @@ test("a new person adds a photo and a bio, follows someone by interest, and land
   await page.getByRole("button", { name: "Go to your feed" }).click();
   await expect(card(page, words)).toBeVisible();
 
+  await page.goto("/settings?s=notifications");
+  await expect(page.getByRole("radio", { name: "Weekly" })).toBeChecked();
   await nav(page, "Profile");
   await expect(page.getByText("Learning to throw pots.")).toBeVisible();
   await page.getByRole("button", { name: "Create a post" }).click();

@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { usePaged, useOnScreen } from "../lib/hooks";
-import { count, timeAgo } from "../lib/format";
+import { count, timeAgo, nameOf } from "../lib/format";
 import AdCard from "../components/AdCard";
 import Avatar from "../components/Avatar";
 import Comments from "../components/Comments";
@@ -166,7 +166,7 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
         <div className={more ? "short-info open" : "short-info"}>
           <div className="short-author">
             <Link to={`/${p.author.username}`} className="plain short-name">
-              <b>{p.author.username}</b>
+              <b>{nameOf(p.author)}</b>
               <HumanBadge user={p.author} size={14} />
             </Link>
             <span className="short-when">· {timeAgo(p.created_at)}</span>

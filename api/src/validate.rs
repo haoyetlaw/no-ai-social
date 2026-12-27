@@ -30,6 +30,8 @@ const RESERVED: &[&str] = &[
     "login",
     "signup",
     "welcome",
+    "unsubscribe",
+    "invite",
     "settings",
     "search",
     "explore",
