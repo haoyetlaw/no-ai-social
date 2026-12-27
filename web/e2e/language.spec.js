@@ -1,0 +1,67 @@
+import { call, expect, PASSWORD, signUp, test, unique } from "./support.js";
+
+const malay = { locale: "ms-MY" };
+
+test.describe("on a phone set to Malay", () => {
+  test.use(malay);
+
+  test("the app starts in Malay, and the account keeps it", async ({ page }) => {
+    await page.goto("/signup");
+    await expect(page.locator("html")).toHaveAttribute("lang", "ms");
+    const email = `${unique("siti")}@test.com`;
+    await page.getByLabel("E-mel", { exact: true }).fill(email);
+    await page.getByLabel("Nama penuh").fill("Siti");
+    await page.getByLabel("Nama pengguna", { exact: true }).fill(unique("siti"));
+    await page.getByLabel("Kata laluan", { exact: true }).fill(PASSWORD);
+    await page.getByLabel("Tarikh lahir").fill("1995-04-12");
+    await page.getByLabel("Negara").selectOption({ label: "Malaysia" });
+    await page.getByRole("button", { name: "Daftar", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Selamat datang, Siti" })).toBeVisible();
+
+    const { token } = await call("POST", "/auth/login", { identifier: email, password: PASSWORD });
+    await expect.poll(async () => (await call("GET", "/me", undefined, token)).device_language).toBe("ms");
+  });
+
+  test("what the server says is in Malay too", async ({ page }) => {
+    await page.goto("/login");
+    await page.getByLabel("Nama pengguna atau e-mel").fill(unique("nobody"));
+    await page.getByLabel("Kata laluan", { exact: true }).fill("not the password");
+    await page.getByRole("button", { name: "Log masuk", exact: true }).click();
+    await expect(page.getByRole("alert")).toHaveText("Nama pengguna/e-mel atau kata laluan salah");
+  });
+
+  test("dates and numbers follow the language", async ({ visit }) => {
+    const ana = await signUp("ana");
+    const post = await ana.words(`Selamat pagi ${unique("d")}`);
+    const page = await visit(ana);
+    await page.goto(`/p/${post.id}`);
+    const month = new Date().toLocaleDateString("ms-MY", { month: "short" });
+    await expect(page.locator("time", { hasText: month })).toBeVisible();
+  });
+});
+
+test("picking Malay on the sign-up page changes it there, and in the account made next", async ({ page }) => {
+  await page.goto("/signup");
+  await page.getByLabel("Language").selectOption("ms");
+  await expect(page.getByRole("button", { name: "Daftar", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Daftar", exact: true })).toBeVisible();
+});
+
+test("the language in Settings follows the account to other devices", async ({ visit }) => {
+  const ana = await signUp("ana");
+  const page = await visit(ana);
+  await page.goto("/settings?s=language");
+  await page.getByRole("radio", { name: "Bahasa Melayu" }).check();
+  await expect(page.locator("html")).toHaveAttribute("lang", "ms");
+  await expect(page.getByRole("heading", { name: "Bahasa", exact: true })).toBeVisible();
+
+  const other = await visit(ana);
+  await other.goto("/");
+  await expect(other.locator("html")).toHaveAttribute("lang", "ms");
+  await expect(other.getByRole("navigation", { name: "Utama" })).toBeVisible();
+
+  await page.getByRole("radio", { name: "English", exact: true }).check();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(page.getByRole("heading", { name: "Language", exact: true })).toBeVisible();
+});

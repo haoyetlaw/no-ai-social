@@ -1,6 +1,6 @@
 /**
  * The languages people can choose, by their own names. Everything but English has a file here
- * (ms.json) and one for emails and notifications in api/src/lang. See docs/LANGUAGES.md.
+ * (ms.json). See docs/LANGUAGES.md for adding one.
  */
 export const LANGUAGES = [
   { code: "en", name: "English", locale: "en" },

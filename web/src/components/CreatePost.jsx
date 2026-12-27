@@ -102,6 +102,8 @@ const TOUCH = window.matchMedia("(pointer: coarse)").matches;
  *
  * unfinished: a post from an earlier visit to carry on with (see lib/unfinished.js).
  */
+const capital = (text) => text[0].toUpperCase() + text.slice(1);
+
 export default function CreatePost({ onClose, initialType = "photo", prompt = null, quote = null, shared = null, unfinished = null }) {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -768,7 +770,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       <div className="creator" ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={tr("Create")} onMouseDown={(e) => e.stopPropagation()}>
         <div className="cr-head">
           <button className="icon-btn" onClick={requestClose} aria-label={tr("Close")}><Icon name="close" size={20} /></button>
-          <b className="cr-title">{quote ? tr("Quote") : prompt ? tr("Answer today's prompt") : type === "video" && files.length ? tr("Upload video") : tr("New {label}", { label: mode.label.toLowerCase() })}</b>
+          <b className="cr-title">{quote ? tr("Quote") : prompt ? tr("Answer today's prompt") : type === "video" && files.length ? tr("Upload video") : capital(tr("New {label}", { label: mode.label.toLowerCase() }))}</b>
           <span className="grow" />
           {error && (type === "text" || files.length > 0) && <span role="alert" className="error small cr-err">{error}</span>}
           {type !== "story" && !prompt && (type === "text" || files.length > 0) && (

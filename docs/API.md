@@ -401,6 +401,7 @@ Posts carry `credits: [{user, role, pending}]`. Pending credits are only shown t
 
 ## Profile and site extras
 
+- `PATCH /me` accepts `language`: `en`, `ms`, or `""` to follow the device, and `device_language`: `en` or `ms`, what the device uses, which the app sends so that the server knows it. Error messages are always in English; the app translates them ([LANGUAGES.md](LANGUAGES.md)).
 - `PATCH /me` accepts `gender`: `""`, `female`, `male`, `nonbinary`, `other` or `prefer_not`. Only you see it.
 - Site setting `auto_follow` (admin `PATCH /admin/site`) names an account every new sign-up follows. `POST /admin/auto-follow/apply` makes every existing account follow it.
 - `GET /admin/overview` adds `reports_by_reason`, `top_tags`, `messages_by_day`, `active_by_day`, `media_by_type`, `direct_chats`, `group_chats`, `stickers`, `stories_24h`, `database_size` and `recent_signups`.

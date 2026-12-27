@@ -5,7 +5,7 @@ import { tr } from "./tr";
 
 export const TEXT = {
   like: tr("liked your post."),
-  comment: "commented:",
+  comment: tr("commented:"),
   reply: tr("replied to your comment:"),
   comment_like: tr("liked your comment:"),
   follow: tr("started following you."),
