@@ -1,0 +1,54 @@
+/* Plain HTML elements and page-wide defaults. */
+* { box-sizing: border-box; }
+html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; min-height: 100vh; overflow-x: hidden; }
+a { text-decoration: none; color: var(--ink); }
+h2 { font-size: 22px; margin: 32px 0 12px; }
+h3 { font-size: 17px; margin: 0; }
+img, video { -webkit-user-drag: none; }
+input, textarea, select {
+  width: 100%; padding: 12px 14px; border: 1px solid transparent; border-radius: var(--r-sm); font: inherit; color: var(--text);
+  background: var(--fill); transition: background .2s var(--ease), box-shadow .2s var(--ease), border-color .2s; accent-color: var(--accent);
+}
+input::placeholder, textarea::placeholder { color: var(--text-2); }
+input:hover, textarea:hover { background: var(--fill-strong); }
+input:focus, textarea:focus, select:focus { outline: none; background: var(--surface); }
+input[type=range] { padding: 0; background: none; border: none; box-shadow: none; height: 28px; }
+input[type=checkbox], input[type=radio] { width: auto; }
+select {
+  appearance: none; padding-right: 34px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-2) 50%), linear-gradient(135deg, var(--text-2) 50%, transparent 50%);
+  background-position: calc(100% - 18px) 52%, calc(100% - 13px) 52%; background-size: 5px 5px; background-repeat: no-repeat;
+}
+label { display: block; font-weight: 600; font-size: 13px; color: var(--text-2); }
+label input, label textarea { margin-top: 6px; font-weight: 400; font-size: 15px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* paper grain over everything, never in the way */
+body::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 200; opacity: .07; mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  body::after { mix-blend-mode: screen; opacity: .05; }
+}
+
+/* type */
+h1, h2, h3, .large-title, .auth-title, .username, .hero-sub { font-optical-sizing: auto; }
+h1, h2, h3, .large-title, .auth-title, .username, .hero-sub, .brand { font-family: var(--font); font-variation-settings: normal; letter-spacing: -.01em; }
+img { filter: none; image-rendering: auto; }
+::selection { background: var(--accent-soft); color: var(--ink); }
+input[type=checkbox], input[type=radio], input[type=range], .replay-scrub { accent-color: var(--accent); }
+@media (min-width: 761px) {
+  html { scrollbar-gutter: stable; }
+}
+body, button, input, textarea, select { font-family: var(--font); }
+h1, h2, h3, .large-title, .auth-title, .username, .brand { font-family: var(--font); letter-spacing: -.022em; }
+h1, .large-title { font-weight: 700; line-height: 1.15; }
+h2, h3 { font-weight: 650; line-height: 1.25; }

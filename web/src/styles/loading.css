@@ -1,0 +1,62 @@
+/* Skeletons, loading and "not found" states. */
+.skeleton, .skeleton-card {
+  background: linear-gradient(90deg, var(--fill) 25%, var(--fill-strong) 50%, var(--fill) 75%); background-size: 200% 100%;
+  animation: shimmer 1.4s infinite linear;
+}
+.skeleton-card { height: 460px; border-radius: var(--r-lg); margin-bottom: 22px; }
+
+/* Shown for a moment while a page's code loads on first visit. */
+.page-loading { min-height: 60vh; }
+
+/* loading placeholders */
+.sk {
+  display: block; border-radius: 8px; background: var(--fill);
+  background-image: linear-gradient(90deg, transparent 0, color-mix(in srgb, var(--surface) 55%, transparent) 50%, transparent 100%);
+  background-size: 200% 100%; background-repeat: no-repeat; animation: sk-shimmer 1.4s ease-in-out infinite;
+}
+.sk-circle { border-radius: 50%; flex: none; }
+.sk-line { height: 12px; flex: none; max-width: none; }
+.sk-line.lg { height: 18px; }
+.sk-block { width: 100%; }
+.sk-row { display: flex; align-items: center; gap: 12px; }
+.sk-stack { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; }
+.sk-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; margin-bottom: 20px; }
+.sk-card-head { padding: 12px 14px; }
+.sk-card-foot { padding: 12px 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.sk-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.sk-grid .sk { aspect-ratio: 1; border-radius: 4px; }
+.sk-list { display: flex; flex-direction: column; gap: 18px; padding: 8px 0; }
+.sk-profile { display: flex; gap: 28px; align-items: center; padding: 8px 4px 28px; }
+.sk-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.sk-tiles .sk { aspect-ratio: 4 / 5; border-radius: var(--r); }
+.sk-chat { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
+.sk-chat .sk { height: 34px; border-radius: 18px; }
+.sk-chat .sk:nth-child(odd) { align-self: flex-start; width: 46%; }
+.sk-chat .sk:nth-child(even) { align-self: flex-end; width: 38%; }
+.sk-splash { min-height: 100vh; display: grid; place-items: center; }
+.sk-splash .brand { animation: splash-breathe 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .sk, .sk-splash .brand { animation: none; }
+}
+
+/* something went wrong, or isn't there */
+.load-error {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 14px; margin: 16px 0; padding: 16px;
+  border: 1px solid var(--line); border-radius: var(--r-lg); color: var(--text-2);
+}
+.not-found h1 { color: var(--text); margin: 0 0 6px; font-size: var(--fs-xl); }
+.not-found .row { justify-content: center; margin-top: 18px; }
+.query-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.query-list li { display: flex; align-items: center; gap: 10px; }
+
+/* A plain text button (for actions inside rows and hints). */
+.text-btn {
+  border: none; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--ink); text-decoration: underline;
+  text-underline-offset: 3px; cursor: pointer;
+}
+.text-btn:disabled { opacity: .5; cursor: default; }
+.text-btn.small { font-size: 13px; }
+
+@keyframes shimmer { to { background-position: -200% 0; } }
+@keyframes sk-shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+@keyframes splash-breathe { 50% { opacity: .55; } }

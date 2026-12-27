@@ -21,7 +21,7 @@ test("logging in returns to the page that needed it", async ({ visit }) => {
   await page.goto("/settings?s=privacy");
   await expect(page).toHaveURL(/\/login$/);
   await page.getByLabel("Username or email").fill(zed.email);
-  await page.getByLabel("Password").fill("password123");
+  await page.getByLabel("Password", { exact: true }).fill("password123");
   await page.getByRole("button", { name: "Log in", exact: true }).click();
   await expect(page).toHaveURL(/\/settings\?s=privacy$/);
   await expect(page.getByRole("heading", { name: "Privacy", exact: true })).toBeVisible();

@@ -6,7 +6,7 @@ test("sign up, log out and log back in", async ({ page }) => {
   await page.getByLabel("Email", { exact: true }).fill(`${username}@test.com`);
   await page.getByLabel("Full name").fill("Nina Fox");
   await page.getByLabel("Username", { exact: true }).fill(username);
-  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign up" }).click();
   await expect(page.getByRole("button", { name: "Add to your story" })).toBeVisible();
 
@@ -16,7 +16,7 @@ test("sign up, log out and log back in", async ({ page }) => {
   await page.getByRole("link", { name: "Log in" }).first().click();
 
   await page.getByLabel("Username or email").fill(username);
-  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Log in", exact: true }).click();
   await expect(page.getByRole("button", { name: "Add to your story" })).toBeVisible();
   await nav(page, "Profile");
@@ -29,13 +29,13 @@ test("sign-up and log-in mistakes are explained", async ({ page }) => {
   await page.getByLabel("Email", { exact: true }).fill(`${unique("other")}@test.com`);
   await page.getByLabel("Full name").fill("Someone");
   await page.getByLabel("Username", { exact: true }).fill(taken.username);
-  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign up" }).click();
   await expect(page.getByRole("alert")).toContainText(/taken|already/i);
 
   await page.goto("/login");
   await page.getByLabel("Username or email").fill(taken.username);
-  await page.getByLabel("Password").fill("not the password");
+  await page.getByLabel("Password", { exact: true }).fill("not the password");
   await page.getByRole("button", { name: "Log in", exact: true }).click();
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(page).toHaveURL(/\/login$/);
@@ -112,7 +112,7 @@ test("the next person on the same browser doesn't see the last one's feed", asyn
   await page.getByRole("button", { name: "Log out" }).click();
   await page.getByRole("link", { name: "Log in" }).first().click();
   await page.getByLabel("Username or email").fill(ben.username);
-  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Log in", exact: true }).click();
   // Home, not the settings page Ann left.
   await expect(page.getByRole("button", { name: "Add to your story" })).toBeVisible();

@@ -27,7 +27,7 @@ test("likes, saves and reposts last, and the feed agrees after going back", asyn
   await expect(page.getByText(words)).toBeVisible();
 });
 
-test("comment, reply, like and delete", async ({ visit }) => {
+test("comment, reply, like, delete and undo", async ({ visit }) => {
   const [author, reader] = await Promise.all([signUp("author"), signUp("reader")]);
   const post = await author.words("What are you reading?");
   const a = await visit(author);
@@ -50,8 +50,12 @@ test("comment, reply, like and delete", async ({ visit }) => {
   await r.reload();
   await r.getByRole("button", { name: /View replies \(1\)/ }).click();
   await expect(r.locator(".comment.reply", { hasText: "Which one?" })).toBeVisible();
-  await r.locator(".comment:not(.reply)", { hasText: "A book about moss" }).getByRole("button", { name: "Delete" }).first().click();
-  await r.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+  const mine = r.locator(".comment:not(.reply)", { hasText: "A book about moss" });
+  await mine.getByRole("button", { name: "Delete" }).first().click();
+  await expect(mine).toHaveCount(0);
+  await r.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(mine).toBeVisible();
+  await mine.getByRole("button", { name: "Delete" }).first().click();
   await expect(r.getByText("No comments yet.", { exact: false })).toBeVisible();
   await expect(r.locator(".tp-focus .act-comment")).toHaveText("");
 });

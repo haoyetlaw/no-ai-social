@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { count, timeAgo } from "../lib/format";
 import Icon from "./Icon";
 import { toast } from "./PostCard";
+import CardTable from "./CardTable";
 
 /** Loads /admin/pulse once for the tab badges, the attention strip and the week row. */
 export function usePulse() {
@@ -149,18 +150,15 @@ export function Security() {
 
       <section className="card pad">
         <h3 className="settings-sub">Admins ({s.admins.length})</h3>
-        <table className="data-table full">
-          <thead><tr><th>Admin</th><th>Email</th><th>Last seen</th></tr></thead>
-          <tbody>
-            {s.admins.map((a) => (
-              <tr key={a.id}>
-                <td><Link to={`/admin?tab=users&user=${a.username}`}><b>@{a.username}</b></Link></td>
-                <td className="small">{a.email || "—"} {a.email && (a.email_verified ? <span className="pill ok">verified</span> : <span className="pill warn">unverified</span>)}</td>
-                <td className="small">{a.last_seen ? `${timeAgo(a.last_seen)} ago` : "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <CardTable label="Admins" columns={["Admin", "Email", "Last seen"]}>
+          {s.admins.map((a) => (
+            <tr key={a.id}>
+              <td><Link to={`/admin?tab=users&user=${a.username}`}><b>@{a.username}</b></Link></td>
+              <td className="small">{a.email || "—"} {a.email && (a.email_verified ? <span className="pill ok">verified</span> : <span className="pill warn">unverified</span>)}</td>
+              <td className="small">{a.last_seen ? `${timeAgo(a.last_seen)} ago` : "—"}</td>
+            </tr>
+          ))}
+        </CardTable>
       </section>
     </div>
   );
@@ -206,40 +204,32 @@ export function EmailLog() {
       )}
       {list?.length === 0 && <div className="card center muted">No emails yet.</div>}
       {list && list.length > 0 && (
-        <div className="table-scroll" tabIndex={0} role="region" aria-label="Table, scrolls sideways">
-          <table className="data-table full">
-            <thead><tr><th>To</th><th>What</th><th>Status</th><th>When</th><th><span className="sr-only">Actions</span></th></tr></thead>
-            <tbody>
-              {list.map((e) => (
-                <FragmentRow key={e.id} e={e} open={open === e.id} toggle={() => setOpen(open === e.id ? null : e.id)} />
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <CardTable label="Emails" columns={["To", "What", "Status", "When", ""]}>
+          {list.flatMap((e) => emailRows(e, open === e.id, () => setOpen(open === e.id ? null : e.id)))}
+        </CardTable>
       )}
     </>
   );
 }
 
-function FragmentRow({ e, open, toggle }) {
+/** One email, and under it the text that was sent while it's open. */
+function emailRows(e, open, toggle) {
   const [cls, label] = STATUS[e.status] || ["", e.status];
-  return (
-    <>
-      <tr>
-        <td><b className="small">{e.to_email}</b>{e.username && <div className="muted tiny">@{e.username}</div>}</td>
-        <td className="small">{KIND[e.kind] || e.kind}</td>
-        <td><span className={`pill ${cls}`}>{label}</span>{e.error && <div className="error tiny">{e.error}</div>}</td>
-        <td className="small">{timeAgo(e.created_at)} ago</td>
-        <td><button className="btn link small" onClick={toggle}>{open ? "Hide" : "Show"}</button></td>
+  return [
+    <tr key={e.id}>
+      <td><b className="small">{e.to_email}</b>{e.username && <div className="muted tiny">@{e.username}</div>}</td>
+      <td className="small">{KIND[e.kind] || e.kind}</td>
+      <td><span className={`pill ${cls}`}>{label}</span>{e.error && <div className="error tiny">{e.error}</div>}</td>
+      <td className="small">{timeAgo(e.created_at)} ago</td>
+      <td><button className="btn link small" onClick={toggle}>{open ? "Hide" : "Show"}</button></td>
+    </tr>,
+    open && (
+      <tr key={`${e.id}-body`} className="email-body-row">
+        <td colSpan={5}>
+          <div className="small"><b>{e.subject}</b></div>
+          <pre className="email-body">{e.body}</pre>
+        </td>
       </tr>
-      {open && (
-        <tr className="email-body-row">
-          <td colSpan={5}>
-            <div className="small"><b>{e.subject}</b></div>
-            <pre className="email-body">{e.body}</pre>
-          </td>
-        </tr>
-      )}
-    </>
-  );
+    ),
+  ];
 }

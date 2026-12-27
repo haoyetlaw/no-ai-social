@@ -1,5 +1,4 @@
 import { Fingerprint, SealCheck } from "@phosphor-icons/react";
-import "../badges.css";
 
 /** Every badge a person can show, in the order they appear. */
 export const BADGES = {
