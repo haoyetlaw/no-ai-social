@@ -26,6 +26,7 @@ test("type subtitles for a short while posting it", async ({ visit }) => {
   await editor.getByRole("button", { name: "Add a line here" }).click();
   // The new line has the keyboard. Enter goes on to the next one.
   await page.keyboard.type("Hello & <welcome>");
+  await expect(editor.getByLabel("Line 1", { exact: true })).toHaveValue("Hello & <welcome>");
   await editor.getByLabel("Line 1 ends").fill("0:01");
   await editor.getByLabel("Line 1", { exact: true }).press("Enter");
   await expect(editor.getByLabel("Line 2", { exact: true })).toBeFocused();

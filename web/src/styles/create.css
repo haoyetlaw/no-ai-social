@@ -324,7 +324,8 @@
 .subs-stage .subs { bottom: auto; top: 10px; }
 .subs-tools { flex-wrap: wrap; }
 .subs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.subs-list li { display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 10px; content-visibility: auto; contain-intrinsic-height: auto 76px; }
+/* No content-visibility here, however long the list: Safari then loses the cursor after the first letter. */
+.subs-list li { display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 10px; }
 .subs-list li.on { background: var(--fill); }
 .subs-list textarea { flex: 1; min-width: 0; resize: none; field-sizing: content; max-height: 8em; font: inherit; font-size: 15px; }
 .subs-times { display: flex; flex-direction: column; gap: 4px; flex: none; }

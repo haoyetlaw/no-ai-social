@@ -26,13 +26,6 @@ export function parseClock(text) {
   return ((Number(m[1] || 0) * 60 + Number(m[2] || 0)) * 60 + Number(m[3])) * 1000 + Number((m[4] || "").padEnd(3, "0"));
 }
 
-/**
- * Which way a line is written, from its first letter: Arabic, Hebrew and their neighbours go from
- * right to left. Not left to dir="auto" while typing: in Safari the cursor then jumps to the front
- * after a first character that has no direction, like the [ of [laughter].
- */
-export const direction = (text) => (/^\P{L}*[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u.test(text) ? "rtl" : "ltr");
-
 /* ---------- files ---------- */
 
 const plain = document.createElement("textarea");
