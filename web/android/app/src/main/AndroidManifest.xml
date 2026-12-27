@@ -64,6 +64,9 @@
                 android:value="Keeps a connection to the person's own server open, so calls ring and messages arrive on phones without push notifications set up. Off unless the person turns it on." />
         </service>
 
+        <!-- Sends a reply typed in a notification. -->
+        <service android:name=".ReplyService" android:exported="false" android:foregroundServiceType="dataSync" />
+
         <!-- Pushes come here instead of to Capacitor's own service, so that calls can ring. -->
         <service android:name="com.capacitorjs.plugins.pushnotifications.MessagingService" tools:node="remove" />
         <service android:name=".RingMessagingService" android:exported="false">

@@ -74,4 +74,14 @@ public class HumanAppTest {
         assertEquals("", ring.decline());
         assertNull(RingMessagingService.ringFrom(Map.of("type", "call")));
     }
+
+    @Test
+    public void messagesNeedAPlainChatId() {
+        String id = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+        assertEquals(new Chats.Chat(id, "@ana", "Sent you a message"), RingMessagingService.chatFrom(Map.of("conversation", id, "title", "@ana", "body", "Sent you a message")));
+        for (String bad : new String[] { "", "../../settings", id + "/x", id.substring(1) }) {
+            assertNull(bad, RingMessagingService.chatFrom(Map.of("conversation", bad)));
+        }
+        assertNull(RingMessagingService.chatFrom(Map.of()));
+    }
 }

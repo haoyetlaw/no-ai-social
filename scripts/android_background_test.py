@@ -308,4 +308,33 @@ def call_while_closed():
     api("POST", f"/calls/{call_id}/end", token=friend)
 
 
+# ---------------------------------------------------------------- answering a message from its notification
+@section
+def reply_from_notification():
+    for pid in sh(f"pidof {APP}").split():
+        sh(f"kill -9 {pid}")
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(3)
+    push(type="message", conversation=chat, title=f"@{FRIEND}", body="Sent you a message")
+    check("a push about a message shows while the app is closed", until(lambda: f"chat-{chat}" in notifications(), 30))
+    sh("cmd statusbar expand-notifications")
+    time.sleep(2)
+    if not find("(?i)^reply$"):
+        # Folded up: a notification only has its buttons when it's open.
+        tap("^Sent you a message$")
+    tap("(?i)^reply$")
+    time.sleep(2)
+    sh("input text On%smy%sway")
+    time.sleep(1)
+    shot("typed-reply")
+    tap("(?i)^send$")
+
+    def last():
+        return api("GET", f"/conversations/{chat}/messages", token=friend).get("items", [{}])[0]
+
+    check("the reply is sent without opening the app", until(lambda: last().get("body") == "On my way" or last().get("encrypted"), 90), last())
+    check("and the notification goes away", until(lambda: f"chat-{chat}" not in sh("cmd notification list"), 20))
+    check("with nothing left running", until(lambda: "ReplyService" not in sh(f"dumpsys activity services {APP}"), 20))
+
+
 finish()

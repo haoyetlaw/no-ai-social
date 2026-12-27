@@ -114,3 +114,31 @@ test("a long encrypted chat opens again after a reload", async ({ visit }) => {
   await expect(b.locator(".e2ee-failed")).toHaveCount(0);
   expect(asked, "the keys are fetched once or twice, not once per message").toBeLessThan(5);
 });
+
+test("a reply typed in a phone's notification is sent encrypted, without the app open", async ({ visit }) => {
+  const [ana, ben] = await Promise.all([signUp("ana"), signUp("ben")]);
+  const chat = await ana.call("POST", "/conversations", { usernames: [ben.username] });
+  const [a, b] = [await visit(ana), await visit(ben)];
+  // Both have opened the chat once, so both have a key.
+  await a.goto(`/messages/${chat.id}`);
+  await b.goto(`/messages/${chat.id}`);
+  await expect.poll(() => ben.call("GET", `/conversations/${chat.id}/keys`).then((k) => k.end_to_end)).toBe(true);
+  await a.goto("/");
+
+  // What the app's ReplyService gives the page.
+  await a.addInitScript((id) => {
+    const waiting = [{ chat: id, text: "On my way" }, { chat: "00000000-0000-0000-0000-000000000000", text: "Nobody there" }];
+    window.told = [];
+    window.HumanReply = {
+      next: () => (waiting.length ? JSON.stringify(waiting[0]) : ""),
+      done: (sent) => window.told.push([waiting.shift().text, sent]),
+      finished: () => window.told.push("finished"),
+    };
+  }, chat.id);
+  await a.goto("/reply.html");
+  await expect.poll(() => a.evaluate(() => window.told)).toEqual([["On my way", true], ["Nobody there", false], "finished"]);
+  await expect(b.getByText("On my way")).toBeVisible();
+  const { items } = await ben.call("GET", `/conversations/${chat.id}/messages`);
+  expect(items[0].encrypted).toBe(true);
+  expect(items[0].body).toBe("");
+});
