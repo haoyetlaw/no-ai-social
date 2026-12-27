@@ -252,9 +252,6 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      # The emulator opens network ports at random and sometimes took one the TURN server needs.
-      - name: Keep the call ports free
-        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=49160-49359
       - name: Start the virtual phone
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
@@ -263,24 +260,34 @@ jobs:
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n phone -k "$SDK_IMAGE" -d pixel_6
-          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -memory 4096 -gpu swiftshader_indirect > emulator.log 2>&1 &
-          sleep 10; pgrep -f qemu-system > /dev/null || { cat emulator.log; exit 1; }
+          scripts/start_phone.sh
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - run: docker compose up -d --build --wait --wait-timeout 600
-      - name: Wait for the phone
+      # The emulator itself sometimes crashes. The test ends with code 75 only then, and gets one
+      # new phone. Anything wrong with the app fails right away.
+      - name: Use the app on the phone
+        if: matrix.image == 'android-36'
         run: |
-          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
-          # Kept outside the phone, so it's there even when the phone itself stops answering.
-          mkdir -p android-screenshots
-          nohup sh -c 'while :; do adb wait-for-device logcat -T 1; sleep 1; done' > android-screenshots/phone.log 2>&1 &
-      - if: matrix.image == 'android-36'
-        run: python scripts/android_test.py apk/*.apk android-screenshots/app
-      - if: always()
+          code=0; python scripts/android_test.py apk/*.apk android-screenshots/app || code=$?
+          if [ $code = 75 ]; then
+            echo "::warning::The virtual phone stopped working. Starting a new one."
+            free -m; pgrep -af qemu-system | cut -c1-80 || true; tail -20 emulator.log; tail -20 phone-memory.log; tail -60 phone.log
+            sudo dmesg | grep -iE "out of memory|killed process|segfault|trap|qemu" | tail -20 || true
+            pkill -9 -f qemu-system || true; sleep 5
+            scripts/start_phone.sh -wipe-data
+            code=0; python scripts/android_test.py apk/*.apk android-screenshots/app-on-a-new-phone || code=$?
+          fi
+          exit $code
+      - name: Calls, sharing and uploads in the background
+        if: always()
         run: python scripts/android_background_test.py apk/*.apk android-screenshots/background
       - if: failure()
-        run: tail -50 emulator.log; tail -100 android-screenshots/phone.log; docker compose logs --tail 50
+        run: tail -50 emulator.log; tail -100 phone.log; docker compose logs --tail 50
       - if: always()
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.image == 'android-36' && 'android-screenshots' || format('android-screenshots-{0}', matrix.image) }}
-          path: android-screenshots
+          path: |
+            android-screenshots
+            phone.log
+            phone-memory.log

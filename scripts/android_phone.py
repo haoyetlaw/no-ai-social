@@ -1,6 +1,6 @@
 """Drives an Android emulator through adb: taps, types, reads the screen and takes screenshots.
 
-Shared by android_test.py and android_background_test.py. Uses only the Python standard library.
+Used by android_background_test.py, which needs Android's own screens as well as the page. Uses only the Python standard library.
 """
 import os
 import re
