@@ -6,6 +6,7 @@ import { myDevice } from "../lib/e2ee";
 import { timeAgo } from "../lib/format";
 import { live } from "../lib/live";
 import Icon from "./Icon";
+import { isHandheld } from "../lib/device";
 import Modal from "./Modal";
 import { toast } from "./PostCard";
 
@@ -101,7 +102,7 @@ const WORDS = {
     wrong: "That code is from another device that has your messages. Scan the one on the new device",
   },
 };
-const hasRearCamera = () => /Android|iPhone|iPad/.test(navigator.userAgent) || matchMedia("(pointer: coarse)").matches;
+const hasRearCamera = () => isHandheld || matchMedia("(pointer: coarse)").matches;
 
 /**
  * Moves chat keys between two of your devices. `side` is which one this is: "new" wants them,
