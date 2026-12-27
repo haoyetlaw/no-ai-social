@@ -154,6 +154,7 @@ async fn main() -> anyhow::Result<()> {
 
     push::init();
     web_push::init(&state.db).await?;
+    routes::help::report_untranslated(&state).await;
     shared::warm_up(state.clone());
     hub::spawn_listener(state.clone());
     housekeeping::spawn(AppState {

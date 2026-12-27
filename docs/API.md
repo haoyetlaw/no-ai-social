@@ -539,7 +539,7 @@ Admins: `GET /admin/support?status=active|open|pending|resolved|closed|all&q=&as
 
 ## Help hub
 
-Public, no sign-in: `GET /help` (sections, articles, FAQs), `GET /help/search?q=` (full text plus typo-tolerant titles; `log=true` records the search for the team), `GET /help/articles/{slug}`, `POST /help/articles/{slug}/feedback` with `{ "helpful": bool }`.
+Public, no sign-in: `GET /help` (sections, articles, FAQs, in the language of `Accept-Language` where translated), `GET /help/search?q=` (full text plus typo-tolerant titles; `log=true` records the search for the team), `GET /help/articles/{slug}`, `POST /help/articles/{slug}/feedback` with `{ "helpful": bool }`.
 
 Admins: `GET, POST /admin/help`, `PATCH, DELETE /admin/help/{id}` and `GET /admin/help/insights` (top searches and searches that found nothing, last 30 days). Article bodies are plain text with `## ` headings, `- ` bullets, `**bold**` and `[links](/path)`.
 

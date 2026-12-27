@@ -4,7 +4,12 @@ The app comes in English and Malay (Bahasa Melayu). It starts in the language of
 people can pick another at sign-up or in Settings > Language. The choice belongs to the account, so
 it follows them to their other devices. Dates and numbers are written the way the language does.
 
-The Malay was written by Claude and hasn't been checked by a native speaker yet.
+| Language | Written by | Checked by a native speaker |
+| --- | --- | --- |
+| English | the original | not needed |
+| Malay (`ms`) | Claude | **not yet** |
+
+When someone has read one through, change it here.
 
 ## Words in the code
 
@@ -30,6 +35,13 @@ Emails and device notifications are sent in the language of the account they go 
 in `api/src`, as `l.tr("…")` and `l.fill("… {name}", &[("name", &name)])`, with the translations in
 `api/src/lang/<code>.json`.
 
+Help articles are written in English under Admin > Help, and their translations are in
+`api/src/lang/help/<code>.md`. Each starts with `=== `, its link and the version of the English it was
+made from, then the title, the summary, an empty line and the text. When the English changes, the
+translation no longer fits, so that article shows in English until it's updated. The API logs those
+when it starts, with the version to put in the file: `help articles only in English for ms: …`.
+Names of buttons have to be the ones in `web/src/lang/<code>.json`.
+
 `npm run lint` checks that every phrase has a translation in every language, that each `{name}` and
 `<a>` is still in it, and that no text is left outside `tr()`. After changing words:
 
@@ -39,8 +51,8 @@ npm run lang missing ms api # the same for api/src/lang/ms.json
 npm run lang tidy           # sorts the files and drops phrases that are no longer used
 ```
 
-In English only: the admin and moderator pages, the terms (the English text is the one that
-counts), and help articles, which admins write in the app.
+In English only: the admin and moderator pages, and the terms (the English text is the one that
+counts, and a lawyer hasn't checked it yet).
 
 ## Adding a language
 
@@ -49,8 +61,9 @@ For Indonesian, for example (`id`):
 1. Add `{ code: "id", name: "Bahasa Indonesia", locale: "id-ID" }` to `web/src/lang/languages.js`.
 2. Run `npm run -s lang missing id > src/lang/id.json` in `web`, and fill in the translations. Where
    a language has more than one plural, give them all: `"{n} likes": { "one": "…", "few": "…", "other": "…" }`.
-3. Run `npm run -s lang missing id api > ../api/src/lang/id.json`, fill that in too, and add `"id"` to
-   `CODES` and `words` in `api/src/lang.rs`.
+3. Run `npm run -s lang missing id api > ../api/src/lang/id.json`, fill that in too, translate the
+   help articles in `api/src/lang/help/id.md` (it may start empty), and add `"id"` to `CODES` and
+   `texts` in `api/src/lang.rs`.
 4. Add the words the Android app and the offline page show by themselves: copy
    `web/android/app/src/main/res/values-ms/strings.xml` to `values-in` (Android's old code for
    Indonesian; other languages use their own), and add to `WORDS` in `web/public/offline.js`.

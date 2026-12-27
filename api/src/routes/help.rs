@@ -13,20 +13,34 @@ use uuid::Uuid;
 use crate::{
     auth::{AdminUser, ClientInfo},
     error::{AppError, AppResult},
+    lang::{self, Lang},
     ratelimit,
     routes::admin::audit,
     state::AppState,
 };
 
-pub const CATEGORIES: &[(&str, &str)] = &[
-    ("getting-started", "Getting started"),
-    ("account", "Your account"),
-    ("privacy", "Privacy"),
-    ("posting", "Posting"),
-    ("messages", "Messages"),
-    ("human", "Human badges and AI rules"),
-    ("safety", "Safety and reporting"),
+pub const CATEGORIES: &[&str] = &[
+    "getting-started",
+    "account",
+    "privacy",
+    "posting",
+    "messages",
+    "human",
+    "safety",
 ];
+
+fn label(l: Lang, category: &str) -> &'static str {
+    match category {
+        "getting-started" => l.tr("Getting started"),
+        "account" => l.tr("Your account"),
+        "privacy" => l.tr("Privacy"),
+        "posting" => l.tr("Posting"),
+        "messages" => l.tr("Messages"),
+        "human" => l.tr("Human badges and AI rules"),
+        "safety" => l.tr("Safety and reporting"),
+        _ => "",
+    }
+}
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -39,7 +53,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/help/{id}", patch(update).delete(remove))
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Serialize)]
 struct Summary {
     slug: String,
     title: String,
@@ -47,29 +61,42 @@ struct Summary {
     category: String,
 }
 
-#[derive(Serialize, sqlx::FromRow)]
-struct Faq {
-    slug: String,
-    title: String,
-    body: String,
-    category: String,
+impl From<Article> for Summary {
+    fn from(a: Article) -> Self {
+        Self {
+            slug: a.slug,
+            title: a.title,
+            summary: a.summary,
+            category: a.category,
+        }
+    }
 }
 
-async fn home(State(s): State<AppState>) -> AppResult<Json<Value>> {
-    let articles = sqlx::query_as::<_, Summary>(
-        "SELECT slug, title, summary, category FROM help_articles WHERE published ORDER BY position, title",
-    )
+/// Everything people can read, in their language where it's translated.
+async fn published(s: &AppState, l: Lang) -> AppResult<Vec<Article>> {
+    let mut all = sqlx::query_as::<_, Article>(sqlx::AssertSqlSafe(format!(
+        "SELECT {ARTICLE_COLUMNS} FROM help_articles WHERE published ORDER BY position, title"
+    )))
     .fetch_all(&s.db)
     .await?;
-    let faqs = sqlx::query_as::<_, Faq>(
-        "SELECT slug, title, body, category FROM help_articles WHERE published AND is_faq ORDER BY position, title",
-    )
-    .fetch_all(&s.db)
-    .await?;
+    all.iter_mut().for_each(|a| a.translate(l));
+    Ok(all)
+}
+
+async fn home(State(s): State<AppState>, client: ClientInfo) -> AppResult<Json<Value>> {
+    let all = published(&s, client.lang).await?;
     let categories: Vec<Value> = CATEGORIES
         .iter()
-        .map(|(k, label)| json!({ "key": k, "label": label, "count": articles.iter().filter(|a| a.category == *k).count() }))
+        .map(|k| json!({ "key": k, "label": label(client.lang, k), "count": all.iter().filter(|a| a.category == *k).count() }))
         .collect();
+    let faqs: Vec<Value> = all
+        .iter()
+        .filter(|a| a.is_faq)
+        .map(
+            |a| json!({ "slug": a.slug, "title": a.title, "body": a.body, "category": a.category }),
+        )
+        .collect();
+    let articles: Vec<Summary> = all.into_iter().map(Summary::from).collect();
     Ok(Json(
         json!({ "categories": categories, "articles": articles, "faqs": faqs }),
     ))
@@ -104,8 +131,36 @@ async fn search(
         return Ok(Json(json!({ "items": [] })));
     }
     ratelimit::check(&s, &format!("help-search:{}", client.ip), 300, 3600).await?;
-    // Full text for words ("reset password"), and similar titles for typos ("pasword").
-    let hits = sqlx::query_as::<_, Hit>(
+    let hits = if client.lang == Lang::EN {
+        search_english(&s, &query).await?
+    } else {
+        let all = published(&s, client.lang).await?;
+        let found = find(&all, &query);
+        if found.is_empty() {
+            // They may have searched in English.
+            let english = search_english(&s, &query).await?;
+            english
+                .iter()
+                .filter_map(|h| all.iter().find(|a| a.slug == h.slug))
+                .map(|a| Hit::new(a, a.summary.clone()))
+                .collect()
+        } else {
+            found
+        }
+    };
+    if q.log && query.chars().count() >= 3 {
+        let _ = sqlx::query("INSERT INTO help_searches (query, results) VALUES (lower($1), $2)")
+            .bind(&query)
+            .bind(hits.len() as i32)
+            .execute(&s.db)
+            .await;
+    }
+    Ok(Json(json!({ "items": hits })))
+}
+
+/// Full text for words ("reset password"), and similar titles for typos ("pasword").
+async fn search_english(s: &AppState, query: &str) -> AppResult<Vec<Hit>> {
+    Ok(sqlx::query_as::<_, Hit>(
         "SELECT slug, title, summary, category, \
                 ts_headline('english', body, websearch_to_tsquery('english', $1), \
                             'StartSel=«, StopSel=», MaxWords=24, MinWords=10, MaxFragments=1') AS snippet \
@@ -115,17 +170,110 @@ async fn search(
          ORDER BY ts_rank(search, websearch_to_tsquery('english', $1)) + word_similarity($1, title) DESC, position \
          LIMIT 10",
     )
-    .bind(&query)
+    .bind(query)
     .fetch_all(&s.db)
-    .await?;
-    if q.log && query.chars().count() >= 3 {
-        let _ = sqlx::query("INSERT INTO help_searches (query, results) VALUES (lower($1), $2)")
-            .bind(&query)
-            .bind(hits.len() as i32)
-            .execute(&s.db)
-            .await;
+    .await?)
+}
+
+impl Hit {
+    fn new(a: &Article, snippet: String) -> Self {
+        Self {
+            slug: a.slug.clone(),
+            title: a.title.clone(),
+            summary: a.summary.clone(),
+            category: a.category.clone(),
+            snippet,
+        }
     }
-    Ok(Json(json!({ "items": hits })))
+}
+
+/// What to look for in a search that isn't English: its words, or pairs of characters for Chinese,
+/// which has no spaces.
+fn terms(query: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for word in query
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+    {
+        let chars: Vec<char> = word.chars().collect();
+        if chars.len() > 2 && chars.iter().any(|c| ('\u{3400}'..='\u{9fff}').contains(c)) {
+            out.extend(chars.windows(2).map(|w| w.iter().collect::<String>()));
+        } else {
+            out.push(word.to_string());
+        }
+    }
+    // Short words like "di" are in every article.
+    if out.iter().any(|t| t.len() > 3) {
+        out.retain(|t| t.len() > 3);
+    }
+    out
+}
+
+/// Malay and Indonesian verbs lose their first letter behind a prefix: "padam" is in "memadam", and
+/// "tukar" in "menukar", from the second letter on.
+fn stem(term: &str) -> &str {
+    if term.len() > 4 && term.starts_with(['k', 'p', 's', 't']) {
+        &term[1..]
+    } else {
+        term
+    }
+}
+
+/// Searches translated articles. There are few enough to simply look through them.
+fn find(all: &[Article], query: &str) -> Vec<Hit> {
+    let terms = terms(query);
+    let mut hits: Vec<((usize, usize), Hit)> = Vec::new();
+    for a in all {
+        let (title, summary, body) = (
+            a.title.to_lowercase(),
+            a.summary.to_lowercase(),
+            a.body.to_lowercase(),
+        );
+        let points = |t: &String| {
+            let t = stem(t);
+            3 * usize::from(title.contains(t))
+                + 2 * usize::from(summary.contains(t))
+                + usize::from(body.contains(t))
+        };
+        let found = terms.iter().filter(|t| points(t) > 0).count();
+        if found > 0 && found * 2 >= terms.len() {
+            let score = terms.iter().map(points).sum();
+            hits.push((
+                (found, score),
+                Hit::new(a, snippet(&a.body, &terms, &a.summary)),
+            ));
+        }
+    }
+    hits.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+    hits.into_iter().take(10).map(|(_, h)| h).collect()
+}
+
+/// The first line with one of the words in it, which «» go around.
+fn snippet(body: &str, terms: &[String], otherwise: &str) -> String {
+    for line in body.lines() {
+        let line = line
+            .trim_start_matches(['#', '-', ' '])
+            .replace("**", "")
+            .replace("](", " (");
+        let lower = line.to_lowercase();
+        // Some capitals take more bytes than their small letter, which moves everything after them.
+        if lower.len() != line.len() || line.contains(" (/") {
+            continue;
+        }
+        if let Some((at, t)) = terms
+            .iter()
+            .find_map(|t| Some((lower.find(t.as_str())?, t)))
+        {
+            let end = at + t.len();
+            if let (Some(a), Some(b), Some(c)) =
+                (line.get(..at), line.get(at..end), line.get(end..))
+            {
+                return format!("{a}«{b}»{c}");
+            }
+        }
+    }
+    otherwise.into()
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -142,30 +290,63 @@ struct Article {
     updated_at: DateTime<Utc>,
 }
 
+impl Article {
+    /// Puts the article in this language, if the translation is of the text as it is now.
+    fn translate(&mut self, l: Lang) {
+        if let Some(t) = l.help(&self.slug, &self.version()) {
+            self.title = t.title.clone();
+            self.summary = t.summary.clone();
+            self.body = t.body.clone();
+        }
+    }
+
+    /// Changes whenever the words do. Translations say which version they are of.
+    fn version(&self) -> String {
+        lang::help_version(&self.title, &self.summary, &self.body)
+    }
+}
+
+/// Logs which articles aren't translated, or were changed since. Those show in English.
+pub async fn report_untranslated(s: &AppState) {
+    let Ok(all) = published(s, Lang::EN).await else {
+        return;
+    };
+    for l in Lang::translated() {
+        let missing: Vec<String> = all
+            .iter()
+            .filter(|a| l.help(&a.slug, &a.version()).is_none())
+            .map(|a| format!("{} {}", a.slug, a.version()))
+            .collect();
+        if !missing.is_empty() {
+            tracing::info!(
+                "help articles only in English for {}: {}",
+                l.code(),
+                missing.join(", ")
+            );
+        }
+    }
+}
+
 const ARTICLE_COLUMNS: &str =
     "id, slug, title, summary, body, category, is_faq, position, published, updated_at";
 
-async fn article(State(s): State<AppState>, Path(slug): Path<String>) -> AppResult<Json<Value>> {
-    let a = sqlx::query_as::<_, Article>(sqlx::AssertSqlSafe(format!(
+async fn article(
+    State(s): State<AppState>,
+    client: ClientInfo,
+    Path(slug): Path<String>,
+) -> AppResult<Json<Value>> {
+    let mut a = sqlx::query_as::<_, Article>(sqlx::AssertSqlSafe(format!(
         "UPDATE help_articles SET views = views + 1 WHERE slug = $1 AND published RETURNING {ARTICLE_COLUMNS}"
     )))
     .bind(&slug)
     .fetch_optional(&s.db)
     .await?
     .ok_or_else(|| AppError::NotFound("We couldn't find that help article".into()))?;
-    let related = sqlx::query_as::<_, Summary>(
-        "SELECT slug, title, summary, category FROM help_articles \
-         WHERE published AND category = $1 AND slug <> $2 ORDER BY position LIMIT 4",
-    )
-    .bind(&a.category)
-    .bind(&slug)
-    .fetch_all(&s.db)
-    .await?;
-    let label = CATEGORIES
-        .iter()
-        .find(|(k, _)| *k == a.category)
-        .map(|(_, l)| *l)
-        .unwrap_or("");
+    a.translate(client.lang);
+    let mut related = published(&s, client.lang).await?;
+    related.retain(|r| r.category == a.category && r.slug != slug);
+    let related: Vec<Summary> = related.into_iter().take(4).map(Summary::from).collect();
+    let label = label(client.lang, &a.category);
     Ok(Json(
         json!({ "article": a, "category_label": label, "related": related }),
     ))
@@ -275,7 +456,7 @@ fn check(e: &Edit) -> AppResult<()> {
         }
     }
     if let Some(c) = &e.category {
-        if !CATEGORIES.iter().any(|(k, _)| k == c) {
+        if !CATEGORIES.contains(&c.as_str()) {
             return Err(AppError::BadRequest("Pick a section".into()));
         }
     }
@@ -418,7 +599,7 @@ async fn insights(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Va
 
 #[cfg(test)]
 mod tests {
-    use super::slugify;
+    use super::*;
 
     #[test]
     fn slugs_from_titles() {
@@ -429,5 +610,40 @@ mod tests {
         assert_eq!(slugify("  --Hello,  World!-- "), "hello-world");
         assert_eq!(slugify("¿Qué?"), "qu");
         assert_eq!(slugify("!!!"), "");
+    }
+
+    fn article(title: &str, body: &str) -> Article {
+        Article {
+            id: Uuid::nil(),
+            slug: slugify(title),
+            title: title.into(),
+            summary: String::new(),
+            body: body.into(),
+            category: "account".into(),
+            is_faq: false,
+            position: 0,
+            published: true,
+            updated_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn searches_translated_articles() {
+        let all = [
+            article("Saya terlupa kata laluan", "- Pilih **Lupa kata laluan?**"),
+            article("Memadam akaun", "Pergi ke Tetapan."),
+        ];
+        let hits = find(&all, "lupa kata laluan");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].snippet, "Pilih «Lupa» kata laluan?");
+        assert!(find(&all, "padam akaun")[0].title.starts_with("Memadam"));
+        assert!(find(&all, "resepi nasi lemak").is_empty());
+    }
+
+    #[test]
+    fn searches_text_without_spaces() {
+        let all = [article("如何删除我的账号？", "前往设置。")];
+        assert_eq!(find(&all, "删除账号").len(), 1);
+        assert!(find(&all, "上传视频").is_empty());
     }
 }
