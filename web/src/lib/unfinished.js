@@ -28,6 +28,25 @@ onForget(dropUnfinished);
 /** Files are written once: the same photo edited again counts as another file. */
 const fileKey = (f) => `${FILE}${f.key}:${f.file.size}:${f.file.lastModified}`;
 
+/** Safari can't keep files in a private window, only their bytes, which have to fit in memory. */
+const MAX_BYTES = 64 * 1024 * 1024;
+
+async function putFile(key, file) {
+  try {
+    await store.put(key, file);
+  } catch (e) {
+    if (file.size > MAX_BYTES) throw e;
+    const { name, type, lastModified } = file;
+    await store.put(key, { bytes: await file.arrayBuffer(), name, type, lastModified });
+  }
+}
+
+async function getFile(key) {
+  const kept = await store.get(key).catch(() => null);
+  if (!kept || kept instanceof Blob) return kept;
+  return new File([kept.bytes], kept.name || "file", { type: kept.type, lastModified: kept.lastModified });
+}
+
 async function fits(files) {
   const { quota, usage } = (await navigator.storage?.estimate?.()) || {};
   // Leave most of the room for the phone's owner and for everything else the app keeps.
@@ -40,7 +59,7 @@ async function write(owner, { files, steps, ...post }) {
   const there = new Set(await store.keys());
   const wanted = new Set(all.map(fileKey));
   for (const key of there) if (key !== POST && !wanted.has(key)) await store.remove(key);
-  for (const f of all) if (!there.has(fileKey(f))) await store.put(fileKey(f), f.file);
+  for (const f of all) if (!there.has(fileKey(f))) await putFile(fileKey(f), f.file);
   const strip = (list) => list.map(({ file, ...f }) => ({ ...f, stored: fileKey({ ...f, file }) }));
   await store.put(POST, { ...post, owner, at: Date.now(), files: strip(files), steps: strip(steps) });
 }
@@ -85,18 +104,35 @@ export function keepUnfinished(owner, same) {
   };
 }
 
+/** Looks again once nobody is making a post. A page that just closed can take a moment to let go. */
+let waiting = false;
+function whenFree() {
+  if (waiting) return;
+  waiting = true;
+  navigator.locks
+    .request(LOCK, { mode: "shared" }, () => {})
+    .catch(() => {})
+    .then(() => {
+      waiting = false;
+      changed();
+    });
+}
+
 /** What an earlier visit left unfinished: { type, caption, …, files: [{ file, … }], steps }, or null. */
 export async function loadUnfinished(owner) {
   if (!navigator.locks || !window.indexedDB) return null;
   // Someone is still making it, here or in another tab.
-  if ((await navigator.locks.query()).held.some((l) => l.name === LOCK)) return null;
+  if ((await navigator.locks.query()).held.some((l) => l.name === LOCK)) {
+    whenFree();
+    return null;
+  }
   const post = await store.get(POST).catch(() => null);
   if (!post) return null;
   if (post.owner !== owner || Date.now() - post.at > KEEP_MS) {
     await dropUnfinished();
     return null;
   }
-  const withFiles = async (list) => (await Promise.all(list.map(async (f) => ({ ...f, file: await store.get(f.stored).catch(() => null) })))).filter((f) => f.file);
+  const withFiles = async (list) => (await Promise.all(list.map(async (f) => ({ ...f, file: await getFile(f.stored) })))).filter((f) => f.file);
   const files = await withFiles(post.files);
   return files.length ? { ...post, files, steps: await withFiles(post.steps) } : null;
 }

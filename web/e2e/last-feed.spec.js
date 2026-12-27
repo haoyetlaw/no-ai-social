@@ -43,7 +43,12 @@ test("new posts don't move what someone is already reading", async ({ visit }) =
   const server = await hold(page);
   await page.reload();
   const lap = page.getByText(`Lap 5 ${run}`);
-  await lap.scrollIntoViewIfNeeded();
+  // Safari's engine jumps back to the top when it finishes reloading, so scroll until it stays.
+  await expect(async () => {
+    await lap.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(300);
+  }).toPass();
   const before = (await lap.boundingBox()).y;
   server.let();
   const more = page.getByRole("button", { name: "Show new posts" });

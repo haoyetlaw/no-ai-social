@@ -150,7 +150,7 @@ public class ReplyService extends Service {
     }
 
     private void tell(Reply reply, boolean sent) {
-        if (sent) Chats.clear(this, reply.chat());
+        if (sent) Chats.sent(this, reply.chat());
         else Chats.notSent(this, reply.chat(), reply.text());
     }
 

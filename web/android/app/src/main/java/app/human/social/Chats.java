@@ -36,6 +36,7 @@ final class Chats {
 
     static final String CHANNEL = "messages";
     static final String REPLY = "reply";
+    private static final long SENT_MS = 2_000;
     private static final String OPEN = "app.human.social.OPEN";
 
     private Chats() {}
@@ -60,8 +61,16 @@ final class Chats {
         );
     }
 
-    static void clear(Context context, Chat chat) {
-        NotificationManagerCompat.from(context).cancel(chat.tag(), 0);
+    /**
+     * The reply was sent, so its notification can go. Since Android 15 an app can't take away one
+     * that was just answered until it has changed it, so there it says so for a moment instead.
+     */
+    static void sent(Context context, Chat chat) {
+        if (Build.VERSION.SDK_INT >= 35) {
+            post(context, chat.tag(), builder(context, CHANNEL, chat.tag(), chat.path(), chat.title(), "Your reply was sent").setSilent(true).setTimeoutAfter(SENT_MS));
+        } else {
+            NotificationManagerCompat.from(context).cancel(chat.tag(), 0);
+        }
     }
 
     static NotificationCompat.Builder builder(Context context, String channel, String tag, String path, String title, String body) {

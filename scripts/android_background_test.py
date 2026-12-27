@@ -226,7 +226,7 @@ def unfinished_post():
         sh(f"kill -9 {pid}")
     time.sleep(3)
     start()
-    check("a post the phone closed is offered again", wait("unfinished post with a photo", secs=60))
+    check("a post the phone closed is offered again", wait("You have an unfinished post", secs=60))
     tap("^Carry on$")
     check("and it can still be posted", press("^Share$", lambda: len(posts()) > before, cls="Button", last=True))
 
