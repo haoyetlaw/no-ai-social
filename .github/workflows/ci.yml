@@ -223,7 +223,7 @@ jobs:
           code=0; python scripts/android_test.py apk/*.apk android-screenshots/$i || code=$?
           if [ $code = 75 ]; then
             echo "::warning::The virtual phone stopped working. Starting a new one."
-            free -m; pgrep -af qemu-system | cut -c1-80 || true; tail -20 emulator.log
+            free -m; pgrep -af qemu-system | cut -c1-80 || true; tail -20 emulator.log; tail -20 phone-memory.log; tail -60 phone.log
             sudo dmesg | grep -iE "out of memory|killed process|segfault|trap|qemu" | tail -20 || true
             pkill -9 -f qemu-system || true; sleep 5
             scripts/start_phone.sh -wipe-data
@@ -237,4 +237,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: android-screenshots
-          path: android-screenshots
+          path: |
+            android-screenshots
+            phone.log
+            phone-memory.log
