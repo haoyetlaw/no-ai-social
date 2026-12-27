@@ -23,6 +23,20 @@ function usedIconWeights() {
 }
 
 /**
+ * Text sizes are written in px and built as rem, so they grow with the text size chosen in the
+ * browser or in Settings > Accessibility. 16px is what browsers start from.
+ */
+function textInRem() {
+  const rem = (value) => value.replace(/(\d*\.?\d+)px\b/g, (_, px) => `${+(px / 16).toFixed(5)}rem`);
+  return {
+    postcssPlugin: "text-in-rem",
+    Declaration(d) {
+      if ((d.prop === "font" || d.prop === "font-size" || d.prop === "line-height" || d.prop.startsWith("--fs-")) && d.value.includes("px")) d.value = rem(d.value);
+    },
+  };
+}
+
+/**
  * What an iPhone or iPad shows while the app on its Home Screen starts. Safari only uses a picture
  * that fits the screen exactly, so there's one for every size (web/assets/make-iphone-images.py).
  */
@@ -47,6 +61,7 @@ function launchScreens() {
 // In dev, forward API and media calls to the Docker stack.
 export default defineConfig({
   plugins: [react(), usedIconWeights(), launchScreens()],
+  css: { postcss: { plugins: [textInRem()] } },
   build: {
     rollupOptions: {
       // reply.html sends what's typed in the Android app's notifications (src/reply.js).

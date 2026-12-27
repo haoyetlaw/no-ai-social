@@ -7,6 +7,7 @@ import { duration, timeAgo } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
 import { useLongPress } from "../lib/useLongPress";
 import { firstFrame } from "../lib/device";
+import { announce, byKeyboard, glide } from "../lib/a11y";
 import { live } from "../lib/live";
 import Avatar from "../components/Avatar";
 import Menu from "../components/Menu";
@@ -109,15 +110,16 @@ function ConvRow({ c, me, on, typing, onPrefs }) {
             )}
             <span className="conv-marks">
               {onCall && <Icon name="phone" size={14} filled label="Call going on" />}
-              {c.muted && <Icon name="bellOff" size={14} />}
-              {c.pinned && <Icon name="pinFill" size={13} />}
-              {unread && <span className={c.muted ? "unread-pill quiet" : "unread-pill"}>{c.unread_count > 9 ? "9+" : c.unread_count}</span>}
+              {c.muted && <Icon name="bellOff" size={14} label="Muted" />}
+              {c.pinned && <Icon name="pinFill" size={13} label="Pinned" />}
+              {unread && <span className={c.muted ? "unread-pill quiet" : "unread-pill"}>{c.unread_count > 9 ? "9+" : c.unread_count}<span className="sr-only"> unread</span></span>}
             </span>
           </div>
         </div>
       </Link>
       <div className="conv-menu">
         <Menu
+          label={`Options for ${chatTitle(c, me)}`}
           items={[
             { label: c.pinned ? "Unpin chat" : "Pin to top", onClick: () => onPrefs(c, { pinned: !c.pinned }) },
             { label: c.muted ? "Unmute" : "Mute", onClick: () => onPrefs(c, { muted: !c.muted }) },
@@ -221,7 +223,7 @@ export default function Messages() {
             <Icon name="search" size={16} />
             <input type="search" placeholder="Search chats and messages" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search chats and messages" />
           </label>
-          <div className="conv-filters" role="tablist">
+          <div className="conv-filters" role="tablist" aria-label="Which chats">
             {FILTERS.map(([k, label]) => (
               <button key={k} role="tab" aria-selected={filter === k} className={filter === k ? "chip on" : "chip"} onClick={() => setFilter(k)}>
                 {label}{k === "unread" && unreadChats > 0 && <span className="chip-count">{unreadChats}</span>}
@@ -324,14 +326,14 @@ function NewChat({ onClose, onCreated, group: startAsGroup = false }) {
           <button className="btn primary" disabled={!canStart || busy} onClick={start}>
             {group ? `Create group${picked.length >= 2 ? ` with ${picked.length}` : ""}` : "Chat"}
           </button>
-          {error && <p className="error small">{error}</p>}
+          {error && <p role="alert" className="error small">{error}</p>}
         </div>
       }
     >
       <div className="newchat">
         <div className="seg full">
-          <button type="button" className={!group ? "on" : ""} onClick={() => { setGroup(false); setPicked(picked.slice(0, 1)); }}><Icon name="messages" size={16} /> Message</button>
-          <button type="button" className={group ? "on" : ""} onClick={() => setGroup(true)}><Icon name="users" size={16} /> Group</button>
+          <button type="button" aria-pressed={!group} className={!group ? "on" : ""} onClick={() => { setGroup(false); setPicked(picked.slice(0, 1)); }}><Icon name="messages" size={16} /> Message</button>
+          <button type="button" aria-pressed={group} className={group ? "on" : ""} onClick={() => setGroup(true)}><Icon name="users" size={16} /> Group</button>
         </div>
         <div className="to-field">
           <span className="muted">To:</span>
@@ -343,10 +345,10 @@ function NewChat({ onClose, onCreated, group: startAsGroup = false }) {
           ))}
           <input autoFocus placeholder="Search name or @username" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <div className="tiny muted section-label">{results ? `${results.length} ${results.length === 1 ? "person" : "people"}` : "People you follow"}</div>
+        <div className="tiny muted section-label" role="status">{results ? `${results.length} ${results.length === 1 ? "person" : "people"}` : "People you follow"}</div>
         <div className="people-list">
           {list.map((u) => (
-            <button type="button" key={u.id} className={isPicked(u) ? "person on" : "person"} onClick={() => toggle(u)}>
+            <button type="button" key={u.id} aria-pressed={isPicked(u)} className={isPicked(u) ? "person on" : "person"} onClick={() => toggle(u)}>
               <Avatar user={u} size={44} />
               <span className="grow">
                 <span className="strong">{u.display_name || u.username}<HumanBadge user={u} size={13} /></span>
@@ -431,7 +433,7 @@ function describe(m) {
 }
 
 /** Scrolls to a message and lights it up. False when it isn't loaded. */
-function showMessage(id, behavior = "smooth") {
+function showMessage(id, behavior = glide()) {
   const el = document.getElementById(`msg-${id}`);
   if (!el) return false;
   el.scrollIntoView({ behavior, block: "center" });
@@ -469,6 +471,8 @@ function Reactions({ list, meId, onToggle }) {
             type="button"
             className={mineToo ? "reaction-chip mine" : "reaction-chip"}
             title={g.people.map((p) => p.username).join(", ")}
+            aria-label={`${g.emoji} from ${g.people.map((p) => (p.user_id === meId ? "you" : p.username)).join(", ")}`}
+            aria-pressed={mineToo}
             onClick={() => onToggle(g.emoji)}
           >
             {g.emoji}
@@ -527,6 +531,15 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
     setSheet(true);
   };
   const hold = useLongPress(openSheet, canAct);
+  // The reactions open above the message, so the keyboard goes up to them and comes back.
+  const bar = useRef(null);
+  const reactButton = useRef(null);
+  useEffect(() => {
+    if (!picking || !byKeyboard()) return;
+    const from = reactButton.current;
+    bar.current?.querySelector("button")?.focus({ preventScroll: true });
+    return () => from?.isConnected && from.focus({ preventScroll: true });
+  }, [picking]);
   useEffect(() => {
     if (!picking) return;
     const close = (e) => !wrap.current?.contains(e.target) && !e.target.closest?.(".react-all") && setPicking(false);
@@ -598,14 +611,15 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
     <div id={`msg-${m.id}`} ref={wrap} className={`msg pos-${pos}${mine ? " mine" : ""}${m.reactions?.length ? " has-reactions" : ""}`}>
       {!mine && (showAvatar ? <Link to={`/${m.sender?.username}`} className="plain msg-avatar" tabIndex={-1} aria-hidden="true"><Avatar user={m.sender} size={28} /></Link> : <span className="msg-avatar-gap" />)}
       <div className="msg-col">
-        {showName && !mine && <div className="tiny muted">{m.sender?.username}</div>}
+        {/* Others see who wrote it by the side it's on. */}
+        {showName && !mine ? <div className="tiny muted">{m.sender?.username}</div> : <span className="sr-only">{mine ? "You" : m.sender?.username}, {new Date(m.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}:</span>}
         {m.reply_to && <ReplyQuote r={m.reply_to} mine={mine} meName={me.username} source={replySource} onJump={onJump} />}
         {m.story && !m.deleted && <StoryRef story={m.story} mine={mine} reaction={m.kind === "sticker"} />}
         <div className="bubble-wrap">
           {picking && (
-            <div className="react-bar" role="menu" aria-label="React">
+            <div className="react-bar" ref={bar} role="group" aria-label="React">
               {QUICK_REACTIONS.map((e, i) => (
-                <button key={e} type="button" style={{ animationDelay: `${i * 22}ms` }} className={myReaction === e ? "on" : ""} aria-label={`React ${e}`} onClick={() => toggle(e)}>{e}</button>
+                <button key={e} type="button" style={{ animationDelay: `${i * 22}ms` }} className={myReaction === e ? "on" : ""} aria-label={`React ${e}`} aria-pressed={myReaction === e} onClick={() => toggle(e)}>{e}</button>
               ))}
               <button type="button" className="react-more" aria-label="More emoji" onClick={() => setAllEmoji(true)}><Icon name="plus" size={16} /></button>
             </div>
@@ -634,7 +648,7 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
       </div>
       {!m.deleted && (
         <div className="msg-actions">
-          <button type="button" className="icon-btn" aria-label="React" onClick={() => setPicking(!picking)}><Icon name="smile" size={18} /></button>
+          <button type="button" ref={reactButton} className="icon-btn" aria-label="React" aria-expanded={picking} onClick={() => setPicking(!picking)}><Icon name="smile" size={18} /></button>
           <button type="button" className="icon-btn" aria-label="Reply" onClick={() => onReply(m)}><Icon name="reply" size={18} /></button>
           <Menu items={actions} />
         </div>
@@ -882,7 +896,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       return;
     }
     const el = scroller.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: glide() });
   };
 
   /** Only counts as seen while the chat is really on screen. */
@@ -922,6 +936,10 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
           openMessages(me, [ev.message])
             .catch(() => {})
             // With an older part on screen it would leave a hole; it loads when you scroll down.
+            .then(() => {
+              const m = ev.message;
+              if (m.sender?.id !== me.id) announce(m.kind === "system" ? m.body : m.kind !== "call" && `${m.sender?.username}: ${describe(m)}`);
+            })
             .then(() => newerRef.current || setItems((old) => (old.some((m) => m.id === ev.message.id) ? old : [...old, ev.message])));
           setTyping(null);
           if (!stick.current && ev.message.sender?.id !== me.id) setFresh((n) => n + 1);
@@ -1124,6 +1142,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
 
   return (
     <>
+      <h1 className="sr-only">Chat with {chatTitle(conv, me)}</h1>
       <div className="thread-head">
         <Link to="/messages" className="icon-btn back plain" aria-label="Back"><Icon name="back" /></Link>
         <button type="button" className="thread-who plain" onClick={() => setInfo(true)} aria-label="Chat details">
@@ -1144,6 +1163,9 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       {liveCall && <GroupCallBanner call={liveCall} me={me} canJoin={canCall} onJoin={call} />}
       <div
         className={dragging ? "thread-body dragging" : "thread-body"}
+        role="region"
+        aria-label="Conversation"
+        tabIndex={0}
         ref={scroller}
         onScroll={onScroll}
         onLoadCapture={() => { const el = scroller.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }}
@@ -1186,9 +1208,9 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
           </Fragment>
         ))}
         {typing && (
-          <div className="msg pos-single typing-row" aria-live="polite">
+          <div className="msg pos-single typing-row">
             <Avatar user={typing} size={28} />
-            <div className="bubble typing-bubble" aria-label={`${typing.username} is typing`}><TypingDots /></div>
+            <div className="bubble typing-bubble" role="img" aria-label={`${typing.username} is typing`}><TypingDots /></div>
           </div>
         )}
       </div>
@@ -1216,7 +1238,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
           <button type="button" className="icon-btn" aria-label="Dismiss" onClick={() => setKeyNotice([])}><Icon name="close" size={16} /></button>
         </div>
       )}
-      {error && <p className="error small pad">{error}</p>}
+      {error && <p role="alert" className="error small pad">{error}</p>}
       {replyTo && (
         <div className="reply-banner">
           <Icon name="reply" size={16} />
@@ -1228,7 +1250,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
         </div>
       )}
       {pending.length > 0 && (
-        <div className="pending-tray" aria-label="Ready to send">
+        <div className="pending-tray" role="group" aria-label="Ready to send">
           {pending.map((p) => (
             <div key={p.key} className={p.error ? "pending-item failed" : "pending-item"}>
               {p.kind === "video" ? <video src={firstFrame(p.preview)} preload="metadata" muted playsInline /> : <img src={p.preview} alt="" />}
@@ -1248,14 +1270,15 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       <form className={recording ? "thread-composer recording" : "thread-composer"} onSubmit={(e) => { e.preventDefault(); submit(); }}>
         {!recording && (
           <>
-            <button type="button" className={picker === "emoji" ? "icon-btn on" : "icon-btn"} onClick={() => setPicker(picker === "emoji" ? null : "emoji")} aria-label="Emoji" title="Emoji"><Icon name="smile" /></button>
-            <button type="button" className={picker === "media" ? "icon-btn on" : "icon-btn"} onClick={() => setPicker(picker === "media" ? null : "media")} aria-label="Stickers and GIFs" title="Stickers and GIFs"><Icon name="sticker" /></button>
+            <button type="button" className={picker === "emoji" ? "icon-btn on" : "icon-btn"} onClick={() => setPicker(picker === "emoji" ? null : "emoji")} aria-expanded={picker === "emoji"} aria-label="Emoji" title="Emoji"><Icon name="smile" /></button>
+            <button type="button" className={picker === "media" ? "icon-btn on" : "icon-btn"} onClick={() => setPicker(picker === "media" ? null : "media")} aria-expanded={picker === "media"} aria-label="Stickers and GIFs" title="Stickers and GIFs"><Icon name="sticker" /></button>
             <button type="button" className="icon-btn" onClick={() => fileRef.current.click()} aria-label="Photos and videos" title="Photos and videos"><Icon name="image" /></button>
             <input ref={fileRef} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
             <textarea
               ref={input}
               rows={1}
               className="composer-input"
+              aria-label={replyTo ? `Reply to ${replyTo.sender?.id === me.id ? "yourself" : replyTo.sender?.username}` : `Message to ${chatTitle(conv, me)}`}
               placeholder={pending.length ? "Add a caption…" : replyTo ? "Reply…" : "Message…"}
               value={text}
               onChange={(e) => onType(e.target.value)}
@@ -1421,7 +1444,7 @@ function ChatInfo({ conv, keys, onClose, onChanged, onPrefs, onLeft, onSearch })
             Leave group
           </button>
         )}
-        {error && <p className="error small">{error}</p>}
+        {error && <p role="alert" className="error small">{error}</p>}
       </div>
     </Modal>
   );

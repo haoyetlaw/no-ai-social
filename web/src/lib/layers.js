@@ -9,7 +9,8 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([t
 window.addEventListener(
   "keydown",
   (e) => {
-    const top = layers[layers.length - 1];
+    // A card that only rings doesn't get in the way of what someone goes on doing beside it.
+    const top = layers.filter((l) => !l.beside || l.trap()?.contains(document.activeElement)).pop();
     if (!top) return;
     if (e.key === "Escape" && top.close) {
       e.preventDefault();
@@ -54,6 +55,30 @@ export function useEscape(close, active = true) {
     layers.push(layer);
     return () => void layers.splice(layers.indexOf(layer), 1);
   }, [active]);
+}
+
+/**
+ * For a call, which isn't closed with Escape: while `active`, Tab stays inside and nothing below
+ * answers Escape. Focus comes in when it appears and goes back when it's over. With `beside`, that
+ * only counts while focus is in it: the page next to it can still be used.
+ */
+export function useHoldFocus(box, shown, { active = shown, beside = false } = {}) {
+  useEffect(() => {
+    if (!shown) return;
+    const before = document.activeElement;
+    box.current?.focus({ preventScroll: true });
+    const el = box.current;
+    return () => {
+      const at = document.activeElement;
+      if (before?.isConnected && (!at || at === document.body || el?.contains(at))) before.focus?.({ preventScroll: true });
+    };
+  }, [box, shown]);
+  useEffect(() => {
+    if (!active) return;
+    const layer = { trap: () => box.current, beside };
+    layers.push(layer);
+    return () => void layers.splice(layers.indexOf(layer), 1);
+  }, [box, active, beside]);
 }
 
 // How many open layers want the page behind them to stay still.

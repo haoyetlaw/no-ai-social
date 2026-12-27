@@ -18,6 +18,7 @@ import { CreditsLine } from "../components/Credits";
 import { useFollow } from "../components/useFollow";
 import { signedIn } from "../lib/join";
 import { useDialog } from "../lib/layers";
+import { access, announce, glide, playsItself } from "../lib/a11y";
 import LoadError from "../components/LoadError";
 
 /*
@@ -64,6 +65,7 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
     const v = video.current;
     if (!v) return;
     if (active) {
+      if (!playsItself()) return setPaused(true);
       setPaused(false);
       v.play().catch(() => {
         // No sound allowed until the person taps: retry muted.
@@ -148,6 +150,7 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
           loop
           playsInline
           preload={active ? "auto" : near ? "metadata" : "none"}
+          aria-label={m.alt || "Short"}
           onTimeUpdate={(e) => e.currentTarget.duration && setProgress(e.currentTarget.currentTime / e.currentTarget.duration)}
         />
         <div className="short-tap" onClick={onTap} />
@@ -158,6 +161,10 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
 
         <div className="short-top">
           <span className="short-label">Shorts</span>
+          <span className="grow" />
+          <button className="short-sound" onClick={togglePause} aria-label={paused ? "Play" : "Pause"} tabIndex={active ? 0 : -1}>
+            <Icon name={paused ? "play" : "pause"} size={18} stroke={2} />
+          </button>
           <button className="short-sound" onClick={() => setMuted(!muted)} aria-label={muted ? "Turn sound on" : "Turn sound off"}>
             <Icon name={muted ? "mute" : "volume"} size={18} stroke={2} />
           </button>
@@ -191,15 +198,16 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
           tabIndex={active ? 0 : -1}
           onKeyDown={(e) => {
             const v = video.current;
-            const step = { ArrowRight: 5, ArrowLeft: -5 }[e.key];
-            if (!step || !v?.duration) return;
+            const to = v?.duration && { ArrowRight: v.currentTime + 5, ArrowLeft: v.currentTime - 5, Home: 0, End: v.duration }[e.key];
+            if (typeof to !== "number") return;
             e.preventDefault();
-            v.currentTime = Math.max(0, Math.min(v.duration - 0.1, v.currentTime + step));
+            v.currentTime = Math.max(0, Math.min(v.duration - 0.1, to));
           }}
           aria-label="Seek"
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(shown * 100)}
+          aria-valuetext={`${fmtS(shown * dur)} of ${fmtS(dur)}`}
         >
           <div className="short-progress-fill" style={{ width: `${shown * 100}%` }} />
           {scrub != null && dur > 0 && <span className="short-scrub-time">{fmtS(scrub * dur)} / {fmtS(dur)}</span>}
@@ -270,7 +278,7 @@ function Breath({ watched, idx, active, onActive, onNext }) {
     return () => clearTimeout(t);
   }, [wait, active]);
   return (
-    <section ref={ref} className="short" data-idx={idx}>
+    <section ref={ref} className="short" data-idx={idx} aria-label="Take a breath">
       <div className="short-stage breath-stage">
         <div className="breath">
           <div>
@@ -290,7 +298,7 @@ function Breath({ watched, idx, active, onActive, onNext }) {
 
 function AdShort({ ad, idx, onActive }) {
   const ref = useActiveWhenShown(idx, onActive);
-  return <section ref={ref} className="short" data-idx={idx}><div className="short-stage ad-stage"><AdCard ad={ad} variant="reel" /></div></section>;
+  return <section ref={ref} className="short" data-idx={idx} aria-label={`Ad from ${ad.advertiser}`}><div className="short-stage ad-stage"><AdCard ad={ad} variant="reel" /></div></section>;
 }
 
 /** The vertical feed. `first` puts one short at the top (when opened from a link). */
@@ -322,20 +330,25 @@ export function ShortsFeed({ first }) {
 
   const go = useCallback((delta) => {
     const el = box.current?.querySelector(`[data-idx="${active + delta}"]`);
-    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+    announce(el?.getAttribute("aria-label"));
+    el?.scrollIntoView({ behavior: glide(), block: "start" });
   }, [active]);
 
-  // Arrow keys move between shorts; space pauses; M toggles sound; L likes.
+  // Arrow keys move between shorts; space pauses; M toggles sound; L likes. Letters can be turned
+  // off in Settings, for people whose voice control or shaky hands press them by accident.
   useEffect(() => {
     const onKey = (e) => {
       const t = e.target;
+      if (e.defaultPrevented) return; // a menu or the seek bar used it
+      const letters = access().shortcuts;
       if (e.ctrlKey || e.metaKey || e.altKey || document.body.classList.contains("no-scroll")) return;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
       if (document.querySelector(".short-sheet")) return;
       const cur = box.current?.querySelector(`[data-idx="${active}"]`);
-      if (e.key === "ArrowDown" || e.key === "j" || e.key === "PageDown") { e.preventDefault(); go(1); }
-      else if (e.key === "ArrowUp" || e.key === "k" || e.key === "PageUp") { e.preventDefault(); go(-1); }
-      else if (e.key === " " && t?.tagName !== "BUTTON") { e.preventDefault(); cur?.togglePause?.(); }
+      if (e.key === "ArrowDown" || (letters && e.key === "j") || e.key === "PageDown") { e.preventDefault(); go(1); }
+      else if (e.key === "ArrowUp" || (letters && e.key === "k") || e.key === "PageUp") { e.preventDefault(); go(-1); }
+      else if (e.key === " " && !t?.closest?.("button, a")) { e.preventDefault(); cur?.togglePause?.(); }
+      else if (!letters) return;
       else if (e.key === "m" || e.key === "M") setMuted(!muted);
       else if (e.key === "l" || e.key === "L") cur?.like?.();
     };
@@ -348,6 +361,13 @@ export function ShortsFeed({ first }) {
   return (
     <div className="shorts" ref={box}>
       <h1 className="sr-only">Shorts</h1>
+      {/* First, so the keyboard gets to them without going through every short. */}
+      {rows.length > 1 && (
+        <div className="shorts-nav">
+          <button onClick={() => go(-1)} disabled={active === 0} aria-label="Previous short"><Icon name="back" size={22} stroke={2.2} className="rot90" /></button>
+          <button onClick={() => go(1)} disabled={active >= rows.length - 1} aria-label="Next short"><Icon name="forward" size={22} stroke={2.2} className="rot90" /></button>
+        </div>
+      )}
       {rows.map((r, idx) => {
         if (r.kind === "ad") return <AdShort key={r.key} ad={r.ad} idx={idx} onActive={setActive} />;
         if (r.kind === "breath") return <Breath key={r.key} watched={r.watched} idx={idx} active={idx === active} onActive={setActive} onNext={() => go(1)} />;
@@ -370,12 +390,6 @@ export function ShortsFeed({ first }) {
       )}
       {feed.loading && rows.length === 0 && <section className="short"><div className="short-stage short-skeleton" /></section>}
       <div ref={sentinel} className="shorts-sentinel" />
-      {rows.length > 1 && (
-        <div className="shorts-nav">
-          <button onClick={() => go(-1)} disabled={active === 0} aria-label="Previous short"><Icon name="back" size={22} stroke={2.2} className="rot90" /></button>
-          <button onClick={() => go(1)} disabled={active >= rows.length - 1} aria-label="Next short"><Icon name="forward" size={22} stroke={2.2} className="rot90" /></button>
-        </div>
-      )}
     </div>
   );
 }

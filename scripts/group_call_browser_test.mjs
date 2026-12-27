@@ -156,7 +156,7 @@ try {
   let lost = 0;
   await bo2.page.route("**/signal", (r) => (++lost <= 6 ? r.fulfill({ json: { ok: true } }) : r.continue()));
   await bo2.page.getByRole("button", { name: "Move here" }).click();
-  await bo.page.getByText("You joined on another device").waitFor();
+  await bo.page.locator(".call-status", { hasText: "You joined on another device" }).waitFor();
   await Promise.all([connectedTo(ann, 3, 2), connectedTo({ page: bo2.page }, 3, 2)]);
   check("the call moves to another device, even when its first offers get lost", lost > 6, lost);
   await click(ann, "Leave call");
@@ -176,7 +176,7 @@ try {
   await click(cy, "Shrink");
   await shot(cy, "small-phone");
   await call("DELETE", `/conversations/${group.id}/members/${cy.username}`, null, ann.token);
-  await cy.page.getByText("You're no longer in this group").waitFor();
+  await cy.page.locator(".call-status", { hasText: "You're no longer in this group" }).waitFor();
   check("someone removed from the group is out of the call", true);
   await di.page.getByText("Waiting for others to join").or(di.page.locator('.call-grid[data-count="1"]')).first().waitFor();
   await click(di, "Leave call");

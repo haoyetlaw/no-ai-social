@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
+import { playsItself } from "../lib/a11y";
 import { useAuth } from "../lib/auth";
-import { count, duration, plural, timeAgo, nameOf } from "../lib/format";
+import { count, describePost, duration, plural, timeAgo, nameOf } from "../lib/format";
 import { isTeam } from "../lib/moderation";
 import Avatar from "./Avatar";
 import Menu from "./Menu";
@@ -172,7 +173,7 @@ export function EditPostModal({ p, onClose, onSaved }) {
       onClose={onClose}
       footer={
         <div className="row gap">
-          {error && <span className="error small grow">{error}</span>}
+          {error && <span role="alert" className="error small grow">{error}</span>}
           <span className="grow" />
           <button className="btn" onClick={onClose}>Cancel</button>
           <button className="btn primary" disabled={busy || (p.kind === "text" && !caption.trim())} onClick={save}>Save</button>
@@ -181,7 +182,7 @@ export function EditPostModal({ p, onClose, onSaved }) {
     >
       <div className="stack">
         {p.kind === "video" && <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={100} placeholder="Title" aria-label="Title" />}
-        <textarea className="edit-caption" value={caption} onChange={(e) => setCaption(e.target.value)} maxLength={2200} rows={6} placeholder="Write a caption…" autoFocus />
+        <textarea className="edit-caption" aria-label="Caption" value={caption} onChange={(e) => setCaption(e.target.value)} maxLength={2200} rows={6} placeholder="Write a caption…" autoFocus />
         <div className="muted tiny right">{caption.length}/2200</div>
         <label className="row gap">
           <span className="grow">Turn off comments</span>
@@ -276,7 +277,7 @@ export function AiNotice({ p, onChanged }) {
       {own && !answering && <button className="btn small" onClick={() => setAnswering(true)}>{p.ai_response ? "Edit your answer" : "Explain how you made it"}</button>}
       {own && answering && (
         <div className="stack">
-          <textarea className="edit-caption" rows={4} maxLength={600} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What did you use? Camera, brushes, software, drafts… Anything that shows your process." autoFocus />
+          <textarea className="edit-caption" aria-label="How you made it" rows={4} maxLength={600} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What did you use? Camera, brushes, software, drafts… Anything that shows your process." autoFocus />
           <div className="row gap"><span className="grow" /><button className="btn small" onClick={() => setAnswering(false)}>Cancel</button><button className="btn primary small" disabled={!note.trim()} onClick={save}>Post answer</button></div>
         </div>
       )}
@@ -408,7 +409,7 @@ function TextCard({ a, onDeleted }) {
     navigate(`/p/${p.id}`);
   };
   return (
-    <article className="post-card tp" onClick={go}>
+    <article className="post-card tp" aria-label={describePost(p)} onClick={go}>
       <RepostLine p={p} />
       <div className="tp-grid">
         <Link to={`/${p.author.username}`} className="tp-avatar" aria-hidden="true" tabIndex={-1} onClick={(e) => e.stopPropagation()}><Avatar user={p.author} size={42} /></Link>
@@ -433,7 +434,7 @@ function TextCard({ a, onDeleted }) {
               <RichText text={p.caption} />
             </div>
           )}
-          {long && !open && <button className="tp-more" onClick={(e) => { e.stopPropagation(); setOpen(true); }}>Show more</button>}
+          {long && !open && <button className="tp-more" aria-label="Show more of this post" onClick={(e) => { e.stopPropagation(); setOpen(true); }}>Show more</button>}
           <Poll p={p} onChanged={a.setP} />
           {p.quote_of && <QuoteEmbed p={p} />}
           <CreditsLine p={p} />
@@ -453,12 +454,12 @@ function VideoCard({ a, onDeleted }) {
   const dur = (m?.duration_ms || 0) / 1000;
   const seen = dur ? Math.min(1, resumeAt(p.id) / dur) : 0;
   return (
-    <article className="post-card vc">
+    <article className="post-card vc" aria-label={describePost(p)}>
       <RepostLine p={p} />
       <Link
         to={`/p/${p.id}`}
         className="vc-thumb plain"
-        onMouseEnter={() => setPeek(true)}
+        onMouseEnter={() => setPeek(playsItself())}
         onMouseLeave={() => setPeek(false)}
         aria-label={`Watch ${p.title || "video"}${dur > 0 ? `, ${duration(m.duration_ms)}` : ""}`}
       >
@@ -504,7 +505,7 @@ function MediaCard({ a, onDeleted }) {
   };
   const long = p.caption.length > 140 || p.caption.split("\n").length > 2;
   return (
-    <article className={p.kind === "reel" ? "post-card pc pc-short" : "post-card pc"}>
+    <article aria-label={describePost(p)} className={p.kind === "reel" ? "post-card pc pc-short" : "post-card pc"}>
       <RepostLine p={p} />
       <PostHeader p={p} onDeleted={onDeleted} onChanged={a.setP} />
       <CreditRequest p={p} onChanged={a.setP} />

@@ -50,8 +50,8 @@ export default function ReportModal({ targetType, targetId, onClose, sharedText,
     <Modal title="Report" onClose={onClose}>
       {done ? (
         <div className="center stack">
-          <div style={{ fontSize: 40 }}>✓</div>
-          <b>Thanks for letting us know</b>
+          <div style={{ fontSize: 40 }} aria-hidden="true">✓</div>
+          <b role="status" tabIndex={-1} ref={(el) => el?.focus()}>Thanks for letting us know</b>
           <p className="muted">Our team will review it.</p>
           <button className="btn primary" onClick={onClose}>Close</button>
         </div>
@@ -75,9 +75,9 @@ export default function ReportModal({ targetType, targetId, onClose, sharedText,
               <span>Also include {before.length === 1 ? "the message" : `the ${before.length} messages`} before it, so our team can see what led to this. Photos and other files are left out.</span>
             </label>
           )}
-          <textarea rows={2} placeholder="Anything else we should know? (optional)" value={details} onChange={(e) => setDetails(e.target.value)} maxLength={1000} />
+          <textarea rows={2} aria-label="Anything else we should know? (optional)" placeholder="Anything else we should know? (optional)" value={details} onChange={(e) => setDetails(e.target.value)} maxLength={1000} />
           <button className="btn primary" disabled={!reason || busy} onClick={submit}>{busy ? "Sending…" : "Submit report"}</button>
-          {error && <p className="error">{error}</p>}
+          {error && <p role="alert" className="error">{error}</p>}
         </div>
       )}
     </Modal>

@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Avatar from "./Avatar";
 import { clock, Media, useTick } from "./CallScreen";
 import CallSoundButton from "./CallSoundButton";
 import Icon from "./Icon";
 import { isHandheld, keepAwake } from "../lib/device";
 import { toast } from "./PostCard";
+import { announce } from "../lib/a11y";
 import { useAuth } from "../lib/auth";
+import { useHoldFocus } from "../lib/layers";
 import { declineGroupCall, flipGroupCamera, joinGroupCall, leaveGroupCall, toggleGroupCam, toggleGroupMic, useGroupCall } from "../lib/groupCalls";
 
 const names = (users) => {
@@ -36,6 +38,8 @@ export function GroupCallBanner({ call, me, canJoin, onJoin }) {
 
 function Ring({ call, me }) {
   const video = call.kind === "video";
+  const box = useRef(null);
+  useHoldFocus(box, true, { beside: true });
   const who = others(call, me);
   const starter = who.find((u) => u.id === call.started_by) || who[0];
   const answer = (camera) =>
@@ -43,7 +47,7 @@ function Ring({ call, me }) {
       .then((note) => note && toast(note))
       .catch((e) => toast(e.message));
   return (
-    <div className="call-ring" role="alertdialog" aria-label={`Group ${video ? "video" : "voice"} call from ${names(who)}`}>
+    <div className="call-ring" ref={box} tabIndex={-1} role="alertdialog" aria-label={`Group ${video ? "video" : "voice"} call from ${names(who)}`}>
       <div className="call-ring-who">
         <span className="call-pulse"><Avatar user={starter} size={56} /></span>
         <div className="grow ellipsis">
@@ -54,7 +58,7 @@ function Ring({ call, me }) {
       <div className="call-ring-actions">
         <button type="button" className="call-btn end" onClick={declineGroupCall} aria-label="Decline" title="Decline"><Icon name="phoneOff" /></button>
         {video && <button type="button" className="call-btn plain" onClick={() => answer(false)} aria-label="Join without camera" title="Join without camera"><Icon name="videoOff" /></button>}
-        <button type="button" className="call-btn answer" onClick={() => answer(video)} aria-label="Join" title="Join" autoFocus><Icon name={video ? "videoCam" : "phone"} /></button>
+        <button type="button" className="call-btn answer" onClick={() => answer(video)} aria-label="Join" title="Join"><Icon name={video ? "videoCam" : "phone"} /></button>
       </div>
     </div>
   );
@@ -87,6 +91,13 @@ export default function GroupCallScreen() {
   }, [s.phase]);
   const talking = ["joining", "in"].includes(s.phase);
   useEffect(() => (talking ? keepAwake() : undefined), [talking]);
+  const box = useRef(null);
+  const open = s.phase !== "idle" && !!s.call;
+  useHoldFocus(box, open, { beside: small });
+  const here = open && s.phase !== "ended" ? s.call.people.filter((p) => p.user.id !== me.id).map((p) => p.user.display_name || p.user.username).join(", ") : "";
+  useEffect(() => announce(here && `In the call: ${here}`), [here]);
+  const over = s.phase === "ended" ? s.note : "";
+  useEffect(() => announce(over), [over]);
   if (s.phase === "idle" || !s.call) return s.ring ? <Ring call={s.ring} me={me} /> : null;
 
   const { call } = s;
@@ -104,7 +115,7 @@ export default function GroupCallScreen() {
     : "Waiting for others to join";
   const act = (job) => () => job().catch((e) => toast(e.message));
   return (
-    <div className={`call-screen group${small ? " small" : ""}`} role="dialog" aria-label={`Call in ${call.title || "group"}`}>
+    <div className={`call-screen group${small ? " small" : ""}`} ref={box} tabIndex={-1} role="dialog" aria-label={`Call in ${call.title || "group"}`}>
       {/* Sound plays on its own, so it goes on when a picture is hidden. */}
       {peers.map((p) => p.stream && <Media key={p.seq} stream={p.stream} version={p.version} audioOnly />)}
       <div className="group-call-head">
@@ -124,8 +135,8 @@ export default function GroupCallScreen() {
       {live && call.ringing.length > 0 && !small && <div className="group-call-ringing small">Ringing {names(call.ringing)}</div>}
       {live && (
         <div className="call-controls">
-          <button type="button" className={s.mic ? "call-btn" : "call-btn off"} onClick={toggleGroupMic} aria-pressed={!s.mic} aria-label={s.mic ? "Mute" : "Unmute"} title={s.mic ? "Mute" : "Unmute"}><Icon name={s.mic ? "mic" : "micOff"} /></button>
-          <button type="button" className={s.cam ? "call-btn" : "call-btn off"} onClick={act(toggleGroupCam)} aria-pressed={!s.cam} aria-label={s.cam ? "Turn camera off" : "Turn camera on"} title={s.cam ? "Camera off" : "Camera on"}><Icon name={s.cam ? "videoCam" : "videoOff"} /></button>
+          <button type="button" className={s.mic ? "call-btn" : "call-btn off"} onClick={toggleGroupMic} aria-label={s.mic ? "Mute" : "Unmute"} title={s.mic ? "Mute" : "Unmute"}><Icon name={s.mic ? "mic" : "micOff"} /></button>
+          <button type="button" className={s.cam ? "call-btn" : "call-btn off"} onClick={act(toggleGroupCam)} aria-label={s.cam ? "Turn camera off" : "Turn camera on"} title={s.cam ? "Camera off" : "Camera on"}><Icon name={s.cam ? "videoCam" : "videoOff"} /></button>
           {s.cam && isHandheld && <button type="button" className="call-btn" onClick={act(flipGroupCamera)} aria-label="Switch camera"><Icon name="flipCam" /></button>}
           {s.phase === "in" && <CallSoundButton video={call.kind === "video"} />}
           <button type="button" className="call-btn" onClick={() => setSmall(!small)} aria-label={small ? "Full screen" : "Shrink"} title={small ? "Full screen" : "Shrink"}><Icon name={small ? "expand" : "shrink"} /></button>

@@ -1,0 +1,54 @@
+/* Larger text, stronger contrast, less motion and working without a mouse. lib/a11y.js puts
+   data-text, data-contrast and data-motion on <html>, from the device's settings and the ones
+   in Settings > Accessibility. */
+
+/* Text sizes are built in rem (see vite.config.js), so one number here scales all of them. */
+:root[data-text="large"] { font-size: 112.5%; }
+:root[data-text="larger"] { font-size: 130%; }
+:root[data-text="largest"] { font-size: 150%; }
+
+/* straight to the content, past the menu: only on screen while the keyboard is on it */
+.skip-link {
+  position: fixed; left: 12px; top: 12px; z-index: 300; padding: 10px 16px; border-radius: 10px; background: var(--ink); color: var(--paper);
+  font-weight: 600; transform: translateY(-200%);
+}
+.skip-link:focus { transform: none; }
+main:focus, main:focus-visible { outline: none; box-shadow: none; }
+
+/* Where the keyboard is. The outline can't be seen here, but Windows' contrast themes draw it
+   and leave out the shadow. */
+:focus-visible { outline: 2px solid transparent; outline-offset: 2px; }
+/* On top of pictures, videos and calls the accent colour gets lost. */
+.short-stage, .story-viewer, .call-screen, .call-ring, .lightbox, .camera, .vp, .post-media, .vc-thumb { --focus: 0 0 0 2px #fff, 0 0 0 4px rgba(0, 0, 0, .7); }
+/* Cards and rows that cut off what sticks out get the ring on the inside. */
+.vc-thumb:focus-visible, .pm-track:focus-visible { box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 5px rgba(0, 0, 0, .6); }
+/* Search boxes without an edge of their own: the box around them shows it. */
+.panel-search:focus-within, .to-field:focus-within, .share-search:focus-within, .conv-search:focus-within { box-shadow: 0 0 0 2px var(--accent); }
+
+/* Controls that hide until the mouse is near also show for the keyboard. */
+.post-media:focus-within .nav-arrow { opacity: 1; }
+.vp:has(.vp-chrome :focus-visible) .vp-chrome { opacity: 1; pointer-events: auto; }
+
+/* Stronger contrast */
+:root[data-contrast="more"] {
+  --text-2: #43464b; --muted: #43464b; --text-3: #55585d; --line: #7d7a74; --fill-strong: #d3cfc6;
+  --accent: #2c5a4d; --accent-press: #1f463b; --human: #2c5a4d; --green: #2c5a4d; --like: #a82824; --danger: #9a2a20; --orange: #80530c;
+  --focus: 0 0 0 2px var(--surface), 0 0 0 5px var(--ink);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-contrast="more"] {
+    --text-2: #d2d4d8; --muted: #d2d4d8; --text-3: #b9bcc1; --line: #858b92; --fill-strong: #3b4045;
+    --accent: #a9d8ca; --accent-press: #c2e6db; --human: #a9d8ca; --green: #a9d8ca; --like: #ff9b97; --danger: #ff9d94; --orange: #f2c27d;
+  }
+}
+:root[data-contrast="more"] :is(input, textarea, select, .btn, .chip, .conv-search, .panel-search, .share-search, .settings-search) { border-color: var(--line); }
+:root[data-contrast="more"] :is(.conv-search, .panel-search, .share-search) { box-shadow: 0 0 0 1px var(--line); }
+:root[data-contrast="more"] :is(.segmented .on, .segmented button[aria-selected="true"], .ptab.active) { box-shadow: 0 0 0 1.5px var(--text); }
+:root[data-contrast="more"] :is(.caption, .tp-text, .comment, .pre) a { text-decoration: underline; }
+/* the ruled paper behind the sign-in page and the Words door would be drawn right through the text */
+:root[data-contrast="more"] .auth-screen::before, :root[data-contrast="more"] .door-words { background-image: none; }
+
+/* Less motion, when chosen here and not on the device */
+:root[data-motion="less"] *, :root[data-motion="less"] *::before, :root[data-motion="less"] *::after {
+  animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important;
+}

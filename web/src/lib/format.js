@@ -30,3 +30,11 @@ export function duration(ms) {
 
 /** What to call someone beside what they posted: their name, or their username if they gave none. */
 export const nameOf = (u) => u.display_name || u.username;
+
+const KIND = { text: "Words", photo: "Photo", carousel: "Photos", reel: "Short", video: "Video" };
+
+/** A post in a few words, for a link that is only its picture: "Photo by ann: A hill at noon". */
+export function describePost(p) {
+  const words = p.title || p.caption || p.media?.[0]?.alt || "";
+  return `${KIND[p.kind] || "Post"} by ${p.author.username}${words ? `: ${words.length > 100 ? `${words.slice(0, 100).trimEnd()}…` : words}` : ""}${p.pinned ? ", pinned" : ""}${p.draft ? ", draft" : ""}`;
+}

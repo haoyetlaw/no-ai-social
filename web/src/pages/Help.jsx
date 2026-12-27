@@ -58,7 +58,7 @@ export function HelpHome() {
               : Array.from({ length: 6 }, (_, i) => <span key={i} className="help-cat skeleton" aria-hidden />)}
           </nav>
 
-          {error && <p className="error center">{error}</p>}
+          {error && <p role="alert" className="error center">{error}</p>}
 
           {cat ? (
             <section aria-labelledby="help-cat-title">
@@ -156,7 +156,7 @@ function Faqs({ items }) {
             <span className="grow">{f.title}</span>
             <Icon name="chevronDown" size={18} className="faq-chevron" />
           </summary>
-          <HelpText text={f.body} />
+          <HelpText text={f.body} heading="h3" />
           <Link className="small" to={`/help/${f.slug}`}>Open as a page</Link>
         </details>
       ))}

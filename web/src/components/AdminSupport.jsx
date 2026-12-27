@@ -469,7 +469,7 @@ function ArticleForm({ initial, onDone }) {
         </div>
       </div>
       {preview ? (
-        <div className="help-preview"><HelpText text={a.body} /></div>
+        <div className="help-preview"><HelpText text={a.body} heading="h3" /></div>
       ) : (
         <textarea required rows={14} maxLength={20000} value={a.body} onChange={set("body")} aria-label="Article text" placeholder={"Plain text. ## for a heading, - for a bullet, **bold**, [link text](/settings)."} />
       )}
