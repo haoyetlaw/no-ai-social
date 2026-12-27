@@ -1,27 +1,31 @@
 # Running it for real
 
-## Before going live
+## Going live
 
-1. In `.env`: `DEV_MODE=false`, a random `JWT_SECRET` (`openssl rand -hex 32`), a strong
-   `POSTGRES_PASSWORD`, and your `ADMIN_EMAILS`.
-2. Put HTTPS in front of port 8080 (a load balancer, Cloudflare, or Caddy/Traefik on the same
-   server). Then uncomment the `Strict-Transport-Security` line in `web/nginx.conf`.
-   Also set `TRUSTED_PROXIES` in `.env` to that proxy's address or range, such as `172.16.0.0/12`
-   for one running in Docker on the same server. Without it every visitor seems to come from the
-   proxy and they all share one rate limit. List only proxies you run or pay for: anyone at a
-   listed address can claim to be any visitor.
-3. Set `PUBLIC_URL` to your site's https address (links in emails use it).
-4. Google sign-in and email: follow the two setup guides below. Until then the site runs in
-   test mode (simulated Google, email links shown on screen).
-5. Phone sign-in is off when `DEV_MODE=false` until an SMS provider is connected
-   (`phone_start` in `api/src/routes/auth.rs` is where it plugs in).
-6. Change the storage keys in `storage/s3.json` and the worker's `S3_ACCESS_KEY`/`S3_SECRET_KEY`,
-   or point the worker at a managed S3 bucket.
-7. Optional: `GIPHY_API_KEY` for full GIF search, `LOG_FORMAT=json` for log collectors.
+Follow the [launch guide](LAUNCH.md). `scripts/setup-server.sh` makes a `.env` with fresh secrets and
+turns on `docker-compose.prod.yml`, which adds to the normal setup:
 
-8. Turn on the second sign-in step for your admin account: **Settings > Sign-in details > Second
-   step**. Keep the recovery codes somewhere other than your phone.
-9. Open **Admin > Security**: every line should be a tick before real people use the site.
+- Caddy on ports 80 and 443, with an automatic certificate and `Strict-Transport-Security`.
+- Test mode off, and no ports open except the site's and the call server's.
+- Backups every night, and limits on log files.
+
+The API lists every unsafe setting and refuses to start: weak or sample secrets, a sample database
+password, a `PUBLIC_URL` without https, or test mode on a public https address. The worker refuses
+the sample storage keys. To check without starting: `docker compose run --rm --no-deps api api check`.
+
+Good to know:
+
+- Phone sign-in is off when `DEV_MODE=false` until an SMS provider is connected
+  (`phone_start` in `api/src/routes/auth.rs` is where it plugs in).
+- **Using your own proxy or load balancer instead of Caddy:** set `TRUSTED_PROXIES` to its address or
+  range. Without it every visitor seems to come from the proxy and they all share one rate limit. List
+  only proxies you run or pay for: anyone at a listed address can claim to be any visitor. Send the
+  `Strict-Transport-Security` header from the proxy, and never serve `/media/` straight from storage:
+  nginx checks that each photo link is signed and hasn't expired.
+- **An existing database keeps its first password.** To change it, run
+  `docker compose exec db psql -U social -c "ALTER USER social PASSWORD 'new-one'"`, then set the same
+  `POSTGRES_PASSWORD` in `.env`.
+- Optional: `GIPHY_API_KEY` for full GIF search, `LOG_FORMAT=json` for log collectors.
 
 ## Set up Google sign-in
 
@@ -116,6 +120,8 @@ the links on screen instead.
 | `CORS_ORIGINS` | api | empty | Only needed if the web app is served from a different domain |
 | `LOG_FORMAT` | api | `text` | `json` for structured logs |
 | `METRICS_ADDR` | api | `0.0.0.0:9100` | Prometheus metrics |
+| `BACKUP_HOUR`, `BACKUP_KEEP_DAYS` | backup | `3`, `14` | Hour (UTC) of the nightly backup, and how long copies are kept |
+| `OFFSITE_ENDPOINT`, `OFFSITE_REGION`, `OFFSITE_BUCKET`, `OFFSITE_ACCESS_KEY`, `OFFSITE_SECRET_KEY`, `OFFSITE_PASSPHRASE` | backup | empty | Encrypted second copy on S3-compatible storage |
 | `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_REGION` | worker | local | Storage |
 | `PUBLIC_MEDIA_URL` | worker | `/media` | Address files are served from (a CDN URL in production) |
 | `KEEP_ORIGINALS_HOURS` | worker | `6` | How long uploaded videos are kept as sent (in `ORIGINALS_DIR`, default `/tmp/media-originals`), so trims and crops start from full quality. Up to 1 GB each; `0` turns it off |
@@ -126,7 +132,7 @@ Voice and video calls connect browser to browser. When that fails (mobile data, 
 strict routers) they go through the `turn` service (coturn), which only forwards encrypted
 packets. On a server:
 
-1. Open UDP and TCP port 3478 and UDP ports 49160 to 49359 in the firewall. A one-to-one
+1. Open UDP and TCP port 3478 and UDP ports 20160 to 20359 in the firewall. A one-to-one
    call uses up to four of them and a group call of six up to sixty; widen `min-port`/`max-port` in `turn/turnserver.conf` and the port
    range in `docker-compose.yml` for more calls at once.
 2. In `.env`, set `TURN_EXTERNAL_IP` to the server's public IP and `TURN_SECRET` to the output
@@ -158,9 +164,23 @@ used to reach the database or other internal services.
 
 ## Backups
 
-`scripts/backup.sh` (or `scripts\backup.ps1` on Windows) dumps the database to `backups/`.
-Photos and videos are in the `media` volume; the script shows how to archive it. Test a restore
-before you rely on it.
+The `backup` service (`backup/backup.sh`) runs every night on a server set up as above. Anywhere else,
+run `scripts/backup.sh` (`scripts\backup.ps1` on Windows) when you want one. Each run:
+
+1. Saves the database to `backups/db/`, restores that copy into a temporary database to prove it
+   works, and drops it again.
+2. Copies new photos, videos and audio to `backups/media/`. Files deleted from the site move to
+   `backups/media-removed/`.
+3. With `OFFSITE_BUCKET` set, encrypts the database copies and files (names too) and sends them to
+   other storage.
+
+Copies older than `BACKUP_KEEP_DAYS` go, so data people delete also leaves the backups after that, but
+the newest three database copies always stay. The files in `backups/` are not encrypted and hold
+everyone's emails and password hashes: keep them private. **Admin > Security** shows how old the last
+backup is and why one failed.
+
+`scripts/restore.sh` brings one back; the launch guide explains it, and moving to a new server.
+`scripts/production_test.py` tests all of this in CI by deleting everything and restoring it.
 
 ## Monitoring
 
