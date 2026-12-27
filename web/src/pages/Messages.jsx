@@ -18,7 +18,10 @@ import ReportModal from "../components/ReportModal";
 import Icon from "../components/Icon";
 import RichText from "../components/RichText";
 import { ask } from "../components/Dialogs";
-import { chatKeys, forgetAllKeys, forgetChatKeys, keysChanged, myDevice, openMessages, rememberSent, safetyNumber, seal, setVerified, verifiedNumber } from "../lib/e2ee";
+import { changedKeys, chatKeys, forgetAllKeys, forgetChatKeys, myDevice, openMessages, safetyNumber, setVerified, verifiedNumber, withoutKeys } from "../lib/e2ee";
+import { sendMessage, shouldEncrypt } from "../lib/chat";
+import { openFile, uploadSealed } from "../lib/sealedFiles";
+import { SealedCell, SealedPhoto, SealedVideo, SealedVoice } from "../components/SealedMedia";
 import { startCall, useCall } from "../lib/calls";
 
 const others = (c, me) => c.members.filter((m) => m.id !== me.id);
@@ -46,8 +49,8 @@ function preview(m, me) {
   if (m.deleted) return "Message unsent";
   if (m.kind === "call") return callText(m, me);
   const who = m.sender?.id === me.id ? "You: " : "";
-  if (m.encrypted && m.e2ee !== "ok") return `${who}Encrypted message`;
-  const text = { text: m.body, sticker: m.attachment_url ? "sent a sticker" : m.body, gif: "sent a GIF", image: "sent a photo", video: "sent a video", voice: "sent a voice message", post: "shared a post", system: m.body }[m.kind];
+  if (m.encrypted && m.kind === "text" && m.e2ee !== "ok") return `${who}Encrypted message`;
+  const text = { text: m.body, sticker: m.attachment_url || !m.body ? "sent a sticker" : m.body, gif: "sent a GIF", image: "sent a photo", video: "sent a video", voice: "sent a voice message", post: "shared a post", system: m.body }[m.kind];
   return m.kind === "system" ? text : who + text;
 }
 
@@ -130,7 +133,8 @@ export default function Messages() {
           await openMessages(me, cs.map((c) => c.last_message).filter(Boolean)).catch(() => {});
           setConvs(cs);
         })
-        .catch(() => setConvs([])),
+        // Keep showing the chats we have when a refresh fails.
+        .catch(() => setConvs((old) => old || [])),
     [me]
   );
   useEffect(() => {
@@ -138,8 +142,10 @@ export default function Messages() {
   }, [load]);
   useEffect(() => {
     const timers = {};
+    let soon = null;
     const off = live.on((ev) => {
-      if (ev.type === "message" || ev.type === "read" || ev.type === "unsend") load();
+      // A busy group sends many events at once: refresh the list once for all of them.
+      if (["message", "read", "unsend", "reconnected"].includes(ev.type)) soon ||= setTimeout(() => { soon = null; load(); }, 250);
       if (ev.type === "message") setTypingIn((t) => ({ ...t, [ev.conversation_id]: null }));
       if (ev.type === "typing" && ev.user_id !== me.id) {
         setTypingIn((t) => ({ ...t, [ev.conversation_id]: ev.username || "Someone" }));
@@ -149,6 +155,7 @@ export default function Messages() {
     });
     return () => {
       off();
+      clearTimeout(soon);
       Object.values(timers).forEach(clearTimeout);
     };
   }, [load, me.id]);
@@ -464,8 +471,6 @@ function CallLog({ m, me, onCall }) {
   );
 }
 
-const PLAIN_KINDS = ["image", "video", "voice", "gif", "post"];
-
 function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport, onReply, onReact, me, replySource, e2eeChat, onCall }) {
   const [picking, setPicking] = useState(false);
   const [allEmoji, setAllEmoji] = useState(false);
@@ -484,6 +489,7 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
   }, [picking]);
   if (m.kind === "system") return <div className="sys-msg muted tiny">{m.body}</div>;
   if (m.kind === "call") return <CallLog m={m} me={me} onCall={onCall} />;
+  const caption = !m.deleted && ["image", "video"].includes(m.kind) && m.body;
   const body = m.deleted ? (
     <span className="muted"><i>Message unsent</i></span>
   ) : m.encrypted && m.e2ee !== "ok" ? (
@@ -492,6 +498,12 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
     <span className="pre"><MessageText text={m.body} /></span>
   ) : m.kind === "sticker" ? (
     m.attachment_url ? <img src={m.attachment_url} alt="Sticker" className="sticker-img" loading="lazy" /> : <span className="sticker-big">{m.body}</span>
+  ) : m.media && m.kind === "image" ? (
+    <SealedPhoto m={m} caption={caption} />
+  ) : m.media && m.kind === "video" ? (
+    <SealedVideo m={m} caption={caption} />
+  ) : m.media && m.kind === "voice" ? (
+    <SealedVoice m={m} />
   ) : m.kind === "gif" || m.kind === "image" ? (
     <button type="button" className="media-open" onClick={() => setViewing("image")} aria-label="Open photo">
       <img src={m.attachment_url} alt="" className="msg-img" loading="lazy" />
@@ -515,9 +527,9 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
       <span className="muted small">This post is unavailable</span>
     )
   ) : null;
-  const caption = !m.deleted && ["image", "video"].includes(m.kind) && m.body;
+  const unread = m.encrypted && m.e2ee !== "ok";
   const jumbo = !m.deleted && m.kind === "text" && EMOJI_ONLY.test(m.body.trim());
-  const plain = (!m.deleted && ["sticker", "gif", "image", "video", "post"].includes(m.kind) && !caption) || jumbo;
+  const plain = !unread && ((!m.deleted && ["sticker", "gif", "image", "video", "post"].includes(m.kind) && !caption) || jumbo);
   const showAvatar = !mine && (pos === "last" || pos === "single");
   const myReaction = m.reactions?.find((r) => r.user_id === me.id)?.emoji;
   const toggle = (emoji) => {
@@ -547,8 +559,8 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
           >
             {body}
             {caption && <div className="msg-caption pre">{caption}</div>}
-            {e2eeChat && !m.deleted && (PLAIN_KINDS.includes(m.kind) || (m.kind === "sticker" && m.attachment_url) || (m.kind === "text" && !m.encrypted)) && (
-              <span className="not-e2ee" title="Not end-to-end encrypted. Photos, videos, voice messages, GIFs and shared posts are stored so the server can process them." aria-label="Not end-to-end encrypted"><Icon name="unlocked" size={11} /></span>
+            {e2eeChat && !m.deleted && !m.encrypted && (
+              <span className="not-e2ee" title={m.kind === "post" ? "Not end-to-end encrypted. Our server fetches shared posts, so it knows which post this is." : "Not end-to-end encrypted. This was sent before encryption was on, or from an older app."} aria-label="Not end-to-end encrypted"><Icon name="unlocked" size={11} /></span>
             )}
           </div>
           {allEmoji && (
@@ -572,15 +584,29 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
   );
 }
 
-/** The top of a chat: who you're talking to, before the first message. */
 /** One line on what's end-to-end encrypted in this chat. */
-function E2eeNote({ conv, keys, me }) {
-  const other = !conv.is_group && others(conv, me)[0];
-  if (conv.is_group) return <p className="e2ee-note"><Icon name="unlocked" size={14} /> Group chats aren't end-to-end encrypted yet.</p>;
+function E2eeNote({ conv, keys }) {
   if (!keys) return null;
-  if (keys.end_to_end) return <p className="e2ee-note on"><Icon name="e2ee" size={14} /> Messages and calls are end-to-end encrypted. Photos, videos, voice messages and GIFs aren't yet.</p>;
-  return <p className="e2ee-note"><Icon name="unlocked" size={14} /> Not end-to-end encrypted: @{other?.username} hasn't opened Messages on an up-to-date app yet.</p>;
+  const waiting = namesOf(conv, withoutKeys(keys));
+  if (keys.end_to_end) {
+    return (
+      <p className="e2ee-note on">
+        <Icon name="e2ee" size={14} /> <span>{conv.is_group ? "Messages, photos and voice notes" : "Messages, photos, voice notes and calls"} are end-to-end encrypted. Only people in this chat can open them.{waiting && ` ${waiting} can't read along until they open the app.`}</span>
+      </p>
+    );
+  }
+  return <p className="e2ee-note"><Icon name="unlocked" size={14} /> <span>Not end-to-end encrypted yet: {waiting || "someone here"} hasn't opened an up-to-date app.</span></p>;
 }
+
+/** "@ann, @bo and 2 others" from user ids. */
+function namesOf(conv, ids) {
+  const names = conv.members.filter((m) => ids.includes(m.id)).map((m) => `@${m.username}`);
+  if (names.length <= 1) return names[0] || "";
+  if (names.length <= 3) return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return `${names.slice(0, 2).join(", ")} and ${names.length - 2} others`;
+}
+
+/** The top of a chat: who you're talking to, before the first message. */
 
 function ChatIntro({ conv, me, keys }) {
   const other = !conv.is_group && others(conv, me)[0];
@@ -596,7 +622,7 @@ function ChatIntro({ conv, me, keys }) {
       ) : (
         <div className="muted small">{conv.members.length} people · {others(conv, me).map((m) => m.username).slice(0, 4).join(", ")}{conv.members.length > 5 ? "…" : ""}</div>
       )}
-      <E2eeNote conv={conv} keys={keys} me={me} />
+      <E2eeNote conv={conv} keys={keys} />
     </div>
   );
 }
@@ -620,35 +646,43 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   const scroller = useRef(null);
   const stick = useRef(true);
   const lastTyping = useRef(0);
+  const queue = useRef(Promise.resolve()); // messages go out one after another, in order
+  const unseen = useRef(false); // something arrived while this tab was in the background
+  const [loadError, setLoadError] = useState("");
   const [fresh, setFresh] = useState(0); // messages that arrived while you were scrolled up
   const [away, setAway] = useState(false);
   const [keys, setKeys] = useState(null); // who has encryption keys; null while loading
-  const [keyNotice, setKeyNotice] = useState(false);
+  const [keyNotice, setKeyNotice] = useState([]); // ids of people with a new device
   const [keysVersion, setKeysVersion] = useState(0);
   const callState = useCall();
+  const memberIds = conv.members.map((m) => m.id).sort().join();
   useEffect(() => {
-    if (conv.is_group) return;
     let gone = false;
     myDevice(me)
       .then(() => chatKeys(conv.id, { fresh: true }))
       .then((k) => {
         if (gone) return;
         setKeys(k);
-        if (keysChanged(me.id, k)) setKeyNotice(true);
+        const changed = changedKeys(me.id, k);
+        if (changed.length) setKeyNotice((old) => [...new Set([...old, ...changed])]);
       })
-      .catch(() => !gone && setKeys({ end_to_end: false, members: [] }));
+      // Unknown isn't "not encrypted": sending asks for the keys again and fails if it can't.
+      .catch(() => {});
     return () => {
       gone = true;
     };
-  }, [conv.id, conv.is_group, me, keysVersion]);
+  }, [conv.id, memberIds, me, keysVersion]);
   useEffect(
     () =>
       live.on((ev) => {
-        if (ev.type !== "keys") return;
-        forgetAllKeys();
-        if (conv.members.some((m) => m.id === ev.user_id)) setKeysVersion((v) => v + 1);
+        if (ev.type === "keys") {
+          forgetAllKeys();
+          if (memberIds.includes(ev.user_id)) setKeysVersion((v) => v + 1);
+        }
+        // "added @bo", "left the group": the next message must be sealed for the new set.
+        if (ev.type === "message" && ev.conversation_id === conv.id && ev.message.kind === "system") forgetChatKeys(conv.id);
       }),
-    [conv.members]
+    [conv.id, memberIds]
   );
   const call = async (kind) => {
     try {
@@ -667,22 +701,42 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
     async (cursor) => {
       const r = await api(`/conversations/${conv.id}/messages${cursor ? `?before=${encodeURIComponent(cursor)}` : ""}`);
       await openMessages(me, r.items).catch(() => {});
-      setItems((old) => [...r.items.slice().reverse(), ...(cursor ? old : [])]);
+      setItems((old) => {
+        // Older pages, live messages that arrived meanwhile and a refresh all end up in order.
+        const have = new Set(r.items.map((m) => m.id));
+        return [...r.items, ...old.filter((m) => !have.has(m.id))].sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || (a.id < b.id ? -1 : 1));
+      });
       setNext(r.next_cursor);
     },
     [conv.id, me]
   );
 
+  const latest = useCallback(() => loadOlder().then(() => setLoadError("")).catch((e) => setLoadError(e.message)), [loadOlder]);
+  /** Only counts as seen while the chat is really on screen. */
+  const markRead = useCallback(() => {
+    if (document.visibilityState !== "visible") return void (unseen.current = true);
+    unseen.current = false;
+    return api(`/conversations/${conv.id}/read`, { method: "POST" }).catch(() => {});
+  }, [conv.id]);
+
   useEffect(() => {
     stick.current = true;
-    loadOlder();
-    api(`/conversations/${conv.id}/read`, { method: "POST" }).then(onChanged).catch(() => {});
+    latest();
+    markRead()?.then(onChanged);
+    const back = () => document.visibilityState === "visible" && unseen.current && markRead()?.then(onChanged);
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conv.id]);
 
   useEffect(
     () =>
       live.on((ev) => {
+        if (ev.type === "reconnected") {
+          // Messages sent while the connection was down never reached this tab.
+          latest();
+          markRead();
+        }
         if (ev.conversation_id !== conv.id) return;
         if (ev.type === "message") {
           openMessages(me, [ev.message])
@@ -690,17 +744,17 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
             .then(() => setItems((old) => (old.some((m) => m.id === ev.message.id) ? old : [...old, ev.message])));
           setTyping(null);
           if (!stick.current && ev.message.sender?.id !== me.id) setFresh((n) => n + 1);
-          if (ev.message.sender?.id !== me.id) api(`/conversations/${conv.id}/read`, { method: "POST" }).catch(() => {});
+          if (ev.message.sender?.id !== me.id) markRead();
         }
         if (ev.type === "reaction") setItems((old) => old.map((m) => (m.id === ev.message_id ? { ...m, reactions: ev.reactions } : m)));
-        if (ev.type === "unsend") setItems((old) => old.map((m) => (m.id === ev.message_id ? { ...m, deleted: true, body: "", attachment_url: null } : m)));
+        if (ev.type === "unsend") setItems((old) => old.map((m) => (m.id === ev.message_id ? { ...m, deleted: true, body: "", attachment_url: null, media: undefined } : m)));
         if (ev.type === "typing" && ev.user_id !== me.id) {
           setTyping(conv.members.find((m) => m.id === ev.user_id) || { username: ev.username || "Someone" });
           clearTimeout(setTyping.t);
           setTyping.t = setTimeout(() => setTyping(null), 4000);
         }
       }),
-    [conv.id, conv.members, me]
+    [conv.id, conv.members, me, latest, markRead]
   );
 
   useLayoutEffect(() => {
@@ -717,47 +771,28 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       const before = el.scrollHeight;
       const cursor = next;
       setNext(null);
-      loadOlder(cursor).then(() => requestAnimationFrame(() => (el.scrollTop = el.scrollHeight - before)));
+      loadOlder(cursor)
+        .then(() => requestAnimationFrame(() => (el.scrollTop = el.scrollHeight - before)))
+        .catch(() => setNext(cursor)); // scrolling up again retries
     }
   };
 
-  const send = async (body) => {
+  /** Sends one message. Resolves to false (with the reason shown) when it didn't go out. */
+  const send = async (msg) => {
     setError("");
     stick.current = true;
     const reply = replyTo;
     setReplyTo(null);
     try {
-      const m = await post(reply ? { ...body, reply_to: reply.id } : body);
-      await openMessages(me, [m]).catch(() => {});
+      const m = await sendMessage(me, conv.id, reply ? { ...msg, reply_to: reply.id } : msg);
+      await openMessages(me, [m]);
       setItems((old) => (old.some((x) => x.id === m.id) ? old : [...old, m]));
       onChanged();
+      return true;
     } catch (e) {
       setError(e.message);
-    }
-  };
-
-  /** Sends a message, sealing text and emoji when this chat is end-to-end encrypted. */
-  const post = async (body, retry = true) => {
-    const sealable = !conv.is_group && keys?.end_to_end && (body.kind === "text" || (body.kind === "sticker" && !body.sticker_id));
-    if (!sealable) return api(`/conversations/${conv.id}/messages`, { method: "POST", body });
-    const text = body.body.trim();
-    const sealed = await seal(me, conv.id, { c: conv.id, body: text }, { fresh: !retry });
-    if (!sealed) throw new Error("Encryption isn't ready on this device. Reload and try again");
-    try {
-      const m = await api(`/conversations/${conv.id}/messages`, { method: "POST", body: { ...body, body: "", ...sealed } });
-      rememberSent(m.id, text);
-      return m;
-    } catch (e) {
-      // Someone added or removed a device since we fetched keys: seal again for the new set.
-      if (e.status === 409 && retry) {
-        forgetChatKeys(conv.id);
-        const k = await chatKeys(conv.id, { fresh: true });
-        setKeys(k);
-        if (keysChanged(me.id, k)) setKeyNotice(true);
-        if (!k.end_to_end) return api(`/conversations/${conv.id}/messages`, { method: "POST", body });
-        return post(body, false);
-      }
-      throw e;
+      setReplyTo((now) => now || reply);
+      return false;
     }
   };
 
@@ -767,8 +802,10 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
     const ctrl = new AbortController();
     sending.current.set(item.key, ctrl);
     patch({ error: "", u: { phase: "preparing", progress: 0 } });
-    upload(item.file, { signal: ctrl.signal, onUpdate: (u) => patch({ u }) })
-      .then((media) => patch({ media, u: null }))
+    const options = { signal: ctrl.signal, onUpdate: (u) => patch({ u }) };
+    // Encrypted chats get a file only the people in it can open.
+    shouldEncrypt(me, conv.id)
+      .then((on) => (on ? uploadSealed(item.file, options).then((sealed) => patch({ sealed, media: null, u: null })) : upload(item.file, options).then((media) => patch({ media, sealed: null, u: null }))))
       .catch((e) => e.name !== "AbortError" && patch({ error: e.message, canRetry: retryable(e), u: null }))
       .finally(() => sending.current.delete(item.key));
   };
@@ -793,23 +830,42 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       return p.filter((x) => x.key !== key);
     });
   };
-  const ready = pending.length ? pending.every((p) => p.media || p.error) && pending.some((p) => p.media) : !!text.trim();
-  const submit = async () => {
+  const done = (p) => p.media || p.sealed;
+  const ready = pending.length ? pending.every((p) => done(p) || p.error) && pending.some(done) : !!text.trim();
+  const submit = () => {
     if (!ready) return;
-    if (pending.length) {
-      const items = pending.filter((p) => p.media);
-      const caption = text.trim();
-      setPending([]);
-      setText("");
-      for (let i = 0; i < items.length; i++) {
-        const p = items[i];
-        await send({ kind: p.media.media_type === "video" ? "video" : "image", media_id: p.media.id, body: i === items.length - 1 ? caption : "" });
+    const draft = text;
+    const files = pending.filter(done);
+    setText("");
+    setPending([]);
+    queue.current = queue.current.then(async () => {
+      const restore = () => setText((now) => now || draft); // a failed message goes back in the box
+      if (!files.length) {
+        if (!(await send({ kind: "text", body: draft }))) restore();
+        return;
+      }
+      const caption = draft.trim();
+      for (let i = 0; i < files.length; i++) {
+        const p = files[i];
+        const kind = p.sealed?.kind || (p.media.media_type === "video" ? "video" : "image");
+        const ok = await send({ kind, ...(p.sealed ? { file: p.sealed } : { media_id: p.media.id }), body: i === files.length - 1 ? caption : "" });
+        if (!ok) {
+          setPending((now) => [...files.slice(i), ...now]);
+          restore();
+          return;
+        }
         URL.revokeObjectURL(p.preview);
       }
-      return;
-    }
-    send({ kind: "text", body: text });
-    setText("");
+    });
+  };
+  /** Voice messages: encrypted when the chat is, otherwise converted by the server. */
+  const sendVoice = async (recording, about) => {
+    let msg;
+    if (await shouldEncrypt(me, conv.id)) {
+      const file = await uploadSealed(recording, { voice: about });
+      msg = { kind: "voice", file };
+    } else msg = { kind: "voice", media_id: (await upload(recording)).id };
+    if (!(await send(msg))) throw new Error("Not sent. Try again");
   };
 
   const onType = (v) => {
@@ -834,8 +890,12 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   };
 
   const unsend = async (m) => {
-    await api(`/messages/${m.id}`, { method: "DELETE" }).catch((e) => toast(e.message));
-    setItems((old) => old.map((x) => (x.id === m.id ? { ...x, deleted: true } : x)));
+    try {
+      await api(`/messages/${m.id}`, { method: "DELETE" });
+    } catch (e) {
+      return toast(e.message);
+    }
+    setItems((old) => old.map((x) => (x.id === m.id ? { ...x, deleted: true, body: "", attachment_url: null, media: undefined } : x)));
   };
 
   const other = others(conv, me)[0];
@@ -859,7 +919,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
           <span className="grow ellipsis">
             <span className="strong row-inline">{chatTitle(conv, me)}{!conv.is_group && other && <HumanBadge user={other} size={13} />}{conv.muted && <Icon name="bellOff" size={13} />}</span>
             <span className={typing ? "tiny thread-sub typing-now" : "muted tiny thread-sub"}>
-              {typing ? <>{conv.is_group ? `${typing.username} is typing` : "typing"} <TypingDots /></> : conv.is_group ? `${conv.members.length} people` : other ? <>{keys?.end_to_end && <Icon name="e2ee" size={11} label="End-to-end encrypted" />}{`@${other.username}${other.display_name ? ` · ${other.display_name}` : ""}`}</> : ""}
+              {typing ? <>{conv.is_group ? `${typing.username} is typing` : "typing"} <TypingDots /></> : conv.is_group ? <>{keys?.end_to_end && <Icon name="e2ee" size={11} label="End-to-end encrypted" />}{conv.members.length} people</> : other ? <>{keys?.end_to_end && <Icon name="e2ee" size={11} label="End-to-end encrypted" />}{`@${other.username}${other.display_name ? ` · ${other.display_name}` : ""}`}</> : ""}
             </span>
           </span>
         </button>
@@ -881,6 +941,12 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
         onDrop={(e) => { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); }}
       >
         {(next === null || (next === undefined && items.length === 0)) && <ChatIntro conv={conv} me={me} keys={keys} />}
+        {loadError && items.length === 0 && (
+          <div className="say-hi" role="alert">
+            <p className="muted small">{loadError}</p>
+            <button type="button" className="btn small" onClick={latest}>Try again</button>
+          </div>
+        )}
         {next === null && items.length === 0 && (
           <div className="say-hi">
             <p className="muted small">No messages yet. Say hello.</p>
@@ -923,15 +989,19 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       {picker === "media" && (
         <MediaPanel
           onGif={(u) => { setPicker(null); send({ kind: "gif", gif_url: u }); }}
-          onSticker={(st) => { setPicker(null); send({ kind: "sticker", sticker_id: st.id }); }}
+          onSticker={(st) => { setPicker(null); send({ kind: "sticker", sticker: st }); }}
           onClose={() => setPicker(null)}
         />
       )}
-      {keyNotice && (
+      {keyNotice.length > 0 && (
         <div className="key-notice" role="status">
           <Icon name="fingerprint" size={18} />
-          <span className="grow small">@{other?.username} signed in on a new device, so your safety number changed. <button type="button" className="linkish" onClick={() => setInfo(true)}>Verify it</button> if you want to be sure it's them.</span>
-          <button type="button" className="icon-btn" aria-label="Dismiss" onClick={() => setKeyNotice(false)}><Icon name="close" size={16} /></button>
+          {conv.is_group ? (
+            <span className="grow small">{namesOf(conv, keyNotice)} signed in on a new device. If that's unexpected, compare safety numbers in your one-to-one chat.</span>
+          ) : (
+            <span className="grow small">@{other?.username} signed in on a new device, so your safety number changed. <button type="button" className="linkish" onClick={() => setInfo(true)}>Verify it</button> if you want to be sure it's them.</span>
+          )}
+          <button type="button" className="icon-btn" aria-label="Dismiss" onClick={() => setKeyNotice([])}><Icon name="close" size={16} /></button>
         </div>
       )}
       {error && <p className="error small pad">{error}</p>}
@@ -950,7 +1020,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
           {pending.map((p) => (
             <div key={p.key} className={p.error ? "pending-item failed" : "pending-item"}>
               {p.kind === "video" ? <video src={p.preview} muted playsInline /> : <img src={p.preview} alt="" />}
-              {p.media == null && !p.error && (
+              {!done(p) && !p.error && (
                 <div className="pending-progress" title={describeUpload(p.u)}><span style={{ width: `${Math.round(barValue(p.u) * 100)}%` }} /></div>
               )}
               {p.error && (p.canRetry
@@ -989,11 +1059,11 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
         {text.trim() || pending.length ? (
           <button className="send-round" disabled={!ready} aria-label="Send"><Icon name="send" size={18} /></button>
         ) : (
-          <VoiceRecorder onActive={setRecording} onDone={(m) => send({ kind: "voice", media_id: m.id })} />
+          <VoiceRecorder onActive={setRecording} send={sendVoice} />
         )}
       </form>
       {info && <ChatInfo conv={conv} keys={keys} onClose={() => setInfo(false)} onChanged={onChanged} onPrefs={onPrefs} onLeft={onLeft} />}
-      {reporting && <ReportModal targetType="message" targetId={reporting.id} sharedText={reporting.encrypted && reporting.e2ee === "ok" ? reporting.body : undefined} onClose={() => setReporting(null)} />}
+      {reporting && <ReportModal targetType="message" targetId={reporting.id} sharedText={reporting.encrypted && reporting.e2ee === "ok" ? reporting.body : undefined} sharedFile={reporting.media ? () => openFile(reporting) : undefined} onClose={() => setReporting(null)} />}
     </>
   );
 }
@@ -1010,7 +1080,8 @@ function Encryption({ conv, keys, me }) {
     return (
       <section>
         <div className="info-label">Encryption</div>
-        <p className="e2ee-note"><Icon name="unlocked" size={14} /> Group chats aren't end-to-end encrypted yet. Messages here are protected in transit and stored on our servers.</p>
+        <E2eeNote conv={conv} keys={keys} />
+        {keys?.end_to_end && <p className="tiny muted">New people can't read what was sent before they joined, and people who leave can't read what comes after. To check that someone is who they say they are, compare safety numbers in your one-to-one chat with them.</p>}
       </section>
     );
   }
@@ -1033,7 +1104,7 @@ function Encryption({ conv, keys, me }) {
   return (
     <section>
       <div className="info-label">Encryption</div>
-      <p className="e2ee-note on"><Icon name="e2ee" size={14} /> Messages and calls with @{other.username} are end-to-end encrypted: only your devices and theirs can read them. Photos, videos, voice messages and GIFs aren't yet.</p>
+      <p className="e2ee-note on"><Icon name="e2ee" size={14} /> Messages and calls with @{other.username} are end-to-end encrypted: only your devices and theirs can open them. That covers photos, videos, voice messages and GIFs. Shared posts aren't covered.</p>
       <div className="safety">
         <div className="tiny muted">Safety number{devices > 1 ? ` · they use ${devices} devices` : ""}</div>
         <code className="safety-number">{number || "…"}</code>
@@ -1057,8 +1128,13 @@ function ChatInfo({ conv, keys, onClose, onChanged, onPrefs, onLeft }) {
   const amAdmin = conv.members.find((m) => m.id === me.id)?.role === "admin";
   const other = !conv.is_group && others(conv, me)[0];
   useEffect(() => {
-    api(`/conversations/${conv.id}/media`).then((r) => setMedia(r.items)).catch(() => setMedia([]));
-  }, [conv.id]);
+    api(`/conversations/${conv.id}/media`)
+      .then(async (r) => {
+        await openMessages(me, r.items.map((x) => x.message).filter(Boolean));
+        setMedia(r.items);
+      })
+      .catch(() => setMedia([]));
+  }, [conv.id, me]);
   const run = async (fn) => {
     setError("");
     try {
@@ -1095,7 +1171,7 @@ function ChatInfo({ conv, keys, onClose, onChanged, onPrefs, onLeft }) {
             <p className="muted small">Photos and videos you send each other will collect here.</p>
           ) : (
             <div className="shared-grid">
-              {media.map((x) => (
+              {media.map((x) => x.message ? <SealedCell key={x.id} m={x.message} onOpen={setViewing} /> : (
                 <button key={x.id} type="button" className="shared-cell" onClick={() => setViewing(x)} aria-label={x.kind === "video" ? "Play video" : "Open photo"}>
                   {x.kind === "video" ? <video src={x.url} muted playsInline preload="metadata" /> : <img src={x.url} alt="" loading="lazy" />}
                   {x.kind === "video" && <span className="pending-kind"><Icon name="play" size={12} /></span>}

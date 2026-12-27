@@ -249,3 +249,13 @@
   .call-pulse::after, .call-screen, .call-ring { animation: none; }
 }
 .chat-info .e2ee-note { max-width: none; margin: 0; }
+
+/* Encrypted attachments */
+.sealed-wait { display: block; background-color: var(--fill); }
+.media-open .msg-img { object-fit: cover; max-width: 100%; }
+.sealed-progress { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sealed-failed { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px; border-radius: 14px; background: var(--fill); color: var(--text-2); }
+.sealed-fill { display: block; width: 100%; height: 100%; }
+.sealed-cell { display: grid; place-items: center; color: var(--text-2); cursor: default; }
+.voice-play:disabled { opacity: .5; }
+.lightbox-note { max-width: 320px; color: #fff; text-align: center; line-height: 1.5; }
