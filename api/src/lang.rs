@@ -5,24 +5,78 @@
 use std::{collections::HashMap, sync::LazyLock};
 
 use chrono::{DateTime, Utc};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::state::AppState;
 
 pub const CODES: &[&str] = &["en", "ms"];
 
-type Words = HashMap<String, String>;
+/// Everything the server says in one language.
+struct Texts {
+    words: HashMap<String, String>,
+    help: HashMap<String, Help>,
+}
 
-fn words(code: &str) -> Option<&'static Words> {
-    static MS: LazyLock<Words> = LazyLock::new(|| read(include_str!("lang/ms.json")));
+/// A translated help article.
+pub struct Help {
+    /// Which version of the English it was made from (see `help_version`).
+    of: String,
+    pub title: String,
+    pub summary: String,
+    pub body: String,
+}
+
+macro_rules! texts {
+    ($code:literal) => {{
+        static TEXTS: LazyLock<Texts> = LazyLock::new(|| {
+            read(
+                include_str!(concat!("lang/", $code, ".json")),
+                include_str!(concat!("lang/help/", $code, ".md")),
+            )
+        });
+        Some(&*TEXTS)
+    }};
+}
+
+fn texts(code: &str) -> Option<&'static Texts> {
     match code {
-        "ms" => Some(&MS),
+        "ms" => texts!("ms"),
         _ => None,
     }
 }
 
-fn read(file: &str) -> Words {
-    serde_json::from_str(file).expect("a language file is valid JSON")
+fn read(words: &str, help: &str) -> Texts {
+    Texts {
+        words: serde_json::from_str(words).expect("a language file is valid JSON"),
+        help: help
+            .split("=== ")
+            .skip(1)
+            .map(|article| read_help(article).expect("a help file has every line"))
+            .collect(),
+    }
+}
+
+/// "slug version", the title, the summary, an empty line, and the article.
+fn read_help(article: &str) -> Option<(String, Help)> {
+    let mut parts = article.splitn(5, '\n');
+    let (slug, of) = parts.next()?.split_once(' ')?;
+    let help = Help {
+        of: of.trim().into(),
+        title: parts.next()?.into(),
+        summary: parts.next()?.into(),
+        body: parts.nth(1)?.trim().into(),
+    };
+    Some((slug.into(), help))
+}
+
+/// Tells one version of a help article from the next.
+pub fn help_version(title: &str, summary: &str, body: &str) -> String {
+    Sha256::digest(format!("{title}\n{summary}\n{body}"))
+        .iter()
+        .take(6)
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -55,9 +109,19 @@ impl Lang {
 
     /// These words in this language, or in English when they aren't translated.
     pub fn tr(self, english: &'static str) -> &'static str {
-        words(self.0)
-            .and_then(|w| w.get(english))
+        texts(self.0)
+            .and_then(|t| t.words.get(english))
             .map_or(english, String::as_str)
+    }
+
+    /// A help article in this language, if there's a translation of this version of it.
+    pub fn help(self, slug: &str, version: &str) -> Option<&'static Help> {
+        texts(self.0)?.help.get(slug).filter(|h| h.of == version)
+    }
+
+    /// Every language but English.
+    pub fn translated() -> impl Iterator<Item = Lang> {
+        CODES.iter().map(|c| Lang(c)).filter(|l| *l != Self::EN)
     }
 
     /// `tr`, with each `{name}` filled in.
@@ -153,8 +217,13 @@ mod tests {
 
     #[test]
     fn every_language_has_its_words() {
-        for code in CODES.iter().filter(|c| **c != "en") {
-            assert!(words(code).is_some_and(|w| !w.is_empty()), "{code}");
+        for l in Lang::translated() {
+            let t = texts(l.code()).unwrap();
+            assert!(!t.words.is_empty(), "{}", l.code());
+            for (slug, h) in &t.help {
+                let whole = [&h.of, &h.title, &h.summary, &h.body];
+                assert!(whole.iter().all(|x| !x.is_empty()), "{} {slug}", l.code());
+            }
         }
     }
 

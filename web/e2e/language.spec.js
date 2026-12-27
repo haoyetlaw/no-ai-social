@@ -30,6 +30,15 @@ test.describe("on a phone set to Malay", () => {
     await expect(page.getByRole("alert")).toHaveText("Nama pengguna/e-mel atau kata laluan salah");
   });
 
+  test("help is in Malay, and can be searched in it", async ({ page }) => {
+    await page.goto("/help");
+    await expect(page.getByText("Saya terlupa kata laluan").first()).toBeVisible();
+    await page.getByRole("searchbox").or(page.getByRole("combobox")).first().fill("padam akaun");
+    await page.getByRole("link", { name: /memadam akaun saya/ }).first().click();
+    await expect(page.getByRole("heading", { name: "Bagaimanakah cara memadam akaun saya?" })).toBeVisible();
+    await expect(page.getByText("Ini tidak boleh dibuat asal.")).toBeVisible();
+  });
+
   test("dates and numbers follow the language", async ({ visit }) => {
     const ana = await signUp("ana");
     const post = await ana.words(`Selamat pagi ${unique("d")}`);
