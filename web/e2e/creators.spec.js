@@ -10,6 +10,8 @@ async function video(person, body) {
   return person.call("POST", "/posts", { kind: "video", caption: "", media_ids: [media.id], ...body });
 }
 const accessible = async (page, part) => {
+  // Pages fade in, and half-faded words have too little contrast.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
   const { violations } = await new AxeBuilder({ page }).include(part).analyze();
   expect(violations.map((v) => v.id)).toEqual([]);
 };
