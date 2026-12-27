@@ -262,6 +262,7 @@ fn open_to_suspended(method: &Method, path: &str) -> bool {
             | ["conversations", _, "read" | "prefs"]
             | ["users", _, "block" | "mute"]
             | ["stories", _, "view"]
+            | ["views"]
             // Hanging up, if it happens in the middle of a call.
             | ["calls", _, "end" | "decline"]
             | ["group-calls", _, "leave" | "decline"]

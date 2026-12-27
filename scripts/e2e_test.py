@@ -923,7 +923,7 @@ s, r = call("POST", "/reports", {"target_type": "message", "target_id": said[5],
 row = next(x for x in call("GET", "/admin/reports?type=message", token=ADMIN)[1] if x["target_id"] == said[5])
 check("a report can bring the messages before it, and only those", [m["body"] for m in row["context"]] == ["line 3", "line 4"] and row["context"][0]["from"] == f"umar_{RUN}", row["context"])
 
-# ---------------------------------------------------------------- drafts and pinned posts
+# ---------------------------------------------------------------- drafts
 s, draft = call("POST", "/posts", {"kind": "text", "caption": f"Secret plan @{bob} #draft{RUN}", "draft": True}, A)
 check("save a draft", s == 200 and draft["draft"], draft)
 s, r = call("GET", f"/posts/{draft['id']}", token=B)
@@ -948,6 +948,111 @@ s, r = call("GET", "/feed", token=B)
 check("a published draft reaches the feed", draft["id"] in [p["id"] for p in items(r)], r)
 s, r = call("POST", f"/posts/{draft['id']}/publish", token=A)
 check("can't publish twice", s == 404, r)
+
+# ---------------------------------------------------------------- scheduled posts
+def ahead(seconds):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + seconds))
+
+
+def wait_for(what, seconds=30):
+    """Asks again until the answer is true: some things happen a few seconds later."""
+    end = time.time() + seconds
+    while not (got := what()) and time.time() < end:
+        time.sleep(1)
+    return got
+
+
+s, later = call("POST", "/posts", {"kind": "text", "caption": f"Tomorrow's news @{bob}", "publish_at": ahead(86400)}, A)
+check("schedule a post", s == 200 and later["draft"] and later["publish_at"], later)
+s, r = call("GET", f"/posts/{later['id']}", token=B)
+check("others can't open a scheduled post", s == 404, r)
+s, r = call("POST", "/posts", {"kind": "text", "caption": "Yesterday's news", "publish_at": ahead(-60)}, A)
+check("can't schedule in the past", s == 400, r)
+s, r = call("POST", "/posts", {"kind": "text", "caption": "Far away", "publish_at": ahead(400 * 86400)}, A)
+check("can't schedule years ahead", s == 400, r)
+s, idea = call("POST", "/posts", {"kind": "text", "caption": "Only a draft", "draft": True}, A)
+s, r = call("GET", "/me/drafts", token=A)
+check("scheduled posts come first among the drafts", [p["id"] for p in r] == [later["id"], idea["id"]], r)
+s, r = call("POST", f"/posts/{later['id']}/schedule", {"publish_at": ahead(3600)}, B)
+check("only the author picks the time", s == 404, r)
+s, r = call("DELETE", f"/posts/{later['id']}/schedule", token=A)
+check("a scheduled post can go back to a draft", s == 200 and r["draft"] and "publish_at" not in r, r)
+s, r = call("POST", f"/posts/{photo['id']}/schedule", {"publish_at": ahead(3600)}, A)
+check("a published post can't be scheduled", s == 404, r)
+s, r = call("POST", f"/posts/{later['id']}/schedule", {"publish_at": ahead(2)}, A)
+check("schedule a draft", s == 200 and r["publish_at"], r)
+s, gone = call("POST", "/posts", {"kind": "text", "caption": "Deleted before its time", "publish_at": ahead(2)}, A)
+call("DELETE", f"/posts/{gone['id']}", token=A)
+check("a scheduled post goes out by itself", wait_for(lambda: call("GET", f"/posts/{later['id']}", token=B)[0] == 200), later)
+s, r = call("GET", f"/posts/{later['id']}", token=B)
+check("dated when it went out", not r["draft"] and "publish_at" not in r and r["created_at"] > later["created_at"], r)
+s, r = call("GET", "/notifications", token=B)
+check("and the mention is sent once", len([n for n in r["items"] if n["kind"] == "mention" and n.get("post") and n["post"]["id"] == later["id"]]) == 1, r)
+s, r = call("POST", f"/posts/{gone['id']}/restore", token=A)
+check("one deleted before its time comes back as a draft", s == 200 and r["draft"] and "publish_at" not in r, r)
+for p in (idea, gone):
+    call("DELETE", f"/posts/{p['id']}", token=A)
+
+# ---------------------------------------------------------------- how posts are doing
+s, r = call("GET", f"/posts/{later['id']}/numbers", token=A)
+check("a new post has no views yet", s == 200 and r["views"] == 0 and len(r["days"]) == 1, r)
+reader = signup(f"reader_{RUN}")
+for who in (A, B, B, reader):
+    s, r = call("POST", "/views", {"seen": [later["id"], str(uuid.uuid4())]}, who)
+    check("views are taken", s == 200, r)
+check("views count people, once each and not the author", wait_for(lambda: call("GET", f"/posts/{later['id']}/numbers", token=A)[1]["views"] == 2),
+      call("GET", f"/posts/{later['id']}/numbers", token=A)[1])
+s, r = call("GET", f"/posts/{later['id']}/numbers", token=B)
+check("nobody else sees a post's numbers", s == 404, r)
+s, r = call("GET", "/me/numbers?days=7", token=A)
+check("all your posts together", s == 200 and r["views"] >= 2 and len(r["days"]) == 7 and later["id"] in [p["post"]["id"] for p in r["posts"]], r)
+check("nothing says who viewed", bob not in json.dumps({k: v for k, v in r.items() if k != "posts"}), r)
+s, r = call("GET", "/me/numbers?days=9", token=A)
+check("only a few periods", s == 400, r)
+s, r = call("POST", "/views", {"seen": [later["id"]]})
+check("visitors aren't counted", s == 401, r)
+
+# ---------------------------------------------------------------- series
+def long_video(title, **more):
+    s, m = upload(A, fixture("clip.mp4"), "clip.mp4", "video/mp4")
+    assert s == 200, m
+    s, p = call("POST", "/posts", {"kind": "video", "title": title, "media_ids": [m["id"]], **more}, A)
+    assert s == 200, p
+    return p
+
+
+s, kites = call("POST", "/series", {"title": "Building a kite"}, A)
+check("start a series", s == 200 and kites["count"] == 0, kites)
+s, r = call("GET", f"/users/{alice}/series", token=B)
+check("an empty series only shows to its author", s == 200 and not r, r)
+one, two = long_video("Frame", series_id=kites["id"]), long_video("Sail", series_id=kites["id"])
+three = long_video("Tail", series_id=kites["id"], draft=True)
+s, r = call("GET", f"/series/{kites['id']}", token=B)
+check("its videos are in order, without drafts", [p["id"] for p in r["posts"]] == [one["id"], two["id"]] and r["series"]["count"] == 2, r)
+s, r = call("GET", f"/series/{kites['id']}", token=A)
+check("the author sees the draft too", [p["id"] for p in r["posts"]] == [one["id"], two["id"], three["id"]], r)
+s, r = call("GET", f"/posts/{two['id']}/series")
+check("a video knows its series, also for visitors", s == 200 and r["series"]["title"] == "Building a kite" and len(r["posts"]) == 2, r)
+s, r = call("GET", f"/posts/{photo['id']}/series", token=A)
+check("most posts are in none", s == 200 and r is None, r)
+s, r = call("POST", f"/posts/{photo['id']}/series", {"series_id": kites["id"]}, A)
+check("only long videos go in a series", s == 400, r)
+s, r = call("POST", f"/posts/{one['id']}/series", {"series_id": kites["id"]}, B)
+check("nobody else can add to a series", s == 404, r)
+s, r = call("PATCH", f"/series/{kites['id']}", {"title": "Mine now"}, B)
+check("or change it", s == 404, r)
+s, r = call("PATCH", f"/series/{kites['id']}", {"title": "Kites", "post_ids": [two["id"], one["id"], photo["id"]]}, A)
+check("rename, reorder and take out", r["series"]["title"] == "Kites" and [p["id"] for p in r["posts"]] == [two["id"], one["id"]], r)
+s, r = call("POST", f"/posts/{one['id']}/series", {"series_id": None}, A)
+s, r = call("GET", f"/posts/{one['id']}/series", token=A)
+check("take one video out", r is None, r)
+s, r = call("DELETE", f"/series/{kites['id']}", token=A)
+s, r = call("GET", f"/posts/{two['id']}", token=B)
+check("deleting a series keeps its videos", s == 200, r)
+for p in (one, two, three):
+    call("DELETE", f"/posts/{p['id']}", token=A)
+
+# ---------------------------------------------------------------- pinned posts
 s, r = call("POST", f"/posts/{photo['id']}/pin", token=A)
 check("pin a post", s == 200 and r["pinned"], r)
 s, r = call("GET", f"/users/{alice}/pinned", token=B)

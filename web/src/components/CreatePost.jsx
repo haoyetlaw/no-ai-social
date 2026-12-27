@@ -10,7 +10,7 @@ import { useAuth } from "../lib/auth";
 import { useDebounced } from "../lib/hooks";
 import { forgetLists } from "../lib/cache";
 import { useDialog } from "../lib/layers";
-import { duration } from "../lib/format";
+import { duration, whenText } from "../lib/format";
 import Avatar from "./Avatar";
 import Camera from "./Camera";
 import Icon from "./Icon";
@@ -21,6 +21,8 @@ import { trimSubtitles } from "../lib/subtitles";
 import { SubtitleEditor, SubtitlesRows } from "./Subtitles";
 import { AltEditor, PollEditor, pollReady, QuoteEmbed, TypingMeter, useWritingLog } from "./HumanSignals";
 import PhotoEditor from "./PhotoEditor";
+import { toIso, WhenPicker } from "./Schedule";
+import { SeriesPicker } from "./Series";
 import { isBlank } from "../lib/photoEdit";
 import { tr } from "../lib/tr";
 import VideoEditor, { reshapes } from "./VideoEditor";
@@ -117,6 +119,9 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const [cooldown, setCooldown] = useState(unfinished?.cooldown || 0);
   const [credits, setCredits] = useState(unfinished?.credits || []);
   const [steps, setSteps] = useState([]);
+  // Later than now, on this device's clock ("2027-01-05T18:00"), or "" for right away.
+  const [when, setWhen] = useState(() => (unfinished?.when && new Date(unfinished.when) > new Date() ? unfinished.when : ""));
+  const [series, setSeries] = useState(unfinished?.series || null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [camera, setCamera] = useState(false);
@@ -356,7 +361,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const pickUpRef = useRef(pickUp);
   pickUpRef.current = pickUp;
   const listed = (f) => ({ key: f.key, name: f.name, isVideo: f.isVideo, live: f.live, note: f.note, subs: f.subs, mediaId: f.media?.id, originId: f.origin?.id });
-  const making = { type, caption, title, tagged, credits, commentsOff, cooldown, alt, files: files.map(listed), steps: steps.map(listed) };
+  const making = { type, caption, title, tagged, credits, commentsOff, cooldown, alt, when, series, files: files.map(listed), steps: steps.map(listed) };
   const mark = JSON.stringify([making, files.map((f) => [f.file.size, f.file.lastModified, f.vedit])]);
   const keepNow = useRef(null);
   keepNow.current = () => {
@@ -452,6 +457,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
         window.dispatchEvent(new Event("stories-changed"));
         return;
       }
+      const goesLater = when && !draft;
       const kind = type === "text" ? "text" : type === "reel" ? "reel" : type === "video" ? "video" : files.length > 1 ? "carousel" : files[0].isVideo ? "reel" : "photo";
       const post = await api("/posts", {
         method: "POST",
@@ -464,6 +470,8 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
           comments_disabled: commentsOff,
           comment_cooldown: commentsOff ? 0 : cooldown,
           draft,
+          publish_at: goesLater ? toIso(when) : undefined,
+          series_id: type === "video" ? series?.id : undefined,
           process: steps.map((x) => ({ media_id: x.media.id, note: x.note })),
           credits: credits.map((c) => ({ username: c.user.username, role: c.role })),
           writing: type === "text" ? writing.events() || undefined : undefined,
@@ -479,7 +487,10 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       if (prompt) {
         window.dispatchEvent(new Event("prompt-changed"));
         navigate("/prompt");
-      } else navigate(`/p/${post.id}`);
+      } else {
+        if (goesLater) toast(tr("Scheduled for {when}", { when: whenText(post.publish_at) }));
+        navigate(`/p/${post.id}`);
+      }
     } catch (e) {
       setError(e.message);
     } finally {
@@ -539,6 +550,8 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
               {steps.length < MAX_STEPS && <button className="btn small" onClick={() => stepInput.current.click()}>{tr("Add a step")}</button>}
             </Section>
           )}
+          {type === "video" && <Section title={tr("Series")} hint={series ? series.title : tr("videos that belong together")}><SeriesPicker value={series} onChange={setSeries} /></Section>}
+          {!prompt && <Section title={tr("When to post")} hint={when ? whenText(when) : tr("now")} open={!!when}><WhenPicker value={when} onChange={setWhen} /></Section>}
           <Section title={tr("Comments")} hint={commentsOff ? tr("off") : cooldown ? tr("slow") : tr("everyone")}>
             <label className="row gap small check"><input type="checkbox" checked={commentsOff} onChange={(e) => setCommentsOff(e.target.checked)} /> {tr("Turn off comments")}</label>
             {!commentsOff && <CooldownPicker value={cooldown} onChange={setCooldown} />}
@@ -773,12 +786,12 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
           <b className="cr-title">{quote ? tr("Quote") : prompt ? tr("Answer today's prompt") : type === "video" && files.length ? tr("Upload video") : capital(tr("New {label}", { label: mode.label.toLowerCase() }))}</b>
           <span className="grow" />
           {error && (type === "text" || files.length > 0) && <span role="alert" className="error small cr-err">{error}</span>}
-          {type !== "story" && !prompt && (type === "text" || files.length > 0) && (
+          {type !== "story" && !prompt && !when && (type === "text" || files.length > 0) && (
             <button className="btn" disabled={!canShare} onClick={() => share(true)}>{tr("Save draft")}</button>
           )}
           {(type === "text" || files.length > 0) && (
             <button className="btn primary" disabled={!canShare} onClick={() => share()}>
-              {busy ? tr("Sharing…") : type === "video" ? tr("Publish") : type === "text" ? tr("Post|verb") : tr("Share")}
+              {busy ? tr("Sharing…") : when && type !== "story" ? tr("Schedule|verb") : type === "video" ? tr("Publish") : type === "text" ? tr("Post|verb") : tr("Share")}
             </button>
           )}
         </div>

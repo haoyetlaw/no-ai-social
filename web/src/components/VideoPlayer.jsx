@@ -4,6 +4,7 @@ import { access, byKeyboard } from "../lib/a11y";
 import { duration as fmt } from "../lib/format";
 import { isApple } from "../lib/device";
 import { useSubtitles, useSubtitlesOn } from "../lib/subtitles";
+import { usePlayed } from "../lib/views";
 import { tr } from "../lib/tr";
 import Icon from "./Icon";
 import { SubtitlesButton, SubtitleText } from "./Subtitles";
@@ -123,6 +124,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
 
   const line = useSubtitles(video, { postId, media, src: src.url });
   const [, flipSubtitles] = useSubtitlesOn();
+  const played = usePlayed(postId);
 
   const gear = useRef(null);
   const menuBox = useRef(null);
@@ -304,6 +306,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
     const el = v();
     if (!dragging) setTime(el.currentTime);
     remember(el.currentTime);
+    played(el);
   };
   const onProgress = () => {
     const el = v();

@@ -34,7 +34,7 @@ function expired(status, path, method, signedIn) {
 // Follow buttons are all over the app. Home listens for this, to show who you just followed.
 const FOLLOW = /^\/users\/[^/]+\/follow$/;
 
-export async function api(path, { method = "GET", body, form, signal, headers: extra } = {}) {
+export async function api(path, { method = "GET", body, form, signal, keepalive, headers: extra } = {}) {
   const headers = { ...WEB_HEADERS, ...extra };
   const signedIn = hasSession();
   let payload;
@@ -49,7 +49,7 @@ export async function api(path, { method = "GET", body, form, signal, headers: e
   const unreachable = (e) => (e.name === "AbortError" ? e : new ApiError(tr("Can't reach the server. Check your connection"), 0));
   for (let attempt = 1; ; attempt++) {
     try {
-      res = await fetch(`/api${path}`, { method, headers, body: payload, signal, credentials });
+      res = await fetch(`/api${path}`, { method, headers, body: payload, signal, keepalive, credentials });
     } catch (e) {
       throw unreachable(e);
     }

@@ -19,6 +19,8 @@ import { forgetSubtitles, loadSubtitles } from "../lib/subtitles";
 import { SubtitleEditor, SubtitlesRows } from "./Subtitles";
 import { AltEditor, Poll, PromptLine, QuoteEmbed, TypedStamp } from "./HumanSignals";
 import CreateWindow from "./CreateWindow";
+import { lazyWindow } from "../lib/lazyPage";
+import { useSeen } from "../lib/views";
 import { resumeAt } from "./VideoPlayer";
 import { CooldownPicker, CreditRequest, CreditsLine } from "./Credits";
 import { ask, tell } from "./Dialogs";
@@ -27,6 +29,10 @@ import { dropKept, patchKept } from "../lib/cache";
 import { copyText } from "../lib/clipboard";
 import { toast } from "../lib/toast";
 import { locale, tr, trn } from "../lib/tr";
+
+// Only for your own posts, so they load when they're opened.
+const PostNumbers = lazyWindow(() => import("./PostNumbers"));
+const SeriesModal = lazyWindow(() => import("./Series").then((m) => ({ default: m.SeriesModal })));
 
 /** Like, repost and save with instant feedback; rolls back if the server says no. */
 export function usePostActions(initial, onChange) {
@@ -327,6 +333,8 @@ export function PostMenu({ p, onDeleted, onChanged }) {
   const [reporting, setReporting] = useState(false);
   const [editing, setEditing] = useState(false);
   const [flagging, setFlagging] = useState(false);
+  const [numbers, setNumbers] = useState(false);
+  const [series, setSeries] = useState(false);
   const own = p.author.id === user?.id;
   const unflag = async () => {
     try {
@@ -383,6 +391,8 @@ export function PostMenu({ p, onDeleted, onChanged }) {
           { label: tr("Copy link"), onClick: () => copyLink(p) },
           own && !p.draft && { label: p.pinned ? tr("Unpin from profile") : tr("Pin to profile"), onClick: () => setPinned(!p.pinned) },
           own && p.kind === "reel" && { label: p.hidden_from_home ? tr("Show on home feed") : tr("Remove from home feed"), onClick: () => setOnHome(p.hidden_from_home) },
+          own && !p.draft && { label: tr("See its numbers"), onClick: () => setNumbers(true) },
+          own && p.kind === "video" && { label: tr("Add to a series…"), onClick: () => setSeries(true) },
           own && { label: tr("Edit"), onClick: () => setEditing(true) },
           own && { label: tr("Delete"), danger: true, onClick: remove },
           (!own && isTeam(user)) && { label: tr("Remove (moderator)"), danger: true, onClick: remove },
@@ -392,6 +402,8 @@ export function PostMenu({ p, onDeleted, onChanged }) {
       />
       {reporting && <ReportModal targetType="post" targetId={p.id} onClose={() => setReporting(false)} />}
       {flagging && <FlagModal p={p} onClose={() => setFlagging(false)} onDone={(np) => onChanged?.(np)} />}
+      {numbers && <PostNumbers p={p} onClose={() => setNumbers(false)} />}
+      {series && <SeriesModal p={p} onClose={() => setSeries(false)} />}
       {editing && <EditPostModal p={p} onClose={() => setEditing(false)} onSaved={(np) => onChanged?.({ ...p, ...np })} />}
     </span>
   );
@@ -434,6 +446,7 @@ function TextCard({ a, onDeleted }) {
   const { p } = a;
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const seen = useSeen(p.id, !p.draft);
   const lines = p.caption.split("\n").length;
   const long = p.caption.length > 420 || lines > 9;
   const go = (e) => {
@@ -441,7 +454,7 @@ function TextCard({ a, onDeleted }) {
     navigate(`/p/${p.id}`);
   };
   return (
-    <article className="post-card tp" aria-label={describePost(p)} onClick={go}>
+    <article ref={seen} className="post-card tp" aria-label={describePost(p)} onClick={go}>
       <RepostLine p={p} />
       <div className="tp-grid">
         <Link to={`/${p.author.username}`} className="tp-avatar" aria-hidden="true" tabIndex={-1} onClick={(e) => e.stopPropagation()}><Avatar user={p.author} size={42} /></Link>
@@ -529,6 +542,7 @@ function MediaCard({ a, onDeleted }) {
   const { p } = a;
   const { user } = useAuth();
   const [heart, setHeart] = useState(false);
+  const seen = useSeen(p.id, !p.draft);
   const [expanded, setExpanded] = useState(false);
   const dbl = () => {
     a.likeOnly();
@@ -537,7 +551,7 @@ function MediaCard({ a, onDeleted }) {
   };
   const long = p.caption.length > 140 || p.caption.split("\n").length > 2;
   return (
-    <article aria-label={describePost(p)} className={p.kind === "reel" ? "post-card pc pc-short" : "post-card pc"}>
+    <article ref={seen} aria-label={describePost(p)} className={p.kind === "reel" ? "post-card pc pc-short" : "post-card pc"}>
       <RepostLine p={p} />
       <PostHeader p={p} onDeleted={onDeleted} onChanged={a.setP} />
       <CreditRequest p={p} onChanged={a.setP} />

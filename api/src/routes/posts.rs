@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::routes::notifications::{notify, notify_followers, notify_mentions, retract, Target};
-use crate::routes::{credits, decisions, polls, prompts};
+use crate::routes::{credits, decisions, polls, prompts, series};
 use crate::{
     ads,
     auth::{AuthUser, MaybeUser},
@@ -61,6 +61,7 @@ pub fn router() -> Router<AppState> {
         .route("/feed", get(home_feed))
         .route("/feed/new", get(feed_new))
         .route("/posts/{id}/publish", post(publish_draft))
+        .route("/posts/{id}/schedule", post(schedule).delete(unschedule))
         .route("/posts/{id}/restore", post(undo_delete))
         .route("/posts/{id}/pin", post(pin).delete(unpin))
         .route(
@@ -99,6 +100,12 @@ struct CreatePost {
     /// Save without publishing.
     #[serde(default)]
     draft: bool,
+    /// Save it now and publish it by itself at this time.
+    #[serde(default)]
+    publish_at: Option<DateTime<Utc>>,
+    /// Long videos: the series to add it to, as its newest part.
+    #[serde(default)]
+    series_id: Option<Uuid>,
     /// The steps behind the work, oldest first.
     #[serde(default)]
     process: Vec<ProcessInput>,
@@ -156,6 +163,22 @@ struct ProcessInput {
 const MAX_PROCESS: usize = 8;
 
 const MAX_DRAFTS: i64 = 50;
+const MAX_DAYS_AHEAD: i64 = 365;
+
+fn check_publish_at(at: DateTime<Utc>) -> AppResult<()> {
+    let now = Utc::now();
+    if at <= now {
+        return Err(AppError::BadRequest(
+            "Pick a time that's still to come".into(),
+        ));
+    }
+    if at > now + chrono::Duration::days(MAX_DAYS_AHEAD) {
+        return Err(AppError::BadRequest(
+            "Posts can be scheduled up to a year ahead".into(),
+        ));
+    }
+    Ok(())
+}
 const MAX_PINNED: i64 = 3;
 
 async fn create_post(
@@ -163,6 +186,10 @@ async fn create_post(
     user: AuthUser,
     Json(b): Json<CreatePost>,
 ) -> AppResult<Json<PostView>> {
+    if let Some(at) = b.publish_at {
+        check_publish_at(at)?;
+    }
+    let draft = b.draft || b.publish_at.is_some();
     ratelimit::check(&s, &format!("post:{}", user.id), 60, 3600).await?;
     let caption = b.caption.trim().to_string();
     if caption.chars().count() > MAX_CAPTION {
@@ -278,7 +305,7 @@ async fn create_post(
         (Some(_), _) => return Err(AppError::BadRequest("Polls go on words posts".into())),
     };
     let prompt_day = if b.answer_prompt {
-        if b.draft {
+        if draft {
             return Err(AppError::BadRequest(
                 "Answers to the daily prompt are posted right away, not saved as drafts".into(),
             ));
@@ -340,7 +367,7 @@ async fn create_post(
             "Process steps are photos or videos".into(),
         ));
     }
-    if b.draft {
+    if draft {
         let drafts: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM posts WHERE author_id = $1 AND status = 'draft'",
         )
@@ -355,14 +382,15 @@ async fn create_post(
     }
     let id = Uuid::now_v7();
     let mut tx = s.db.begin().await?;
-    sqlx::query("INSERT INTO posts (id, author_id, kind, caption, comments_disabled, status, title) VALUES ($1,$2,$3,$4,$5,$6,$7)")
+    sqlx::query("INSERT INTO posts (id, author_id, kind, caption, comments_disabled, status, title, publish_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)")
         .bind(id)
         .bind(user.id)
         .bind(&b.kind)
         .bind(&caption)
         .bind(b.comments_disabled)
-        .bind(if b.draft { "draft" } else { "active" })
+        .bind(if draft { "draft" } else { "active" })
         .bind(if b.kind == "video" { b.title.trim() } else { "" })
+        .bind(b.publish_at)
         .execute(&mut *tx)
         .await?;
     for (i, m) in media.iter().enumerate() {
@@ -462,8 +490,11 @@ async fn create_post(
     .bind(user.id)
     .execute(&mut *tx)
     .await?;
+    if let Some(series) = b.series_id {
+        series::add(&mut tx, user.id, series, id).await?;
+    }
     tx.commit().await?;
-    if !b.draft {
+    if !draft {
         announce(&s, user.id, id, &caption).await?;
         tell_quoted(&s, quoted, user.id, id).await;
         notify_followers(&s, user.id, id);
@@ -499,13 +530,9 @@ async fn announce(s: &AppState, author: Uuid, id: Uuid, caption: &str) -> AppRes
     credits::request(s, author, id).await
 }
 
-/// Publishes a draft as a new post, dated now.
-async fn publish_draft(
-    State(s): State<AppState>,
-    user: AuthUser,
-    Path(id): Path<Uuid>,
-) -> AppResult<Json<PostView>> {
-    ratelimit::check(&s, &format!("post:{}", user.id), 60, 3600).await?;
+/// Publishes a draft as a new post, dated now. `if_due`: only when its time has come. Answers false
+/// when there's nothing to publish (any more), so two servers can't publish it twice.
+async fn publish(s: &AppState, author: Uuid, id: Uuid, if_due: bool) -> AppResult<bool> {
     let mut tx = s.db.begin().await?;
     // A poll in a draft runs for as long as was picked, counted from now.
     sqlx::query(
@@ -513,30 +540,116 @@ async fn publish_draft(
          WHERE polls.post_id = $1 AND p.id = $1 AND p.author_id = $2 AND p.status = 'draft'",
     )
     .bind(id)
-    .bind(user.id)
+    .bind(author)
     .execute(&mut *tx)
     .await?;
     let published: Option<(String, Option<Uuid>)> = sqlx::query_as(
-        "UPDATE posts SET status = 'active', created_at = now(), updated_at = now() \
-         WHERE id = $1 AND author_id = $2 AND status = 'draft' \
+        "UPDATE posts SET status = 'active', publish_at = NULL, created_at = now(), updated_at = now() \
+         WHERE id = $1 AND author_id = $2 AND status = 'draft' AND (NOT $3 OR publish_at <= now()) \
          RETURNING caption, (SELECT q.author_id FROM posts q WHERE q.id = posts.quote_of AND q.status = 'active')",
     )
     .bind(id)
-    .bind(user.id)
+    .bind(author)
+    .bind(if_due)
     .fetch_optional(&mut *tx)
     .await?;
-    let (caption, quoted) =
-        published.ok_or_else(|| AppError::NotFound("That draft is gone".into()))?;
+    let Some((caption, quoted)) = published else {
+        return Ok(false);
+    };
     tx.commit().await?;
-    announce(&s, user.id, id, &caption).await?;
-    tell_quoted(&s, quoted, user.id, id).await;
-    notify_followers(&s, user.id, id);
+    announce(s, author, id, &caption).await?;
+    tell_quoted(s, quoted, author, id).await;
+    notify_followers(s, author, id);
+    Ok(true)
+}
+
+async fn publish_draft(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<PostView>> {
+    ratelimit::check(&s, &format!("post:{}", user.id), 60, 3600).await?;
+    if !publish(&s, user.id, id, false).await? {
+        return Err(AppError::NotFound("That draft is gone".into()));
+    }
     Ok(Json(content::one(&s, Some(user.id), id).await?))
 }
 
+/// Publishes the scheduled posts whose time has come. Runs every few seconds.
+pub async fn publish_due(s: &AppState) -> AppResult<()> {
+    // Someone who can't post right now doesn't get to by having planned it: it stays a draft.
+    sqlx::query(
+        "UPDATE posts p SET publish_at = NULL FROM users u \
+         WHERE p.status = 'draft' AND p.publish_at <= now() AND u.id = p.author_id \
+           AND (u.status <> 'active' OR u.suspended_until > now() OR u.too_young_at IS NOT NULL)",
+    )
+    .execute(&s.db)
+    .await?;
+    let due: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT id, author_id FROM posts WHERE status = 'draft' AND publish_at <= now() \
+         ORDER BY publish_at LIMIT 200",
+    )
+    .fetch_all(&s.db)
+    .await?;
+    for (id, author) in due {
+        // One that fails doesn't hold up the rest.
+        if let Err(e) = publish(s, author, id, true).await {
+            tracing::warn!("a scheduled post had trouble going out: {e}");
+        }
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct Schedule {
+    publish_at: DateTime<Utc>,
+}
+
+async fn set_publish_at(
+    s: &AppState,
+    user: &AuthUser,
+    id: Uuid,
+    at: Option<DateTime<Utc>>,
+) -> AppResult<Json<PostView>> {
+    let n = sqlx::query(
+        "UPDATE posts SET publish_at = $3, updated_at = now() WHERE id = $1 AND author_id = $2 AND status = 'draft'",
+    )
+    .bind(id)
+    .bind(user.id)
+    .bind(at)
+    .execute(&s.db)
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Err(AppError::NotFound("That draft is gone".into()));
+    }
+    Ok(Json(content::one_or_draft(s, Some(user.id), id).await?))
+}
+
+/// Picks (or changes) when a draft goes out by itself.
+async fn schedule(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Schedule>,
+) -> AppResult<Json<PostView>> {
+    check_publish_at(b.publish_at)?;
+    set_publish_at(&s, &user, id, Some(b.publish_at)).await
+}
+
+/// Keeps a scheduled post as a plain draft.
+async fn unschedule(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<PostView>> {
+    set_publish_at(&s, &user, id, None).await
+}
+
+/// Your drafts: scheduled ones first, the next to go out on top, then the last edited.
 async fn drafts(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Vec<PostView>>> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM posts WHERE author_id = $1 AND status = 'draft' ORDER BY updated_at DESC LIMIT 50",
+        "SELECT id FROM posts WHERE author_id = $1 AND status = 'draft' ORDER BY publish_at NULLS LAST, updated_at DESC LIMIT 50",
     )
     .bind(user.id)
     .fetch_all(&s.db)
@@ -886,7 +999,8 @@ async fn undo_delete(
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<PostView>> {
     let n = sqlx::query(
-        "UPDATE posts SET status = removed_from, removed_from = NULL, removed_by = NULL, removed_at = NULL, updated_at = now() \
+        // A scheduled post whose time passed meanwhile comes back as a plain draft.
+        "UPDATE posts SET status = removed_from, publish_at = CASE WHEN publish_at > now() THEN publish_at END, removed_from = NULL, removed_by = NULL, removed_at = NULL, updated_at = now() \
          WHERE id = $1 AND status = 'removed' AND removed_by = $2 AND removed_from IS NOT NULL \
            AND removed_at > now() - make_interval(secs => $3)",
     )

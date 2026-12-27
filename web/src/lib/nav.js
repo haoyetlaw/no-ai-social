@@ -39,7 +39,7 @@ const TITLES = {
   "": SITE, search: tr("Search"), explore: tr("Explore"), reels: tr("Shorts"), activity: tr("Notifications"), messages: tr("Messages"),
   settings: tr("Settings"), admin: tr("Admin"), help: tr("Help"), support: tr("Support"), login: tr("Log in"), signup: tr("Create an account"), welcome: tr("Welcome"),
   "verify-email": tr("Confirm your email"), "reset-password": tr("Choose a new password"), unsubscribe: tr("Turn off email summaries"), invite: tr("An invite"), prompt: tr("Daily prompt"),
-  privacy: tr("Privacy policy"), terms: tr("Terms of use"), p: tr("Post"),
+  privacy: tr("Privacy policy"), terms: tr("Terms of use"), p: tr("Post"), me: tr("Your numbers"), series: tr("Series"),
 };
 
 /**

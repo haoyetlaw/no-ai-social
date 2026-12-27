@@ -98,6 +98,9 @@ pub struct PostView {
     pub created_at: DateTime<Utc>,
     /// Only the author ever sees their drafts.
     pub draft: bool,
+    /// When a scheduled draft goes out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publish_at: Option<DateTime<Utc>>,
     pub pinned: bool,
     /// A reel its author keeps off the home feed. It still shows on their Reels tab.
     pub hidden_from_home: bool,
@@ -189,6 +192,7 @@ struct PostRow {
     comments_disabled: bool,
     created_at: DateTime<Utc>,
     status: String,
+    publish_at: Option<DateTime<Utc>>,
     pinned: bool,
     hidden_from_home: bool,
     a_id: Uuid,
@@ -255,7 +259,7 @@ async fn hydrate_level(
     }
     let rows = sqlx::query_as::<_, PostRow>(sqlx::AssertSqlSafe(format!(
         "SELECT p.id, p.kind, p.caption, p.title, p.like_count, p.comment_count, p.repost_count, p.share_count, \
-           p.comments_disabled, p.created_at, p.status, p.pinned_at IS NOT NULL AS pinned, p.hidden_from_home, \
+           p.comments_disabled, p.created_at, p.status, p.publish_at, p.pinned_at IS NOT NULL AS pinned, p.hidden_from_home, \
            u.id AS a_id, u.username::text AS a_username, u.display_name AS a_display_name, \
            u.avatar_url AS a_avatar_url, u.is_private AS a_is_private, (u.vouched_at IS NOT NULL) AS a_vouched, user_badges(u) AS a_badges, \
            p.ai_status, p.ai_response, (SELECT count(*) FROM ai_flags f WHERE f.post_id = p.id AND f.counted) AS ai_flag_count, p.comment_cooldown, u.hide_like_counts AS hide_likes, \
@@ -462,6 +466,7 @@ async fn hydrate_level(
                     comments_disabled: r.comments_disabled,
                     created_at: r.created_at,
                     draft: r.status == "draft",
+                    publish_at: r.publish_at,
                     ai_status: r.ai_status,
                     ai_response: r.ai_response,
                     ai_flag_count: r.ai_flag_count,

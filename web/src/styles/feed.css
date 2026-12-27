@@ -6,6 +6,9 @@
   background: var(--surface); margin-bottom: 22px; overflow: hidden; animation: rise .55s var(--spring) backwards; content-visibility: auto;
   contain-intrinsic-size: auto 640px;
 }
+/* Posts off screen have a guessed height until they come close. Browsers that don't hold the page
+   still when the real height is known (Safari) would jump while you read, so they draw every post. */
+@supports not (overflow-anchor: auto) { .post-card { content-visibility: visible; } }
 .post-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
 .post-head a { color: var(--text); }
 .post-head-text { min-width: 0; }
