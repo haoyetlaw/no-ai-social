@@ -19,4 +19,29 @@
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/splash</item>
     </style>
+
+    <!-- RingActivity -->
+    <style name="AppTheme.Ring" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/ring_background</item>
+    </style>
+    <style name="RingChoice">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center_horizontal</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+    <style name="RingButton">
+        <item name="android:layout_width">72dp</item>
+        <item name="android:layout_height">72dp</item>
+        <item name="android:scaleType">center</item>
+    </style>
+    <style name="RingLabel">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">10dp</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="android:textColor">@color/ring_ink</item>
+        <item name="android:textSize">14sp</item>
+    </style>
 </resources>

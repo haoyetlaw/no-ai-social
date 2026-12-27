@@ -108,6 +108,7 @@
   cursor: pointer;
 }
 .announce-bar.preview { border-radius: 8px; }
+.update-bar a { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 
 /* navigation */
 .glass, .sidebar { background: var(--surface); border-color: var(--line); }

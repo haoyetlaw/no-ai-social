@@ -6,6 +6,10 @@ plus a few things only an app can do:
 
 - **Notifications on your phone** for likes, comments, follows, mentions, new messages and calls, even
   when the app is closed. Message notifications only say who wrote, never what they wrote.
+- **Calls that ring like calls**: full screen on a locked phone, with Answer and Decline, and the
+  microphone stays on when you leave the app during a call.
+- **Share to Human** from other apps: photos, videos, links and text open a new post.
+- **Uploads that continue** when you leave the app, with their progress in a notification.
 - **The phone's camera** for "Shot on Human" photos.
 - **Android's share sheet** to send a post to WhatsApp, Messages and other apps.
 - **The back button** closes whatever is open, then goes back a page.
@@ -55,18 +59,30 @@ phone's camera app for photos instead).
    every app that isn't from the Play Store.
 
 A new APK is published there every time a change lands on `main`. To update, do the same steps:
-it installs over the old app and keeps you signed in.
+it installs over the old app and keeps you signed in. The app tells you when there's an update worth
+installing.
 
 ### 3. Open the app
 
 Type the server address from step 1 and tap **Connect**. The app remembers it. If the server is
 ever unreachable, the app shows **Try again** and **Use a different address**.
 
+On Android 17 and newer, the phone asks whether Human may reach devices on your network when the
+address is one at home, such as `192.168.1.20`. Tap **Allow**, or the app can't connect.
+
 Sign in with your email or phone number, or with Google. Google blocks its sign-in inside apps that
 show web pages, so **Continue with Google** opens your phone's browser and brings you back to the app
 when you're done. It uses the same `GOOGLE_CLIENT_ID` as the website, with nothing extra to set up,
 but Google only allows it on an **https** address. On a home `http://192.168…` address, use your
 email: if your account was made with Google, set a password first in Settings on the website.
+
+## Calls and messages without Firebase
+
+Without the setup below, the app can keep its own connection open: turn on **Settings >
+Notifications > Stay connected in the background** and answer **Allow** when Android asks about
+battery. Calls then ring and messages show up while Human is in the background, including on a locked
+phone. It uses some battery, shows a small permanent notification, and stops when you swipe Human
+away from the recent apps. Firebase has none of those limits.
 
 ## Turn on push notifications
 
@@ -142,6 +158,8 @@ npx @capacitor/assets generate --android
 | Opening the saved server, status bar colour | `web/android/app/src/main/java/app/human/social/` |
 | Back button, notification taps, share, camera in the web app | `web/src/lib/native.js`, `web/src/components/NativeBridge.jsx` |
 | Signing in with Google through the browser | `HumanAppPlugin.java`, `SignInSecret.java`, `web/src/pages/AppSignIn.jsx`, `api/src/routes/app_signin.rs` |
+| Ringing, background calls and uploads, sharing into the app | `HumanPhonePlugin.java`, `Rings.java`, `RingActivity.java`, `KeepAliveService.java`, `web/src/lib/phone.js`, `web/src/components/PhoneCalls.jsx` |
+| Tests on a virtual phone | `scripts/android_test.py`, `scripts/android_background_test.py`, job `android-phone` in CI |
 | Push sending and device list | `api/src/push.rs`, table `push_devices` |
 | APK build and release | `android` job in `.github/workflows/ci.yml` |
 
@@ -154,6 +172,16 @@ npx @capacitor/assets generate --android
   one-time code, and the page opens the app with it. The app trades the code and its secret for a
   session. The code works once, for two minutes, and only together with the secret, so another app
   on the phone can't use it.
+- Calls: while the app isn't on screen, the page asks `HumanPhonePlugin` to ring. With Firebase and the
+  app closed, the server sends the call as a data push and `RingMessagingService` rings; Decline then
+  goes straight to the server with a one-time ticket. `RingActivity` is the full-screen ring.
+- `KeepAliveService` holds the foreground services that let a call, an upload or the live connection go
+  on in the background. The work itself stays in the page (`web/src/lib/phone.js`), so swiping the app
+  away ends it.
+- `web/src/lib/android-level.json` is built into both the website and the app. **Raise the number when
+  the Android part gains something people should update for**: apps with a lower number show "There's a
+  new version of the Human app".
+- The pages need Android System WebView 107 or newer. With an older one, the app says how to update it.
 - Web views ignore downloads, so the app saves files (chat photos and videos, your data export) to the
   phone's Downloads folder itself.
 - The app's storage holds your sign-in and the private keys for encrypted chats, so Android's backups

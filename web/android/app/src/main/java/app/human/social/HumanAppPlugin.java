@@ -21,18 +21,22 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.CapConfig;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Logger;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.WebViewListener;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -47,11 +51,15 @@ import org.json.JSONObject;
  * bits of glue the web app needs from Android.
  *
  * JavaScript: Capacitor.Plugins.HumanApp.get() / set({ url }) / clear() / reload() / setSystemBars({ color, dark })
- * / startGoogleSignIn() / saveStart, saveWrite, saveEnd / openNotificationSettings(), and the "signIn" event.
+ * / allowLocalNetwork({ url }) / startGoogleSignIn() / saveStart, saveWrite, saveEnd / openNotificationSettings(), and the "signIn" event.
  */
-@CapacitorPlugin(name = "HumanApp")
+@CapacitorPlugin(
+    name = "HumanApp",
+    permissions = @Permission(alias = HumanAppPlugin.LOCAL_NETWORK, strings = { "android.permission.ACCESS_LOCAL_NETWORK" })
+)
 public class HumanAppPlugin extends Plugin {
 
+    static final String LOCAL_NETWORK = "localNetwork";
     private static final String PREFS = "human";
     private static final String KEY = "server_url";
     private static final String VERIFIER = "sign_in_verifier";
@@ -304,6 +312,9 @@ public class HumanAppPlugin extends Plugin {
         ret.put("defaultUrl", fallback == null ? "" : fallback);
         ret.put("push", BuildConfig.PUSH_ENABLED);
         ret.put("version", BuildConfig.VERSION_NAME);
+        // What this app can do. The website compares it with web/src/lib/android-level.json.
+        ret.put("level", BuildConfig.APP_LEVEL);
+        ret.put("oldWebView", !getBridge().isMinimumWebViewInstalled());
         call.resolve(ret);
     }
 
@@ -346,6 +357,40 @@ public class HumanAppPlugin extends Plugin {
             bars.setAppearanceLightNavigationBars(!dark);
             call.resolve();
         });
+    }
+
+    /**
+     * Android 17 and newer only let an app reach the home network, such as 192.168.1.20, once the
+     * person agrees. Asks when that's needed. Resolves with { asked, granted }.
+     */
+    @PluginMethod
+    public void allowLocalNetwork(PluginCall call) {
+        String origin = toOrigin(call.getString("url", savedUrl(getContext())));
+        boolean needed = Build.VERSION.SDK_INT >= 37 && getPermissionState(LOCAL_NETWORK) != PermissionState.GRANTED && isLocal(origin);
+        if (needed) requestPermissionForAlias(LOCAL_NETWORK, call, "localNetworkAnswered");
+        else call.resolve(new JSObject().put("asked", false).put("granted", true));
+    }
+
+    @PermissionCallback
+    private void localNetworkAnswered(PluginCall call) {
+        call.resolve(new JSObject().put("asked", true).put("granted", getPermissionState(LOCAL_NETWORK) == PermissionState.GRANTED));
+    }
+
+    /** Whether this address is on the phone's own network. Looks names up, so not for the main thread. */
+    static boolean isLocal(String origin) {
+        if (origin == null) return false;
+        try {
+            for (InetAddress a : InetAddress.getAllByName(new URL(origin).getHost())) {
+                byte[] b = a.getAddress();
+                boolean carrier = b.length == 4 && (b[0] & 0xff) == 100 && (b[1] & 0xc0) == 64; // 100.64.0.0/10
+                boolean unique = b.length == 16 && (b[0] & 0xfe) == 0xfc; // fc00::/7
+                if (a.isSiteLocalAddress() || a.isLinkLocalAddress() || carrier || unique) return true;
+            }
+        } catch (IOException e) {
+            // Names like "computer.local" only resolve on the home network.
+            return origin.endsWith(".local") || origin.contains(".local:");
+        }
+        return false;
     }
 
     /** Tries the saved server again after it couldn't be reached. */

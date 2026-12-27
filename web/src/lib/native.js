@@ -4,6 +4,7 @@
  */
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { api } from "./api";
+import { level as LEVEL } from "./android-level.json";
 import { live } from "./live";
 
 export const isNative = Capacitor.isNativePlatform();
@@ -50,9 +51,11 @@ export async function startNative({ navigate, onSignIn, onSignInError }) {
     const url = notification?.data?.url;
     if (typeof url === "string" && url.startsWith("/")) navigate(url);
   });
-  PushNotifications.addListener("registration", ({ value }) => {
+  PushNotifications.addListener("registration", async ({ value }) => {
     localStorage.setItem(PUSH_TOKEN, value);
-    api("/push/devices", { method: "POST", body: { token: value, platform: "android" } }).catch(() => {});
+    // Newer apps show a ringing screen for calls. Older ones need an ordinary notification.
+    const rings = (await appLevel()) >= 2;
+    api("/push/devices", { method: "POST", body: { token: value, platform: "android", rings } }).catch(() => {});
   });
 
   HumanApp.addListener("signIn", async ({ code, verifier }) => {
@@ -88,6 +91,15 @@ function syncSystemBars() {
   HumanApp.setSystemBars({ color: hex, dark }).catch(() => {});
 }
 
+/** Which version of the app's own part is installed. The first ones didn't say. */
+const appLevel = () => HumanApp.get().then((i) => i.level || 1, () => LEVEL);
+
+/** Where new versions of the app are published. */
+export const DOWNLOAD_URL = import.meta.env.VITE_ANDROID_DOWNLOAD_URL || "https://github.com/haoyetlaw/no-ai-social/releases/tag/android-latest";
+
+/** Whether the installed app is older than what this website can use (android-level.json). */
+export const updateAvailable = async () => isNative && (await appLevel()) < LEVEL;
+
 /**
  * Opens the phone's browser to sign in with Google, which Google refuses inside apps like this
  * one. The browser hands back to the app, and the "signIn" listener above finishes the job.
@@ -111,6 +123,17 @@ const CHANNELS = [
   { id: "calls", name: "Calls", description: "Someone is calling you", importance: 5, vibration: true },
   { id: "activity", name: "Activity", description: "Likes, comments, follows and mentions", importance: 3 },
 ];
+
+export async function createChannels() {
+  const { PushNotifications } = await import("@capacitor/push-notifications");
+  await Promise.all(CHANNELS.map((c) => PushNotifications.createChannel(c)));
+}
+
+/** Asks Android to allow notifications, if it hasn't been asked. Resolves to whether they are. */
+export async function askToNotify() {
+  const { PushNotifications } = await import("@capacitor/push-notifications");
+  return (await PushNotifications.requestPermissions()).receive === "granted";
+}
 
 /**
  * "on", "off" (turned off here), "ask" (Android hasn't asked yet), "blocked" (in Android's
@@ -144,7 +167,7 @@ export async function enablePush() {
       const { receive } = await PushNotifications.requestPermissions();
       if (receive !== "granted") return;
     }
-    await Promise.all(CHANNELS.map((c) => PushNotifications.createChannel(c)));
+    await createChannels();
     await PushNotifications.register();
   } catch {
     // Push is a nice-to-have: the app works the same without it.

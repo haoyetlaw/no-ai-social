@@ -516,7 +516,8 @@ Sent through Firebase Cloud Messaging when the server has a service account (see
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/push/status` | `{enabled}`: whether this server can send pushes. No login needed. |
-| POST | `/push/devices` | `{token, platform}` (`android`, `ios` or `web`; default `android`). Ties the phone's Firebase token to the current session; signing that session out stops its pushes. Calling again refreshes it. |
+| POST | `/push/devices` | `{token, platform, rings}` (`android`, `ios` or `web`; default `android`). `rings: true` means the app shows incoming calls itself: it gets them as data (`type: "call"`, then `type: "call_over"`) instead of as a notification. Ties the phone's Firebase token to the current session; signing that session out stops its pushes. Calling again refreshes it. |
 | DELETE | `/push/devices/{token}` | Forgets a phone. |
+| POST | `/calls/decline` | `{ticket}`: declines from the phone's ringing screen while the app is closed. The one-time ticket comes with the ring and lasts a minute. No login needed. |
 
 Each push carries `data.url`, the in-app path to open (`/p/{id}`, `/{username}`, `/messages/{id}` or `/activity`).
