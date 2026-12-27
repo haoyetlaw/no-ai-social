@@ -6,6 +6,12 @@ status (400 bad input, 401 not logged in, 403 not allowed, 404 not found or not 
 409 conflict, 413 too large, 429 slow down). Lists return `{"items": [...], "next": "<cursor>"}`;
 pass `?cursor=<next>` for the next page. `next` is `null` on the last page.
 
+The web app sends `X-Human-Web: 1` instead of a token. Sign-in routes then set an `HttpOnly` cookie and
+leave `token` out of the answer, and the cookie is only accepted together with that header.
+
+Addresses of photos, videos and audio (`/media/...?e=...&s=...`) are signed and stop working after 12
+to 24 hours, so don't store them: ask for the post, message or profile again.
+
 Logged-out visitors can read without a token: profiles and their posts, single posts, comments,
 `/feed`, `/explore`, `/reels`, search, tags, `/me/suggestions` and stories. They see public
 accounts only, never private ones, and no ads. Everything that changes something (liking,
@@ -22,6 +28,8 @@ commenting, following, messaging, posting) answers 401 without a token.
 | POST | `/auth/phone/start` | `{phone}`; sends a code (in dev mode the code is returned as `dev_code`) |
 | POST | `/auth/phone/verify` | `{phone, code, username?, display_name?}` (name needed only the first time) |
 | POST | `/auth/google` | `{credential}` (Google ID token); in dev mode `{dev_email, dev_name}` |
+| POST | `/auth/second-step` | `{ticket, code}`. When an account has a second step, every sign-in route answers 403 with `{error, second_step: ticket}` instead of a session. Send the ticket (valid 5 minutes) with a code from the authenticator app or a recovery code; same answer as login |
+| POST | `/auth/web-session` | With a `Bearer` token and `X-Human-Web: 1`: moves that session into the web app's cookie |
 | POST | `/auth/app/google` | For the Android app's browser sign-in: `{challenge}` plus the same fields as `/auth/google`. Returns a one-time `{code}` instead of a session |
 | POST | `/auth/app/finish` | `{code, verifier}`: the app trades the code for a session. `challenge` is the base64url SHA-256 of `verifier` |
 | POST | `/auth/logout`, `/auth/logout-all` | Ends this session, or every session |
@@ -44,7 +52,12 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | POST | `/me/email` | `{email, password?}` |
 | POST | `/me/phone/start`, `/me/phone/verify` · DELETE `/me/phone` | `{phone}` then `{phone, code}`; removing needs another way to sign in |
 | GET / DELETE | `/me/sessions` · DELETE `/me/sessions/{id}` | Where you're signed in; DELETE without an id signs out every other device |
-| GET | `/me/export` | Your profile, posts, comments, following and followers as JSON |
+| GET | `/me/export` | Your profile, posts, stories, comments, chats (without their messages), following and followers as JSON. File links in it work for 7 days |
+| GET | `/me/export/chats/{id}?before=` | A chat's messages for the download, 200 at a time, newest first. Encrypted ones come sealed, as in the chat itself |
+| GET | `/me/second-step` | `{on, recovery_left}` |
+| POST | `/me/second-step/start` | Admins only. `{password}`; returns `{secret, uri}` for an authenticator app. Nothing changes yet |
+| POST | `/me/second-step/confirm` | `{code}` from the app. Turns the second step on, signs out your other devices and returns `{recovery_codes}`, shown once |
+| POST | `/me/second-step/off`, `/me/second-step/recovery` | `{code}`. Turns it off, or replaces the recovery codes |
 | POST | `/me/delete` | `{confirm: your username, password?}`. Can't be undone |
 | GET | `/site` | Public: `{announcement, signups_open}` |
 | POST / DELETE | `/me/avatar` | Multipart `file` |
@@ -116,7 +129,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | GET | `/conversations/{id}/media` | Photos, videos and GIFs sent in the chat, newest first (up to 60) |
 | DELETE | `/messages/{id}` | Unsend your own message |
 | POST | `/ws/ticket` | One-time ticket, valid 60 seconds |
-| GET | `/ws?ticket=` | WebSocket. Events (`type`): `hello`, `message`, `unsend`, `read`, `typing`, `reaction`, `call`, `group_call`, `key_backup` (your backup was started, replaced or turned off) |
+| GET | `/ws?ticket=` | WebSocket. Events (`type`): `hello`, `message`, `unsend`, `read`, `typing`, `reaction`, `call`, `group_call`, `key_backup` (your backup was started, replaced or turned off), `device_link` (`id` changed; `asking: {device_id, label}` when a new device of yours shows a code) |
 
 ## End-to-end encryption
 
@@ -131,6 +144,10 @@ Messages are encrypted in the browser with libsodium, in one-to-one chats and gr
 | GET / POST | `/e2ee/backup` | Your encrypted key backup: `{backup: null}` or `{backup: {id, public_key, created_at, keys: [{device_id, sealed, mac}]}}`. POST `{public_key, keys, replaces?}` starts one. `replaces` must be the id of the current backup when there is one, else 409 |
 | POST | `/e2ee/backup/{id}/keys` | `{keys}`: adds or updates keys of your own devices. 404 means the backup was replaced or turned off |
 | DELETE | `/e2ee/backup/{id}` | Turn the backup off |
+| POST | `/e2ee/links` | Approve a new device by scanning a code. `{side: "new", device_id}` when the new device shows the code, `{side: "old"}` when the old one does. Returns `{id, expires_in: 300}` |
+| GET / DELETE | `/e2ee/links/{id}` | `{id, side, device_id, label, device_since, public_key, key_mac, sealed, sealed_mac}`, for you only. DELETE when done or to call it off. 404 once it's gone |
+| POST | `/e2ee/links/{id}/offer` | `{device_id, public_key, mac}` from the new device, after it scanned an "old" code. Once |
+| POST | `/e2ee/links/{id}/keys` | `{sealed, mac}` from the old device. Once |
 | GET | `/messages/searchable` | Text, photo and video messages from all your chats, newest first, for searching on the device. `?conversation=` for one chat, `?before=` for the next page. Up to 300 messages or about 2 MB a page |
 | GET | `/conversations/{id}/keys` | `{end_to_end, is_group, members: [{user_id, devices, past_devices, former?}]}`, each device `{id, public_key}`. `end_to_end` is true once everyone has a device; a group that has started stays true. `former` marks people who left |
 | POST | `/media/sealed` | Multipart `file`, already encrypted, up to 101 MB. Returns `{id, url}`. Use it in a message within a day |
@@ -301,7 +318,7 @@ An account holds at most one of `creator` and `brand`.
 
 | Method | Path | Notes |
 |---|---|---|
-| POST / DELETE | `/posts/{id}/ai-flag` | `{reason}`: image, video, text, deepfake or other. Not on your own posts. Three flags mark the post `disputed`. |
+| POST / DELETE | `/posts/{id}/ai-flag` | `{reason}`: image, video, text, deepfake or other. Not on your own posts. Three counted flags mark the post `disputed` (more on popular posts). A flag counts when its author is vouched for, or has had a confirmed account for 14 days, and isn't often overruled. `ai_flag_count` is the counted ones. Refused once a moderator cleared the post. |
 | POST | `/posts/{id}/ai-response` | `{note}`: the creator explains how they made it (up to 600 characters). |
 | GET | `/admin/ai-disputes` | Disputed posts with flag counts by reason. |
 | POST | `/admin/posts/{id}/ai-verdict` | `{verdict: "human" \| "ai", note}`. Human marks the post `cleared` for good; ai removes it. Both go in the audit log. |

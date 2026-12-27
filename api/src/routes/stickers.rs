@@ -79,12 +79,12 @@ async fn list(
     } else {
         ("TRUE", "s.use_count DESC, s.created_at DESC")
     };
-    let rows = sqlx::query_as::<_, Sticker>(&format!(
+    let rows = sqlx::query_as::<_, Sticker>(sqlx::AssertSqlSafe(format!(
         "SELECT {COLS} FROM stickers s JOIN users u ON u.id = s.owner_id \
          WHERE {filter} AND u.status = 'active' AND NOT is_blocked($1, s.owner_id) \
            AND ($2 = '%%' OR s.name ILIKE $2 OR u.username::text ILIKE $2) \
          ORDER BY {order} LIMIT 60 OFFSET $3"
-    ))
+    )))
     .bind(user.id)
     .bind(like)
     .bind(q.offset.max(0))
@@ -167,9 +167,9 @@ async fn create(
 }
 
 async fn one(s: &AppState, viewer: Uuid, id: Uuid) -> AppResult<Sticker> {
-    sqlx::query_as::<_, Sticker>(&format!(
+    sqlx::query_as::<_, Sticker>(sqlx::AssertSqlSafe(format!(
         "SELECT {COLS} FROM stickers s JOIN users u ON u.id = s.owner_id WHERE s.id = $2"
-    ))
+    )))
     .bind(viewer)
     .bind(id)
     .fetch_optional(&s.db)

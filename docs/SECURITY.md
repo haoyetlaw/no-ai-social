@@ -8,7 +8,7 @@ worker and the Docker setup.
 | Area | Result |
 | --- | --- |
 | Passwords | Argon2 with a random salt. Login is rate-limited per address, per account from one address, and (more loosely) per account overall, so guessing is slow but nobody can lock someone else out. |
-| Sessions | Signed tokens tied to a session row, so logout, "sign out everywhere", bans and password changes take effect at once, including on open live connections. |
+| Sessions | The web app's sign-in is an `HttpOnly`, `SameSite=Strict` cookie that page scripts can't read and other sites can't use. Tokens are tied to a session row, so logout, "sign out everywhere", bans and password changes take effect at once, including on open live connections. |
 | SQL injection | Every query uses bound parameters. The few built with `format!` only insert fixed table names chosen in code. |
 | XSS | React escapes all text; no `dangerouslySetInnerHTML`. Links in profiles and chats only become `http(s)` links. nginx sends a strict Content-Security-Policy, `X-Frame-Options: DENY` and `nosniff`. |
 | Uploads | The worker decodes and re-encodes every photo, video and audio clip (with a decompression-bomb limit), so files are never served as uploaded. `/media` is read-only, sandboxed and `nosniff`. |
@@ -56,6 +56,28 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
     "try again" when the media worker is.
 14. Behind an HTTPS proxy, all visitors shared one rate limit. See `TRUSTED_PROXIES` in OPERATIONS.md.
 
+**Second round, later the same day**
+
+15. **Admins can add a second sign-in step**: a code from an authenticator app (TOTP). It is asked for
+    after every way of signing in, codes work once, and guesses are limited to 10 an hour per account.
+    It starts off, so nobody is locked out by the update; the admin dashboard asks each admin to turn
+    it on. Lost phone: ten recovery codes, or `api second-step-off <username>` on the server (see
+    OPERATIONS.md). The secret is stored as it is, because the server needs it to check codes, so
+    treat database backups as sensitive.
+16. **Links to photos and videos expire.** The API signs every file address it hands out, and nginx
+    checks the signature before serving the file. A link works for 12 to 24 hours (7 days in a data
+    download). Someone who may see a post can still pass its link on within that time, or save the
+    file. Sample GIFs and stickers stay open: they are made to be shared, and their addresses travel
+    inside encrypted messages the server can't sign.
+17. **AI flags are harder to abuse.** Three accounts made in five minutes could mark anyone's post as
+    disputed. Now a flag counts only from someone vouched for, or with a confirmed account at least 14
+    days old, and not from people moderators keep overruling. Popular posts need more flags (up to
+    10). A banned member's flags stop counting. Moderators still see every post three people flagged.
+18. **The web sign-in moved out of local storage** into the cookie described above. Browsers and the
+    Android app swap the token they kept for the cookie by themselves the next time they open.
+19. **The data download has stories and messages.** Encrypted messages are opened on the person's own
+    device, so the server still never sees them.
+
 ## Fixed on 14 December 2026
 
 1. **Anyone could become an admin (critical).** `ADMIN_EMAILS` made an account admin as soon as it
@@ -93,15 +115,12 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
 - Change the storage keys in `storage/s3.json` and the worker's `S3_ACCESS_KEY`/`S3_SECRET_KEY`.
 - `docker-compose.yml` defaults `DEV_MODE` to `true` when `.env` doesn't set it, for easy local
   starts. On a server, always set it in `.env`.
-- The login token lives in the browser's local storage. The CSP makes script injection hard, but an
-  httpOnly cookie would be safer still; worth doing before a large launch.
 - Behind an HTTPS proxy, set `TRUSTED_PROXIES` (see OPERATIONS.md).
-- Anyone who has a file's address can open it, including photos from private accounts. Addresses
-  are random and only shown to people allowed to see the post, but they can be passed on. Signed,
-  expiring addresses would close this.
+- Serving files from a CDN (`PUBLIC_MEDIA_URL`) skips the expiring links. Use the CDN's own signed
+  addresses, or leave `PUBLIC_MEDIA_URL` alone while there are private accounts.
 - Posts people delete, messages they unsend and content the team removes are hidden, not erased, so
   reports can still be reviewed. Decide how long to keep them and purge them after that.
-- Admin accounts have no second sign-in step.
+- Every admin should turn on the second sign-in step (Settings > Sign-in details).
 - Real SMS for phone sign-in still needs a provider.
 - Set `TURN_SECRET` and `TURN_EXTERNAL_IP` (see OPERATIONS.md, "Set up calls").
 
@@ -158,8 +177,8 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
   A malicious server could add a key of its own. Each chat's Details shows a **safety number**;
   compare it in person or on a call and mark it verified. The app also warns when the other
   person's keys change, and only accepts messages from keys listed for the sender.
-- *A new browser can only read old messages with a recovery code.* Without a message backup (below),
-  messages sent before a browser was set up show as "can't be read here", and losing your only device
+- *A new browser can't read old messages by itself.* Until you approve it from a device that can, or enter
+  the recovery code of a message backup (both below), messages sent before a browser was set up show as "can't be read here", and losing your only device
   loses its messages.
 - *A browser is a weaker vault than a phone's secure enclave.* Anyone who can run code in the page
   (a successful XSS, a malicious extension, or a compromised server sending bad JavaScript) could
@@ -185,7 +204,7 @@ The messages themselves already sit sealed on the server; the backup holds what 
   people pick themselves isn't offered: the server could try guesses against the backup offline.
 - Two keys are derived from the code with keyed BLAKE2b: an X25519 key pair and a MAC key. Each device
   seals its private key for the public half (`crypto_box_seal`) and signs the entry with the MAC key.
-- A device joins only when it is given the code. It never trusts a backup key the server names, or
+- A device joins only when it is given the code, or when you approve it from a device that already joined. It never trusts a backup key the server names, or
   the server could collect private keys. It keeps the public key and the MAC key, not the code.
 - Entries without a valid MAC are ignored. Otherwise the server could slip in a key it knows and forge
   messages with it.
@@ -195,6 +214,26 @@ The messages themselves already sit sealed on the server; the backup holds what 
 What to know: someone with both the code and access to the account can read every message the
 backup covers. Making a new code replaces the backup, but can't undo what someone already copied. We
 can't recover a lost code. The server can refuse to hand over a backup or delete it, not read it.
+
+**Approving a new device by scanning a code**
+
+A device that can read your messages hands its keys to a new one. Either device shows a QR code and the
+other scans it.
+
+- The code holds a random 256-bit secret, and goes from screen to camera. It is also a link, for phones'
+  own camera apps; the secret is after the `#`, which browsers don't send, and the page removes it from
+  the address.
+- When the new device shows the code, the code also holds a public key made for this one use. When the old
+  one does, the new device answers with such a key, signed with the secret (keyed BLAKE2b).
+- The old device shows which device is asking and waits for a yes. Then it seals its chat keys for that
+  public key (`crypto_box_seal`) and signs them with the secret. The new device refuses keys without a valid
+  signature, so the server can't read the keys or slip in its own.
+- If the old device is part of a message backup, the new one gets what it needs to join: the backup's public
+  key and MAC key, not the code.
+- A code works once, for 5 minutes, and only within the same account.
+
+What to know: someone who signs in to your account could ask you to scan their code. That's why the old
+device names the device and says to approve only one that is in front of you.
 
 **Moderation and search**
 

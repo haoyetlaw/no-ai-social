@@ -131,3 +131,8 @@ label.setting-flash, .cred-row.setting-flash { border-radius: 10px; }
 .cred-status { padding: 0 16px 12px; }
 
 @keyframes setting-flash { 0%, 40% { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); } 100% { background: transparent; box-shadow: 0 0 0 0 transparent; } }
+
+/* Setting up the second sign-in step */
+.qr { width: 200px; height: 200px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: #fff; fill: #000; }
+.setup-key { display: inline-block; font-size: 13px; overflow-wrap: anywhere; }
+.recovery-codes { list-style: none; margin: 0; padding: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--fill); font: 500 14px/1.5 ui-monospace, monospace; }

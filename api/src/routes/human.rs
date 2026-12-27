@@ -22,8 +22,14 @@ use crate::{
 
 /// Vouches from vouched members needed for the badge.
 pub const VOUCHES_NEEDED: i64 = 3;
-/// Flags needed before a post is marked disputed.
+/// Counted flags needed before a post is marked disputed.
 pub const FLAGS_TO_DISPUTE: i64 = 3;
+/// Popular posts are seen by more people who might gang up, so they need more flags: one more
+/// for every so many likes, up to a limit.
+const LIKES_PER_EXTRA_FLAG: i64 = 100;
+const MAX_FLAGS_TO_DISPUTE: i64 = 10;
+/// How old an account must be for its flags to count, unless it's vouched for.
+const FLAG_AGE_DAYS: i32 = 14;
 const MAX_NOTE: usize = 140;
 
 pub fn router() -> Router<AppState> {
@@ -186,11 +192,11 @@ async fn vouches_for(
     if blocked {
         return Err(AppError::NotFound("That account doesn't exist".into()));
     }
-    let list = sqlx::query_as::<_, Voucher>(&format!(
+    let list = sqlx::query_as::<_, Voucher>(sqlx::AssertSqlSafe(format!(
         "SELECT {SUMMARY_COLUMNS}, v.note, v.created_at AS vouched_on FROM vouches v JOIN users u ON u.id = v.voucher_id \
          WHERE v.vouchee_id = $1 AND u.status = 'active' AND ($2::uuid IS NULL OR NOT is_blocked(u.id, $2)) \
          ORDER BY v.created_at DESC LIMIT 100"
-    ))
+    )))
     .bind(target)
     .bind(viewer)
     .fetch_all(&s.db)
@@ -203,7 +209,68 @@ struct FlagBody {
     reason: String,
 }
 
-/// Flag a post as looking AI-made. Enough flags mark it disputed for everyone.
+/// Whether someone's flags count towards marking a post disputed. Three accounts made this
+/// morning mustn't be able to put a label on someone's work, so a flagger is either vouched for
+/// by other members (or an admin), or has had an account with a confirmed address or number for
+/// two weeks. Someone moderators keep overruling stops counting. Every flag is still shown to
+/// moderators.
+async fn flags_count(s: &AppState, user: Uuid) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT (u.vouched_at IS NOT NULL OR u.role = 'admin' OR (u.created_at < now() - make_interval(days => $2) \
+                 AND (u.email_verified_at IS NOT NULL OR u.google_sub IS NOT NULL OR u.phone IS NOT NULL))) \
+           AND r.overruled < greatest(3, 2 * r.upheld) \
+         FROM users u, LATERAL ( \
+           SELECT count(*) FILTER (WHERE p.ai_status = 'cleared') AS overruled, \
+                  count(*) FILTER (WHERE p.ai_status = 'disputed' AND p.status = 'removed') AS upheld \
+           FROM ai_flags f JOIN posts p ON p.id = f.post_id \
+           WHERE f.user_id = u.id AND f.created_at > now() - interval '180 days') r \
+         WHERE u.id = $1",
+    )
+    .bind(user)
+    .bind(FLAG_AGE_DAYS)
+    .fetch_one(&s.db)
+    .await?)
+}
+
+/// Marks posts disputed, or lifts it, to match the flags they have now. A dispute isn't lifted
+/// just because the post got more likes. Posts a moderator cleared are left alone.
+pub async fn refresh_disputes(s: &AppState, posts: &[Uuid]) -> AppResult<()> {
+    if posts.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE posts p SET ai_status = n.next FROM ( \
+           SELECT q.id, CASE WHEN c.n >= least($4, $2 + q.like_count / $3) THEN 'disputed' \
+                             WHEN c.n < $2 THEN 'none' ELSE q.ai_status END AS next \
+           FROM posts q, LATERAL (SELECT count(*) AS n FROM ai_flags WHERE post_id = q.id AND counted) c \
+           WHERE q.id = ANY($1)) n \
+         WHERE p.id = n.id AND p.status <> 'removed' AND p.ai_status IN ('none', 'disputed') AND p.ai_status <> n.next",
+    )
+    .bind(posts)
+    .bind(FLAGS_TO_DISPUTE)
+    .bind(LIKES_PER_EXTRA_FLAG)
+    .bind(MAX_FLAGS_TO_DISPUTE)
+    .execute(&s.db)
+    .await?;
+    Ok(())
+}
+
+/// A banned person's flags stop counting.
+pub async fn discount_flags(s: &AppState, user: Uuid) -> AppResult<()> {
+    let posts: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE ai_flags SET counted = false WHERE user_id = $1 AND counted RETURNING post_id",
+    )
+    .bind(user)
+    .fetch_all(&s.db)
+    .await?;
+    refresh_disputes(s, &posts).await
+}
+
+fn checked_already() -> AppError {
+    AppError::BadRequest("A moderator already checked this post: it was made by a person".into())
+}
+
+/// Flag a post as looking AI-made. Enough counted flags mark it disputed for everyone.
 async fn flag(
     State(s): State<AppState>,
     user: AuthUser,
@@ -217,24 +284,22 @@ async fn flag(
     if p.author.id == user.id {
         return Err(AppError::BadRequest("You can't flag your own post".into()));
     }
+    if p.ai_status == "cleared" {
+        return Err(checked_already());
+    }
     ratelimit::check(&s, &format!("aiflag:{}", user.id), 30, 24 * 3600).await?;
+    let counted = flags_count(&s, user.id).await?;
     sqlx::query(
-        "INSERT INTO ai_flags (post_id, user_id, reason) VALUES ($1, $2, $3) \
-         ON CONFLICT (post_id, user_id) DO UPDATE SET reason = EXCLUDED.reason",
+        "INSERT INTO ai_flags (post_id, user_id, reason, counted) VALUES ($1, $2, $3, $4) \
+         ON CONFLICT (post_id, user_id) DO UPDATE SET reason = EXCLUDED.reason, counted = EXCLUDED.counted",
     )
     .bind(id)
     .bind(user.id)
     .bind(&b.reason)
+    .bind(counted)
     .execute(&s.db)
     .await?;
-    sqlx::query(
-        "UPDATE posts SET ai_status = 'disputed' WHERE id = $1 AND ai_status = 'none' \
-         AND (SELECT count(*) FROM ai_flags WHERE post_id = $1) >= $2",
-    )
-    .bind(id)
-    .bind(FLAGS_TO_DISPUTE)
-    .execute(&s.db)
-    .await?;
+    refresh_disputes(&s, &[id]).await?;
     Ok(Json(content::one(&s, Some(user.id), id).await?))
 }
 
@@ -243,20 +308,16 @@ async fn unflag(
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<PostView>> {
-    content::one(&s, Some(user.id), id).await?;
+    // Once a moderator has decided, flags stay as part of the flagger's record.
+    if content::one(&s, Some(user.id), id).await?.ai_status == "cleared" {
+        return Err(checked_already());
+    }
     sqlx::query("DELETE FROM ai_flags WHERE post_id = $1 AND user_id = $2")
         .bind(id)
         .bind(user.id)
         .execute(&s.db)
         .await?;
-    sqlx::query(
-        "UPDATE posts SET ai_status = 'none' WHERE id = $1 AND ai_status = 'disputed' \
-         AND (SELECT count(*) FROM ai_flags WHERE post_id = $1) < $2",
-    )
-    .bind(id)
-    .bind(FLAGS_TO_DISPUTE)
-    .execute(&s.db)
-    .await?;
+    refresh_disputes(&s, &[id]).await?;
     Ok(Json(content::one(&s, Some(user.id), id).await?))
 }
 
@@ -301,14 +362,18 @@ struct Dispute {
     reasons: Value,
 }
 
-/// Disputed posts waiting for a moderator, oldest first.
+/// Posts waiting for a moderator, oldest first: disputed ones, then ones that several people
+/// flagged but whose flags don't count enough to mark them.
 async fn disputes(
     State(s): State<AppState>,
     AdminUser(admin): AdminUser,
 ) -> AppResult<Json<Vec<Dispute>>> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM posts WHERE ai_status = 'disputed' AND status = 'active' ORDER BY created_at LIMIT 100",
+        "SELECT p.id FROM posts p WHERE p.status = 'active' AND (p.ai_status = 'disputed' OR (p.ai_status = 'none' \
+           AND p.id IN (SELECT post_id FROM ai_flags GROUP BY post_id HAVING count(*) >= $1))) \
+         ORDER BY p.ai_status = 'disputed' DESC, p.created_at LIMIT 100",
     )
+    .bind(FLAGS_TO_DISPUTE)
     .fetch_all(&s.db)
     .await?;
     let posts = content::hydrate(&s, Some(admin.id), &ids).await?;

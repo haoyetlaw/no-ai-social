@@ -1,17 +1,33 @@
 version: 2
+# Small updates arrive together, one pull request per part of the app. Major versions stay
+# separate, because those are the ones that need changes.
 updates:
   - package-ecosystem: cargo
     directory: /api
     schedule: { interval: weekly }
+    groups:
+      api: { update-types: [minor, patch] }
   - package-ecosystem: pip
     directory: /worker
     schedule: { interval: weekly }
+    groups:
+      worker: { update-types: [minor, patch] }
   - package-ecosystem: npm
     directory: /web
     schedule: { interval: weekly }
+    groups:
+      web: { update-types: [minor, patch] }
+    ignore:
+      # eslint-plugin-react doesn't support ESLint 10 yet. Remove these two when it does.
+      - dependency-name: eslint
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@eslint/js"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directory: /api
     schedule: { interval: weekly }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ["*"] }

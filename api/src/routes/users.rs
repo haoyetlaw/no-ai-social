@@ -466,12 +466,12 @@ async fn list_follows(
     } else {
         ("followee_id", "follower_id")
     };
-    let list = sqlx::query_as::<_, UserSummary>(&format!(
+    let list = sqlx::query_as::<_, UserSummary>(sqlx::AssertSqlSafe(format!(
         "SELECT {SUMMARY_COLUMNS} FROM follows f JOIN users u ON u.id = f.{join_col} \
          WHERE f.{where_col} = $1 AND f.status = 'accepted' AND u.status = 'active' \
            AND ($4::uuid IS NULL OR NOT is_blocked($4, u.id)) \
          ORDER BY f.created_at DESC LIMIT $2 OFFSET $3"
-    ))
+    )))
     .bind(target.id)
     .bind(PAGE)
     .bind(offset.max(0))
@@ -577,10 +577,10 @@ async fn follow_requests(
     State(s): State<AppState>,
     user: AuthUser,
 ) -> AppResult<Json<Vec<UserSummary>>> {
-    let list = sqlx::query_as::<_, UserSummary>(&format!(
+    let list = sqlx::query_as::<_, UserSummary>(sqlx::AssertSqlSafe(format!(
         "SELECT {SUMMARY_COLUMNS} FROM follows f JOIN users u ON u.id = f.follower_id \
          WHERE f.followee_id = $1 AND f.status = 'pending' AND u.status = 'active' ORDER BY f.created_at DESC LIMIT 200"
-    ))
+    )))
     .bind(user.id)
     .fetch_all(&s.db)
     .await?;
@@ -675,7 +675,7 @@ async fn search_users(
     );
     // Exact username first, then people you follow, people your friends follow,
     // and well-followed accounts, then the closest spelling.
-    let list = sqlx::query_as::<_, PersonResult>(&format!(
+    let list = sqlx::query_as::<_, PersonResult>(sqlx::AssertSqlSafe(format!(
         "SELECT * FROM (SELECT {SUMMARY_COLUMNS}, left(u.bio, 120) AS bio, \
            u.follower_count::bigint AS followers_count, \
            COALESCE((SELECT f.status FROM follows f WHERE f.follower_id = $3 AND f.followee_id = u.id), 'none') AS follow_status, \
@@ -689,7 +689,7 @@ async fn search_users(
            (x.username ILIKE $4 OR x.display_name ILIKE $4) DESC, \
            (follow_status = 'accepted') DESC, mutual_count DESC, followers_count DESC, \
            similarity(x.username, $2) DESC LIMIT 25"
-    ))
+    )))
     .bind(&like)
     .bind(term)
     .bind(viewer.map(|v| v.id))
@@ -716,7 +716,7 @@ async fn suggestions(
     State(s): State<AppState>,
     MaybeUser(user): MaybeUser,
 ) -> AppResult<Json<Vec<Suggestion>>> {
-    let list = sqlx::query_as::<_, Suggestion>(&format!(
+    let list = sqlx::query_as::<_, Suggestion>(sqlx::AssertSqlSafe(format!(
         "WITH mine AS (SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted'), \
          friends AS ( \
            SELECT f.followee_id AS id, count(*) AS mutual_count, \
@@ -736,7 +736,7 @@ async fn suggestions(
          WHERE p.id IS DISTINCT FROM $1 AND NOT EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = p.id) \
            AND NOT is_blocked($1, p.id) \
          ORDER BY p.id, p.tier"
-    ))
+    )))
     .bind(user.map(|u| u.id))
     .fetch_all(&s.db)
     .await?;
@@ -838,10 +838,10 @@ async fn blocked_list(
     State(s): State<AppState>,
     user: AuthUser,
 ) -> AppResult<Json<Vec<UserSummary>>> {
-    let list = sqlx::query_as::<_, UserSummary>(&format!(
+    let list = sqlx::query_as::<_, UserSummary>(sqlx::AssertSqlSafe(format!(
         "SELECT {SUMMARY_COLUMNS} FROM blocks b JOIN users u ON u.id = b.blocked_id \
          WHERE b.blocker_id = $1 ORDER BY b.created_at DESC LIMIT 500"
-    ))
+    )))
     .bind(user.id)
     .fetch_all(&s.db)
     .await?;
@@ -852,10 +852,10 @@ async fn muted_list(
     State(s): State<AppState>,
     user: AuthUser,
 ) -> AppResult<Json<Vec<UserSummary>>> {
-    let list = sqlx::query_as::<_, UserSummary>(&format!(
+    let list = sqlx::query_as::<_, UserSummary>(sqlx::AssertSqlSafe(format!(
         "SELECT {SUMMARY_COLUMNS} FROM mutes m JOIN users u ON u.id = m.muted_id \
          WHERE m.muter_id = $1 ORDER BY m.created_at DESC LIMIT 500"
-    ))
+    )))
     .bind(user.id)
     .fetch_all(&s.db)
     .await?;

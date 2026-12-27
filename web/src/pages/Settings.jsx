@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { DevLink, EmailStatus } from "./EmailPages";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { timeAgo } from "../lib/format";
@@ -17,6 +17,15 @@ import { KINDS, deviceState, deviceSupported, setDevice } from "../lib/notificat
 import { BadgeSettings } from "../components/Badges";
 import { isNative, openNotificationSettings, pushState, saveFile, setPush } from "../lib/native";
 import E2eeDevices from "../components/E2eeDevices";
+import { SecondStepForm } from "../components/SecondStep";
+import { collectData } from "../lib/exportData";
+
+/** Logs out and goes Home, which visitors can see too. */
+function useLogOut() {
+  const { signOut } = useAuth();
+  const navigate = useNavigate();
+  return (everywhere = false) => signOut(everywhere, () => navigate("/"));
+}
 
 const GROUPS = [
   ["Your account", [["profile", "Edit profile", "tag"], ["account", "Sign-in details", "key"], ["badges", "Badges", "seal"]]],
@@ -42,6 +51,7 @@ const INDEX = [
   ["account", "email", "Email address", "verify mail"],
   ["account", "phone", "Phone number", "mobile sms"],
   ["account", "password", "Password", "change reset security"],
+  ["account", "second-step", "Second sign-in step", "two factor 2fa authenticator code recovery security"],
   ["account", "google", "Google sign-in", "linked account"],
   ["badges", "badges", "Badges", "verified creator brand human vouched beta checkmark"],
   ["privacy", "private", "Private account", "public followers approve"],
@@ -56,6 +66,7 @@ const INDEX = [
   ["people", "muted", "Muted accounts", "mute unmute hide"],
   ["sessions", "sessions", "Devices you're signed in on", "log out sign out everywhere security"],
   ["sessions", "backup", "Message backup", "recovery code restore encrypted messages new phone"],
+  ["sessions", "backup", "Add a device", "scan qr code approve link new phone browser old messages"],
   ["sessions", "keys", "Encryption keys", "encrypted messages devices"],
   ["notifications", "pause", "Pause all notifications", "quiet do not disturb snooze"],
   ["notifications", "device", "Notifications on this device", "push browser pop up alerts"],
@@ -66,23 +77,28 @@ const INDEX = [
   ["data", "delete", "Delete your account", "remove close deactivate"],
 ];
 
-function searchSettings(q) {
+/** For admins, and for anyone who still has it on from when they were one. */
+const hasSecondStep = (user) => user.role === "admin" || user.second_step;
+
+function searchSettings(q, user) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
-  return INDEX.filter(([sec, , label, extra]) => {
+  return INDEX.filter(([sec, row, label, extra]) => {
+    if (row === "second-step" && !hasSecondStep(user)) return false;
     const hay = `${label} ${extra} ${TITLE[sec]}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   });
 }
 
 export default function Settings() {
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
+  const logOut = useLogOut();
   const [params, setParams] = useSearchParams();
   const chosen = SECTIONS.some(([k]) => k === params.get("s")) ? params.get("s") : null;
   const section = chosen || "profile";
   const focus = params.get("focus");
   const [q, setQ] = useState("");
-  const results = searchSettings(q);
+  const results = searchSettings(q, user);
   const go = (k, row) => {
     setQ("");
     setParams(row ? { s: k, focus: row } : { s: k }, { replace: !!chosen });
@@ -151,7 +167,7 @@ export default function Settings() {
           <Link className="settings-admin settings-help" to="/help">Help and support →</Link>
           {user.role === "admin" && <Link className="settings-admin" to="/admin">Admin dashboard →</Link>}
           <div className="settings-nav-foot">
-            <button className="link danger-text" onClick={() => signOut(false)}>Log out</button>
+            <button className="link danger-text" onClick={() => logOut()}>Log out</button>
           </div>
         </nav>
         <section className="settings-panel" key={section}>
@@ -321,6 +337,7 @@ function AccountSection() {
     ["email", "Email", user.email || "Not added"],
     ["phone", "Phone number", user.phone || "Not added"],
     ["password", "Password", user.has_password ? "••••••••" : "Not set. You sign in another way"],
+    ...(hasSecondStep(user) ? [["second-step", "Second step", user.second_step ? "On: a code from your phone" : "Off"]] : []),
   ];
   return (
     <>
@@ -340,6 +357,7 @@ function AccountSection() {
                 {k === "email" && <EmailForm done={() => setOpen(null)} />}
                 {k === "phone" && <PhoneForm done={() => setOpen(null)} />}
                 {k === "password" && <PasswordForm done={() => setOpen(null)} />}
+                {k === "second-step" && <SecondStepForm done={() => setOpen(null)} />}
               </div>
             )}
           </div>
@@ -887,7 +905,7 @@ function device(ua) {
 }
 
 function SessionSection() {
-  const { signOut } = useAuth();
+  const logOut = useLogOut();
   const [list, setList] = useState(null);
   const load = () => api("/me/sessions").then(setList);
   useEffect(() => { load(); }, []);
@@ -911,7 +929,7 @@ function SessionSection() {
       </div>
       <div className="row gap">
         <button className="btn" disabled={!others} onClick={async () => { await api("/me/sessions", { method: "DELETE" }); load(); }}>Sign out all other devices</button>
-        <button className="btn danger" onClick={async () => (await ask("Log out on every device?", { body: "Including this one.", confirm: "Log out everywhere", danger: true })) && signOut(true)}>Log out everywhere</button>
+        <button className="btn danger" onClick={async () => (await ask("Log out on every device?", { body: "Including this one.", confirm: "Log out everywhere", danger: true })) && logOut(true)}>Log out everywhere</button>
       </div>
       <E2eeDevices />
     </>
@@ -921,28 +939,31 @@ function SessionSection() {
 /* ---------- Your data ---------- */
 
 function DataSection() {
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
+  const logOut = useLogOut();
   const [state, run] = useSaver();
   const [confirm, setConfirm] = useState("");
   const [pw, setPw] = useState("");
   const [asking, setAsking] = useState(false);
+  const [progress, setProgress] = useState("");
   const download = () => run(async () => {
-    const data = await api("/me/export");
+    const data = await collectData(user, (done, total) => setProgress(`Reading chat ${done + 1} of ${total}…`)).finally(() => setProgress(""));
     const file = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     await saveFile(file, `human-${user.username}-${new Date().toISOString().slice(0, 10)}.json`);
   }, isNative ? "Saved to your phone" : "Downloaded");
   const del = async () => {
-    if (await run(() => api("/me/delete", { method: "POST", body: { confirm, password: pw } }), "Deleted")) signOut(false);
+    if (await run(() => api("/me/delete", { method: "POST", body: { confirm, password: pw } }), "Deleted")) logOut();
   };
   return (
     <>
       <Head title="Your data">It's yours. Take it with you, or take it away.</Head>
+      {progress && <p className="muted small" role="status">{progress}</p>}
       <div className="card setting-row" id="set-download">
         <div className="grow">
           <div className="strong">Download your data</div>
-          <div className="muted small">Your profile, posts with their media links, comments, and who you follow, as one file.</div>
+          <div className="muted small">Your profile, posts, stories, comments, messages and who you follow, as one file. Encrypted messages are opened on this device, so keep the file somewhere safe. Links to photos and videos in it work for 7 days.</div>
         </div>
-        <button className="btn primary" disabled={state.busy} onClick={download}>Download</button>
+        <button className="btn primary" disabled={state.busy} onClick={download}>{progress ? "Preparing…" : "Download"}</button>
       </div>
       <div className="card danger-zone stack" id="set-delete">
         <div className="strong">Delete your account</div>
