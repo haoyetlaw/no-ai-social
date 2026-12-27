@@ -24,7 +24,7 @@ export default {
       "Your phone writes places and camera details into photos and videos. We remove them before anyone else sees the file."],
     ["Your messages",
       "Messages in encrypted chats are locked on your device, and only the people in the chat can open them. We can't. We do see who talks to whom, when, group names, the kind and size of each message, and reactions, because we need that to deliver them. Shared posts and chats that say they aren't encrypted can be read by our server.",
-      "If someone reports a message, they can choose to send us what it says.",
+      "If someone reports a message, they can choose to send us what it says. We keep that while we check the report, and for 30 days after.",
       "Calls usually go straight between your devices, so the person you call may be able to see your IP address. We don't record calls."],
     ["Why we use it",
       [
@@ -49,7 +49,7 @@ export default {
     ["How long we keep it",
       [
         "Your account and what you made: until you delete it. Files go within about a day after that, and backups within about a month.",
-        "Posts you delete disappear at once, but we keep a copy so reports can be checked. It goes when you delete your account.",
+        "Posts you delete, and unencrypted messages you unsend, disappear at once, but we keep a copy so reports can be checked. Deleted posts go for good when you delete your account. Encrypted messages you unsend are deleted within a minute.",
         "Messages you sent stay with the people you sent them to.",
         "Sign-in records: up to 60 days after you last used that device. Help searches: 90 days.",
         "Reports and what we did about them: as long as we need them to keep people safe or follow the law.",

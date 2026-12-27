@@ -250,6 +250,7 @@ pub async fn revoke_others(s: &AppState, user: &AuthUser) -> AppResult<u64> {
     .execute(&s.db)
     .await?
     .rows_affected();
+    crate::sign_in_alerts::forget(s, user.id).await?;
     hub::close(s, user.id, Ended::AllExcept(user.sid)).await;
     Ok(n)
 }

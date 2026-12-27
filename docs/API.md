@@ -129,8 +129,9 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | PUT | `/conversations/{id}/prefs` | `{pinned?, muted?}`; only changes your own list. Up to 5 pinned chats; muted chats don't count toward the badge. Conversations carry `pinned`, `muted`, and each member's `last_read_at` (for Seen) |
 | GET | `/conversations/{id}/media` | Photos, videos and GIFs sent in the chat, newest first (up to 60) |
 | DELETE | `/messages/{id}` | Unsend your own message |
+| POST | `/messages/{id}/restore` | Undo unsending, within 30 seconds. Not for messages a moderator removed |
 | POST | `/ws/ticket` | One-time ticket, valid 60 seconds |
-| GET | `/ws?ticket=` | WebSocket. Events (`type`): `hello`, `message`, `unsend`, `read`, `typing`, `reaction`, `call`, `group_call`, `key_backup` (your backup was started, replaced or turned off), `device_link` (`id` changed; `asking: {device_id, label}` when a new device of yours shows a code) |
+| GET | `/ws?ticket=` | WebSocket. Events (`type`): `hello`, `message`, `unsend`, `restore` (an unsent message is back, sent like `message`), `read`, `typing`, `reaction`, `call`, `group_call`, `key_backup` (your backup was started, replaced or turned off), `device_link` (`id` changed; `asking: {device_id, label}` when a new device of yours shows a code) |
 
 ## End-to-end encryption
 
@@ -232,10 +233,13 @@ A live `{"type": "notification"}` event arrives on the WebSocket when a new one 
 | Method | Path | Notes |
 | --- | --- | --- |
 | POST | `/ads/{id}/impression`, `/ads/{id}/click` | Both count once per session |
-| POST | `/reports` | `{target_type: post/comment/user/message, target_id, reason, details?, media_id?}`. `media_id`: a readable copy of an encrypted attachment, uploaded by the reporter |
+| POST | `/reports` | `{target_type: post/comment/story/user/message, target_id, reason, details?, message_key?, shared_text?, media_id?}`. For encrypted messages, `message_key` is that one message's own key (base64), which lets the server prove what it says. `shared_text` and `media_id` (an uploaded readable copy) are for when there is no key |
 | GET | `/admin/stats` | Totals and 14-day sign-up and post series |
 | GET / PATCH | `/admin/users`, `/admin/users/{id}` | PATCH `{status?: active/banned, role?, note?}`; GET supports `?q=&status=&offset=` |
-| GET | `/admin/reports?status=` | POST `/admin/reports/{id}/resolve` `{action: dismiss/remove/ban, note?}` |
+| POST | `/admin/users/bulk` | `{ids, action: ban/unban/logout, note?}`, up to 100 accounts. Each is handled on its own: `{done: [id], failed: [{id, error}]}` |
+| GET | `/admin/reports?status=&type=&reason=&sort=&offset=` | One row for each reported thing, 30 a page, with everyone's `reports`, the `owner` and how often they were `actioned`, and `target_state`. `sort`: `most` reported or `oldest` first, otherwise newest. Encrypted messages have `evidence` and `proof` (`verified`, `unproven` or `mismatch`, see SECURITY.md) |
+| POST | `/admin/reports/{id}/resolve` | `{action: dismiss/remove/ban/reopen, note?}`. Settles every open report about the same thing. 409 if someone already settled it. `reopen` puts reports back in the queue, but doesn't restore content or lift a ban |
+| POST | `/admin/reports/bulk` | The same actions for up to 100 `ids`. Answers like `/admin/users/bulk` |
 | POST | `/admin/posts/{id}/remove`, `/admin/posts/{id}/restore` | |
 | GET | `/admin/overview` | Posts by kind, sign-in methods, today's engagement, top creators, test-account count |
 | GET | `/admin/users/{id}/detail` | Everything about one account: counts, sessions, recent posts, admin history |

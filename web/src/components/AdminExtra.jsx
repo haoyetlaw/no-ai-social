@@ -8,6 +8,7 @@ import { toast } from "./PostCard";
 import { ask } from "./Dialogs";
 import { FEATURES } from "../lib/features";
 import CardTable from "./CardTable";
+import { EMAIL_KIND } from "./AdminSecurity";
 
 const KIND_LABEL = { photo: "Photos", carousel: "Carousels", reel: "Shorts", video: "Long videos", text: "Words" };
 
@@ -203,7 +204,7 @@ export function UserDetail({ id, onClose, onChanged }) {
               <>
                 <h3 className="settings-sub">Recent emails</h3>
                 <ul className="plain-list small">
-                  {u.emails.map((e, i) => <li key={i}>{e.kind === "password_reset" ? "Password reset" : "Confirm email"} · {e.status} · {timeAgo(e.created_at)} ago</li>)}
+                  {u.emails.map((e, i) => <li key={i}>{EMAIL_KIND[e.kind] || e.kind} · {e.status} · {timeAgo(e.created_at)} ago</li>)}
                 </ul>
               </>
             )}

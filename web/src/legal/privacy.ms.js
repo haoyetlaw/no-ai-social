@@ -23,7 +23,7 @@ export default {
       "Telefon anda menyimpan lokasi dan butiran kamera di dalam gambar dan video. Kami membuangnya sebelum orang lain melihat fail itu."],
     ["Mesej anda",
       "Mesej dalam sembang yang disulitkan dikunci pada peranti anda, dan hanya orang dalam sembang itu boleh membukanya. Kami tidak boleh. Kami dapat melihat siapa yang bersembang dengan siapa, bila, nama kumpulan, jenis dan saiz setiap mesej, serta reaksi, kerana kami memerlukannya untuk menghantar mesej. Hantaran yang dikongsi dan sembang yang dinyatakan tidak disulitkan boleh dibaca oleh pelayan kami.",
-      "Jika seseorang melaporkan mesej, dia boleh memilih untuk menghantar kandungannya kepada kami.",
+      "Jika seseorang melaporkan mesej, dia boleh memilih untuk menghantar kandungannya kepada kami. Kami menyimpannya sementara kami menyemak laporan itu, dan selama 30 hari selepasnya.",
       "Panggilan biasanya terus antara peranti anda, jadi orang yang anda hubungi mungkin dapat melihat alamat IP anda. Kami tidak merakam panggilan."],
     ["Mengapa kami menggunakannya",
       [
@@ -48,7 +48,7 @@ export default {
     ["Berapa lama kami menyimpannya",
       [
         "Akaun anda dan apa yang anda hasilkan: sehingga anda memadamkannya. Fail dipadam dalam kira-kira sehari selepas itu, dan sandaran dalam kira-kira sebulan.",
-        "Hantaran yang anda padam hilang serta-merta, tetapi kami menyimpan satu salinan supaya laporan boleh disemak. Salinan itu dipadam apabila anda memadam akaun.",
+        "Hantaran yang anda padam, dan mesej tidak disulitkan yang anda tarik balik, hilang serta-merta, tetapi kami menyimpan satu salinan supaya laporan boleh disemak. Hantaran yang dipadam dihapuskan sepenuhnya apabila anda memadam akaun. Mesej disulitkan yang anda tarik balik dipadam dalam masa seminit.",
         "Mesej yang anda hantar kekal pada orang yang menerimanya.",
         "Rekod log masuk: sehingga 60 hari selepas anda kali terakhir menggunakan peranti itu. Carian Bantuan: 90 hari.",
         "Laporan dan tindakan kami: selama yang diperlukan untuk menjaga keselamatan atau mematuhi undang-undang.",

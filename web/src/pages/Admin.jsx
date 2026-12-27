@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { count, timeAgo } from "../lib/format";
 import Avatar from "../components/Avatar";
 import HumanBadge from "../components/HumanBadge";
@@ -13,6 +14,8 @@ import { Attention, EmailLog, Security, WeekRow, usePulse } from "../components/
 import { SecondStepNudge } from "../components/SecondStep";
 import { HelpEditor, SupportDesk } from "../components/AdminSupport";
 import CardTable from "../components/CardTable";
+import Reports from "../components/AdminReports";
+import BulkBar, { bulk, useSelection } from "../components/BulkBar";
 
 const TABS = [
   ["overview", "Overview"],
@@ -69,7 +72,7 @@ export default function Admin() {
       {tab === "overview" && <Overview pulse={pulse} />}
       {tab === "security" && <Security />}
       {tab === "email" && <EmailLog />}
-      {tab === "reports" && <Reports />}
+      {tab === "reports" && <Reports onChanged={reloadPulse} />}
       {tab === "ai" && <AiDisputes />}
       {tab === "users" && <Users initial={params.get("user") || ""} initialVerified={params.get("verified") || ""} />}
       {tab === "badges" && <AdminBadges onChanged={reloadPulse} />}
@@ -192,75 +195,7 @@ function Overview({ pulse }) {
   );
 }
 
-const REASON_LABEL = {
-  ai_generated: "AI-generated", spam: "Spam", scam: "Scam", nudity: "Nudity", hate: "Hate", violence: "Violence",
-  harassment: "Harassment", false_information: "False info", self_harm: "Self-harm", other: "Other",
-};
-
-function targetLink(r) {
-  if (r.target_type === "post") return `/p/${r.target_id}`;
-  if (r.target_owner) return `/${r.target_owner}`;
-  return null;
-}
-
-function Reports() {
-  const [status, setStatus] = useState("open");
-  const [list, setList] = useState(null);
-  const load = useCallback(() => api(`/admin/reports?status=${status}`).then(setList).catch((e) => toast(e.message)), [status]);
-  useEffect(() => {
-    setList(null);
-    load();
-  }, [load]);
-  const act = async (r, action) => {
-    if (action === "ban" && !(await ask(`Remove this and ban @${r.target_owner}?`, { body: "They'll be signed out everywhere and can't sign back in until unbanned.", confirm: "Remove and ban", danger: true }))) return;
-    try {
-      await api(`/admin/reports/${r.id}/resolve`, { method: "POST", body: { action } });
-      load();
-    } catch (e) {
-      toast(e.message);
-    }
-  };
-  return (
-    <>
-      <div className="row gap">
-        {["open", "actioned", "dismissed"].map((s) => (
-          <button key={s} className={status === s ? "chip on" : "chip"} onClick={() => setStatus(s)}>{s[0].toUpperCase() + s.slice(1)}</button>
-        ))}
-      </div>
-      {list?.length === 0 && <div className="card center muted">No {status} reports.</div>}
-      <div className="report-list">
-        {list?.map((r) => {
-          const link = targetLink(r);
-          return (
-            <div key={r.id} className="card report">
-              {r.preview_url && <img src={r.preview_url} alt="" className="report-img" />}
-              <div className="grow stack-tight">
-                <div className="row gap">
-                  <span className="pill">{REASON_LABEL[r.reason] || r.reason}</span>
-                  <span className="muted small">{r.target_type} by {r.target_owner ? `@${r.target_owner}` : "unknown"}</span>
-                  {r.open_on_target > 1 && <span className="pill warn">{r.open_on_target} reports</span>}
-                  <span className="grow" />
-                  <span className="muted tiny">{timeAgo(r.created_at)} ago · from @{r.reporter || "deleted"}</span>
-                </div>
-                {r.preview && <div className="report-preview">{r.preview}</div>}
-                {r.details && <div className="muted small">“{r.details}”</div>}
-                {r.evidence_url && <a className="small" href={r.evidence_url} target="_blank" rel="noreferrer">Open the {{ image: "photo", video: "video", audio: "voice message" }[r.evidence_type]} the reporter shared</a>}
-                {status === "open" && (
-                  <div className="row gap">
-                    {link && <Link className="btn small" to={link} target="_blank">Open</Link>}
-                    <button className="btn small" onClick={() => act(r, "dismiss")}>Dismiss</button>
-                    {r.target_type !== "user" && <button className="btn small danger-solid" onClick={() => act(r, "remove")}>Remove</button>}
-                    <button className="btn small danger-solid" onClick={() => act(r, "ban")}>{r.target_type === "user" ? "Ban user" : "Remove and ban"}</button>
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </>
-  );
-}
+const USERS_PAGE = 50;
 
 function Users({ initial, initialVerified }) {
   const [q, setQ] = useState(initial);
@@ -269,10 +204,35 @@ function Users({ initial, initialVerified }) {
   const [verified, setVerified] = useState(initialVerified);
   const [list, setList] = useState(null);
   const [open, setOpen] = useState(null);
-  const load = useCallback(
-    () => api(`/admin/users?q=${encodeURIComponent(q)}&status=${status}&role=${role}&verified=${verified}`).then(setList).catch((e) => toast(e.message)),
+  const [more, setMore] = useState(false); // whether there are accounts past the ones on screen
+  const { user: me } = useAuth();
+  const picked = useSelection();
+  const { clear } = picked;
+  const page = useCallback(
+    (offset) => api(`/admin/users?q=${encodeURIComponent(q)}&status=${status}&role=${role}&verified=${verified}&offset=${offset}`),
     [q, status, role, verified]
   );
+  const load = useCallback(
+    () =>
+      page(0)
+        .then((r) => {
+          setList(r);
+          setMore(r.length === USERS_PAGE);
+        })
+        .catch((e) => toast(e.message)),
+    [page]
+  );
+  const loadMore = async () => {
+    try {
+      const r = await page(list.length);
+      setList((old) => [...old, ...r.filter((u) => !old.some((x) => x.id === u.id))]);
+      setMore(r.length === USERS_PAGE);
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  // Nobody stays ticked who isn't on screen any more.
+  useEffect(() => clear(), [page, clear]);
   useEffect(() => {
     const t = setTimeout(load, 250);
     return () => clearTimeout(t);
@@ -285,6 +245,19 @@ function Users({ initial, initialVerified }) {
     } catch (e) {
       toast(e.message);
     }
+  };
+  const chosen = (list || []).filter((u) => picked.has(u.id));
+  const people = chosen.length === 1 ? `@${chosen[0].username}` : `${chosen.length} accounts`;
+  const actOnAll = async (action, note) => {
+    const question = { ban: [`Ban ${people}?`, "They'll be signed out everywhere and can't sign back in until unbanned."], logout: [`Sign ${people} out everywhere?`, "They can sign back in."] }[action];
+    if (question && !(await ask(question[0], { body: question[1], confirm: "Continue", danger: true }))) return;
+    // Undo only touches the accounts this changes.
+    const ids = chosen.filter((u) => action === "logout" || (u.status === "banned") !== (action === "ban")).map((u) => u.id);
+    if (!ids.length) return toast(action === "ban" ? "They're all banned already" : "None of them are banned");
+    const said = { ban: "Banned", unban: "Unbanned", logout: "Signed out" }[action];
+    const opposite = { ban: "unban", unban: "ban" }[action];
+    const done = await bulk("/admin/users/bulk", { ids, action, note }, { said, undo: opposite, names: (id) => `@${chosen.find((u) => u.id === id)?.username}`, onDone: load });
+    if (done) clear();
   };
   const setVouched = async (u, on) => {
     try {
@@ -316,8 +289,8 @@ function Users({ initial, initialVerified }) {
       </div>
       <CardTable label="Users" columns={["User", "Contact", "Posts", "Reports", "Joined", "Last seen", "Status", ""]} empty={list?.length === 0 && "No users found."}>
         {list?.map((u) => (
-          <tr key={u.id}>
-            <td><Link to={`/${u.username}`} className="row gap plain"><Avatar user={u} size={28} /> <span><b>{u.username}</b><HumanBadge user={u} size={13} />{u.role === "admin" && <span className="pill">admin</span>}<br /><span className="muted tiny">{u.display_name}</span></span></Link></td>
+          <tr key={u.id} className={picked.has(u.id) ? "picked" : ""}>
+            <td><span className="row gap pick-cell"><input type="checkbox" aria-label={`Select @${u.username}`} disabled={u.id === me.id} checked={picked.has(u.id)} onChange={() => picked.toggle(u.id)} /><Link to={`/${u.username}`} className="row gap plain"><Avatar user={u} size={28} /> <span><b>{u.username}</b><HumanBadge user={u} size={13} />{u.role === "admin" && <span className="pill">admin</span>}<br /><span className="muted tiny">{u.display_name}</span></span></Link></span></td>
             <td className="small">
               {u.email || u.phone || "—"}
               {u.email && !u.email_verified && <span className="pill warn" title="Email not verified">unverified</span>}
@@ -343,6 +316,20 @@ function Users({ initial, initialVerified }) {
           </tr>
         ))}
       </CardTable>
+      {more && <button className="btn load-more" onClick={loadMore}>Show more</button>}
+      <BulkBar
+        count={chosen.length}
+        total={list?.filter((u) => u.id !== me.id).length}
+        what={["account", "accounts"]}
+        onAll={() => picked.set(list.filter((u) => u.id !== me.id).map((u) => u.id))}
+        onClear={clear}
+        actions={[
+          { key: "logout", label: "Sign out" },
+          { key: "unban", label: "Unban", hidden: !chosen.some((u) => u.status === "banned") },
+          { key: "ban", label: "Ban", danger: true, hidden: !chosen.some((u) => u.status !== "banned") },
+        ]}
+        onAct={actOnAll}
+      />
       {open && <UserDetail id={open} onClose={() => setOpen(null)} onChanged={load} />}
     </>
   );
@@ -469,7 +456,7 @@ function AiDisputes() {
     }
   };
   if (!list) return <p className="muted">Loading…</p>;
-  if (!list.length) return <div className="card center"><h3>No disputes</h3><p className="muted">Posts that 3 or more people flag as AI-made show up here.</p></div>;
+  if (!list.length) return <div className="card center"><h2>No disputes</h2><p className="muted">Posts that 3 or more people flag as AI-made show up here.</p></div>;
   return (
     <div className="dispute-list">
       {list.map((d) => (

@@ -106,6 +106,9 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
 - Email verification and password reset, with one-time links stored only as hashes, each new link
   cancelling the last, per-address limits, and no answer that reveals whether an email has an account.
 - Changing your email marks it unverified until the new address is confirmed.
+- Admins get an email when someone signs in to their account from a new browser, and the audit log
+  gets a line. A browser is recognised by a random token in an HttpOnly cookie (`human_device`, stored
+  only as a hash). Changing the password or signing out everywhere makes every browser new again.
 - Admin > Security lists what still needs fixing before launch; Admin > Email shows delivery.
 
 ## Still to do before launch
@@ -120,9 +123,10 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
   Newer ones don't.
 - Serving files from a CDN (`PUBLIC_MEDIA_URL`) skips the expiring links. Use the CDN's own signed
   addresses, or leave `PUBLIC_MEDIA_URL` alone while there are private accounts.
-- Posts people delete, messages they unsend and content the team removes are hidden, not erased, so
-  reports can still be reviewed. Decide how long to keep them and purge them after that.
-- Every admin should turn on the second sign-in step (Settings > Sign-in details).
+- Posts people delete, unencrypted messages they unsend and content the team removes are hidden, not
+  erased, so reports can still be reviewed. The text shared in message reports is kept too. Decide how long to keep them and purge them after that.
+- Every admin should turn on the second sign-in step (Settings > Sign-in details), and verify their
+  email so sign-in alerts can reach them.
 - Real SMS for phone sign-in still needs a provider.
 
 ## End-to-end encrypted messages
@@ -238,10 +242,20 @@ device names the device and says to approve only one that is in front of you.
 
 **Moderation and search**
 
-- Admins can't read encrypted messages. When someone reports one, the app offers to include the
-  text or file the reporter sees, and the report says it was shared by the reporter. Admins can't prove
-  that it is genuine (there's no message franking yet), so judge it with the account's other
-  activity. Unsending a message deletes its sealed copies and its file from the server.
+- Admins can't read encrypted messages. When someone reports one, the app offers to share it, and
+  sends that message's own key. Every message has a different key, so this opens nothing else in
+  the chat. The server uses it to open the exact bytes it delivered and labels the report:
+  - **Verified:** the key opened the stored message, and the chat and kind inside match. The text or
+    file shown is what was sent from that account.
+  - **Not proven:** there was no key or nothing left to check, such as an older app version or a
+    message that was already unsent. What's shown is the reporter's word.
+  - **Doesn't match:** the key didn't open the message. Treat what's shown as possibly made up.
+- The proof covers the content. Who sent it, and when, comes from the server's own records, so the
+  proof is meant for moderators who trust this server, not for convincing outsiders.
+- A verified report keeps the message's text and the key to its file. The sealed file stays while the
+  report is open and for 30 days after it's settled, even if the sender unsends the message.
+- Unsending hides a message at once. Its sealed copies and file are deleted within about 40 seconds,
+  which leaves time for Undo. The sender can't undo a removal by a moderator.
 - There is no server-side search of message text, for encrypted chats or otherwise; chat search
   matches names. Message search runs on the device: `/messages/searchable` hands the app sealed
   messages in big pages, and the browser opens and searches them. The text stays in memory until the

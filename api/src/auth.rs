@@ -119,6 +119,10 @@ pub struct AdminUser(pub AuthUser);
 pub struct ClientInfo {
     pub user_agent: String,
     pub ip: String,
+    /// The web app, which keeps its sign-in in cookies.
+    pub web: bool,
+    /// What this browser was given when an admin first signed in on it.
+    pub device: Option<String>,
 }
 
 pub fn client_ip(parts: &Parts) -> String {
@@ -151,6 +155,8 @@ impl<S: Send + Sync> FromRequestParts<S> for ClientInfo {
         Ok(ClientInfo {
             user_agent,
             ip: client_ip(parts),
+            web: web_session::is_web_app(&parts.headers),
+            device: web_session::device(parts),
         })
     }
 }

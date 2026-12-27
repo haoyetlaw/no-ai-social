@@ -194,3 +194,22 @@ test("visitors can read the terms and the privacy policy in both languages", asy
   await expect(page.getByRole("heading", { name: "Dasar privasi" })).toBeVisible();
   await expect(page).toHaveTitle("Dasar privasi · Human");
 });
+
+test("parts of the app that can't be fetched say so, and work on the next try", async ({ visit }) => {
+  const page = await visit(await signUp("una"));
+  const parts = /\/assets\/(CreatePost|Help)-.*\.js/;
+  // What the server says about files from before its last update.
+  await page.route(parts, (route) => route.fulfill({ status: 404, headers: { "Cache-Control": "no-store" } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.locator(".toast")).toContainText("That couldn't open");
+  await nav(page, "Help and support");
+  await expect(page.getByText("This page couldn't load")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+
+  await page.unroute(parts);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: /Create|New/ })).toBeVisible();
+});
