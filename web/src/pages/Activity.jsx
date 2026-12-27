@@ -277,8 +277,8 @@ export default function Activity() {
       <header className="notif-head">
         <h1 className="large-title">{tr("Notifications")}</h1>
         <div className="row gap">
-          <button className="btn small" disabled={!unreadTotal} onClick={markAll}>
-            <Icon name="check" size={16} /> {tr("Mark all as read")}
+          <button className="btn small" disabled={!unreadTotal} onClick={markAll} aria-label={tr("Mark all as read")} title={tr("Mark all as read")}>
+            <Icon name="check" size={18} /> <span className="btn-words">{tr("Mark all as read")}</span>
           </button>
           <Link className="icon-btn plain" to="/settings?s=notifications" aria-label={tr("Notification settings")} title={tr("Notification settings")}>
             <Icon name="settings" size={20} />

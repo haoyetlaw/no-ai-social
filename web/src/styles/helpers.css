@@ -7,6 +7,7 @@
 .card { padding: 20px; margin-bottom: 14px; background: var(--surface); }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .stack-tight { display: flex; flex-direction: column; gap: 6px; }
+:is(.stack, .stack-tight) > p { margin-block: 0; }
 .row { display: flex; align-items: center; flex-wrap: wrap; }
 .gap { gap: 12px; }
 .grow { flex: 1; min-width: 0; }
@@ -43,7 +44,7 @@ body.no-scroll { overflow: hidden; }
   justify-content: center; padding: 0 6px;
 }
 .glass-card {
-  border-radius: var(--r-xl); padding: 32px; background: var(--surface); border: 1px solid var(--ink); box-shadow: var(--lift-shadow);
+  border-radius: var(--r-xl); padding: 32px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--lift-shadow);
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -51,6 +52,9 @@ body.no-scroll { overflow: hidden; }
   .hide-mobile { display: none !important; }
   .large-title { margin-top: 0; }
   .grid2 { grid-template-columns: 1fr; }
+}
+@media (min-width: 761px) {
+  .only-mobile { display: none !important; }
 }
 .right { text-align: right; }
 .hand { line-height: 1; font-family: var(--font); font-weight: 600; font-size: 1em; }
@@ -95,7 +99,7 @@ label > .muted.small { font-weight: 400; margin-left: 6px; }
   border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
   transition: background .15s, border-color .15s;
 }
-.see-all-btn:hover { background: var(--fill); border-color: var(--ink); }
+.see-all-btn:hover { background: var(--fill); border-color: var(--fill-strong); }
 .center-block { display: block; text-align: center; }
 
 /* Admin: Security tab */
@@ -111,7 +115,7 @@ label > .muted.small { font-weight: 400; margin-left: 6px; }
 .type-chips, .tabs, .profile-tabs, .settings-nav, .search-tabs { scrollbar-width: none; overscroll-behavior-x: contain; scroll-snap-type: x proximity; }
 .type-chips::-webkit-scrollbar, .tabs::-webkit-scrollbar, .profile-tabs::-webkit-scrollbar, .settings-nav::-webkit-scrollbar { display: none; }
 .type-chips .chip:hover { color: var(--ink); border-color: var(--fill-strong); }
-.type-chips .chip.on { box-shadow: var(--press-shadow); background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.type-chips .chip.on { background: var(--chosen); border-color: transparent; color: var(--chosen-ink); }
 
 /* page motion: a quick fade, nothing bouncy */
 .page-enter { animation: page-fade var(--t) var(--ease) backwards; }

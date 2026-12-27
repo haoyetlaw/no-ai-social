@@ -67,6 +67,9 @@
   --t: .2s;
   --tap: 44px;
   --nav-h: 64px;
+  --chosen: var(--accent-soft);
+  --chosen-ink: color-mix(in srgb, var(--accent) 78%, var(--ink));
+  --raised: var(--surface);
   --focus: 0 0 0 2px var(--accent), 0 0 0 5px var(--accent-soft);
   font-family: var(--font);
   line-height: 1.5;
@@ -101,6 +104,7 @@
     --orange: #e0a95a;
     --glass: rgba(28, 31, 34, .94);
     --bubble-in: #26292d;
+    --raised: #343a3f;
     --lift-shadow: 0 8px 30px rgba(0, 0, 0, .45);
     background: var(--bg);
     color: var(--ink);

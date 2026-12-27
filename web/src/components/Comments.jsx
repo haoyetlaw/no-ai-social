@@ -17,7 +17,7 @@ import { cooldownLabel } from "./Credits";
 import { insertAfter } from "../lib/cache";
 import { useWritingLog } from "./HumanSignals";
 import { needAccount, signedIn } from "../lib/join";
-import { tr } from "../lib/tr";
+import { tr, trn } from "../lib/tr";
 import { RowsSkeleton } from "./Skeleton";
 import LoadError from "./LoadError";
 
@@ -95,7 +95,7 @@ function Comment({ c, post, onReply, onDeleted, onReplyDeleted, isReply }) {
         <Attachment c={c} />
         <div className="comment-meta muted tiny">
           <span>{timeAgo(c.created_at)}</span>
-          {likes > 0 && <span>{tr("{likes} like", { likes })}{likes === 1 ? "" : "s"}</span>}
+          {likes > 0 && <span>{trn(likes, "{n} like", "{n} likes")}</span>}
           <button className="btn link tiny" onClick={() => signedIn(tr("reply")) && onReply(isReply ? { ...c, id: c.parent_id } : c)}>{tr("Reply")}</button>
           {canDelete && <button className="btn link tiny" onClick={remove}>{tr("Delete")}</button>}
           {user && c.author.id !== user.id && <button className="btn link tiny" onClick={() => setReporting(true)}>{tr("Report")}</button>}
