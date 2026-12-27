@@ -228,6 +228,18 @@ async def cover(file: UploadFile = File(...)):
     return {"url": url}
 
 
+class DeleteRequest(BaseModel):
+    urls: list[str] = Field(max_length=1000)
+
+
+@app.post("/files/delete")
+def delete_files(req: DeleteRequest):
+    """Deletes stored uploads nothing shows any more. The API decides which; see housekeeping.rs."""
+    n = storage.delete_uploads(req.urls)
+    log.info("deleted %d stored files", n)
+    return {"deleted": n}
+
+
 class SampleRequest(BaseModel):
     kind: str  # photo, video (long), short, avatar
     seed: int = 0

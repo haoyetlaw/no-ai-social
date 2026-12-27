@@ -13,7 +13,7 @@ use crate::{
     ads::AdView,
     auth::{AdminUser, AuthUser},
     error::{AppError, AppResult},
-    ratelimit,
+    hub, ratelimit,
     routes::comments::remove_comment,
     state::AppState,
 };
@@ -71,10 +71,17 @@ async fn report(
         "message" => "messages",
         _ => return Err(AppError::BadRequest("Unknown report type".into())),
     };
+    // Only people in a chat can report its messages: a report shows the message to the team.
+    let mine = if table == "messages" {
+        "conversation_id IN (SELECT conversation_id FROM conversation_members WHERE user_id = $2)"
+    } else {
+        "$2::uuid IS NOT NULL"
+    };
     let exists: bool = sqlx::query_scalar(&format!(
-        "SELECT EXISTS (SELECT 1 FROM {table} WHERE id = $1)"
+        "SELECT EXISTS (SELECT 1 FROM {table} WHERE id = $1 AND {mine})"
     ))
     .bind(b.target_id)
+    .bind(user.id)
     .fetch_one(&s.db)
     .await?;
     if !exists {
@@ -293,6 +300,7 @@ async fn update_user(
             .bind(id)
             .execute(&s.db)
             .await?;
+            hub::close(&s, id, hub::Ended::All).await;
         }
         audit(
             &s,
@@ -442,7 +450,14 @@ async fn take_down(s: &AppState, target_type: &str, id: Uuid) -> AppResult<()> {
                 .await?;
         }
         "message" => {
-            sqlx::query("UPDATE messages SET deleted_at = now() WHERE id = $1")
+            sqlx::query(
+                "UPDATE messages SET deleted_at = COALESCE(deleted_at, now()) WHERE id = $1",
+            )
+            .bind(id)
+            .execute(&s.db)
+            .await?;
+            // The sealed copies of an encrypted message go too, like when it's unsent.
+            sqlx::query("DELETE FROM message_envelopes WHERE message_id = $1")
                 .bind(id)
                 .execute(&s.db)
                 .await?;
@@ -471,16 +486,30 @@ async fn resolve(
             "actioned"
         }
         "ban" => {
-            take_down(&s, &target_type, target_id).await?;
-            if let Some(owner) = owner_of(&s, &target_type, target_id).await? {
+            let owner = owner_of(&s, &target_type, target_id).await?;
+            if let Some(owner) = owner {
                 if owner == admin.id {
                     return Err(AppError::BadRequest("You can't ban yourself".into()));
                 }
+                // The same rule as banning from the user list.
+                let role: String = sqlx::query_scalar("SELECT role FROM users WHERE id = $1")
+                    .bind(owner)
+                    .fetch_one(&s.db)
+                    .await?;
+                if role == "admin" {
+                    return Err(AppError::BadRequest(
+                        "Remove their admin role before banning them".into(),
+                    ));
+                }
+            }
+            take_down(&s, &target_type, target_id).await?;
+            if let Some(owner) = owner {
                 sqlx::query("UPDATE users SET status = 'banned' WHERE id = $1")
                     .bind(owner)
                     .execute(&s.db)
                     .await?;
                 sqlx::query("UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL").bind(owner).execute(&s.db).await?;
+                hub::close(&s, owner, hub::Ended::All).await;
                 audit(&s, admin.id, "ban_user", "user", owner, &b.note).await?;
             }
             "actioned"

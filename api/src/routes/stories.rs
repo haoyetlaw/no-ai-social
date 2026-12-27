@@ -347,6 +347,10 @@ async fn add_items(
     highlight: Uuid,
     story_ids: &[Uuid],
 ) -> AppResult<()> {
+    let mut story_ids = story_ids.to_vec();
+    story_ids.sort();
+    story_ids.dedup();
+    let story_ids = &story_ids[..];
     let owned: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM stories WHERE id = ANY($1) AND author_id = $2 AND status = 'active'",
     )
@@ -388,6 +392,7 @@ async fn create_highlight(
     user: AuthUser,
     Json(b): Json<NewHighlight>,
 ) -> AppResult<Json<Value>> {
+    ratelimit::check(&s, &format!("highlight:{}", user.id), 60, 3600).await?;
     let title = clean_title(&b.title)?;
     if b.story_ids.is_empty() {
         return Err(AppError::BadRequest("Pick at least one story".into()));
@@ -400,10 +405,7 @@ async fn create_highlight(
         .bind(&title)
         .execute(&mut *tx)
         .await?;
-    let mut ids = b.story_ids.clone();
-    ids.sort();
-    ids.dedup();
-    add_items(&mut tx, user.id, id, &ids).await?;
+    add_items(&mut tx, user.id, id, &b.story_ids).await?;
     tx.commit().await?;
     Ok(Json(json!({ "id": id })))
 }

@@ -61,7 +61,8 @@ pub struct Target {
     pub comment: Option<Uuid>,
 }
 
-/// Records a notification for `user` and pushes a live nudge to them.
+/// Records a notification for `user` and pushes a live nudge to them, unless it's about a post
+/// they can't see (someone mentioned on a private account's post, for example).
 /// Never fails the request that caused it: problems are only logged.
 pub async fn notify(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target) {
     if user == actor {
@@ -74,6 +75,7 @@ pub async fn notify(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target
                     WHERE id = $2 AND status = 'active' AND NOT ($4 = ANY(notify_off))), \
               ins AS (INSERT INTO notifications (id, user_id, actor_id, kind, post_id, comment_id) \
                       SELECT $1,$2,$3,$4,$5,$6 FROM r WHERE NOT is_blocked($2, $3) \
+                        AND ($5::uuid IS NULL OR EXISTS (SELECT 1 FROM posts p WHERE p.id = $5 AND can_see($2, p.author_id))) \
                       ON CONFLICT DO NOTHING RETURNING id) \
          SELECT NOT ($4 = ANY(r.notify_push_off)) AND (r.notify_paused_until IS NULL OR r.notify_paused_until < now()), \
                 a.username::text, a.display_name \
@@ -89,6 +91,7 @@ pub async fn notify(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target
     .await;
     match res {
         Ok(Some((push, username, display_name))) => {
+            let push = push && !just_pushed(s, user, actor, kind, t).await;
             let event = json!({
                 "type": "notification",
                 "id": id,
@@ -106,6 +109,28 @@ pub async fn notify(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target
         Ok(None) => {}
         Err(e) => tracing::warn!("notification not saved: {e}"),
     }
+}
+
+/// Whether the same person did the same thing within the last hour. Liking, unliking and liking
+/// again puts the notification back in the list, but doesn't make the phone buzz twice.
+async fn just_pushed(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target) -> bool {
+    if !matches!(
+        kind,
+        "like" | "comment_like" | "follow" | "follow_request" | "repost"
+    ) {
+        return false;
+    }
+    let about = t.comment.or(t.post).unwrap_or_default();
+    let mut r = s.redis.clone();
+    redis::cmd("SET")
+        .arg(format!("pushed:{kind}:{actor}:{user}:{about}"))
+        .arg(1)
+        .arg("NX")
+        .arg("EX")
+        .arg(3600)
+        .query_async::<Option<String>>(&mut r)
+        .await
+        .is_ok_and(|set| set.is_none())
 }
 
 /// Removes a notification when the action is undone (unlike, unfollow, cancelled request).
@@ -215,7 +240,7 @@ async fn list(
                 {SUMMARY_COLUMNS} \
          FROM notifications n \
          JOIN users u ON u.id = n.actor_id AND u.status = 'active' \
-         LEFT JOIN posts p ON p.id = n.post_id AND p.status = 'active' \
+         LEFT JOIN posts p ON p.id = n.post_id AND p.status = 'active' AND can_see($1, p.author_id) \
          LEFT JOIN comments c ON c.id = n.comment_id AND c.status = 'active' \
          LEFT JOIN support_tickets t ON t.id = n.ticket_id \
          WHERE n.user_id = $1 AND (n.created_at, n.id) < ($2, $3) \
@@ -273,7 +298,7 @@ async fn unread(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Val
          FROM notifications n JOIN users u ON u.id = n.user_id \
          WHERE n.user_id = $1 AND n.read_at IS NULL \
            AND EXISTS (SELECT 1 FROM users a WHERE a.id = n.actor_id AND a.status = 'active') \
-           AND (n.post_id IS NULL OR EXISTS (SELECT 1 FROM posts p WHERE p.id = n.post_id AND p.status = 'active')) \
+           AND (n.post_id IS NULL OR EXISTS (SELECT 1 FROM posts p WHERE p.id = n.post_id AND p.status = 'active' AND can_see($1, p.author_id))) \
            AND (n.comment_id IS NULL OR EXISTS (SELECT 1 FROM comments c WHERE c.id = n.comment_id AND c.status = 'active'))",
     )
     .bind(user.id)

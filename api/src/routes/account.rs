@@ -14,8 +14,10 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::{
+    accounts,
     auth::{hash_password, verify_password, AuthUser},
     error::{AppError, AppResult},
+    hub::{self, Ended},
     models::{Me, ME_COLUMNS},
     ratelimit,
     state::AppState,
@@ -56,7 +58,7 @@ async fn check_password(s: &AppState, user: &AuthUser, given: Option<&str>) -> A
         .await?;
     match hash {
         None => Ok(()),
-        Some(h) if verify_password(given.unwrap_or(""), &h) => Ok(()),
+        Some(h) if verify_password(given.unwrap_or(""), &h).await => Ok(()),
         Some(_) => Err(AppError::BadRequest(
             "Your current password isn't right".into(),
         )),
@@ -78,7 +80,7 @@ async fn change_password(
 ) -> AppResult<Json<Me>> {
     check_password(&s, &user, b.current_password.as_deref()).await?;
     validate::password(&b.new_password)?;
-    let hash = hash_password(&b.new_password)?;
+    let hash = hash_password(&b.new_password).await?;
     sqlx::query("UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1")
         .bind(user.id)
         .bind(hash)
@@ -249,14 +251,16 @@ async fn sessions(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<V
 }
 
 async fn revoke_others(s: &AppState, user: &AuthUser) -> AppResult<u64> {
-    Ok(sqlx::query(
+    let n = sqlx::query(
         "UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL",
     )
     .bind(user.id)
     .bind(user.sid)
     .execute(&s.db)
     .await?
-    .rows_affected())
+    .rows_affected();
+    hub::close(s, user.id, Ended::AllExcept(user.sid)).await;
+    Ok(n)
 }
 
 async fn end_other_sessions(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
@@ -274,6 +278,7 @@ async fn end_session(
         .bind(user.id)
         .execute(&s.db)
         .await?;
+    hub::close(&s, user.id, Ended::Only(id)).await;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -358,9 +363,6 @@ async fn delete_account(
             ));
         }
     }
-    sqlx::query("DELETE FROM users WHERE id = $1")
-        .bind(user.id)
-        .execute(&s.db)
-        .await?;
+    accounts::delete(&s, &[user.id]).await?;
     Ok(Json(json!({ "deleted": true })))
 }

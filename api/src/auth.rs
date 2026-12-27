@@ -56,7 +56,34 @@ pub fn read_token(secret: &str, token: &str) -> Option<(Uuid, Uuid)> {
     .map(|d| (d.claims.sub, d.claims.sid))
 }
 
-pub fn hash_password(password: &str) -> Result<String, AppError> {
+/// Password hashing is slow on purpose. It runs on the blocking pool, so a burst of logins
+/// doesn't hold up every other request.
+pub async fn hash_password(password: &str) -> Result<String, AppError> {
+    let password = password.to_string();
+    tokio::task::spawn_blocking(move || hash_now(&password))
+        .await
+        .map_err(|e| AppError::Internal(e.into()))?
+}
+
+pub async fn verify_password(password: &str, hash: &str) -> bool {
+    let (password, hash) = (password.to_string(), hash.to_string());
+    tokio::task::spawn_blocking(move || verify_now(&password, &hash))
+        .await
+        .unwrap_or(false)
+}
+
+/// Does the same work as a real check, so response time doesn't reveal which accounts exist.
+pub async fn verify_nothing(password: &str) {
+    static H: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let password = password.to_string();
+    let _ = tokio::task::spawn_blocking(move || {
+        let hash = H.get_or_init(|| hash_now("not-a-real-password").unwrap_or_default());
+        verify_now(&password, hash)
+    })
+    .await;
+}
+
+fn hash_now(password: &str) -> Result<String, AppError> {
     let salt = SaltString::generate(&mut OsRng);
     Argon2::default()
         .hash_password(password.as_bytes(), &salt)
@@ -64,7 +91,7 @@ pub fn hash_password(password: &str) -> Result<String, AppError> {
         .map_err(|e| AppError::Internal(anyhow::anyhow!("hash: {e}")))
 }
 
-pub fn verify_password(password: &str, hash: &str) -> bool {
+fn verify_now(password: &str, hash: &str) -> bool {
     PasswordHash::new(hash)
         .map(|h| {
             Argon2::default()
@@ -142,8 +169,8 @@ pub fn bearer(parts: &Parts) -> Option<String> {
 
 pub async fn user_from_token(state: &AppState, token: &str) -> Result<AuthUser, AppError> {
     let (id, sid) = read_token(&state.config.jwt_secret, token).ok_or(AppError::Unauthorized)?;
-    let row: Option<(String, String, bool)> = sqlx::query_as(
-        "SELECT u.role, u.status, s.revoked_at IS NULL FROM users u JOIN sessions s ON s.user_id = u.id \
+    let row: Option<(String, String, bool, bool)> = sqlx::query_as(
+        "SELECT u.role, u.status, s.revoked_at IS NULL, s.last_seen < now() - interval '5 minutes' FROM users u JOIN sessions s ON s.user_id = u.id \
          WHERE u.id = $1 AND s.id = $2",
     )
     .bind(id)
@@ -151,16 +178,18 @@ pub async fn user_from_token(state: &AppState, token: &str) -> Result<AuthUser, 
     .fetch_optional(&state.db)
     .await?;
     match row {
-        None | Some((_, _, false)) => Err(AppError::Unauthorized),
-        Some((_, status, _)) if status == "banned" => Err(AppError::Forbidden(
+        None | Some((_, _, false, _)) => Err(AppError::Unauthorized),
+        Some((_, status, _, _)) if status == "banned" => Err(AppError::Forbidden(
             "This account has been suspended".into(),
         )),
-        Some((role, _, _)) => {
+        Some((role, _, _, stale)) => {
             // Cheap activity tracking for the admin dashboard: at most one write per 5 minutes.
-            let _ = sqlx::query("UPDATE sessions SET last_seen = now() WHERE id = $1 AND last_seen < now() - interval '5 minutes'")
-                .bind(sid)
-                .execute(&state.db)
-                .await;
+            if stale {
+                let _ = sqlx::query("UPDATE sessions SET last_seen = now() WHERE id = $1")
+                    .bind(sid)
+                    .execute(&state.db)
+                    .await;
+            }
             Ok(AuthUser { id, role, sid })
         }
     }

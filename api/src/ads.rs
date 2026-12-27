@@ -10,7 +10,6 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use rand::Rng;
-use redis::AsyncCommands;
 use serde::Serialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -61,13 +60,42 @@ pub fn plan(
     (served, next_at, after)
 }
 
-/// Mixes ads into a page of posts for this session.
+/// Mixes ads into a page of posts for this session. If that fails, the feed just has no ads.
 pub async fn mix(
     s: &AppState,
     user: &AuthUser,
     surface: &str,
     posts: Vec<PostView>,
-) -> AppResult<Vec<FeedItem>> {
+) -> Vec<FeedItem> {
+    let (after, ads) = match pick(s, user, surface, posts.len()).await {
+        Ok(x) => x,
+        Err(e) => {
+            tracing::warn!("no ads in this page: {e}");
+            (vec![], vec![])
+        }
+    };
+    let mut items = Vec::with_capacity(posts.len() + ads.len());
+    let mut ad_iter = ads.into_iter();
+    for (i, post) in posts.into_iter().enumerate() {
+        items.push(FeedItem::Post {
+            post: Box::new(post),
+        });
+        if after.contains(&i) {
+            if let Some(ad) = ad_iter.next() {
+                items.push(FeedItem::Ad { ad });
+            }
+        }
+    }
+    items
+}
+
+/// Which ads this session sees next, and after which of the page's posts.
+async fn pick(
+    s: &AppState,
+    user: &AuthUser,
+    surface: &str,
+    organic: usize,
+) -> AppResult<(Vec<usize>, Vec<AdView>)> {
     let key = format!("ads:{}:{surface}", user.sid);
     let mut r = s.redis.clone();
     let (served, next_at): (Option<u32>, Option<u32>) = redis::pipe()
@@ -78,7 +106,7 @@ pub async fn mix(
     let (served, next_at, after) = plan(
         served.unwrap_or(0),
         next_at,
-        posts.len(),
+        organic,
         &mut rand::thread_rng(),
     );
     let _: () = redis::pipe()
@@ -101,19 +129,7 @@ pub async fn mix(
         .await?
     };
 
-    let mut items = Vec::with_capacity(posts.len() + ads.len());
-    let mut ad_iter = ads.into_iter();
-    for (i, post) in posts.into_iter().enumerate() {
-        items.push(FeedItem::Post {
-            post: Box::new(post),
-        });
-        if after.contains(&i) {
-            if let Some(ad) = ad_iter.next() {
-                items.push(FeedItem::Ad { ad });
-            }
-        }
-    }
-    Ok(items)
+    Ok((after, ads))
 }
 
 pub fn router() -> Router<AppState> {
@@ -122,18 +138,27 @@ pub fn router() -> Router<AppState> {
         .route("/ads/{id}/click", post(click))
 }
 
+/// Whether this session hasn't done this with this ad before.
+async fn first_time(s: &AppState, what: &str, user: &AuthUser, ad: Uuid) -> AppResult<bool> {
+    let mut r = s.redis.clone();
+    let set: Option<String> = redis::cmd("SET")
+        .arg(format!("{what}:{}:{ad}", user.sid))
+        .arg(1)
+        .arg("NX")
+        .arg("EX")
+        .arg(STATE_TTL_SECS)
+        .query_async(&mut r)
+        .await?;
+    Ok(set.is_some())
+}
+
 /// Counts each ad once per session, however often it scrolls past.
 async fn impression(
     State(s): State<AppState>,
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
-    let mut r = s.redis.clone();
-    let first: bool = r.set_nx(format!("adseen:{}:{id}", user.sid), 1).await?;
-    if first {
-        let _: () = r
-            .expire(format!("adseen:{}:{id}", user.sid), STATE_TTL_SECS)
-            .await?;
+    if first_time(&s, "adseen", &user, id).await? {
         sqlx::query("UPDATE ads SET impressions = impressions + 1 WHERE id = $1")
             .bind(id)
             .execute(&s.db)
@@ -142,15 +167,18 @@ async fn impression(
     Ok(Json(json!({ "ok": true })))
 }
 
+/// Counts each person's click once per session too, so tapping again can't run up the number.
 async fn click(
     State(s): State<AppState>,
-    _user: AuthUser,
+    user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
-    sqlx::query("UPDATE ads SET clicks = clicks + 1 WHERE id = $1")
-        .bind(id)
-        .execute(&s.db)
-        .await?;
+    if first_time(&s, "adclick", &user, id).await? {
+        sqlx::query("UPDATE ads SET clicks = clicks + 1 WHERE id = $1")
+            .bind(id)
+            .execute(&s.db)
+            .await?;
+    }
     Ok(Json(json!({ "ok": true })))
 }
 

@@ -123,6 +123,9 @@ services:
   web:
     <<: *restart
     build: ./web
+    environment:
+      # Set this when an HTTPS proxy or load balancer sits in front: see docs/OPERATIONS.md.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
     depends_on:
       api:
         condition: service_healthy

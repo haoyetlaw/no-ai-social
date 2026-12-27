@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import re
 import time
 
 import boto3
@@ -90,6 +91,20 @@ def key_of(url: str) -> str:
     """The storage key behind one of our own media URLs."""
     prefix = f"{PUBLIC_MEDIA_URL}/"
     return url[len(prefix) :] if url.startswith(prefix) else ""
+
+
+# What the API may ask to delete: files made from uploads. Never the shared sample GIFs, and never
+# folders other parts of the app look after themselves.
+_UPLOAD_KEY = re.compile(r"^(images|videos|videos/covers|audio|avatars|stickers)/[0-9a-f]{32}(_[0-9a-z]+)?\.[0-9a-z]+$")
+
+
+def delete_uploads(urls: list[str]) -> int:
+    """Deletes stored uploads by address and returns how many. Anything else is skipped."""
+    keys = [k for k in map(key_of, urls) if _UPLOAD_KEY.match(k)]
+    for key in keys:
+        # Deleting a file that is already gone is fine, so a retry is too.
+        _client.delete_object(Bucket=BUCKET, Key=key)
+    return len(keys)
 
 
 def get_file(key: str, path: str) -> None:
