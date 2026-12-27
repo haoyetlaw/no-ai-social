@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::state::AppState;
 
-pub const CODES: &[&str] = &["en", "ms", "id"];
+pub const CODES: &[&str] = &["en", "ms", "id", "zh"];
 
 /// Everything the server says in one language.
 struct Texts {
@@ -43,6 +43,7 @@ fn texts(code: &str) -> Option<&'static Texts> {
     match code {
         "ms" => texts!("ms"),
         "id" => texts!("id"),
+        "zh" => texts!("zh"),
         _ => None,
     }
 }
@@ -226,6 +227,14 @@ mod tests {
                 assert!(whole.iter().all(|x| !x.is_empty()), "{} {slug}", l.code());
             }
         }
+    }
+
+    #[test]
+    fn dates_are_written_the_way_the_language_does() {
+        let day = DateTime::from_timestamp(1_798_502_400, 0).unwrap();
+        assert_eq!(Lang::EN.date(day), "29 December 2026");
+        assert_eq!(Lang("id").date(day), "29 Desember 2026");
+        assert_eq!(Lang("zh").date(day), "2026年12月29日");
     }
 
     #[test]
