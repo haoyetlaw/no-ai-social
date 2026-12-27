@@ -9,6 +9,7 @@ pub mod birthday;
 pub mod calls;
 pub mod comments;
 pub mod credits;
+pub mod decisions;
 pub mod device_links;
 pub mod e2ee;
 pub mod export;

@@ -2,18 +2,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { safeUrl } from "../lib/e2ee";
+import { useAuth } from "../lib/auth";
 import { timeAgo } from "../lib/format";
+import { day, REASON_LABEL } from "../lib/moderation";
 import { toast } from "../lib/toast";
 import Avatar from "./Avatar";
 import BulkBar, { bulk, useSelection } from "./BulkBar";
+import Decide from "./Decide";
 import { ask } from "./Dialogs";
 import Icon from "./Icon";
 import { SealedPhoto, SealedVideo, SealedVoice } from "./SealedMedia";
 
-export const REASON_LABEL = {
-  ai_generated: "AI-generated", spam: "Spam", scam: "Scam", nudity: "Nudity", hate: "Hate", violence: "Violence",
-  harassment: "Harassment", false_information: "False info", self_harm: "Self-harm", other: "Other",
-};
 const TYPE_LABEL = { post: "Post", comment: "Comment", story: "Story", message: "Message", user: "Account" };
 const STATE_LABEL = { removed: "Not visible any more", banned: "Banned" };
 const PAGE = 30;
@@ -32,6 +31,8 @@ export default function Reports({ onChanged }) {
   const [more, setMore] = useState(false);
   const picked = useSelection();
   const { clear } = picked;
+  const [deciding, setDeciding] = useState(null); // reports to warn, suspend or ban for
+  const { user: me } = useAuth();
   const page = useCallback((offset) => api(`/admin/reports?${new URLSearchParams({ status, ...f, offset })}`), [status, f]);
   const asked = useRef(0);
   const load = useCallback(() => {
@@ -60,17 +61,11 @@ export default function Reports({ onChanged }) {
   };
 
   const chosen = (list || []).filter((r) => picked.has(r.id));
-  const act = async (rows, action, note) => {
+  const act = async (rows, action, note, more) => {
     const one = rows.length === 1 && rows[0];
-    if (action === "ban") {
-      const names = [...new Set(rows.map((r) => r.target_owner).filter(Boolean))];
-      const who = names.length === 1 ? `@${names[0]}` : `${names.length} people`;
-      const what = one ? (one.target_type === "user" ? "" : "Remove this and ban") : `Remove ${rows.length} things and ban`;
-      if (!(await ask(what ? `${what} ${who}?` : `Ban ${who}?`, { body: "They'll be signed out everywhere and can't sign back in until unbanned.", confirm: one?.target_type === "user" ? "Ban" : "Remove and ban", danger: true }))) return;
-    }
-    if (action === "remove" && !one && !(await ask(`Remove ${rows.length} things?`, { body: "They disappear for everyone. Only posts can be put back, from Content.", confirm: "Remove", danger: true }))) return;
-    const said = { dismiss: "Dismissed", remove: "Removed", ban: "Banned", reopen: "Back in the queue" }[action];
-    const done = await bulk("/admin/reports/bulk", { ids: rows.map((r) => r.id), action, note }, {
+    if (action === "remove" && !one && !(await ask(`Remove ${rows.length} things?`, { body: "They disappear for everyone, and their authors are told why.", confirm: "Remove", danger: true }))) return;
+    const said = { dismiss: "Dismissed", remove: "Removed", warn: "Warned", suspend: "Suspended", ban: "Banned", reopen: "Back in the queue" }[action];
+    const done = await bulk("/admin/reports/bulk", { ids: rows.map((r) => r.id), action, note, ...more }, {
       said,
       undo: action === "dismiss" ? "reopen" : undefined,
       names: (id) => {
@@ -105,7 +100,7 @@ export default function Reports({ onChanged }) {
       {!list && <div className="report-list" aria-hidden="true">{[0, 1, 2].map((i) => <div key={i} className="card skeleton report-wait" />)}</div>}
       {list?.length === 0 && <div className="card center muted">{filtered ? `No ${status} reports match.` : `No ${status} reports.`}</div>}
       <div className="report-list">
-        {list?.map((r) => <Report key={`${r.id}${r.status}`} r={r} picked={picked.has(r.id)} onPick={() => picked.toggle(r.id)} onAct={(action) => act([r], action)} />)}
+        {list?.map((r) => <Report key={`${r.id}${r.status}`} r={r} picked={picked.has(r.id)} onPick={() => picked.toggle(r.id)} onAct={(action) => (action === "decide" ? setDeciding([r]) : act([r], action))} canBan={me.role === "admin"} />)}
       </div>
       {more && <button className="btn load-more" onClick={loadMore}>Show more</button>}
       <BulkBar
@@ -119,17 +114,43 @@ export default function Reports({ onChanged }) {
             ? [
                 { key: "dismiss", label: "Dismiss" },
                 { key: "remove", label: "Remove", danger: true, hidden: chosen.some((r) => r.target_type === "user") },
-                { key: "ban", label: "Remove and ban", danger: true },
+                { key: "decide", label: me.role === "admin" ? "Warn, suspend or ban" : "Warn or suspend", danger: true },
               ]
             : [{ key: "reopen", label: "Reopen" }]
         }
-        onAct={(action, note) => act(chosen, action, note)}
+        onAct={(action, note) => (action === "decide" ? setDeciding(chosen) : act(chosen, action, note))}
       />
+      {deciding && (
+        <Decide
+          who={peopleIn(deciding)}
+          takesDown={contentIn(deciding)}
+          reason={deciding[0].reason}
+          canBan={me.role === "admin"}
+          onClose={() => setDeciding(null)}
+          onDecide={async ({ action, note, ...more }) => {
+            await act(deciding, action, note, more);
+            setDeciding(null);
+          }}
+        />
+      )}
     </>
   );
 }
 
-function Report({ r, picked, onPick, onAct }) {
+/** "@ana", or "3 people". */
+function peopleIn(rows) {
+  const names = [...new Set(rows.map((r) => r.target_owner).filter(Boolean))];
+  return names.length === 1 ? `@${names[0]}` : `${names.length} people`;
+}
+
+/** What goes when their owners are warned, suspended or banned. */
+function contentIn(rows) {
+  const things = rows.filter((r) => r.target_type !== "user" && r.target_state === "live");
+  if (!things.length) return "";
+  return things.length === 1 ? `the ${TYPE_LABEL[things[0].target_type].toLowerCase()}` : `${things.length} things they posted`;
+}
+
+function Report({ r, picked, onPick, onAct, canBan }) {
   const [busy, setBusy] = useState(false);
   const act = async (action) => {
     setBusy(true);
@@ -153,7 +174,8 @@ function Report({ r, picked, onPick, onAct }) {
           <span className="grow" />
           <span className="muted tiny" title={new Date(r.created_at).toLocaleString()}>{r.open_on_target > 1 ? "last reported" : "reported"} {timeAgo(r.created_at)} ago</span>
         </div>
-        <Owner r={r} />
+        <Owner r={r} canBan={canBan} />
+        {r.context && <Before list={r.context} />}
         <Words r={r} />
         <Reasons list={r.reports} total={r.open_on_target} />
         {r.status !== "open" && (
@@ -167,7 +189,7 @@ function Report({ r, picked, onPick, onAct }) {
             <>
               <button className="btn small" disabled={busy} onClick={() => act("dismiss")}>Dismiss</button>
               {!account && <button className="btn small danger-solid" disabled={busy} onClick={() => act("remove")}>Remove</button>}
-              {r.owner && r.owner.role !== "admin" && <button className="btn small danger-solid" disabled={busy} onClick={() => act("ban")}>{account ? "Ban" : "Remove and ban"}</button>}
+              {r.owner?.role === "user" && r.owner.status !== "banned" && <button className="btn small danger-solid" disabled={busy} onClick={() => act("decide")}>{canBan ? "Warn, suspend or ban" : "Warn or suspend"}</button>}
             </>
           ) : (
             <button className="btn small" disabled={busy} onClick={() => act("reopen")}>Reopen</button>
@@ -179,18 +201,20 @@ function Report({ r, picked, onPick, onAct }) {
 }
 
 /** Whose it is, and what a moderator should know about them. */
-function Owner({ r }) {
+function Owner({ r, canBan }) {
   const o = r.owner;
   if (!o) return <div className="muted small">{TYPE_LABEL[r.target_type]} by a deleted account</div>;
   const days = (Date.now() - new Date(o.created_at)) / 86_400_000;
   return (
     <div className="row gap wrap small report-owner">
       <Avatar user={{ username: r.target_owner, avatar_url: o.avatar_url }} size={24} />
-      <span>{TYPE_LABEL[r.target_type]} by <Link to={`/admin?tab=users&user=${encodeURIComponent(r.target_owner)}`}>@{r.target_owner}</Link>{r.target_at && r.target_type !== "user" && <span className="muted"> · {timeAgo(r.target_at)} ago</span>}</span>
-      {o.role === "admin" && <span className="pill">admin</span>}
+      <span>{TYPE_LABEL[r.target_type]} by <Link to={canBan ? `/admin?tab=users&user=${encodeURIComponent(r.target_owner)}` : `/${r.target_owner}`}>@{r.target_owner}</Link>{r.target_at && r.target_type !== "user" && <span className="muted"> · {timeAgo(r.target_at)} ago</span>}</span>
+      {o.role !== "user" && <span className="pill">{o.role}</span>}
       {o.status === "banned" && r.target_type !== "user" && <span className="pill bad">Banned</span>}
+      {o.suspended_until && <span className="pill bad">Suspended until {day(o.suspended_until)}</span>}
       {days < 7 && <span className="pill warn">New account</span>}
       {o.actioned > 0 && <span className="pill warn">Acted on {o.actioned} {o.actioned === 1 ? "time" : "times"} before</span>}
+      {o.warned > 0 && <span className="pill warn">Warned or suspended {o.warned} {o.warned === 1 ? "time" : "times"}</span>}
     </div>
   );
 }
@@ -217,6 +241,20 @@ function Words({ r }) {
       {file && (!file.attachment_url ? <div className="muted small">The file was deleted 30 days after this was settled.</div> : file.kind === "image" ? <SealedPhoto m={file} /> : file.kind === "video" ? <SealedVideo m={file} /> : <SealedVoice m={file} />)}
       {r.evidence_url && !file && <a className="small" href={r.evidence_url} target="_blank" rel="noreferrer">Open the {{ image: "photo", video: "video", audio: "voice message" }[r.evidence_type]} the reporter uploaded</a>}
     </div>
+  );
+}
+
+/** What was said just before a reported message, if the reporter included it. */
+function Before({ list }) {
+  return (
+    <details className="report-before small">
+      <summary>{list.length === 1 ? "The message" : `The ${list.length} messages`} before it</summary>
+      <ul className="plain-list">
+        {list.map((m, i) => (
+          <li key={i}><b>@{m.from}</b> <span className="muted tiny">{new Date(m.at).toLocaleString()}</span><br />{m.body || <i className="muted">{m.kind}</i>}</li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

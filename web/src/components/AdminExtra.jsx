@@ -2,9 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { countryName } from "../lib/countries";
+import { useAuth } from "../lib/auth";
 import { copyText } from "../lib/clipboard";
 import { count, timeAgo } from "../lib/format";
+import { day, KIND_LABEL as DECISION, REASON_LABEL } from "../lib/moderation";
 import Avatar from "./Avatar";
+import Decide from "./Decide";
 import { toast } from "./PostCard";
 import { ask } from "./Dialogs";
 import { FEATURES } from "../lib/features";
@@ -33,7 +36,6 @@ function BarList({ title, rows }) {
   );
 }
 
-const REASON_LABEL = { spam: "Spam", nudity: "Nudity", hate: "Hate", violence: "Violence", harassment: "Harassment", false_information: "False information", ai_generated: "AI-made", scam: "Scam", self_harm: "Self-harm", other: "Other" };
 
 export function OverviewMore({ BarChart }) {
   const [o, setO] = useState(null);
@@ -115,9 +117,17 @@ export function OverviewMore({ BarChart }) {
   );
 }
 
+const ROLE_ASK = {
+  user: (name) => `Take @${name} off the team?`,
+  moderator: (name) => `Make @${name} a moderator? They can handle reports, appeals and AI disputes, and warn or suspend people.`,
+  admin: (name) => `Make @${name} an admin? They can do everything you can.`,
+};
+
 /** A side panel with everything about one person, and the heavy actions. */
 export function UserDetail({ id, onClose, onChanged }) {
   const [u, setU] = useState(null);
+  const [deciding, setDeciding] = useState(false);
+  const { user: me } = useAuth();
   const load = useCallback(() => api(`/admin/users/${id}/detail`).then(setU).catch((e) => toast(e.message)), [id]);
   useEffect(() => { load(); }, [load]);
   const act = async (fn, confirmText, done) => {
@@ -143,8 +153,8 @@ export function UserDetail({ id, onClose, onChanged }) {
                 <h2 className="drawer-title">@{u.username}</h2>
                 <div className="muted">{u.display_name}</div>
                 <div className="row gap tiny">
-                  {u.status === "banned" ? <span className="pill bad">Banned</span> : <span className="pill ok">Active</span>}
-                  {u.role === "admin" && <span className="pill">admin</span>}
+                  {u.status === "banned" ? <span className="pill bad">Banned</span> : u.suspended_until ? <span className="pill warn">Suspended until {day(u.suspended_until)}</span> : <span className="pill ok">Active</span>}
+                  {u.role !== "user" && <span className="pill">{u.role}</span>}
                   {u.is_private && <span className="pill">private</span>}
                 </div>
               </div>
@@ -172,14 +182,16 @@ export function UserDetail({ id, onClose, onChanged }) {
               </button>
               {u.status === "banned" ? (
                 <button className="btn small" onClick={() => act(() => api(`/admin/users/${id}`, { method: "PATCH", body: { status: "active" } }), null, "Unbanned")}>Unban</button>
-              ) : (
-                <button className="btn small danger-solid" onClick={() => act(() => api(`/admin/users/${id}`, { method: "PATCH", body: { status: "banned" } }), `Ban @${u.username}?`, "Banned")}>Ban</button>
+              ) : u.role === "user" && u.id !== me.id && (
+                <button className="btn small danger-solid" onClick={() => setDeciding(true)}>Warn, suspend or ban</button>
               )}
               {u.birth_date && (
                 <button className="btn small" onClick={() => act(() => api(`/admin/users/${id}/clear-birthday`, { method: "POST" }), `Clear @${u.username}'s birthday and country? The app asks for them again. Only do this if you're sure they made a mistake.`, "Birthday cleared")}>
                   Correct birthday
                 </button>
               )}
+              {u.suspended_until && <button className="btn small" onClick={() => act(() => api(`/admin/users/${id}/decide`, { method: "POST", body: { action: "lift" } }), null, "Suspension ended")}>End suspension</button>}
+              <button className="btn small" onClick={() => act(() => api(`/admin/users/${id}/vouched`, { method: u.vouched ? "DELETE" : "POST" }), null, u.vouched ? "Badge removed" : "Badge granted")}>{u.vouched ? "Remove badge" : "Grant badge"}</button>
               {u.email && !u.email_verified && (
                 <button className="btn small" onClick={() => act(() => api(`/admin/users/${id}/verify-email`, { method: "POST" }), `Mark ${u.email} as verified? Only do this if you know they own it.`, "Email marked verified")}>
                   Mark email verified
@@ -195,12 +207,41 @@ export function UserDetail({ id, onClose, onChanged }) {
                   Send password reset
                 </button>
               )}
-              {u.role !== "admin" && (
+              {u.role === "user" && (
                 <button className="btn small danger" onClick={() => act(async () => { await api(`/admin/users/${id}/delete`, { method: "POST", body: {} }); onClose(); }, `Delete @${u.username} and everything they posted? This can't be undone.`, "Account deleted")}>
                   Delete account
                 </button>
               )}
             </div>
+
+            {u.id !== me.id && (
+              <label className="row gap small role-pick">Role
+                <select value={u.role} onChange={(e) => act(() => api(`/admin/users/${id}`, { method: "PATCH", body: { role: e.target.value } }), ROLE_ASK[e.target.value](u.username), "Role changed")}>
+                  <option value="user">Member</option>
+                  <option value="moderator">Moderator</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </label>
+            )}
+            {deciding && (
+              <Decide
+                who={`@${u.username}`} canBan onClose={() => setDeciding(false)}
+                onDecide={async (body) => {
+                  await act(() => api(`/admin/users/${id}/decide`, { method: "POST", body }), null, { warn: "Warned", suspend: "Suspended", ban: "Banned" }[body.action]);
+                  setDeciding(false);
+                }}
+              />
+            )}
+            {u.decisions.length > 0 && (
+              <>
+                <h3 className="settings-sub">Decisions about them</h3>
+                <ul className="plain-list small">
+                  {u.decisions.map((d) => (
+                    <li key={d.id}><b>{DECISION[d.kind]}</b>{d.target_type && ` (${d.target_type})`}, {REASON_LABEL[d.reason] || d.reason} · {timeAgo(d.created_at)} ago{d.reversed_at ? " · taken back" : d.appealed_at ? d.outcome ? " · appeal turned down" : " · appeal waiting" : ""}</li>
+                  ))}
+                </ul>
+              </>
+            )}
 
             {u.emails?.length > 0 && (
               <>

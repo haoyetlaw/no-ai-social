@@ -27,7 +27,7 @@ export default {
         "Anything else against the law where you are.",
       ]],
     ["Reports and what we do",
-      "Anyone can report a post, comment, story, message or account from its menu. People, not machines, decide. We may remove content, limit an account or ban it, and we act at once when someone is in danger. If you think we got it wrong, contact support and we'll look again.",
+      "Anyone can report a post, comment, story, message or account from its menu. People, not machines, decide. We may remove content, limit an account or ban it, and we act at once when someone is in danger. We tell you what we decided and why. If you think we got it wrong, you can appeal, and we'll look again.",
       "If something of yours was copied, write to us with a link to it, a link to your original, and how to reach you: {contact}."],
     ["What you post is yours",
       "You keep all rights to what you make. You allow us to store it, show it, resize it and pass it on inside Human as the app's features need, for free and everywhere. That ends when you delete it, except for copies other people already received and backups that haven't expired. We don't sell it, use it in ads, or train AI with it.",

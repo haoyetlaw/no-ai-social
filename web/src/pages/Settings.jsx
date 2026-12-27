@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { DevLink, EmailStatus } from "./EmailPages";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
+import { isTeam } from "../lib/moderation";
 import { useAuth } from "../lib/auth";
 import { timeAgo } from "../lib/format";
 import Avatar from "../components/Avatar";
@@ -77,8 +78,8 @@ const INDEX = [
   ["data", "delete", "Delete your account", "remove close deactivate"],
 ];
 
-/** For admins, and for anyone who still has it on from when they were one. */
-const hasSecondStep = (user) => user.role === "admin" || user.second_step;
+/** For admins and moderators, and for anyone who still has it on from when they were one. */
+const hasSecondStep = (user) => isTeam(user) || user.second_step;
 
 function searchSettings(q, user) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -165,8 +166,9 @@ export default function Settings() {
             ))
           )}
           <Link className="settings-admin settings-help" to="/help">Help and support →</Link>
+          <Link className="settings-admin" to="/support/decisions">Account status →</Link>
+          {isTeam(user) && <Link className="settings-admin" to="/admin">Admin dashboard →</Link>}
           <p className="small muted settings-legal"><Link to="/privacy">Privacy policy</Link> · <Link to="/terms">Terms of use</Link></p>
-          {user.role === "admin" && <Link className="settings-admin" to="/admin">Admin dashboard →</Link>}
           <div className="settings-nav-foot">
             <button className="link danger-text" onClick={() => logOut()}>Log out</button>
           </div>

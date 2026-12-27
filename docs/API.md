@@ -55,7 +55,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | GET | `/me/export` | Your profile, posts, stories, comments, chats (without their messages), following and followers as JSON. File links in it work for 7 days |
 | GET | `/me/export/chats/{id}?before=` | A chat's messages for the download, 200 at a time, newest first. Encrypted ones come sealed, as in the chat itself |
 | GET | `/me/second-step` | `{on, recovery_left}` |
-| POST | `/me/second-step/start` | Admins only. `{password}`; returns `{secret, uri}` for an authenticator app. Nothing changes yet |
+| POST | `/me/second-step/start` | Admins and moderators only. `{password}`; returns `{secret, uri}` for an authenticator app. Nothing changes yet |
 | POST | `/me/second-step/confirm` | `{code}` from the app. Turns the second step on, signs out your other devices and returns `{recovery_codes}`, shown once |
 | POST | `/me/second-step/off`, `/me/second-step/recovery` | `{code}`. Turns it off, or replaces the recovery codes |
 | POST | `/me/delete` | `{confirm: your username, password?}`. Can't be undone |
@@ -131,7 +131,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | DELETE | `/messages/{id}` | Unsend your own message |
 | POST | `/messages/{id}/restore` | Undo unsending, within 30 seconds. Not for messages a moderator removed |
 | POST | `/ws/ticket` | One-time ticket, valid 60 seconds |
-| GET | `/ws?ticket=` | WebSocket. Events (`type`): `hello`, `message`, `unsend`, `restore` (an unsent message is back, sent like `message`), `read`, `typing`, `reaction`, `call`, `group_call`, `key_backup` (your backup was started, replaced or turned off), `device_link` (`id` changed; `asking: {device_id, label}` when a new device of yours shows a code) |
+| GET | `/ws?ticket=` | WebSocket. Events (`type`): `hello`, `message`, `unsend`, `restore` (an unsent message is back, sent like `message`), `decision` (a moderator decided something about you), `read`, `typing`, `reaction`, `call`, `group_call`, `key_backup` (your backup was started, replaced or turned off), `device_link` (`id` changed; `asking: {device_id, label}` when a new device of yours shows a code) |
 
 ## End-to-end encryption
 
@@ -233,12 +233,19 @@ A live `{"type": "notification"}` event arrives on the WebSocket when a new one 
 | Method | Path | Notes |
 | --- | --- | --- |
 | POST | `/ads/{id}/impression`, `/ads/{id}/click` | Both count once per session |
-| POST | `/reports` | `{target_type: post/comment/story/user/message, target_id, reason, details?, message_key?, shared_text?, media_id?}`. For encrypted messages, `message_key` is that one message's own key (base64), which lets the server prove what it says. `shared_text` and `media_id` (an uploaded readable copy) are for when there is no key |
+| POST | `/reports` | `{target_type: post/comment/story/user/message, target_id, reason, details?, message_key?, shared_text?, media_id?, context?}`. `context`: up to 5 messages from just before a reported one, `[{id, message_key?}]`. For encrypted messages, `message_key` is that one message's own key (base64), which lets the server prove what it says. `shared_text` and `media_id` (an uploaded readable copy) are for when there is no key |
+| | Who | Moderators (`role: moderator`) can use reports, appeals, posts, AI disputes, `decide` and their part of `/admin/pulse`. Everything else under `/admin` is for admins |
 | GET | `/admin/stats` | Totals and 14-day sign-up and post series |
-| GET / PATCH | `/admin/users`, `/admin/users/{id}` | PATCH `{status?: active/banned, role?, note?}`; GET supports `?q=&status=&offset=` |
+| GET / PATCH | `/admin/users`, `/admin/users/{id}` | PATCH `{status?: active/banned, role?: user/moderator/admin, note?}`; GET supports `?q=&status=active/suspended/banned&role=&offset=` |
+| POST | `/admin/users/{id}/decide` | `{action: warn/suspend/lift/ban, days?, reason?, message?, note?}`. `days` is 1 to 30 for a suspension. The person reads `reason` and `message`; `note` is for the audit log. Moderators can do all but `ban` |
 | POST | `/admin/users/bulk` | `{ids, action: ban/unban/logout, note?}`, up to 100 accounts. Each is handled on its own: `{done: [id], failed: [{id, error}]}` |
 | GET | `/admin/reports?status=&type=&reason=&sort=&offset=` | One row for each reported thing, 30 a page, with everyone's `reports`, the `owner` and how often they were `actioned`, and `target_state`. `sort`: `most` reported or `oldest` first, otherwise newest. Encrypted messages have `evidence` and `proof` (`verified`, `unproven` or `mismatch`, see SECURITY.md) |
-| POST | `/admin/reports/{id}/resolve` | `{action: dismiss/remove/ban/reopen, note?}`. Settles every open report about the same thing. 409 if someone already settled it. `reopen` puts reports back in the queue, but doesn't restore content or lift a ban |
+| POST | `/admin/reports/{id}/resolve` | `{action: dismiss/remove/warn/suspend/ban/reopen, days?, reason?, message?, note?}`, as for `decide`. All but `dismiss` and `reopen` take the content down and tell its owner. `reason` is the most reported one when left out. Settles every open report about the same thing. 409 if someone already settled it. `reopen` puts reports back in the queue, but doesn't restore content or lift a ban |
+| GET | `/admin/appeals?status=&offset=` | Waiting ones, longest first, or `status=answered` |
+| POST | `/admin/appeals/{id}` | `{outcome: upheld/reversed, answer?}`. `reversed` puts the content back (except messages) and ends the suspension or ban. Only admins answer appeals against a ban |
+| GET | `/me/decisions` | What moderators decided about you. `POST /me/decisions/seen` marks them read |
+| POST | `/me/decisions/{id}/appeal` | `{text}`, once for each decision, within 180 days |
+| GET / POST | `/appeals/{key}` | The same for someone who is banned. Logging in with the right password answers 403 with `{appeal: key}` |
 | POST | `/admin/reports/bulk` | The same actions for up to 100 `ids`. Answers like `/admin/users/bulk` |
 | POST | `/admin/posts/{id}/remove`, `/admin/posts/{id}/restore` | |
 | GET | `/admin/overview` | Posts by kind, sign-in methods, today's engagement, top creators, test-account count |
