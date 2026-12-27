@@ -6,6 +6,7 @@
 //! out of posts and stories.
 use axum::{
     extract::{DefaultBodyLimit, Multipart, State},
+    middleware::map_request,
     routing::post,
     Json, Router,
 };
@@ -16,7 +17,7 @@ use crate::{
     auth::AuthUser,
     error::{AppError, AppResult},
     ratelimit,
-    routes::media::stream_to_worker,
+    routes::media::{in_turns, stream_to_worker},
     state::AppState,
 };
 
@@ -26,7 +27,9 @@ pub const MAX_SEALED_BYTES: u64 = 101 * 1024 * 1024;
 pub fn router() -> Router<AppState> {
     Router::new().route(
         "/media/sealed",
-        post(upload).layer(DefaultBodyLimit::max(MAX_SEALED_BYTES as usize + 64 * 1024)),
+        post(upload)
+            .layer(DefaultBodyLimit::max(MAX_SEALED_BYTES as usize + 64 * 1024))
+            .layer(map_request(in_turns)),
     )
 }
 

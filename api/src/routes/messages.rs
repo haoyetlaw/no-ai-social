@@ -1523,8 +1523,10 @@ async fn ws(
         return Err(AppError::Unauthorized);
     }
     let client = q.client.filter(|c| calls::valid_client(c));
-    // Apps only listen here; everything they send goes through the normal routes.
+    // Apps only listen here; everything they send goes through the normal routes. The usual
+    // buffer of 128 KB for each connection would add up to gigabytes with many people online.
     Ok(upgrade
+        .read_buffer_size(4096)
         .max_message_size(4096)
         .on_upgrade(move |socket| run_socket(s, uid, sid, client, socket)))
 }

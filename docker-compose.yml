@@ -7,6 +7,13 @@ name: no-ai-social
 x-restart: &restart
   restart: unless-stopped
 
+# Every open app holds a connection for live messages. Some systems only allow 1,024.
+x-many-connections: &many-connections
+  ulimits:
+    nofile:
+      soft: 65536
+      hard: 65536
+
 services:
   db:
     <<: *restart
@@ -77,6 +84,10 @@ services:
   worker:
     <<: *restart
     build: ./worker
+    # Converting videos takes all the processor it's given. This leaves room for everyone browsing:
+    # the worker steps aside when others are busy, and never uses more than this many cores.
+    cpu_shares: 256
+    cpus: ${WORKER_CPUS:-2}
     environment:
       S3_ENDPOINT: http://storage:8333
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-localkey}
@@ -107,7 +118,7 @@ services:
       - "20160-20359:20160-20359/udp"
 
   api:
-    <<: *restart
+    <<: [*restart, *many-connections]
     build: ./api
     volumes:
       - ./secrets:/run/secrets:ro
@@ -148,7 +159,7 @@ services:
       - "127.0.0.1:8000:8000"
 
   web:
-    <<: *restart
+    <<: [*restart, *many-connections]
     build: ./web
     environment:
       # Set this when an HTTPS proxy or load balancer sits in front: see docs/OPERATIONS.md.

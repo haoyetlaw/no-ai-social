@@ -325,7 +325,7 @@ async fn list(
 
 /// Only the newest unread ones are counted. The app shows "99+" long before this, and someone
 /// popular can have many thousands.
-const MOST_COUNTED: i64 = 500;
+const MOST_COUNTED: i64 = 200;
 
 /// `count`: new since the list was last opened (the badge). `unread`: not yet read, in all
 /// and per filter tab.

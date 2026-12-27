@@ -3,15 +3,18 @@
 //   node scripts/perf/load.mjs each [requests]            every main request on its own, one at a time
 //   node scripts/perf/load.mjs people <online> [seconds]  that many people using the app at once
 //   node scripts/perf/load.mjs live <connections>         open live connections, then time messages
+//   node scripts/perf/load.mjs uploads <how many> <file> [at once]  a photo or video, until it's ready to post
 //
 // Add --json=file to save the numbers. API_URL, DATABASE_URL and JWT_SECRET say where to look.
+// LIVE_URL=ws://localhost:8080/api sends the live connections through the web server, as in real use.
 // Only for a test server: it posts likes, comments and messages as the made-up people.
 import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
 
 const API = process.env.API_URL || "http://127.0.0.1:8000/api";
+const LIVE = process.env.LIVE_URL || API.replace("http", "ws");
 const DB = process.env.DATABASE_URL || "postgres://social:social@127.0.0.1:5432/social";
 const SECRET = process.env.JWT_SECRET || "dev-secret-change-me";
 /** Someone using the app does something that reaches the server about this often. */
@@ -158,7 +161,7 @@ async function sendMessage(p, c) {
 
 const at = (list, q) => list[Math.min(list.length - 1, Math.floor(list.length * q))];
 function report(extra = {}) {
-  const rows = Object.entries(times).map(([name, list]) => {
+  const rows = Object.entries(times).filter(([, list]) => list.length).map(([name, list]) => {
     list.sort((a, b) => a - b);
     return { name, count: list.length, median: +at(list, 0.5).toFixed(1), p95: +at(list, 0.95).toFixed(1), max: +list.at(-1).toFixed(1) };
   }).sort((a, b) => b.p95 - a.p95);
@@ -243,9 +246,9 @@ async function connections() {
     const t = await call(p, "Live ticket", "/ws/ticket", { method: "POST" });
     if (!t) return void refused++;
     await new Promise((done) => {
-      const ws = new WebSocket(`${API.replace("http", "ws")}/ws?ticket=${t.ticket}&client=${p.sid}`);
+      const ws = new WebSocket(`${LIVE}/ws?ticket=${t.ticket}&client=${p.sid}`);
       ws.onopen = () => { open++; done(); };
-      ws.onerror = () => { refused++; done(); };
+      ws.onerror = (e) => { refused++; failed[`Connecting: ${e.message}`] = (failed[`Connecting: ${e.message}`] || 0) + 1; done(); };
       ws.onmessage = (e) => {
         const ev = JSON.parse(e.data);
         if (ev.type === "message") delays.push([ev.message.id, performance.now(), p.id]);
@@ -272,9 +275,36 @@ async function connections() {
   process.exit();
 }
 
-const run = { each, people: crowd, live: connections }[args[0]];
+async function uploads() {
+  const file = args[2];
+  const type = /\.mp4$/.test(file) ? "video/mp4" : "image/jpeg";
+  const blob = new Blob([readFileSync(file)], { type });
+  const started = performance.now();
+  let left = online;
+  const one = async () => {
+    const p = pick(people);
+    const form = new FormData();
+    form.append("file", blob, `file.${type.split("/")[1]}`);
+    const t = performance.now();
+    const headers = { authorization: `Bearer ${p.token}`, "x-real-ip": p.ip };
+    const r = await fetch(`${API}/media`, { method: "POST", headers, body: form });
+    if (!r.ok) return void (failed[`Upload ${r.status}`] = (failed[`Upload ${r.status}`] || 0) + 1);
+    (times["Upload"] ||= []).push(performance.now() - t);
+    let m = await r.json();
+    while (m.status === "processing") {
+      await wait(500);
+      m = await (await fetch(`${API}/media/${m.id}`, { headers })).json();
+    }
+    (times[`Until it's ${m.status}`] ||= []).push(performance.now() - t);
+  };
+  await Promise.all(Array.from({ length: Number(args[3]) || 4 }, async () => { while (left-- > 0) await one(); }));
+  console.log(`${(online / ((performance.now() - started) / 60000)).toFixed(0)} a minute`);
+  report();
+}
+
+const run = { each, people: crowd, live: connections, uploads }[args[0]];
 if (!run || (args[0] !== "each" && !online)) {
-  console.log("Usage: load.mjs each [requests] | people <online> [seconds] | live <connections>");
+  console.log("Usage: load.mjs each [requests] | people <online> [seconds] | live <connections> | uploads <how many> <file> [at once]");
   process.exit(1);
 }
 await run();

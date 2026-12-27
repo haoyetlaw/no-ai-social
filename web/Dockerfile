@@ -9,6 +9,7 @@ RUN npm run build
 
 # Runs as a non-root user and listens on 8080.
 FROM nginxinc/nginx-unprivileged:1.27-alpine
+COPY nginx.main.conf /etc/nginx/nginx.conf
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY proxy_headers.inc /etc/nginx/conf.d/proxy_headers.inc
 COPY --chmod=755 trusted_proxies.sh /docker-entrypoint.d/40-trusted-proxies.sh

@@ -4,14 +4,16 @@
 //! Photos and audio come back converted. Videos convert in the background: the upload
 //! answers with `status: "processing"`, and the app asks `GET /media/{id}` until the
 //! video is `ready` (or `failed`). Only ready media can go into a post, story, comment or message.
-use std::time::Duration;
+use std::{task::Poll, time::Duration};
 
 use axum::{
-    body::Bytes,
-    extract::{multipart::Field, DefaultBodyLimit, Multipart, Path, Query, State},
+    body::{Body, Bytes},
+    extract::{multipart::Field, DefaultBodyLimit, Multipart, Path, Query, Request, State},
+    middleware::map_request,
     routing::{get, post},
     Json, Router,
 };
+use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -36,7 +38,9 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route(
             "/media",
-            post(upload_media).layer(DefaultBodyLimit::max(MAX_MEDIA_BYTES)),
+            post(upload_media)
+                .layer(DefaultBodyLimit::max(MAX_MEDIA_BYTES))
+                .layer(map_request(in_turns)),
         )
         .route("/media/{id}", get(media_status))
         .route("/media/{id}/edit", post(edit_video))
@@ -104,6 +108,31 @@ async fn redeem_capture(s: &AppState, user: Uuid, ticket: &str) -> AppResult<()>
         ));
     }
     Ok(())
+}
+
+/// How much of an upload the form reader may take in one go.
+const TURN_BYTES: usize = 512 * 1024;
+
+/// The form reader keeps reading for as long as bytes are waiting, and holds all of it in memory. From
+/// a fast connection that's the whole video. This pauses the body after every `TURN_BYTES`, so what
+/// was read goes on to the worker before more is taken.
+pub async fn in_turns(req: Request) -> Request {
+    req.map(|body| {
+        let mut body = body.into_data_stream();
+        let mut taken = 0;
+        Body::from_stream(futures::stream::poll_fn(move |cx| {
+            if taken >= TURN_BYTES {
+                taken = 0;
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            let next = body.poll_next_unpin(cx);
+            if let Poll::Ready(Some(Ok(chunk))) = &next {
+                taken += chunk.len();
+            }
+            next
+        }))
+    })
 }
 
 /// Streams one form field to a worker route. Returns the worker's answer and the file's size.
