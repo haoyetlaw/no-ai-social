@@ -99,6 +99,10 @@ Until this is done nobody can confirm their email or reset a password, and you c
 Then sign up on your site with the email you gave in step 4 and tap the link in the email. The
 **Admin** link appears at the bottom of the menu.
 
+Last, protect that account: turn on **Settings > Sign-in details > Second step** and save the
+recovery codes in your password manager. If you ever lose both your phone and the codes, run
+`sudo docker compose exec api api second-step-off your_username` on the server.
+
 ## 6. Turn on Google sign-in (optional)
 
 Follow [Set up Google sign-in](OPERATIONS.md#set-up-google-sign-in), put the client ID in `.env` as

@@ -10,13 +10,17 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::{
-    auth::{hash_password, start_session, verify_nothing, verify_password, AuthUser, ClientInfo},
+    auth::{
+        hash_password, start_session, verify_nothing, verify_password, AuthUser, BearerToken,
+        ClientInfo,
+    },
     error::{AppError, AppResult},
     google::GoogleClaims,
     hub::{self, Ended},
     mailer::{self, Purpose},
     models::{AuthResponse, Me, ME_COLUMNS},
     ratelimit,
+    routes::second_step,
     state::AppState,
     validate,
 };
@@ -32,6 +36,8 @@ pub fn router() -> Router<AppState> {
         .route("/phone/start", post(phone_start))
         .route("/phone/verify", post(phone_verify))
         .route("/google", post(google))
+        .route("/second-step", post(crate::routes::second_step::finish))
+        .route("/web-session", post(web_session))
         .route("/app/google", post(crate::routes::app_signin::start))
         .route("/app/finish", post(crate::routes::app_signin::finish))
         .route("/logout", post(logout))
@@ -40,6 +46,12 @@ pub fn router() -> Router<AppState> {
         .route("/email/verify", post(confirm_email))
         .route("/password/forgot", post(forgot_password))
         .route("/password/reset", post(reset_password))
+}
+
+/// For browsers and apps that signed in before the web app used a cookie: hands the token they
+/// kept back in a `token` field, which `web_session::use_cookie` turns into the cookie.
+async fn web_session(_user: AuthUser, BearerToken(token): BearerToken) -> Json<Value> {
+    Json(json!({ "token": token }))
 }
 
 async fn logout(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
@@ -113,6 +125,20 @@ async fn respond_with(
     if is_new {
         crate::routes::site::auto_follow_new(s, id).await?;
     }
+    if let Some(ticket) = second_step::ticket_for(s, id, is_new).await? {
+        return Err(AppError::SecondStep(ticket));
+    }
+    start_and_answer(s, id, is_new, client, dev_email_link).await
+}
+
+/// Starts the session. Only for people who have passed every step.
+pub async fn start_and_answer(
+    s: &AppState,
+    id: Uuid,
+    is_new: bool,
+    client: &ClientInfo,
+    dev_email_link: Option<String>,
+) -> AppResult<Json<AuthResponse>> {
     let token = start_session(s, id, client).await?;
     let user = load_me(s, id).await?;
     Ok(Json(AuthResponse {

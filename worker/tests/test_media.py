@@ -154,7 +154,8 @@ def test_jobs_run_in_background_and_report(tmp_path, monkeypatch):
 
     bad = jobs.start(refuse, lambda: cleaned.append(2))
     for _ in range(50):
-        if jobs.get(ok)["state"] == "done" and jobs.get(bad)["state"] == "failed":
+        # The clean-up runs just after the final state is written, so wait for it too.
+        if jobs.get(ok)["state"] == "done" and jobs.get(bad)["state"] == "failed" and len(cleaned) == 2:
             break
         time.sleep(0.05)
     assert jobs.get(ok) | {"updated": 0} == {"state": "done", "progress": 1, "result": {"url": "/media/x.mp4"}, "updated": 0}

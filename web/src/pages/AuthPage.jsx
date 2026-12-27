@@ -70,7 +70,7 @@ function useSubmit() {
     setBusy(true);
     try {
       const res = await fn();
-      if (res?.token) signIn(res);
+      if (res?.user) signIn(res);
       return res;
     } catch (e) {
       setError(e.message);
