@@ -1,6 +1,6 @@
 //! Hourly cleanup: old sessions, uploads nobody used, files nothing points to any more,
 //! and support tickets nobody came back to. Unsent messages are erased, and emails about
-//! suspensions and bans sent, every few seconds. Every step can run on several API instances at once.
+//! suspensions and bans sent, every few seconds, along with scheduled posts and view counts. Every step can run on several API instances at once.
 use std::time::Duration;
 
 use uuid::Uuid;
@@ -20,6 +20,12 @@ pub fn spawn(s: AppState) {
             tick.tick().await;
             if let Err(e) = routes::messages::purge_unsent(&often).await {
                 tracing::warn!("erasing unsent messages failed, trying again soon: {e}");
+            }
+            if let Err(e) = routes::posts::publish_due(&often).await {
+                tracing::warn!("publishing scheduled posts failed, trying again soon: {e}");
+            }
+            if let Err(e) = routes::numbers::store_views(&often).await {
+                tracing::warn!("storing view counts failed, trying again soon: {e}");
             }
             if let Err(e) = routes::decisions::send_emails(&often).await {
                 tracing::warn!("sending moderation emails failed: {e}");
