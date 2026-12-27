@@ -135,7 +135,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # As root, like on a server: the backups can only be read by root.
-      - run: sudo env DOMAIN=localhost ADMIN_EMAILS=admin@test.com TURN_EXTERNAL_IP=127.0.0.1 scripts/setup-server.sh --yes
+      - run: sudo env DOMAIN=localhost ADMIN_EMAILS=admin@test.com TURN_EXTERNAL_IP=127.0.0.1 OPERATOR_NAME="Test & Co" CONTACT_EMAIL=hello@example.com scripts/setup-server.sh --yes
       - run: sudo python3 scripts/production_test.py --delete-everything
       - if: failure()
         run: sudo docker compose logs --tail 100

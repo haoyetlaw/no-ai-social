@@ -17,7 +17,7 @@ use crate::{
     auth::AuthUser,
     error::AppResult,
     ratelimit,
-    routes::{account, messages},
+    routes::{auth, messages},
     state::AppState,
 };
 
@@ -33,7 +33,7 @@ pub fn router() -> Router<AppState> {
 /// Everything you've shared, except messages, which come chat by chat from `chat`.
 async fn export(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
     ratelimit::check(&s, &format!("export:{}", user.id), 5, 3600).await?;
-    let me = account::load_me(&s, user.id).await?;
+    let me = auth::load_me(&s, user.id).await?;
     let posts: Vec<(Uuid, String, String, String, DateTime<Utc>, Value)> = sqlx::query_as(
         "SELECT p.id, p.kind, p.title, p.caption, p.created_at, \
            COALESCE(jsonb_agg(jsonb_build_object('kind', m.media_type, 'url', m.url, 'alt', pm.alt) ORDER BY pm.position) FILTER (WHERE m.url IS NOT NULL), '[]') \

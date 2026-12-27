@@ -111,6 +111,8 @@ services:
       # Push notifications for the Android app: drop Firebase's service account file in secrets/.
       FCM_SERVICE_ACCOUNT_FILE: /run/secrets/firebase-service-account.json
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      OPERATOR_NAME: ${OPERATOR_NAME:-}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-}
       TURN_SECRET: ${TURN_SECRET:-dev-turn-secret-change-me}
       TURN_URLS: ${TURN_URLS:-}
       STUN_URLS: ${STUN_URLS:-}

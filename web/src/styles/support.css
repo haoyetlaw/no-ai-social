@@ -59,7 +59,7 @@ a.help-row:hover { background: var(--fill); }
 .help-text p { margin: 0 0 12px; }
 .help-text ul { margin: 0 0 12px; padding-left: 22px; }
 .help-text li { margin: 4px 0; }
-.help-text a, .ticket-body a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.help-text a, .ticket-body a { color: var(--accent-press); text-decoration: underline; text-underline-offset: 3px; }
 .help-vote {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 26px 0 8px; padding: 14px 18px; border: 1px solid var(--line);
   border-radius: var(--r-lg);
@@ -193,3 +193,9 @@ a.ticket-row:hover { border-color: var(--accent); }
   .faq-chevron, .help-cat, .ticket-cat, .desk-row { transition: none; }
 }
 .ticket-cat.on > span { color: var(--ink); }
+
+/* Privacy policy and terms */
+.legal-head { font-size: 19px; margin: 28px 0 8px; }
+.help-text li { margin-bottom: 6px; }
+.help-contact .help-legal { flex-basis: 100%; margin: 0; }
+.settings-legal { padding: 10px 14px 0; }

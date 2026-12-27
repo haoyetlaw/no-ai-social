@@ -28,6 +28,7 @@ CHUNK = 1024 * 1024
 ORIGINALS_DIR = os.getenv("ORIGINALS_DIR", "/tmp/media-originals")
 KEEP_ORIGINALS_HOURS = float(os.getenv("KEEP_ORIGINALS_HOURS", "6"))
 _VIDEO_KEY = re.compile(r"^videos/([0-9a-f]{32})\.mp4$")
+_SCRUB_KEY = re.compile(r"^(videos/[0-9a-f]{32}(_\d+)?\.mp4|audio/[0-9a-f]{32}\.m4a)$")
 
 
 @asynccontextmanager
@@ -251,6 +252,33 @@ def edit(req: EditRequest):
         return _convert_and_store(source, "video/mp4", "edit.mp4", os.path.getsize(source), progress, change)
 
     return {"job": jobs.start(work, lambda: os.path.exists(tmp) and os.remove(tmp))}
+
+
+class ScrubRequest(BaseModel):
+    url: str
+
+
+@app.post("/media/scrub")
+def scrub(req: ScrubRequest):
+    """Takes the place and device out of a stored video or audio file, under the same address.
+
+    Only for files from before uploads were cleaned right away; see media_scrub.rs in the API.
+    """
+    key = storage.key_of(req.url)
+    if not _SCRUB_KEY.match(key) or not storage.exists(key):
+        return {"state": "skipped"}
+    with tempfile.TemporaryDirectory(prefix="scrub-") as folder:
+        source, target = os.path.join(folder, "in" + key[-4:]), os.path.join(folder, "out" + key[-4:])
+        storage.get_file(key, source)
+        try:
+            if not media.without_metadata(source, target):
+                return {"state": "clean"}
+        except media.BadMedia as e:
+            log.warning("couldn't clean %s: %s", key, e)
+            return {"state": "unreadable"}
+        storage.put_file(key, target, "video/mp4" if key.endswith(".mp4") else "audio/mp4")
+    log.info("cleaned %s", key)
+    return {"state": "cleaned"}
 
 
 @app.post("/images/cover")
