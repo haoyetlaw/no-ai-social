@@ -63,18 +63,23 @@ test("the message box stays on screen under the banners", async ({ visit }) => {
 });
 
 test("a long encrypted chat opens again after a reload", async ({ visit }) => {
-  const [ada, bob] = await Promise.all([signUp("ada"), signUp("bob")]);
-  const chat = await ada.call("POST", "/conversations", { usernames: [bob.username] });
+  const [ada, bob, cat] = await Promise.all([signUp("ada"), signUp("bob"), signUp("cat")]);
+  const chat = await ada.call("POST", "/conversations", { usernames: [bob.username, cat.username], title: "Allotment" });
   const a = await visit(ada);
   const b = await visit(bob);
   // Both browsers need a key before the chat can be encrypted.
-  for (const page of [a, b]) await page.goto(`/messages/${chat.id}`);
-  await expect(a.locator(".e2ee-note.on")).toBeVisible();
-  await expect(b.locator(".e2ee-note.on")).toBeVisible();
+  for (const page of [a, b]) {
+    await page.goto(`/messages/${chat.id}`);
+    await expect(page.locator(".e2ee-note.on")).toBeVisible();
+  }
   for (let i = 1; i <= 12; i++) {
     await send(a, `Line ${i}.`);
     await expect(bubble(a, `Line ${i}.`)).toBeVisible();
   }
+  // "Ada removed Cat" isn't encrypted, so the chat list doesn't fetch the keys ahead of the messages.
+  await ada.call("DELETE", `/conversations/${chat.id}/members/${cat.username}`);
+  await expect(b.locator(".sys-msg", { hasText: "removed" })).toBeVisible();
+
   // On a slow connection every message is waiting for the keys at the same time.
   let asked = 0;
   await b.route("**/keys", async (route) => {
@@ -85,5 +90,5 @@ test("a long encrypted chat opens again after a reload", async ({ visit }) => {
   await b.reload();
   for (let i = 1; i <= 12; i++) await expect(bubble(b, `Line ${i}.`)).toBeVisible();
   await expect(b.locator(".e2ee-failed")).toHaveCount(0);
-  expect(asked, "the keys are fetched once, not once per message").toBeLessThan(5);
+  expect(asked, "the keys are fetched once or twice, not once per message").toBeLessThan(5);
 });

@@ -173,15 +173,26 @@ struct Voucher {
 /// Who vouches for someone, with their short notes.
 async fn vouches_for(
     State(s): State<AppState>,
-    MaybeUser(_v): MaybeUser,
+    MaybeUser(viewer): MaybeUser,
     Path(username): Path<String>,
 ) -> AppResult<Json<Vec<Voucher>>> {
+    let viewer = viewer.map(|v| v.id);
     let target = user_id(&s, &username).await?;
+    let blocked: bool = sqlx::query_scalar("SELECT $1::uuid IS NOT NULL AND is_blocked($1, $2)")
+        .bind(viewer)
+        .bind(target)
+        .fetch_one(&s.db)
+        .await?;
+    if blocked {
+        return Err(AppError::NotFound("That account doesn't exist".into()));
+    }
     let list = sqlx::query_as::<_, Voucher>(&format!(
         "SELECT {SUMMARY_COLUMNS}, v.note, v.created_at AS vouched_on FROM vouches v JOIN users u ON u.id = v.voucher_id \
-         WHERE v.vouchee_id = $1 AND u.status = 'active' ORDER BY v.created_at DESC LIMIT 100"
+         WHERE v.vouchee_id = $1 AND u.status = 'active' AND ($2::uuid IS NULL OR NOT is_blocked(u.id, $2)) \
+         ORDER BY v.created_at DESC LIMIT 100"
     ))
     .bind(target)
+    .bind(viewer)
     .fetch_all(&s.db)
     .await?;
     Ok(Json(list))

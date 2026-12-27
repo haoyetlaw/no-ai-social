@@ -1,14 +1,14 @@
 # Security review
 
-Last reviewed: 14 December 2026. Covers the API (`api/`), the web app (`web/`), nginx, the media
+Last reviewed: 27 December 2026. Covers the API (`api/`), the web app (`web/`), nginx, the media
 worker and the Docker setup.
 
 ## What was checked
 
 | Area | Result |
 | --- | --- |
-| Passwords | Argon2 with a random salt. Login is rate-limited per account and per address. |
-| Sessions | Signed tokens tied to a session row, so logout, "sign out everywhere", bans and password changes take effect at once. |
+| Passwords | Argon2 with a random salt. Login is rate-limited per address, per account from one address, and (more loosely) per account overall, so guessing is slow but nobody can lock someone else out. |
+| Sessions | Signed tokens tied to a session row, so logout, "sign out everywhere", bans and password changes take effect at once, including on open live connections. |
 | SQL injection | Every query uses bound parameters. The few built with `format!` only insert fixed table names chosen in code. |
 | XSS | React escapes all text; no `dangerouslySetInnerHTML`. Links in profiles and chats only become `http(s)` links. nginx sends a strict Content-Security-Policy, `X-Frame-Options: DENY` and `nosniff`. |
 | Uploads | The worker decodes and re-encodes every photo, video and audio clip (with a decompression-bomb limit), so files are never served as uploaded. `/media` is read-only, sandboxed and `nosniff`. |
@@ -16,7 +16,47 @@ worker and the Docker setup.
 | Rate limits | Redis limits on sign-up, login, codes, posts, comments, likes, messages, uploads, reports and more, plus nginx limits per address. |
 | Secrets | Nothing secret is in the code. The API refuses to start outside test mode with the default `JWT_SECRET`. Internal ports listen on 127.0.0.1 only. |
 
-## Fixed in this review
+## Fixed on 27 December 2026
+
+The server as a whole, including logged-out browsing, badges, support tickets, notifications and
+calls. `scripts/security_test.py` covers most of these and runs in CI.
+
+**Who can see and do what**
+
+1. **Private posts leaked through notifications.** Mentioning or tagging someone who doesn't follow
+   a private account sent them the caption, picture and comment.
+2. **Taking back an account from a stranger.** Someone could sign up with another person's email and
+   add their own phone number. When the owner reset the password, the stranger could still sign in
+   by phone. A reset now drops other sign-ins if the address had never been confirmed.
+3. **Signed-out devices kept receiving messages.** Live connections now close when a session ends:
+   signing out, changing or resetting the password, an admin's "sign out", a ban or a deletion.
+4. **Admins could be banned through a report**, past the rule that their role goes first.
+5. **Private accounts' "met in person" list was public**, tag search and tag counts included private
+   posts, and people who blocked you showed up in likes, followers and vouches.
+6. Replying to a story got around the "who can message you" setting. Anyone who knew a message's id
+   could report it. You could like and answer comments by someone who blocked you.
+7. Emails from us greeted people with any text a stranger typed as a name, links included.
+8. A failed GIF search could write the GIPHY key to the log, and guests' ticket links were logged.
+
+**Losing or keeping the wrong data**
+
+9. **Process steps on posts disappeared after two days**, because the cleanup of unused uploads
+   didn't know about them.
+10. **Deleted files stayed online.** Deleting an account, sticker, profile picture or unused upload
+    left the file readable at its address. Files are now removed about a day later, unless
+    something still shows them (a photo sent in a chat stays for the other person).
+11. Deleting an account left its likes and comments in other people's counts, copies of its emails,
+    and groups without an admin.
+
+**Staying up**
+
+12. Requests could be 210 MB and take 30 minutes on every route. Now it's 2 MB and 60 seconds, except
+    for uploads and encrypted messages. Database queries stop after 20 seconds.
+13. The site keeps working when Redis is away (limits are counted by each API instance), and says
+    "try again" when the media worker is.
+14. Behind an HTTPS proxy, all visitors shared one rate limit. See `TRUSTED_PROXIES` in OPERATIONS.md.
+
+## Fixed on 14 December 2026
 
 1. **Anyone could become an admin (critical).** `ADMIN_EMAILS` made an account admin as soon as it
    signed up or changed to a listed email, without proving it owned the address. Someone could
@@ -55,8 +95,13 @@ worker and the Docker setup.
   starts. On a server, always set it in `.env`.
 - The login token lives in the browser's local storage. The CSP makes script injection hard, but an
   httpOnly cookie would be safer still; worth doing before a large launch.
-- A live chat connection is checked when it opens; one that is already open isn't closed the
-  moment its session is signed out (it ends when the page reloads or reconnects).
+- Behind an HTTPS proxy, set `TRUSTED_PROXIES` (see OPERATIONS.md).
+- Anyone who has a file's address can open it, including photos from private accounts. Addresses
+  are random and only shown to people allowed to see the post, but they can be passed on. Signed,
+  expiring addresses would close this.
+- Posts people delete, messages they unsend and content the team removes are hidden, not erased, so
+  reports can still be reviewed. Decide how long to keep them and purge them after that.
+- Admin accounts have no second sign-in step.
 - Real SMS for phone sign-in still needs a provider.
 - Set `TURN_SECRET` and `TURN_EXTERNAL_IP` (see OPERATIONS.md, "Set up calls").
 
@@ -109,8 +154,9 @@ worker and the Docker setup.
   A malicious server could add a key of its own. Each chat's Details shows a **safety number**;
   compare it in person or on a call and mark it verified. The app also warns when the other
   person's keys change, and only accepts messages from keys listed for the sender.
-- *A new browser can't read old messages.* Keys never leave a device and there is no key backup,
-  so messages sent before a browser was set up show as "can't be read here".
+- *A new browser can only read old messages with a recovery code.* Without a message backup (below),
+  messages sent before a browser was set up show as "can't be read here", and losing your only device
+  loses its messages.
 - *A browser is a weaker vault than a phone's secure enclave.* Anyone who can run code in the page
   (a successful XSS, a malicious extension, or a compromised server sending bad JavaScript) could
   read keys. The strict CSP makes injection hard; native apps would make keys harder to reach.
@@ -125,6 +171,27 @@ worker and the Docker setup.
   so an unusual format may not play for everyone; the viewer then offers a download. MP4 metadata
   tracks are removed from the index, but their raw samples stay in the file as unlabeled bytes.
 
+**Message backup**
+
+A person can turn on a backup of their chat keys, so a new phone or browser can read older messages.
+The messages themselves already sit sealed on the server; the backup holds what opens them.
+
+- The browser makes a recovery code of 130 random bits plus 10 that catch typos. The code is shown
+  once and never sent. It is too long to guess, so it needs no slow password hashing. A password
+  people pick themselves isn't offered: the server could try guesses against the backup offline.
+- Two keys are derived from the code with keyed BLAKE2b: an X25519 key pair and a MAC key. Each device
+  seals its private key for the public half (`crypto_box_seal`) and signs the entry with the MAC key.
+- A device joins only when it is given the code. It never trusts a backup key the server names, or
+  the server could collect private keys. It keeps the public key and the MAC key, not the code.
+- Entries without a valid MAC are ignored. Otherwise the server could slip in a key it knows and forge
+  messages with it.
+- Restored keys only open old messages. New ones are sealed with the new device's own key, so safety
+  numbers work as before.
+
+What to know: someone with both the code and access to the account can read every message the
+backup covers. Making a new code replaces the backup, but can't undo what someone already copied. We
+can't recover a lost code. The server can refuse to hand over a backup or delete it, not read it.
+
 **Moderation and search**
 
 - Admins can't read encrypted messages. When someone reports one, the app offers to include the
@@ -132,4 +199,7 @@ worker and the Docker setup.
   that it is genuine (there's no message franking yet), so judge it with the account's other
   activity. Unsending a message deletes its sealed copies and its file from the server.
 - There is no server-side search of message text, for encrypted chats or otherwise; chat search
-  matches names. Any future message search for encrypted chats has to run in the browser.
+  matches names. Message search runs on the device: `/messages/searchable` hands the app sealed
+  messages in big pages, and the browser opens and searches them. The text stays in memory until the
+  app closes or you log out; it isn't written to disk, and what you search for isn't sent. The server
+  does see that you fetched your history.

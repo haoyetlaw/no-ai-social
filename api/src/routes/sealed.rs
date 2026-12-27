@@ -105,14 +105,14 @@ pub async fn forget(s: &AppState, message: Uuid) -> AppResult<()> {
 }
 
 /// Deletes encrypted files that no message has used for a day. Returns how many.
-pub async fn sweep(s: &AppState) -> AppResult<usize> {
+pub async fn sweep(s: &AppState) -> AppResult<u64> {
     let files: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT id, url FROM sealed_files WHERE message_id IS NULL \
          AND created_at < now() - interval '1 day' LIMIT 500",
     )
     .fetch_all(&s.db)
     .await?;
-    let n = files.len();
+    let n = files.len() as u64;
     remove(s, files).await?;
     Ok(n)
 }

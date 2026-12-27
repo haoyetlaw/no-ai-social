@@ -1,9 +1,12 @@
+mod accounts;
 mod ads;
 mod auth;
 mod config;
 mod content;
 mod error;
 mod google;
+mod guard;
+mod housekeeping;
 mod hub;
 mod mailer;
 mod models;
@@ -12,6 +15,7 @@ mod ratelimit;
 mod routes;
 mod state;
 mod validate;
+mod worker;
 mod writing;
 
 use std::{
@@ -29,19 +33,26 @@ use axum::{
 };
 use metrics_exporter_prometheus::PrometheusBuilder;
 use serde_json::json;
-use sqlx::postgres::PgPoolOptions;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use tower_http::{
     cors::{AllowOrigin, CorsLayer},
     request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
     set_header::SetResponseHeaderLayer,
-    timeout::TimeoutLayer,
     trace::TraceLayer,
 };
 use tracing_subscriber::EnvFilter;
 
 use crate::{config::Config, hub::Hub, state::AppState};
 
-const MAX_UPLOAD_BYTES: usize = 210 * 1024 * 1024;
+/// Room for the largest JSON the app sends (a words post with its writing record). Routes that
+/// take files, or messages sealed for many devices, set their own limit.
+const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
+/// How long a request may take. Uploads get longer, because the phone's connection may be slow.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(1800);
+/// The database cancels a query that runs longer than this, so one slow query can't use up
+/// every connection. Migrations and housekeeping have no limit.
+const QUERY_TIMEOUT: &str = "20s";
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -72,8 +83,9 @@ async fn main() -> anyhow::Result<()> {
         ])?
         .install_recorder()?;
 
-    let db = connect_db(&config.database_url).await?;
-    sqlx::migrate!("./migrations").run(&db).await?;
+    let maintenance = connect_db(&config.database_url, 3, None).await?;
+    sqlx::migrate!("./migrations").run(&maintenance).await?;
+    let db = connect_db(&config.database_url, 30, Some(QUERY_TIMEOUT)).await?;
 
     // Accounts listed in ADMIN_EMAILS become admins, including ones that signed up before
     // their email was added to the list, but only once they have verified that email.
@@ -94,10 +106,19 @@ async fn main() -> anyhow::Result<()> {
     }
     tracing::info!("database migrations applied");
 
-    let redis =
-        redis::aio::ConnectionManager::new(redis::Client::open(config.redis_url.as_str())?).await?;
+    // A Redis that stops answering must not hold requests up.
+    let redis = redis::aio::ConnectionManager::new_with_config(
+        redis::Client::open(config.redis_url.as_str())?,
+        redis::aio::ConnectionManagerConfig::new()
+            .set_connection_timeout(Duration::from_secs(3))
+            .set_response_timeout(Duration::from_secs(3))
+            .set_number_of_retries(1),
+    )
+    .await?;
+    // Calls that take longer (uploads, making samples) set their own timeout.
     let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(1800))
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(60))
         .build()?;
     let state = AppState {
         db,
@@ -109,7 +130,10 @@ async fn main() -> anyhow::Result<()> {
 
     push::init();
     hub::spawn_listener(state.clone());
-    spawn_housekeeping(state.clone());
+    housekeeping::spawn(AppState {
+        db: maintenance,
+        ..state.clone()
+    });
     routes::notifications::spawn_digest(state.clone());
 
     // Prometheus metrics on a separate port that is not exposed to the internet.
@@ -142,7 +166,9 @@ fn app(state: AppState, config: &Config) -> Router {
         .merge(routes::comments::router())
         .merge(routes::stories::router())
         .merge(routes::messages::router())
+        .merge(routes::message_search::router())
         .merge(routes::e2ee::router())
+        .merge(routes::key_backup::router())
         .merge(routes::calls::router())
         .merge(push::router())
         .merge(routes::notifications::router())
@@ -181,9 +207,9 @@ fn app(state: AppState, config: &Config) -> Router {
 
     Router::new()
         .nest("/api", api)
-        .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES))
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .layer(middleware::from_fn(limit_time))
         .layer(middleware::from_fn(track_metrics))
-        .layer(TimeoutLayer::with_status_code(StatusCode::GATEWAY_TIMEOUT, Duration::from_secs(1800)))
         .layer(cors)
         .layer(SetResponseHeaderLayer::overriding(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")))
         .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-store")))
@@ -238,6 +264,27 @@ async fn health(State(s): State<AppState>) -> Response {
         .into_response()
 }
 
+async fn limit_time(req: Request, next: Next) -> Response {
+    let upload = req
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|t| t.starts_with("multipart/") || t == "application/octet-stream");
+    let limit = if upload {
+        UPLOAD_TIMEOUT
+    } else {
+        REQUEST_TIMEOUT
+    };
+    match tokio::time::timeout(limit, next.run(req)).await {
+        Ok(res) => res,
+        Err(_) => (
+            StatusCode::GATEWAY_TIMEOUT,
+            Json(json!({ "error": "That took too long. Try again in a moment" })),
+        )
+            .into_response(),
+    }
+}
+
 async fn track_metrics(req: Request, next: Next) -> Response {
     let start = Instant::now();
     let path = req
@@ -258,47 +305,6 @@ async fn track_metrics(req: Request, next: Next) -> Response {
     res
 }
 
-/// Hourly cleanup of old sessions and of uploads nobody used.
-fn spawn_housekeeping(s: AppState) {
-    tokio::spawn(async move {
-        let mut tick = tokio::time::interval(Duration::from_secs(3600));
-        loop {
-            tick.tick().await;
-            let sessions = sqlx::query(
-                "DELETE FROM sessions WHERE (revoked_at IS NOT NULL AND revoked_at < now() - interval '30 days') \
-                 OR last_seen < now() - interval '60 days'",
-            )
-            .execute(&s.db)
-            .await;
-            let orphans = sqlx::query(
-                "DELETE FROM media m WHERE m.created_at < now() - interval '2 days' \
-                 AND NOT EXISTS (SELECT 1 FROM post_media WHERE media_id = m.id) \
-                 AND NOT EXISTS (SELECT 1 FROM stories WHERE media_id = m.id) \
-                 AND NOT EXISTS (SELECT 1 FROM comments WHERE media_id = m.id) \
-                 AND NOT EXISTS (SELECT 1 FROM messages WHERE media_id = m.id) \
-                 AND NOT EXISTS (SELECT 1 FROM support_messages WHERE media_id = m.id) \
-                 AND NOT EXISTS (SELECT 1 FROM reports WHERE media_id = m.id)",
-            )
-            .execute(&s.db)
-            .await;
-            if let Err(e) = routes::sealed::sweep(&s).await {
-                tracing::warn!("deleting unused encrypted files failed: {e}");
-            }
-            if let Err(e) = routes::support::close_stale(&s).await {
-                tracing::warn!("closing old support tickets failed: {e}");
-            }
-            match (sessions, orphans) {
-                (Ok(a), Ok(b)) => tracing::info!(
-                    sessions = a.rows_affected(),
-                    media = b.rows_affected(),
-                    "housekeeping done"
-                ),
-                (a, b) => tracing::warn!("housekeeping failed: {:?} {:?}", a.err(), b.err()),
-            }
-        }
-    });
-}
-
 async fn shutdown_signal() {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;
@@ -317,13 +323,21 @@ async fn shutdown_signal() {
 }
 
 /// Postgres can take a few seconds to accept connections when the stack starts.
-async fn connect_db(url: &str) -> anyhow::Result<sqlx::PgPool> {
+async fn connect_db(
+    url: &str,
+    connections: u32,
+    query_timeout: Option<&str>,
+) -> anyhow::Result<sqlx::PgPool> {
+    let mut options: PgConnectOptions = url.parse()?;
+    if let Some(t) = query_timeout {
+        options = options.options([("statement_timeout", t)]);
+    }
     let mut last_err = None;
     for _ in 0..30 {
         match PgPoolOptions::new()
-            .max_connections(30)
+            .max_connections(connections)
             .acquire_timeout(Duration::from_secs(5))
-            .connect(url)
+            .connect_with(options.clone())
             .await
         {
             Ok(pool) => return Ok(pool),

@@ -7,3 +7,4 @@ secrets/*
 !secrets/README.md
 web/e2e-results/
 web/e2e-report/
+dump.rdb

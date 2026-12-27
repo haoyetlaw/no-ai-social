@@ -6,6 +6,10 @@
    `POSTGRES_PASSWORD`, and your `ADMIN_EMAILS`.
 2. Put HTTPS in front of port 8080 (a load balancer, Cloudflare, or Caddy/Traefik on the same
    server). Then uncomment the `Strict-Transport-Security` line in `web/nginx.conf`.
+   Also set `TRUSTED_PROXIES` in `.env` to that proxy's address or range, such as `172.16.0.0/12`
+   for one running in Docker on the same server. Without it every visitor seems to come from the
+   proxy and they all share one rate limit. List only proxies you run or pay for: anyone at a
+   listed address can claim to be any visitor.
 3. Set `PUBLIC_URL` to your site's https address (links in emails use it).
 4. Google sign-in and email: follow the two setup guides below. Until then the site runs in
    test mode (simulated Google, email links shown on screen).
@@ -144,6 +148,7 @@ before you rely on it.
 ## Monitoring
 
 - `GET /api/health` answers 200 when the database and Redis respond (used by the container healthcheck).
+  The site keeps working without Redis, but live messages and calls stop arriving until it's back.
 - Metrics on port 9100. `docker compose --profile monitoring up -d` starts Prometheus
   (http://localhost:9090) and Grafana (http://localhost:3000) with an API dashboard.
 - Admin actions are logged in the dashboard's Audit log tab and in the API logs.
