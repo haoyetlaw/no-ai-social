@@ -102,7 +102,9 @@
 .vc-sub a:hover { color: var(--ink); }
 .vc-meta .post-menu .icon-btn { margin-top: -4px; }
 .vc .ai-disputed, .vc .ai-cleared, .vc .credit-request { margin: 0 14px 14px; }
-.watch { display: grid; grid-template-columns: minmax(0, 1fr) 380px; grid-template-areas: "player side" "main side"; gap: 0 28px; align-items: start; }
+.watch { display: grid; grid-template-columns: minmax(0, 1fr) 380px; grid-template-areas: "player side" "main side"; gap: 0 28px; align-items: start;
+  /* A long list beside the video lengthens the row under it, not the gap below the video. */
+  grid-template-rows: auto 1fr; }
 .watch.theater { grid-template-areas: "player player" "main side"; }
 .watch-player { grid-area: player; min-width: 0; }
 .watch-main { grid-area: main; min-width: 0; }
@@ -136,7 +138,7 @@
 .watch-comments h2 { margin: 22px 0 10px; font: 700 19px/1.2 var(--font); }
 .watch .up-next .section-label { color: var(--ink); }
 @media (max-width: 1000px) {
-  .watch, .watch.theater { grid-template-columns: 1fr; grid-template-areas: "player" "main" "side"; }
+  .watch, .watch.theater { grid-template-columns: 1fr; grid-template-rows: none; grid-template-areas: "player" "main" "side"; }
   .watch .up-next { margin-top: 18px; }
 }
 @media (max-width: 760px) {
