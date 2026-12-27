@@ -406,7 +406,8 @@ export async function joinGroupCall(user, conv, kind, { camera = kind === "video
     const call = await api(`/conversations/${conv.id}/group-call`, { method: "POST", body: { kind, client_id: clientId, mic: state.mic, cam: state.cam } });
     if (over()) return void api(`/group-calls/${call.id}/leave`, { method: "POST", body: { client_id: clientId } }).catch(() => {});
     set({ phase: "in", call });
-    timers = [setInterval(checkIn, CHECK_IN), setInterval(tick, 1000), setInterval(listen, 250)];
+    // 210 ms, so that a sound repeating twice a second can't always fall between two looks.
+    timers = [setInterval(checkIn, CHECK_IN), setInterval(tick, 1000), setInterval(listen, 210)];
     learn(call);
     await apply(state.chats[conv.id]);
     return note;
