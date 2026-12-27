@@ -5,6 +5,7 @@ pub mod admin_tools;
 pub mod app_signin;
 pub mod auth;
 pub mod badges;
+pub mod birthday;
 pub mod calls;
 pub mod comments;
 pub mod credits;

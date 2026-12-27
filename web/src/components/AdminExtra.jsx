@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
+import { countryName } from "../lib/countries";
 import { useAuth } from "../lib/auth";
 import { copyText } from "../lib/clipboard";
 import { count, timeAgo } from "../lib/format";
@@ -163,6 +164,8 @@ export function UserDetail({ id, onClose, onChanged }) {
               <dt>Email</dt><dd>{u.email || "—"} {u.email && (u.email_verified ? <span className="pill ok">verified</span> : <span className="pill warn">unverified</span>)}</dd>
               <dt>Phone</dt><dd>{u.phone || "—"}</dd>
               <dt>Signs in with</dt><dd>{[u.has_password && "password", u.google_linked && "Google", u.phone && "phone code"].filter(Boolean).join(", ") || "—"}</dd>
+              <dt>Birthday</dt><dd>{u.birth_date || "—"}</dd>
+              <dt>Country</dt><dd>{countryName(u.country) || "—"}</dd>
               <dt>Joined</dt><dd>{new Date(u.created_at).toLocaleDateString()}</dd>
             </dl>
             <div className="mini-tiles">
@@ -181,6 +184,11 @@ export function UserDetail({ id, onClose, onChanged }) {
                 <button className="btn small" onClick={() => act(() => api(`/admin/users/${id}`, { method: "PATCH", body: { status: "active" } }), null, "Unbanned")}>Unban</button>
               ) : u.role === "user" && u.id !== me.id && (
                 <button className="btn small danger-solid" onClick={() => setDeciding(true)}>Warn, suspend or ban</button>
+              )}
+              {u.birth_date && (
+                <button className="btn small" onClick={() => act(() => api(`/admin/users/${id}/clear-birthday`, { method: "POST" }), `Clear @${u.username}'s birthday and country? The app asks for them again. Only do this if you're sure they made a mistake.`, "Birthday cleared")}>
+                  Correct birthday
+                </button>
               )}
               {u.suspended_until && <button className="btn small" onClick={() => act(() => api(`/admin/users/${id}/decide`, { method: "POST", body: { action: "lift" } }), null, "Suspension ended")}>End suspension</button>}
               <button className="btn small" onClick={() => act(() => api(`/admin/users/${id}/vouched`, { method: u.vouched ? "DELETE" : "POST" }), null, u.vouched ? "Badge removed" : "Badge granted")}>{u.vouched ? "Remove badge" : "Grant badge"}</button>

@@ -5,13 +5,14 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
-use crate::{error::AppResult, routes, state::AppState, worker};
+use crate::{error::AppResult, media_scrub, routes, state::AppState, worker};
 
 /// Files removed per run at most, so a big account's deletion is spread out.
 const FILE_BATCHES: usize = 20;
 const FILE_BATCH: i64 = 200;
 
 pub fn spawn(s: AppState) {
+    media_scrub::spawn(s.clone());
     let often = s.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(10));
@@ -40,6 +41,7 @@ async fn run(s: &AppState) {
     for (what, res) in [
         ("sessions", old_sessions(s).await),
         ("uploads", unused_uploads(s).await),
+        ("too young", routes::birthday::sweep(s).await),
         ("help searches", old_help_searches(s).await),
         ("files", files(s).await),
         ("device codes", routes::device_links::sweep(s).await),

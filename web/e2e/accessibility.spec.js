@@ -26,7 +26,7 @@ for (const colorScheme of ["light", "dark"]) {
       const ada = await signUp("ada");
       const post = await ada.photo("A hill at noon");
       const page = await visit();
-      for (const path of ["/", "/login", "/signup", "/explore", "/reels", "/search", "/help", `/p/${post.id}`, `/${ada.username}`]) await check(page, path);
+      for (const path of ["/", "/login", "/signup", "/explore", "/reels", "/search", "/help", "/privacy", "/privacy?lang=ms", "/terms", `/p/${post.id}`, `/${ada.username}`]) await check(page, path);
     });
 
     test("for members", async ({ visit }) => {
