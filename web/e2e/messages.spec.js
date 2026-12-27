@@ -137,7 +137,7 @@ test("a reply typed in a phone's notification is sent encrypted, without the app
   }, chat.id);
   await a.goto("/reply.html");
   await expect.poll(() => a.evaluate(() => window.told)).toEqual([["On my way", true], ["Nobody there", false], "finished"]);
-  await expect(b.getByText("On my way")).toBeVisible();
+  await expect(b.locator("section").getByText("On my way")).toBeVisible();
   const { items } = await ben.call("GET", `/conversations/${chat.id}/messages`);
   expect(items[0].encrypted).toBe(true);
   expect(items[0].body).toBe("");
