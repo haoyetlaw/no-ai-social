@@ -341,7 +341,7 @@ check("and can't be liked", s == 404, r)
 s, r = call("GET", f"/users/{carol}/posts", token=B)
 check("private profile tabs are hidden", s == 403, r)
 s, r = call("GET", f"/tags/humanmade{RUN}/posts", token=B)
-check("hashtag page hides private posts", cpost["id"] not in [p["id"] for p in r["items"]] and r["post_count"] >= 2, r)
+check("hashtag page hides private posts", cpost["id"] not in [p["id"] for p in r["items"]] and r["post_count"] == len(r["items"]), r)
 
 # ---------------------------------------------------------------- feed, reels, explore, search
 s, r = call("GET", "/feed", token=B)

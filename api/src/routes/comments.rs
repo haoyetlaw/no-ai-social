@@ -289,8 +289,9 @@ async fn create(
     let mut parent_author: Option<Uuid> = None;
     if let Some(pid) = b.parent_id {
         // Replies attach to the top comment, one level deep.
-        let parent: Option<(Uuid, Uuid)> = sqlx::query_as("SELECT post_id, author_id FROM comments WHERE id = $1 AND parent_id IS NULL AND status = 'active'")
+        let parent: Option<(Uuid, Uuid)> = sqlx::query_as("SELECT post_id, author_id FROM comments WHERE id = $1 AND parent_id IS NULL AND status = 'active' AND NOT is_blocked($2, author_id)")
             .bind(pid)
+            .bind(user.id)
             .fetch_optional(&s.db)
             .await?;
         parent_author = parent.map(|p| p.1);
@@ -438,9 +439,10 @@ async fn undo_remove(
 
 async fn set_like(s: &AppState, user: &AuthUser, id: Uuid, on: bool) -> AppResult<Json<Value>> {
     let (post_id, author): (Uuid, Uuid) = sqlx::query_as(
-        "SELECT post_id, author_id FROM comments WHERE id = $1 AND status = 'active'",
+        "SELECT post_id, author_id FROM comments WHERE id = $1 AND status = 'active' AND NOT is_blocked($2, author_id)",
     )
     .bind(id)
+    .bind(user.id)
     .fetch_optional(&s.db)
     .await?
     .ok_or_else(|| AppError::NotFound("That comment is gone".into()))?;
@@ -488,6 +490,7 @@ async fn like(
     u: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
+    ratelimit::check(&s, &format!("like:{}", u.id), 600, 3600).await?;
     set_like(&s, &u, id, true).await
 }
 async fn unlike(

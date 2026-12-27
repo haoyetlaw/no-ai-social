@@ -45,6 +45,9 @@ const RESERVED: &[&str] = &[
     "support",
     "root",
     "system",
+    "assets",
+    "healthz",
+    "tags",
 ];
 
 pub fn display_name(n: &str) -> Result<String, AppError> {
@@ -74,7 +77,10 @@ pub fn email(e: &str) -> Result<String, AppError> {
             !local.is_empty()
                 && domain.contains('.')
                 && !domain.starts_with('.')
-                && !e.contains(' ')
+                && !e.contains(|c: char| {
+                    c.is_whitespace() || c.is_control() || "<>,;:\"()".contains(c)
+                })
+                && !domain.contains('@')
         }
         None => false,
     };
@@ -134,5 +140,8 @@ mod tests {
         assert_eq!(email(" A@B.com ").unwrap(), "a@b.com");
         assert!(email("nope").is_err());
         assert!(email("a@b").is_err());
+        assert!(email("a@b.com,c@d.com").is_err());
+        assert!(email("a@b@c.com").is_err());
+        assert!(email("a\n@b.com").is_err());
     }
 }

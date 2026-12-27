@@ -133,14 +133,17 @@ async fn met_list(
     Path(username): Path<String>,
 ) -> AppResult<Json<Vec<UserSummary>>> {
     let viewer = viewer.map(|v| v.id);
-    let id: Uuid = sqlx::query_scalar(
-        "SELECT id FROM users WHERE username = $1 AND status = 'active' AND ($2::uuid IS NULL OR NOT is_blocked(id, $2))",
+    let (id, visible): (Uuid, bool) = sqlx::query_as(
+        "SELECT id, can_see($2, id) FROM users WHERE username = $1 AND status = 'active' AND ($2::uuid IS NULL OR NOT is_blocked(id, $2))",
     )
     .bind(username.trim())
     .bind(viewer)
     .fetch_optional(&s.db)
     .await?
     .ok_or_else(|| AppError::NotFound("That account doesn't exist".into()))?;
+    if !visible {
+        return Err(AppError::Forbidden("This account is private".into()));
+    }
     let rows = sqlx::query_as::<_, UserSummary>(&format!(
         "SELECT {SUMMARY_COLUMNS} FROM meetings m \
          JOIN users u ON u.id = CASE WHEN m.user_a = $1 THEN m.user_b ELSE m.user_a END \

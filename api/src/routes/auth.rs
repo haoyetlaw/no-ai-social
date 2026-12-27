@@ -10,9 +10,10 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::{
-    auth::{hash_password, start_session, verify_password, AuthUser, ClientInfo},
+    auth::{hash_password, start_session, verify_nothing, verify_password, AuthUser, ClientInfo},
     error::{AppError, AppResult},
     google::GoogleClaims,
+    hub::{self, Ended},
     mailer::{self, Purpose},
     models::{AuthResponse, Me, ME_COLUMNS},
     ratelimit,
@@ -44,6 +45,7 @@ async fn logout(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Val
         .bind(user.sid)
         .execute(&s.db)
         .await?;
+    hub::close(&s, user.id, Ended::Only(user.sid)).await;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -52,6 +54,7 @@ async fn logout_all(State(s): State<AppState>, user: AuthUser) -> AppResult<Json
         .bind(user.id)
         .execute(&s.db)
         .await?;
+    hub::close(&s, user.id, Ended::All).await;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -241,7 +244,7 @@ async fn register(
     let username = validate::username(&b.username)?;
     let display_name = validate::display_name(&b.display_name)?;
     crate::routes::site::ensure_signups_open(&s, Some(&email)).await?;
-    let hash = hash_password(&b.password)?;
+    let hash = hash_password(&b.password).await?;
     let id = Uuid::now_v7();
     sqlx::query("INSERT INTO users (id, username, display_name, email, password_hash, role) VALUES ($1, $2, $3, $4, $5, $6)")
         .bind(id)
@@ -269,33 +272,34 @@ async fn login(
     Json(b): Json<LoginBody>,
 ) -> AppResult<Json<AuthResponse>> {
     let ident = b.identifier.trim().to_lowercase();
-    // Slows password guessing per account and per address.
-    ratelimit::check(&s, &format!("login:acct:{ident}"), 10, 900).await?;
+    if ident.len() > 254 || b.password.len() > 1000 {
+        return Err(wrong_login());
+    }
+    // Slows password guessing. The strict limit is per account and address, so someone guessing
+    // can't lock the real owner out; the looser one stops guesses spread over many addresses.
     ratelimit::check(&s, &format!("login:ip:{}", client.ip), 50, 900).await?;
+    ratelimit::check(&s, &format!("login:pair:{ident}:{}", client.ip), 10, 900).await?;
+    ratelimit::check(&s, &format!("login:acct:{ident}"), 100, 900).await?;
     let row: Option<(Uuid, Option<String>)> =
         sqlx::query_as("SELECT id, password_hash FROM users WHERE email = $1 OR username = $1")
             .bind(&ident)
             .fetch_optional(&s.db)
             .await?;
     let ok = match &row {
-        Some((_, Some(hash))) => verify_password(&b.password, hash),
+        Some((_, Some(hash))) => verify_password(&b.password, hash).await,
         _ => {
-            // Same work as a real check, so response time doesn't reveal which accounts exist.
-            verify_password(&b.password, dummy_hash());
+            verify_nothing(&b.password).await;
             false
         }
     };
     match row {
         Some((id, _)) if ok => respond(&s, id, false, &client).await,
-        _ => Err(AppError::BadRequest(
-            "Wrong username/email or password".into(),
-        )),
+        _ => Err(wrong_login()),
     }
 }
 
-fn dummy_hash() -> &'static str {
-    static H: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    H.get_or_init(|| hash_password("not-a-real-password").unwrap_or_default())
+fn wrong_login() -> AppError {
+    AppError::BadRequest("Wrong username/email or password".into())
 }
 
 #[derive(Deserialize)]
@@ -491,6 +495,9 @@ async fn google(
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
+        if !verified {
+            hub::close(&s, id, Ended::All).await;
+        }
         promote_listed_admin(&s, id).await?;
         return respond(&s, id, false, &client).await;
     }
@@ -641,11 +648,15 @@ async fn reset_password(
     let (id, email) = mailer::take_token(&s, Purpose::Reset, &b.token)
         .await?
         .ok_or_else(bad)?;
-    let hash = hash_password(&b.new_password)?;
+    let hash = hash_password(&b.new_password).await?;
     let mut tx = s.db.begin().await?;
-    // Opening the link proves they own the address, so it counts as verified too.
+    // Opening the link proves they own the address, so it counts as verified too. If nobody
+    // had proved it before, the account may have been made by someone else who is waiting for
+    // the owner to turn up, so the other ways to sign in are dropped.
     let updated = sqlx::query(
-        "UPDATE users SET password_hash = $2, email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() \
+        "UPDATE users SET password_hash = $2, \
+         google_sub = CASE WHEN email_verified_at IS NOT NULL THEN google_sub END, \
+         phone = CASE WHEN email_verified_at IS NOT NULL THEN phone END, email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() \
          WHERE id = $1 AND lower(email::text) = lower($3)",
     )
     .bind(id)
@@ -662,6 +673,7 @@ async fn reset_password(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    hub::close(&s, id, Ended::All).await;
     promote_listed_admin(&s, id).await?;
     respond(&s, id, false, &client).await
 }

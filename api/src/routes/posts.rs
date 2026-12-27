@@ -163,8 +163,13 @@ async fn create_post(
             "Captions can be at most {MAX_CAPTION} characters"
         )));
     }
-    let mut ids = b.media_ids.clone();
-    ids.dedup();
+    let mut seen = std::collections::HashSet::new();
+    let ids: Vec<Uuid> = b
+        .media_ids
+        .iter()
+        .copied()
+        .filter(|id| seen.insert(*id))
+        .collect();
     let media = owned_media(&s, user.id, &ids).await?;
     let images = media.iter().filter(|m| m.media_type == "image").count();
     let videos = media.iter().filter(|m| m.media_type == "video").count();
@@ -451,21 +456,19 @@ async fn create_post(
     tx.commit().await?;
     if !b.draft {
         announce(&s, user.id, id, &caption).await?;
-        if let Some(qa) = quoted {
-            notify(
-                &s,
-                qa,
-                user.id,
-                "quote",
-                Target {
-                    post: Some(id),
-                    comment: None,
-                },
-            )
-            .await;
-        }
+        tell_quoted(&s, quoted, user.id, id).await;
     }
     Ok(Json(content::one_or_draft(&s, Some(user.id), id).await?))
+}
+
+async fn tell_quoted(s: &AppState, quoted: Option<Uuid>, author: Uuid, post: Uuid) {
+    if let Some(q) = quoted {
+        let t = Target {
+            post: Some(post),
+            comment: None,
+        };
+        notify(s, q, author, "quote", t).await;
+    }
 }
 
 /// Tells tagged and mentioned people about a newly published post.
@@ -493,16 +496,30 @@ async fn publish_draft(
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<PostView>> {
     ratelimit::check(&s, &format!("post:{}", user.id), 60, 3600).await?;
-    let caption: Option<String> = sqlx::query_scalar(
-        "UPDATE posts SET status = 'active', created_at = now(), updated_at = now() \
-         WHERE id = $1 AND author_id = $2 AND status = 'draft' RETURNING caption",
+    let mut tx = s.db.begin().await?;
+    // A poll in a draft runs for as long as was picked, counted from now.
+    sqlx::query(
+        "UPDATE polls SET closes_at = now() + (polls.closes_at - p.created_at) FROM posts p \
+         WHERE polls.post_id = $1 AND p.id = $1 AND p.author_id = $2 AND p.status = 'draft'",
     )
     .bind(id)
     .bind(user.id)
-    .fetch_optional(&s.db)
+    .execute(&mut *tx)
     .await?;
-    let caption = caption.ok_or_else(|| AppError::NotFound("That draft is gone".into()))?;
+    let published: Option<(String, Option<Uuid>)> = sqlx::query_as(
+        "UPDATE posts SET status = 'active', created_at = now(), updated_at = now() \
+         WHERE id = $1 AND author_id = $2 AND status = 'draft' \
+         RETURNING caption, (SELECT q.author_id FROM posts q WHERE q.id = posts.quote_of AND q.status = 'active')",
+    )
+    .bind(id)
+    .bind(user.id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (caption, quoted) =
+        published.ok_or_else(|| AppError::NotFound("That draft is gone".into()))?;
+    tx.commit().await?;
     announce(&s, user.id, id, &caption).await?;
+    tell_quoted(&s, quoted, user.id, id).await;
     Ok(Json(content::one(&s, Some(user.id), id).await?))
 }
 
@@ -914,6 +931,7 @@ async fn save(
     u: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
+    ratelimit::check(&s, &format!("save:{}", u.id), 600, 3600).await?;
     toggle(&s, &u, id, "saves", None, true).await
 }
 async fn unsave(
@@ -928,6 +946,7 @@ async fn repost(
     u: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
+    ratelimit::check(&s, &format!("repost:{}", u.id), 200, 3600).await?;
     let p = content::one(&s, Some(u.id), id).await?;
     if p.author.id == u.id {
         return Err(AppError::BadRequest(
@@ -954,12 +973,15 @@ async fn likers(
     MaybeUser(v): MaybeUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Vec<UserSummary>>> {
-    content::one(&s, v.map(|v| v.id), id).await?;
+    let viewer = v.map(|v| v.id);
+    content::one(&s, viewer, id).await?;
     let list = sqlx::query_as::<_, UserSummary>(&format!(
         "SELECT {SUMMARY_COLUMNS} FROM likes l JOIN users u ON u.id = l.user_id WHERE l.post_id = $1 AND u.status = 'active' \
+           AND ($2::uuid IS NULL OR NOT is_blocked($2, u.id)) \
          ORDER BY l.created_at DESC LIMIT 100"
     ))
     .bind(id)
+    .bind(viewer)
     .fetch_all(&s.db)
     .await?;
     Ok(Json(list))
@@ -1055,7 +1077,7 @@ async fn home_feed(
             }
         }
     }
-    let items = ads::mix(&s, &user, "feed", posts).await?;
+    let items = ads::mix(&s, &user, "feed", posts).await;
     Ok(Json(FeedPage { items, next_cursor }))
 }
 
@@ -1124,7 +1146,7 @@ async fn reels(
     let n = posts.len() as i64;
     // Ads are paced per login session, so logged-out visitors see none.
     let items = match &user {
-        Some(user) => ads::mix(&s, user, "reels", posts).await?,
+        Some(user) => ads::mix(&s, user, "reels", posts).await,
         None => posts
             .into_iter()
             .map(|post| FeedItem::Post {
@@ -1324,10 +1346,15 @@ async fn tag_posts(
     .bind(viewer)
     .fetch_all(&s.db)
     .await?;
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM post_hashtags h JOIN posts p ON p.id = h.post_id WHERE h.tag = $1 AND p.status = 'active'")
-        .bind(&tag)
-        .fetch_one(&s.db)
-        .await?;
+    let count: i64 = sqlx::query_scalar(&format!(
+        "SELECT count(*) FROM post_hashtags h JOIN posts p ON p.id = h.post_id JOIN users u ON u.id = p.author_id \
+         WHERE h.tag = $1 AND p.status = 'active' AND {}",
+        content::visible_author("$2")
+    ))
+    .bind(&tag)
+    .bind(viewer)
+    .fetch_one(&s.db)
+    .await?;
     let next_cursor: Option<String> = (rows.len() as i64 == PAGE)
         .then(|| rows.last().map(|r| encode_cursor(r.1, r.0)))
         .flatten();
@@ -1366,6 +1393,7 @@ async fn trending_tags(
 
 async fn search_tags(
     State(s): State<AppState>,
+    MaybeUser(user): MaybeUser,
     Query(q): Query<SearchQuery>,
 ) -> AppResult<Json<Value>> {
     let term = q.q.trim().trim_start_matches('#').to_lowercase();
@@ -1378,11 +1406,15 @@ async fn search_tags(
             .replace('%', "\\%")
             .replace('_', "\\_")
     );
-    let rows: Vec<(String, i64)> = sqlx::query_as(
+    let rows: Vec<(String, i64)> = sqlx::query_as(&format!(
         "SELECT h.tag::text, count(*) FROM post_hashtags h JOIN posts p ON p.id = h.post_id \
-         WHERE h.tag::text LIKE $1 AND p.status = 'active' GROUP BY h.tag ORDER BY count(*) DESC LIMIT 20",
-    )
+           JOIN users u ON u.id = p.author_id \
+         WHERE h.tag::text LIKE $1 AND p.status = 'active' AND {} \
+         GROUP BY h.tag ORDER BY count(*) DESC, h.tag LIMIT 20",
+        content::visible_author("$2")
+    ))
     .bind(like)
+    .bind(user.map(|u| u.id))
     .fetch_all(&s.db)
     .await?;
     Ok(Json(json!(rows
