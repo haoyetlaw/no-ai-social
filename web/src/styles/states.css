@@ -1,5 +1,5 @@
 /* Rules that must win over the component files above: focus, touch sizes, liked and saved colours, errors. Keep this short. */
-.btn.on { background: var(--ink, var(--text)); color: var(--paper, var(--surface)); }
+.btn.on { background: var(--chosen); color: var(--chosen-ink); }
 
 /* form controls */
 input:focus, textarea:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -9,7 +9,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 
 /* a liked heart is red everywhere */
 .act.liked, .actions.compact .act.liked, .short-rail .act.liked { color: var(--heart); }
-.actions.pills .act.liked { background: var(--heart); color: #fff; }
+.actions.pills .act.liked { background: color-mix(in srgb, var(--heart) 12%, transparent); color: var(--like); }
 .short-rail .act.liked .act-icon { background: var(--heart); color: #fff; }
 .act-like:hover { color: var(--heart); }
 @media (max-width: 760px) {
@@ -18,7 +18,8 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 
 /* a repost you made shows green */
 .act.reposted, .actions.compact .act.reposted, .short-rail .act.reposted { color: #00a36c; }
-.actions.pills .act.reposted, .short-rail .act.reposted .act-icon { background: #00a36c; color: #fff; }
+.actions.pills .act.reposted { background: var(--chosen); }
+.short-rail .act.reposted .act-icon { background: #00a36c; color: #fff; }
 .muted, .small { line-height: 1.45; }
 
 /* counts line up and don't jiggle when they change */

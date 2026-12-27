@@ -20,22 +20,14 @@ import Reports from "../components/AdminReports";
 import Appeals from "../components/AdminAppeals";
 import BulkBar, { bulk, useSelection } from "../components/BulkBar";
 
-const TABS = [
-  ["overview", "Overview"],
-  ["support", "Support"],
-  ["reports", "Reports"],
-  ["appeals", "Appeals"],
-  ["ai", "AI disputes"],
-  ["users", "Users"],
-  ["badges", "Badges"],
-  ["content", "Content"],
-  ["ads", "Ads"],
-  ["security", "Security"],
-  ["email", "Email"],
-  ["log", "Audit log"],
-  ["help", "Help articles"],
-  ["site", "Site"],
+const GROUPS = [
+  ["Overview", [["overview", "Overview"]]],
+  ["Support", [["support", "Tickets"], ["help", "Help articles"]]],
+  ["Moderation", [["reports", "Reports"], ["appeals", "Appeals"], ["ai", "AI disputes"], ["content", "Content"]]],
+  ["People", [["users", "Users"], ["badges", "Badges"]]],
+  ["Site", [["site", "Settings"], ["ads", "Ads"], ["security", "Security"], ["email", "Email"], ["log", "Audit log"]]],
 ];
+const TABS = GROUPS.flatMap(([, tabs]) => tabs);
 
 /** What moderators who aren't admins work with. */
 const MODERATOR_TABS = ["reports", "appeals", "ai", "content"];
@@ -50,36 +42,56 @@ function badgeFor(tab, pulse) {
 export default function Admin() {
   const [params, setParams] = useSearchParams();
   const { user: me } = useAuth();
-  const tabs = me.role === "admin" ? TABS : TABS.filter(([k]) => MODERATOR_TABS.includes(k));
+  const isAdmin = me.role === "admin";
+  const allowed = isAdmin ? TABS : TABS.filter(([k]) => MODERATOR_TABS.includes(k));
   const asked = params.get("tab") || (params.get("user") ? "users" : params.get("ticket") ? "support" : "");
-  const tab = tabs.some(([k]) => k === asked) ? asked : tabs[0][0];
+  const tab = allowed.some(([k]) => k === asked) ? asked : allowed[0][0];
+  const group = GROUPS.find(([, inside]) => inside.some(([k]) => k === tab));
+  const tabs = isAdmin ? group[1] : allowed;
   const [pulse, reloadPulse] = usePulse();
   useEffect(() => {
     reloadPulse();
   }, [tab, reloadPulse]);
   // The tabs scroll sideways on small screens: bring the open one into view.
   const tabsRef = useRef(null);
+  const groupsRef = useRef(null);
   const loaded = !!pulse;
   useEffect(() => {
-    const row = tabsRef.current;
-    const on = row?.querySelector(".active");
-    if (on) row.scrollTo({ left: on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2 });
+    for (const row of [groupsRef.current, tabsRef.current]) {
+      const on = row?.querySelector(".active, .on");
+      if (on) row.scrollTo({ left: on.offsetLeft - row.offsetLeft - (row.clientWidth - on.offsetWidth) / 2 });
+    }
   }, [tab, loaded]);
   return (
     <div className="page admin">
-      <h1 className="large-title">{me.role === "admin" ? "Admin" : "Moderation"}</h1>
-      {me.role !== "admin" && <SecondStepNudge />}
-      <div className="tabs left admin-tabs" role="tablist" aria-label="Admin sections" ref={tabsRef}>
-        {tabs.map(([k, label]) => {
-          const n = badgeFor(k, pulse);
-          return (
-            <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "tab active" : "tab"} onClick={() => setParams({ tab: k })}>
-              {label}
-              {n > 0 && <span className={k === "security" ? "tab-badge soft" : "tab-badge"} aria-label={`${n} waiting`}>{n > 99 ? "99+" : n}</span>}
-            </button>
-          );
-        })}
-      </div>
+      <h1 className="large-title">{isAdmin ? "Admin" : "Moderation"}</h1>
+      {!isAdmin && <SecondStepNudge />}
+      {isAdmin && (
+        <nav className="admin-groups" aria-label="Admin areas" ref={groupsRef}>
+          {GROUPS.map(([label, inside]) => {
+            const n = inside.reduce((sum, [k]) => sum + (k === "security" ? 0 : badgeFor(k, pulse)), 0);
+            return (
+              <button key={label} aria-current={group[0] === label ? "true" : undefined} className={group[0] === label ? "chip on" : "chip"} onClick={() => setParams({ tab: inside[0][0] })}>
+                {label}
+                {n > 0 && <span className="tab-badge" aria-label={`${n} waiting`}>{n > 99 ? "99+" : n}</span>}
+              </button>
+            );
+          })}
+        </nav>
+      )}
+      {tabs.length > 1 && (
+        <div className="tabs left admin-tabs" role="tablist" aria-label="Admin sections" ref={tabsRef}>
+          {tabs.map(([k, label]) => {
+            const n = badgeFor(k, pulse);
+            return (
+              <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "tab active" : "tab"} onClick={() => setParams({ tab: k })}>
+                {label}
+                {n > 0 && <span className={k === "security" ? "tab-badge soft" : "tab-badge"} aria-label={`${n} waiting`}>{n > 99 ? "99+" : n}</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
       {tab === "overview" && <Overview pulse={pulse} />}
       {tab === "security" && <Security />}
       {tab === "email" && <EmailLog />}
@@ -299,7 +311,7 @@ function Users({ initial, initialVerified }) {
             <td className="small">{u.last_seen ? `${timeAgo(u.last_seen)} ago` : "—"}</td>
             <td>{u.status === "banned" ? <span className="pill bad">⛔ Banned</span> : u.suspended_until ? <span className="pill warn" title={`Until ${day(u.suspended_until)}`}>Suspended</span> : <span className="pill ok">✓ Active</span>}</td>
             <td className="nowrap">
-              <button className="btn small primary" onClick={() => setOpen(u.id)}>Details</button>
+              <button className="btn small" onClick={() => setOpen(u.id)}>Details</button>
             </td>
           </tr>
         ))}

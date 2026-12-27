@@ -66,7 +66,7 @@ export function SupportDesk() {
             <button key={k} role="tab" aria-selected={view === k} className={view === k ? "on" : ""} onClick={() => setView(k)}>{label}</button>
           ))}
         </div>
-        <input className="grow" type="search" placeholder="Search #number, subject, username or email" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search tickets" />
+        <input className="grow" type="search" placeholder="Search tickets" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search tickets" />
         <select value={assignee} onChange={(e) => setAssignee(e.target.value)} aria-label="Assigned to">
           <option value="">Anyone</option>
           <option value="me">Assigned to me</option>

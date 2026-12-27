@@ -53,13 +53,16 @@
 .comments { display: flex; flex-direction: column; gap: 6px; }
 .comment { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; animation: fade-in .3s var(--ease); }
 .comment.reply { margin-top: 6px; }
-.comment-meta { display: flex; gap: 12px; align-items: center; margin-top: 3px; color: var(--text-2); font-size: 12px; }
+.comment-meta .btn.link { padding: 0; }
+.comment-meta { display: flex; gap: 16px; align-items: center; margin-top: 3px; color: var(--text-2); font-size: 12px; }
 .comment-img { max-width: 220px; max-height: 220px; border-radius: 14px; margin-top: 6px; display: block; }
 .audio-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .audio-row audio { height: 36px; max-width: 240px; }
 .composer { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
 .composer-row { display: flex; gap: 6px; align-items: center; }
 .composer-row input { border-radius: 999px; }
+.post-detail .composer-row { flex-wrap: wrap; }
+.post-detail .composer-row input { flex: 1 1 100%; min-width: 0; }
 .attach-preview { display: flex; align-items: center; gap: 8px; }
 .attach-preview img { height: 64px; border-radius: 10px; }
 
@@ -69,7 +72,7 @@
   overflow: hidden; height: min(86vh, 780px); animation: rise .5s var(--spring) backwards;
 }
 .post-detail.text { grid-template-columns: minmax(0, 1fr) minmax(340px, 1fr); }
-.detail-media { background: #000; display: flex; align-items: center; min-height: 0; position: relative; }
+.detail-media { background: var(--fill); display: flex; align-items: center; min-height: 0; position: relative; }
 .detail-media .post-media, .detail-media .text-post { width: 100%; max-height: 100%; }
 .detail-media .post-media.reel { height: 100%; aspect-ratio: auto; max-height: none; }
 .detail-media .text-post { height: 100%; font-size: 22px; padding: 28px; align-items: center !important; }
@@ -79,7 +82,10 @@
 .detail-side .actions { border-top: 1px solid var(--line); }
 @media (max-width: 900px) {
   .post-detail { grid-template-columns: 1fr; height: auto; }
-  .detail-scroll { max-height: 50vh; }
+  /* What you can do with the picture sits right under it, and the comments scroll with the page. */
+  .detail-scroll { order: 2; overflow: visible; border-top: 1px solid var(--line); }
+  .detail-side .actions { border-top: 0; }
+  .detail-side .post-head { border-bottom: 0; }
 }
 
 /* Pinned posts and drafts */
@@ -123,7 +129,7 @@
 }
 .ai-disputed .icon { color: var(--orange); flex: none; }
 .ai-response {
-  margin: 0; padding: 8px 12px; border-left: 3px solid var(--ink); background: var(--surface); border-radius: 0 10px 10px 0;
+  margin: 0; padding: 8px 12px; border-left: 3px solid var(--accent); background: var(--surface); border-radius: 0 10px 10px 0;
   font-family: var(--serif); display: flex; flex-direction: column; gap: 2px;
 }
 .ai-cleared { margin: 0 14px 10px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--human); }
@@ -194,7 +200,7 @@
 .credit-sep { opacity: .4; margin-left: 2px; }
 .credit-request {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 12px 10px; padding: 10px 12px;
-  border-radius: 10px; background: var(--paper); border: 1.5px solid var(--ink); box-shadow: var(--press-shadow);
+  border-radius: 10px; background: var(--paper); border: 1.5px solid var(--line); box-shadow: var(--press-shadow);
 }
 .credits-editor { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
 .credit-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1.5px solid var(--line); border-radius: 8px; }
@@ -207,7 +213,7 @@
   background: repeating-linear-gradient(-45deg, transparent 0 6px, rgba(30,26,21,.05) 6px 12px); border: 1px dashed var(--line);
 }
 .more-title { display: flex; align-items: center; gap: 12px; font-family: var(--serif); font-size: 20px; margin: 10px 0 16px; }
-.more-title::before, .more-title::after { content: ""; flex: 1; height: 1.5px; background: var(--ink); opacity: .25; }
+.more-title::before, .more-title::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .more-feed { display: flex; flex-direction: column; gap: 18px; }
 .more-end { margin: 24px 0; }
 @media (prefers-color-scheme: dark) {
@@ -232,7 +238,7 @@
 /* Typed by hand */
 .typed-stamp {
   display: inline-flex; align-items: center; gap: 6px; margin: 2px 20px 8px; padding: 5px 8px 5px 9px; font: 600 11px/1 var(--font);
-  letter-spacing: .08em; text-transform: uppercase; color: var(--ink); background: var(--surface); border: 1.5px solid var(--ink);
+  letter-spacing: .08em; text-transform: uppercase; color: var(--ink); background: var(--surface); border: 1.5px solid var(--line);
   border-radius: 999px; cursor: pointer; transition: background .15s, color .15s;
 }
 .typed-stamp:hover { background: var(--ink); color: var(--surface); }
@@ -260,17 +266,17 @@
 /* Poll choices shrank to their text, so every choice had a different width. */
 .post-card .poll { margin: 4px 0 12px; align-self: stretch; width: 100%; }
 .poll-choice {
-  width: 100%; text-align: left; padding: 11px 14px; border-radius: 10px; border: 1.5px solid var(--ink); background: var(--surface);
+  width: 100%; text-align: left; padding: 11px 14px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--surface);
   color: var(--ink); font: 500 15px/1.2 var(--font); cursor: pointer; transition: background .15s, color .15s;
 }
-.poll-choice:hover:not(:disabled) { background: var(--ink); color: var(--surface); }
+.poll-choice:hover:not(:disabled) { background: var(--chosen); border-color: var(--accent); }
 .poll-result {
   position: relative; display: flex; align-items: center; gap: 8px; padding: 11px 14px; border-radius: 10px; overflow: hidden;
   border: 1px solid var(--line); font-size: 15px;
 }
 .poll-bar { position: absolute; inset: 0 auto 0 0; background: var(--fill-strong); transition: width .6s cubic-bezier(.2, .8, .2, 1); }
-.poll-result.top .poll-bar { background: #d4d4d4; }
-.poll-result.mine { border-color: var(--ink); }
+.poll-result.top .poll-bar { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.poll-result.mine { border-color: var(--accent); }
 .poll-text { position: relative; flex: 1; display: inline-flex; align-items: center; gap: 6px; }
 .poll-result.top .poll-text { font-weight: 600; }
 .poll-pct { position: relative; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -290,7 +296,7 @@
 
 /* Daily prompt */
 .prompt-card {
-  border: 1.5px solid var(--ink); padding: 18px 20px 16px; margin: 4px 0 18px; display: flex; flex-direction: column; gap: 12px;
+  border: 1.5px solid var(--line); padding: 18px 20px 16px; margin: 4px 0 18px; display: flex; flex-direction: column; gap: 12px;
   background: var(--surface);
 }
 .prompt-card.done { border-color: var(--line); }
@@ -386,7 +392,7 @@ a.quote-embed:hover { border-color: var(--ink); }
 .pm-dots .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--fill-strong); transition: background .2s, transform .2s; }
 .pm-dots .dot.on { width: 6px; background: var(--ink); transform: scale(1.15); }
 .detail-media .pm { width: 100%; height: 100%; justify-content: center; }
-.detail-media .pm-dots { top: auto; position: absolute; bottom: 14px; left: 0; right: 0; height: auto; }
+.detail-media .pm-dots { top: auto; position: absolute; bottom: 14px; left: 0; right: 0; width: fit-content; margin-inline: auto; padding: 6px 9px; border-radius: 999px; background: rgba(0, 0, 0, .5); height: auto; }
 .detail-media .pm-dots .dot { background: rgba(255, 255, 255, .45); }
 .detail-media .pm-dots .dot.on { background: #fff; }
 .post-card.pc .counter { top: 12px; right: 12px; font-variant-numeric: tabular-nums; }
@@ -474,7 +480,7 @@ a.quote-embed:hover { border-color: var(--ink); }
   font-weight: 600; transition: background .15s;
 }
 .actions.pills .act:hover { opacity: 1; background: var(--fill-strong); }
-.actions.pills .act.liked, .actions.pills .act.saved, .actions.pills .act.reposted { background: var(--ink); color: var(--paper); }
+.actions.pills .act.saved { background: var(--chosen); color: var(--chosen-ink); }
 .actions.pills .menu { display: inline-flex; position: relative; }
 @media (max-width: 760px) {
   .actions.pills { flex-wrap: nowrap; gap: 6px; }

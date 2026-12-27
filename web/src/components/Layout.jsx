@@ -262,7 +262,7 @@ function MemberLayout({ user }) {
           </NavLink>
         ))}
         <button className="nav-item nav-create" onClick={() => setCreating(true)} aria-label={tr("Create")}>
-          <span className="nav-icon"><Icon name="create" /></span>
+          <span className="nav-icon"><Icon name="create" className="hide-mobile" /><Icon name="plus" stroke={2.4} className="only-mobile" /></span>
           <span className="nav-label">{tr("Create")}</span>
         </button>
         <NavLink to={`/${user.username}`} className="nav-item nav-profile" aria-label={tr("Profile")}>

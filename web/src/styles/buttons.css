@@ -36,10 +36,10 @@
 .btn.danger-fill:hover { filter: brightness(1.08); }
 .btn.primary:active { box-shadow: 0 0 0 var(--ink); }
 .btn.primary:disabled { box-shadow: none; transform: none; }
-.btn.primary { border: 1px solid var(--ink); box-shadow: none; }
+.btn.primary { border: 1px solid var(--line); box-shadow: none; }
 .btn.primary:hover { transform: none; box-shadow: none; }
 .btn.primary:active { transform: scale(.98); }
-.btn.danger, .btn.danger-solid { background: none; border: 1px solid var(--ink); }
+.btn.danger, .btn.danger-solid { background: none; border: 1px solid var(--line); }
 .btn.danger-fill { border-color: transparent; box-shadow: none; }
 .btn.icon-only { padding: 6px 9px; }
 

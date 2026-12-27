@@ -70,7 +70,7 @@ With `DEV_MODE=true` (the default in `.env.example`):
 
 - **Phone sign-up:** no SMS is sent. The 6-digit code appears on screen.
 - **Google sign-up:** without a `GOOGLE_CLIENT_ID`, you type any email and the app pretends Google confirmed it.
-- **Email:** without `SMTP_HOST`, nothing is sent. Confirmation and password reset links appear on screen (and in Admin > Email).
+- **Email:** without `SMTP_HOST`, nothing is sent. Confirmation and password reset links appear on screen (and in Admin > Site > Email).
 - Rate limits are relaxed.
 
 Anyone could log in as anyone in test mode. Set `DEV_MODE=false` on a real server
@@ -78,7 +78,7 @@ Anyone could log in as anyone in test mode. Set `DEV_MODE=false` on a real serve
 
 ### Sample content
 
-To get plenty to scroll and watch, open **Admin > Site > Sample content** and tap **Add sample content**
+To get plenty to scroll and watch, open **Admin > Site > Settings > Sample content** and tap **Add sample content**
 (it works from a phone too). It adds 8 sample accounts, which you follow, and 48 posts: 20 photo posts
 (some carousels), 8 long videos (one over 3 minutes, so the quality menu shows), 12 shorts and 8 words posts,
 with likes and comments, spread over the last two days. Each tap adds another batch. The pictures and videos are
@@ -99,7 +99,7 @@ same tab removes all of it.
 - **Profile:** photo (with a crop and zoom editor), name, username, bio, highlights, and tabs for posts, reels, reposts, tagged, credited, commented and (your own) saved and drafts.
 - **Notifications:** likes, comments, replies, follows and follow requests, mentions, tags and reposts, with a live badge, Follow back and Confirm buttons.
 - **Vouched humans:** three vouched members who know you vouch for you and you get a badge; admins seed the first ones. No ID upload needed.
-- **Badges:** Verified creator (creators, celebrities and public figures) and Verified brand (companies), both applied for in Settings > Badges and reviewed by hand in Admin > Badges; a Human badge from one "Verify I'm human" click; and a Beta badge every new account gets while the beta switch is on. Admins can give or take away any badge.
+- **Badges:** Verified creator (creators, celebrities and public figures) and Verified brand (companies), both applied for in Settings > Badges and reviewed by hand in Admin > People > Badges; a Human badge from one "Verify I'm human" click; and a Beta badge every new account gets while the beta switch is on. Admins can give or take away any badge.
 - **Shot on Human:** photos taken with the in-app camera get a stamp. The server issues a one-time ticket right before the shutter, so an imported or edited file can't claim it.
 - **Process posts:** add the sketches, drafts and work in progress behind a piece, and viewers step through how it was made.
 - **Credits:** name the people who made a post with you, each with a role like "photography". They accept before their name shows, and accepted credits collect in a Credited tab on their profile.
@@ -129,11 +129,11 @@ same tab removes all of it.
 - **Chat reactions and replies:** react to any message with any emoji (double-click for ❤️), reply to a specific message with a quote that jumps back to it, and see reactions arrive live.
 - **Blocking and muting:** block someone to cut contact both ways (profile, posts, stories, comments, search, follows and chats); mute someone to hide their posts and stories without unfollowing. Both lists live in Settings.
 - **Messages:** one-to-one and group chats (start a group from New group, pick people with a To: field). Text, the full emoji keyboard, stickers (make your own from any photo, or keep other people's) and GIFs behind one button, photos and videos that wait in a tray with a caption until you press send, a full-screen viewer with download, and voice messages with a live waveform, listen-back before sending and 1×/1.5×/2× playback. Live delivery, typing and read state, unsend.
-- **Admin dashboard:** a "needs attention" strip (open reports, AI disputes, failed uploads and emails, setup warnings) with counts on the tabs, this week against last week, a **Security** tab that checks the setup (test mode, secrets, Google, email, HTTPS, admins), an **Email** tab with every email sent and a settings check, user filters for admins and unverified emails, "mark email verified" and "send password reset" for support, stats and charts (sign-ups, posts, active people and messages per day), reports by reason, top tags, uploaded files, chats, stickers, database size, newest accounts, posts by kind, sign-in methods, top creators, a report queue (one card for each reported thing, a check that reported encrypted messages are genuine, and dismiss, remove, warn, suspend or ban for one or many at once), appeals, moderators with fewer powers than admins, bulk ban and sign-out, emails about sign-ins from new devices, user search with a detail panel (sessions, recent posts, history, sign out everywhere, ban, delete), a content browser with remove and restore, a site-wide announcement banner, a sign-ups switch, test-account cleanup, ad management, and an audit log, and an auto-follow account that every new sign-up follows (with a button to apply it to everyone).
+- **Admin dashboard:** a "needs attention" strip (open reports, AI disputes, failed uploads and emails, setup warnings) with counts on the tabs, which are grouped into Overview, Support, Moderation, People and Site; this week against last week, a **Security** tab that checks the setup (test mode, secrets, Google, email, HTTPS, admins), an **Email** tab with every email sent and a settings check, user filters for admins and unverified emails, "mark email verified" and "send password reset" for support, stats and charts (sign-ups, posts, active people and messages per day), reports by reason, top tags, uploaded files, chats, stickers, database size, newest accounts, posts by kind, sign-in methods, top creators, a report queue (one card for each reported thing, a check that reported encrypted messages are genuine, and dismiss, remove, warn, suspend or ban for one or many at once), appeals, moderators with fewer powers than admins, bulk ban and sign-out, emails about sign-ins from new devices, user search with a detail panel (sessions, recent posts, history, sign out everywhere, ban, delete), a content browser with remove and restore, a site-wide announcement banner, a sign-ups switch, test-account cleanup, ad management, and an audit log, and an auto-follow account that every new sign-up follows (with a button to apply it to everyone).
 - **Ads:** each login gets its own pattern: the first ad appears 3 to 6 posts in (never first), then one every 20 to 50 posts or reels. Impressions count once per login.
 - **Reporting:** anyone can report posts, comments, stories, messages or accounts, including "looks AI-generated".
 
-- **Design:** black and white, IBM Plex Sans Arabic, Lucide icons, and in-app popups instead of browser alerts. Home has a side rail with suggestions, trending tags and long videos; Explore shows videos, shorts, photos and words in equal measure; Search shows people with bio, followers, mutuals and Follow back.
+- **Design:** soft paper colours with one green accent, Inter (IBM Plex Sans Arabic for Arabic script), Lucide icons, and in-app popups instead of browser alerts. Home has a side rail with suggestions, trending tags and long videos; Explore shows videos, shorts, photos and words in equal measure; Search shows people with bio, followers, mutuals and Follow back.
 - **Profile basics:** gender is a private dropdown in Edit profile.
 
 ## Tests

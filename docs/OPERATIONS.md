@@ -44,7 +44,7 @@ ID, the issuer and the expiry.
    No redirect URIs are needed.
 5. Copy the **Client ID** (it ends in `.apps.googleusercontent.com`) into `.env` as
    `GOOGLE_CLIENT_ID=...` and restart (`docker compose up -d`).
-6. The log in page now shows Google's own button. Admin > Security shows "Google sign-in is live".
+6. The log in page now shows Google's own button. Admin > Site > Security shows "Google sign-in is live".
 
 When someone signs in with Google and an account already has that email: if the account had
 verified its email, Google is simply linked. If it hadn't, whoever made it never proved they own
@@ -79,7 +79,7 @@ Postmark and Brevo have free tiers and are quick to set up.
 
    Use `SMTP_PORT=587` with `SMTP_SECURITY=starttls` (or 465 with `tls`).
 3. Set `MAIL_FROM`, such as `Human <no-reply@human.example>`, on the verified domain.
-4. Restart, then **Admin > Email > Check email settings** to confirm the API can log in.
+4. Restart, then **Admin > Site > Email > Check email settings** to confirm the API can log in.
    Sign up with a test address to see a real verification email arrive.
 
 What it does:
@@ -89,7 +89,7 @@ What it does:
 - **Forgot password?** on the log in card emails a reset link (valid 1 hour, works once). Using it
   signs out every other device. The answer is the same whether or not the address has an account.
 - Only a hash of each link's token is stored, and outside test mode the copy of the email kept
-  for Admin > Email has the link removed, so admins and backups can't use it.
+  for Admin > Site > Email has the link removed, so admins and backups can't use it.
 - `ADMIN_EMAILS` make someone an admin only after they confirm that email (or sign in with Google
   using it).
 - People get an email about a suspension or ban a minute after it's decided, unless it was undone.
@@ -97,7 +97,7 @@ What it does:
   verified address.
 - Admins can mark an email verified or send someone a reset link from the user's detail panel.
 
-Without `SMTP_HOST`, emails are recorded in Admin > Email but not sent. In test mode the app shows
+Without `SMTP_HOST`, emails are recorded in Admin > Site > Email but not sent. In test mode the app shows
 the links on screen instead.
 
 ## Configuration
@@ -189,7 +189,7 @@ run `scripts/backup.sh` (`scripts\backup.ps1` on Windows) when you want one. Eac
 
 Copies older than `BACKUP_KEEP_DAYS` go, so data people delete also leaves the backups after that, but
 the newest three database copies always stay. The files in `backups/` are not encrypted and hold
-everyone's emails and password hashes: keep them private. **Admin > Security** shows how old the last
+everyone's emails and password hashes: keep them private. **Admin > Site > Security** shows how old the last
 backup is and why one failed.
 
 `scripts/restore.sh` brings one back; the launch guide explains it, and moving to a new server.

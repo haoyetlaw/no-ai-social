@@ -23,7 +23,7 @@
   font-size: clamp(64px, 9vw, 120px); line-height: .95; margin: 0 0 18px; -webkit-background-clip: text; background: none; color: var(--ink);
   -webkit-text-fill-color: currentColor; font-weight: 650; letter-spacing: -.03em;
 }
-.hero-sub { font-size: clamp(22px, 2.4vw, 32px); line-height: 1.15; margin: 0 0 28px; font-weight: 500; font-style: italic; }
+.hero-sub { font-size: clamp(22px, 2.4vw, 32px); line-height: 1.15; margin: 0 0 28px; font-weight: 500; }
 .hero-points { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; color: var(--text-2); font-size: 17px; max-width: 460px; }
 .hero-points li { padding-left: 30px; position: relative; }
 .hero-points li::before {
@@ -34,19 +34,21 @@
 .auth-title { margin: 0 0 4px; text-align: center; font-size: 26px; font-weight: 800; }
 .auth-card .btn.primary { min-height: 48px; font-size: 16px; }
 .auth-switch { text-align: center; margin-top: 18px; color: var(--text-2); }
+.auth-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin: 14px 0 0; }
+.auth-links a { color: var(--text-2); padding: 4px 0; }
+.auth-links a:hover { color: var(--ink); text-decoration: underline; }
 @media (max-width: 900px) {
   .auth-screen { grid-template-columns: 1fr; gap: 24px; padding: 32px 18px; align-content: start; padding-top: 56px; }
   .auth-hero { text-align: center; }
-  .hero-title { font-size: 64px; margin-bottom: 8px; }
-  .hero-sub { font-size: 20px; margin-bottom: 0; }
+  .auth-hero .hero-title { font-size: 48px !important; margin-bottom: 8px; }
+  .hero-sub { font-size: 17px; margin-bottom: 0; color: var(--text-2); text-wrap: balance; }
   .hero-points { display: none; }
 }
 .aurora span { display: none; }
 .auth-screen::before {
   content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background: radial-gradient(circle at 18% 22%, var(--accent-soft), transparent 40%), repeating-linear-gradient(0deg, transparent 0 31px, var(--line) 31px 32px);
+  background: radial-gradient(circle at 18% 22%, var(--accent-soft), transparent 40%);
 }
-.hero-note { font-family: var(--hand); font-size: 26px; color: var(--accent); transform: rotate(-3deg); display: inline-block; margin-top: 22px; }
 @media (prefers-color-scheme: dark) {
   /* Sign-in */
   /* The tick in each point is drawn in white, so in dark mode it vanished into the white dot. */
@@ -71,7 +73,7 @@
 /* The two steps after signing up: /welcome */
 .auth-screen.welcome { align-content: start; grid-template-columns: minmax(0, 480px); padding-top: clamp(24px, 7vh, 72px); }
 .auth-screen.welcome .auth-panel { max-width: 480px; grid-template-columns: minmax(0, 1fr); }
-.auth-screen.welcome .auth-title { outline: none; overflow-wrap: anywhere; }
+.auth-screen.welcome .auth-title, .auth-screen.welcome .auth-title:focus-visible { outline: none; box-shadow: none; overflow-wrap: anywhere; }
 .welcome-top { display: flex; align-items: baseline; justify-content: space-between; }
 .welcome-photo {
   display: flex; flex-direction: column; align-items: center; gap: 8px; align-self: center; padding: 6px 12px; border: none; background: none;
