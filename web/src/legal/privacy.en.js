@@ -40,6 +40,7 @@ export default {
         "Everyone, even without an account, can see public profiles and posts. With a private account, only followers you accept see your posts.",
         "Companies that work for us: the ones that host our servers and backups and deliver our emails. They may only use it to do that job.",
         "Google, if you sign in with it, and for notifications in the Android app. GIPHY, which shows the GIFs: when you see one, GIPHY gets your IP address.",
+        "The maker of your browser (Apple, Google, Mozilla or Microsoft), if you turn on notifications there. They deliver them, but can't read them.",
         "Authorities, when the law requires it.",
         "A new owner, if the service is ever sold. We'd tell you first.",
       ],
