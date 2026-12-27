@@ -85,5 +85,7 @@ test("a session ended elsewhere leaves nothing behind", async ({ visit }) => {
   await ida.call("POST", "/auth/logout-all");
   await page.goto("/");
   await expect(page.getByText("Everything here was made by a person.")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("dialog"), "nobody asked to join").toHaveCount(0);
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain(words);
 });

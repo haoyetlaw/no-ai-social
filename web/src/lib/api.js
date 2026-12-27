@@ -21,11 +21,12 @@ export class ApiError extends Error {
   }
 }
 
-function expired(status, path, method) {
+function expired(status, path, method, signedIn) {
   if (status !== 401 || path.startsWith("/auth/")) return;
-  if (hasSession()) window.dispatchEvent(new Event("session-expired"));
+  // Asked while signed in: that's over, also when another answer has said so already.
+  if (signedIn) return hasSession() && window.dispatchEvent(new Event("session-expired"));
   // A logged-out visitor tried to do something that needs an account.
-  else if (method !== "GET") window.dispatchEvent(new CustomEvent("account-needed"));
+  if (method !== "GET") window.dispatchEvent(new CustomEvent("account-needed"));
 }
 
 // Follow buttons are all over the app. Home listens for this, to show who you just followed.
@@ -67,7 +68,7 @@ export async function api(path, { method = "GET", body, form, signal, headers: e
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
   }
   if (!res.ok) {
-    expired(res.status, path, method);
+    expired(res.status, path, method, signedIn);
     // Whichever way someone signs in, SecondStepHost asks for the code.
     if (data.second_step) window.dispatchEvent(new CustomEvent("second-step", { detail: data.second_step }));
     // A banned account signed in with the right password: they can read why and appeal.
