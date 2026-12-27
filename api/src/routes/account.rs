@@ -40,12 +40,12 @@ pub fn router() -> Router<AppState> {
 }
 
 async fn load_me(s: &AppState, id: Uuid) -> AppResult<Me> {
-    Ok(
-        sqlx::query_as::<_, Me>(&format!("SELECT {ME_COLUMNS} FROM users WHERE id = $1"))
-            .bind(id)
-            .fetch_one(&s.db)
-            .await?,
-    )
+    Ok(sqlx::query_as::<_, Me>(sqlx::AssertSqlSafe(format!(
+        "SELECT {ME_COLUMNS} FROM users WHERE id = $1"
+    )))
+    .bind(id)
+    .fetch_one(&s.db)
+    .await?)
 }
 
 /// Checks the current password when the account has one. Accounts made with

@@ -96,17 +96,17 @@ async fn register(
     let label: String = b.label.trim().chars().take(60).collect();
     let mut tx = s.db.begin().await?;
     // Past the limit, the device that has been quiet longest stops getting messages.
-    let active: i64 = sqlx::query_scalar(&format!(
+    let active: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT count(*) FROM e2ee_devices WHERE user_id = $1 AND {ACTIVE}"
-    ))
+    )))
     .bind(user.id)
     .fetch_one(&mut *tx)
     .await?;
     if active >= MAX_DEVICES {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE e2ee_devices SET revoked_at = now() WHERE id = (SELECT id FROM e2ee_devices \
              WHERE user_id = $1 AND {ACTIVE} ORDER BY last_seen_at LIMIT 1)"
-        ))
+        )))
         .bind(user.id)
         .execute(&mut *tx)
         .await?;
@@ -125,11 +125,12 @@ async fn register(
 }
 
 async fn my_devices(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
-    let rows =
-        sqlx::query_as::<_, DeviceView>(&device_query("user_id = $1 AND revoked_at IS NULL"))
-            .bind(user.id)
-            .fetch_all(&s.db)
-            .await?;
+    let rows = sqlx::query_as::<_, DeviceView>(sqlx::AssertSqlSafe(device_query(
+        "user_id = $1 AND revoked_at IS NULL",
+    )))
+    .bind(user.id)
+    .fetch_all(&s.db)
+    .await?;
     Ok(Json(json!({ "items": rows })))
 }
 
@@ -140,9 +141,9 @@ async fn seen(
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
-    let was_active: Option<bool> = sqlx::query_scalar(&format!(
+    let was_active: Option<bool> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT ({ACTIVE}) FROM e2ee_devices WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL"
-    ))
+    )))
     .bind(id)
     .bind(user.id)
     .fetch_optional(&s.db)
@@ -247,10 +248,10 @@ async fn conversation_keys(
         vec![]
     };
     let everyone: Vec<Uuid> = ids.iter().chain(&former).copied().collect();
-    let rows = sqlx::query_as::<_, ChatDevice>(&format!(
+    let rows = sqlx::query_as::<_, ChatDevice>(sqlx::AssertSqlSafe(format!(
         "SELECT id, user_id, public_key, ({ACTIVE}) AS active FROM e2ee_devices \
          WHERE user_id = ANY($1) ORDER BY created_at"
-    ))
+    )))
     .bind(&everyone)
     .fetch_all(&s.db)
     .await?;
@@ -337,9 +338,9 @@ pub async fn check_envelopes(
 ) -> AppResult<Uuid> {
     let device = sender_device
         .ok_or_else(|| AppError::BadRequest("Say which device sealed the message".into()))?;
-    let current: Vec<(Uuid, Uuid)> = sqlx::query_as(&format!(
+    let current: Vec<(Uuid, Uuid)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT id, user_id FROM e2ee_devices WHERE user_id = ANY($1) AND {ACTIVE}"
-    ))
+    )))
     .bind(members)
     .fetch_all(&s.db)
     .await?;

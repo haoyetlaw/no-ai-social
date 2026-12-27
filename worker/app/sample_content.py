@@ -225,13 +225,13 @@ def _source(kind: str, rng: random.Random, w: int, h: int, seconds: int) -> str:
     choice = rng.choice(options)
     if choice == "gradients":
         cols = [pal[0], pal[1], pal[2], pal[3][0]]
-        return f"gradients=s={w}x{h}:r=30:d={seconds}:speed={rng.uniform(.01, .03):.3f}:n=4:" + ":".join(
+        return f"gradients=s={w}x{h}:r=30:d={seconds}:speed={rng.uniform(0.01, 0.03):.3f}:n=4:" + ":".join(
             f"c{i}={hexc(c)}" for i, c in enumerate(cols)
         )
     if choice == "life":
         sw, sh = w // 8, h // 8
         return (
-            f"life=s={sw}x{sh}:r=15:ratio={rng.uniform(.08, .2):.2f}:mold=12:seed={rng.randint(1, 99999)}:"
+            f"life=s={sw}x{sh}:r=15:ratio={rng.uniform(0.08, 0.2):.2f}:mold=12:seed={rng.randint(1, 99999)}:"
             f"life_color={hexc(pal[2])}:death_color={hexc(pal[3][2])}:mold_color={hexc(pal[3][0])},"
             f"scale={w}:{h}:flags=neighbor,fps=30,trim=duration={seconds}"
         )
