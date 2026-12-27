@@ -225,18 +225,9 @@ def wait(pattern, kind=None, secs=45):
 
 
 def press(page, i):
-    """Touches the middle of an element, as a finger would, once it's still: the keyboard sliding away moves the page."""
-    def middle():
-        return page.js(f"""(() => {{ const e = window.__seen[{i}]; e.scrollIntoView({{ block: "center", behavior: "instant" }});
-            const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, innerHeight]; }})()""")
-
-    at = middle()
-    for _ in range(10):
-        time.sleep(0.3)
-        before, at = at, middle()
-        if at == before:
-            break
-    x, y, _ = at
+    """Touches the middle of an element, as a finger would."""
+    x, y = page.js(f"""(() => {{ const e = window.__seen[{i}]; e.scrollIntoView({{ block: "center", behavior: "instant" }});
+        const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()""")
     page.call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": x, "y": y}])
     try:
         page.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
