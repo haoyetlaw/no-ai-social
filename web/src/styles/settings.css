@@ -126,7 +126,8 @@ label.setting-flash, .cred-row.setting-flash { border-radius: 10px; }
 .setting-row.column .segmented button { white-space: nowrap; padding-left: 14px; padding-right: 14px; }
 @media (max-width: 760px) {
   .setting-row.column .segmented { display: flex; flex-wrap: nowrap; align-self: stretch; }
-  .setting-row.column .segmented button { padding: 8px 4px; font-size: 13px; min-width: 0; flex: 1 1 auto; }
+  /* Two lines where a language needs them. */
+  .setting-row.column .segmented button { white-space: normal; line-height: 1.25; padding: 8px 4px; font-size: 13px; min-width: 0; flex: 1 1 auto; }
 }
 .cred-status { padding: 0 16px 12px; }
 

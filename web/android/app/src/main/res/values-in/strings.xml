@@ -1,0 +1,23 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="ring_answer">Jawab</string>
+    <string name="ring_decline">Tolak</string>
+    <string name="ring_unlock">Buka kunci ponsel Anda untuk menjawab</string>
+    <string name="ring_voice">Panggilan suara masuk</string>
+    <string name="ring_video">Panggilan video masuk</string>
+    <string name="ring_group_voice">Panggilan suara grup masuk</string>
+    <string name="ring_group_video">Panggilan video grup masuk</string>
+    <string name="ring_someone">Seseorang</string>
+    <string name="call_now">Panggilan sedang berlangsung</string>
+    <string name="channel_calls">Panggilan masuk</string>
+    <string name="channel_calls_about">Berdering saat seseorang menelepon Anda</string>
+    <string name="channel_now">Sedang berlangsung</string>
+    <string name="channel_now_about">Panggilan dan unggahan yang sedang berlangsung</string>
+    <string name="standby">Siap untuk panggilan dan pesan</string>
+    <string name="standby_off">Nonaktifkan ini di Pengaturan &gt; Notifikasi</string>
+    <string name="reply">Balas</string>
+    <string name="reply_label">Pesan</string>
+    <string name="reply_sending">Mengirim balasan Anda</string>
+    <string name="reply_sent">Balasan Anda terkirim</string>
+    <string name="reply_not_sent">Balasan Anda tidak terkirim: %1$s</string>
+</resources>

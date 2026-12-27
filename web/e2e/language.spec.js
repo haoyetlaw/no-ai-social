@@ -49,6 +49,19 @@ test.describe("on a phone set to Malay", () => {
   });
 });
 
+test("Indonesian: the app, what the server says and help", async ({ browser }) => {
+  const page = await (await browser.newContext({ locale: "id-ID" })).newPage();
+  await page.goto("/login");
+  await expect(page.locator("html")).toHaveAttribute("lang", "id");
+  await page.getByLabel("Nama pengguna atau email").fill(unique("nobody"));
+  await page.getByLabel("Kata sandi", { exact: true }).fill("not the password");
+  await page.getByRole("button", { name: "Masuk", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveText("Nama pengguna/email atau kata sandi salah");
+  await page.goto("/help/delete-your-account");
+  await expect(page.getByRole("heading", { name: "Bagaimana cara menghapus akun saya?" })).toBeVisible();
+  await page.context().close();
+});
+
 test("picking Malay on the sign-up page changes it there, and in the account made next", async ({ page }) => {
   await page.goto("/signup");
   await page.getByLabel("Language").selectOption("ms");
