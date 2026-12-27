@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Icon from "./Icon";
+import { useEscape } from "../lib/layers";
 import PhotoEditor, { Slider } from "./PhotoEditor";
 
 export const VIDEO_ASPECTS = [
@@ -116,15 +117,7 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
     }
   }, [broken, fallback, source]);
 
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key !== "Escape" || coverFile) return;
-      e.stopImmediatePropagation();
-      onCancel();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onCancel, coverFile]);
+  useEscape(onCancel, !coverFile);
 
   useLayoutEffect(() => {
     const el = stage.current;

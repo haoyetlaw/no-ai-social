@@ -11,6 +11,8 @@ import Search from "./pages/Search";
 import { ResetPasswordPage, VerifyEmailPage } from "./pages/EmailPages";
 import { HelpArticle, HelpHome } from "./pages/Help";
 import { GuestTicketPage, NewTicket, SupportList, TicketPage } from "./pages/Support";
+import NotFound from "./pages/NotFound";
+import { PageTitles, ScrollToTop } from "./lib/nav";
 import { FEATURES } from "./lib/features";
 import { rememberReturnPath, takeReturnPath } from "./lib/join";
 import { SplashSkeleton } from "./components/Skeleton";
@@ -27,6 +29,16 @@ const TagPage = lazyPage(() => import("./pages/TagPage"));
 const Prompt = lazyPage(() => import("./pages/Prompt"));
 
 export default function App() {
+  return (
+    <>
+      <ScrollToTop />
+      <PageTitles />
+      <Pages />
+    </>
+  );
+}
+
+function Pages() {
   const { user, loading } = useAuth();
   if (loading) return <SplashSkeleton />;
 
@@ -55,6 +67,7 @@ export default function App() {
           <Route path="support/new" element={<NewTicket />} />
           <Route path="support/guest/:id" element={<GuestTicketPage />} />
           <Route path=":username" element={<Profile />} />
+          <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>
     );
@@ -89,6 +102,7 @@ export default function App() {
         <Route path="support/:id" element={<TicketPage />} />
         <Route path="admin" element={user.role === "admin" ? <Admin /> : <Navigate to="/" replace />} />
         <Route path=":username" element={<Profile />} />
+        <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
   );

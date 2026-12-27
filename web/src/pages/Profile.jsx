@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useNavigationType, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { count } from "../lib/format";
-import { usePaged, useOnScreen } from "../lib/hooks";
+import { usePaged, useOnScreen, useScrollMemory } from "../lib/hooks";
+import { useTitle } from "../lib/nav";
+import { followCache, forgetLists } from "../lib/cache";
+import LoadError from "../components/LoadError";
+import NotFound from "./NotFound";
 import Avatar from "../components/Avatar";
 import Menu from "../components/Menu";
 import Modal from "../components/Modal";
+import { toast } from "../components/PostCard";
 import ReportModal from "../components/ReportModal";
 import { Highlights } from "../components/Stories";
 import UserRow from "../components/UserRow";
@@ -14,10 +19,10 @@ import HumanBadge from "../components/HumanBadge";
 import { ProfileBadges, VerifyHumanCard } from "../components/Badges";
 import Icon from "../components/Icon";
 import { Grid } from "./Explore";
-import { tell } from "../components/Dialogs";
+import { ask, tell } from "../components/Dialogs";
 import { MeetModal, MetLine, MetList } from "../components/Meet";
 import { signedIn } from "../lib/join";
-import { GridSkeleton, ProfileSkeleton } from "../components/Skeleton";
+import { GridSkeleton, ProfileSkeleton, RowsSkeleton } from "../components/Skeleton";
 
 const TABS = [
   ["posts", "Posts"],
@@ -27,6 +32,16 @@ const TABS = [
   ["credited", "Credited"],
   ["commented", "Commented"],
 ];
+
+const EMPTY = {
+  posts: "No posts yet.",
+  reels: "No reels yet.",
+  reposts: "No reposts yet.",
+  tagged: "Posts they're tagged in show up here.",
+  credited: "Posts that credit them show up here.",
+  commented: "Posts they've commented on show up here.",
+  saved: "Tap the bookmark on a post to keep it here. Only you can see this tab.",
+};
 
 function Drafts() {
   const [list, setList] = useState(null);
@@ -39,6 +54,8 @@ function Drafts() {
 }
 
 function Tab({ username, tab }) {
+  // Coming back from a post finds the list where it was; a fresh visit starts at the top.
+  const [back] = useState(useNavigationType() === "POP");
   const [pinned, setPinned] = useState([]);
   useEffect(() => {
     if (tab !== "posts" && tab !== "reels") return;
@@ -49,12 +66,14 @@ function Tab({ username, tab }) {
     const sep = path.includes("?") ? "&" : "?";
     const r = await api(`${path}${cursor ? `${sep}cursor=${encodeURIComponent(cursor)}` : ""}`);
     return { items: r.items.map((i) => i.post), next: r.next_cursor };
-  }, [path]);
+  }, [path], { keep: `profile:${path}`, restore: back });
+  useScrollMemory(`profile:${path}`, feed.items.length > 0, back);
   const sentinel = useOnScreen(() => feed.hasMore && feed.more());
   return (
     <>
       <Grid posts={tab === "posts" || tab === "reels" ? [...pinned, ...feed.items] : feed.items} from={{ type: "profile", username, tab: tab === "saved" ? "posts" : tab }} />
-      {!feed.loading && feed.items.length === 0 && !((tab === "posts" || tab === "reels") && pinned.length) && <div className="empty">Nothing here yet.</div>}
+      {feed.error && <LoadError message={feed.error} onRetry={feed.retry} />}
+      {!feed.loading && !feed.error && feed.items.length === 0 && !((tab === "posts" || tab === "reels") && pinned.length) && <div className="empty">{EMPTY[tab] || "Nothing here yet."}</div>}
       {feed.loading && <GridSkeleton count={feed.items.length ? 3 : 9} />}
       <div ref={sentinel} />
     </>
@@ -66,38 +85,51 @@ export default function Profile() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [p, setP] = useState(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(null);
   const [list, setList] = useState(null);
-  const [tab, setTab] = useState("posts");
+  const [params, setParams] = useSearchParams();
   const [busy, setBusy] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [confirmBlock, setConfirmBlock] = useState(false);
-  const [notice, setNotice] = useState("");
   const [vouching, setVouching] = useState(false);
   const [meeting, setMeeting] = useState(false);
 
   const load = useCallback(() => {
-    setError("");
-    api(`/users/${username}`).then(setP).catch((e) => setError(e.message));
+    setError(null);
+    return api(`/users/${username}`).then(setP).catch(setError);
   }, [username]);
   useEffect(() => {
     setP(null);
-    setTab("posts");
+    setList(null);
     load();
   }, [load]);
 
-  if (error) return <div className="page"><div className="card center"><h3>{error}</h3><Link to="/">Go home</Link></div></div>;
+  useTitle(p && (p.display_name ? `${p.display_name} (@${p.username})` : `@${p.username}`));
+
+  if (error && (error.status === 0 || error.status >= 500)) return <div className="page"><LoadError message={error.message} onRetry={load} /></div>;
+  if (error) return <NotFound title={error.status === 404 ? "That account doesn't exist" : error.message} text="Check the spelling, or it may have been renamed or deleted." />;
   if (!p) return <div className="page"><ProfileSkeleton /></div>;
 
-  const toggleFollow = async () => {
-    if (!signedIn(`follow ${p.username}`)) return;
+  /** Runs a change to this relationship and shows the result; says why if it fails. */
+  const change = async (fn) => {
     setBusy(true);
     try {
-      await api(`/users/${p.username}/follow`, { method: p.follow_status === "none" ? "POST" : "DELETE" });
-      load();
+      await fn();
+      followCache.delete(p.username);
+      await load();
+      return true;
+    } catch (e) {
+      toast(e.message);
+      return false;
     } finally {
       setBusy(false);
     }
+  };
+  const toggleFollow = async () => {
+    if (!signedIn(`follow ${p.username}`)) return;
+    const following = p.follow_status !== "none";
+    if (p.follow_status === "accepted" && p.is_private && !(await ask(`Unfollow ${p.username}?`, { body: "Their account is private, so you'll have to ask again to see their posts.", confirm: "Unfollow", danger: true }))) return;
+    await change(() => api(`/users/${p.username}/follow`, { method: following ? "DELETE" : "POST" }));
   };
   const message = async () => {
     if (!signedIn(`message ${p.username}`)) return;
@@ -109,34 +141,25 @@ export default function Profile() {
     }
   };
 
-  const flash = (text) => {
-    setNotice(text);
-    setTimeout(() => setNotice(""), 2200);
-  };
   const setBlock = async (on) => {
-    setBusy(true);
-    try {
-      await api(`/users/${p.username}/block`, { method: on ? "POST" : "DELETE" });
-      setConfirmBlock(false);
-      flash(on ? `Blocked ${p.username}` : `Unblocked ${p.username}`);
-      load();
-    } finally {
-      setBusy(false);
-    }
+    if (!(await change(() => api(`/users/${p.username}/block`, { method: on ? "POST" : "DELETE" })))) return;
+    setConfirmBlock(false);
+    forgetLists();
+    toast(on ? `Blocked ${p.username}` : `Unblocked ${p.username}`);
   };
   const unvouch = async () => {
-    await api(`/users/${p.username}/vouch`, { method: "DELETE" });
-    flash("Vouch withdrawn");
-    load();
+    if (await change(() => api(`/users/${p.username}/vouch`, { method: "DELETE" }))) toast("Vouch withdrawn");
   };
   const setMute = async (on) => {
-    await api(`/users/${p.username}/mute`, { method: on ? "POST" : "DELETE" });
-    flash(on ? `Muted ${p.username}. You won't see their posts or stories.` : `Unmuted ${p.username}`);
-    load();
+    if (!(await change(() => api(`/users/${p.username}/mute`, { method: on ? "POST" : "DELETE" })))) return;
+    forgetLists();
+    toast(on ? `Muted ${p.username}. You won't see their posts or stories.` : `Unmuted ${p.username}`);
   };
 
   const followLabel = p.follow_status === "accepted" ? "Following" : p.follow_status === "pending" ? "Requested" : p.follows_you ? "Follow back" : "Follow";
   const tabs = p.is_me ? [...TABS, ["saved", "Saved"], ["drafts", "Drafts"]] : TABS;
+  const tab = tabs.some(([k]) => k === params.get("tab")) ? params.get("tab") : "posts";
+  const setTab = (k) => setParams(k === "posts" ? {} : { tab: k }, { replace: true, preventScrollReset: true });
 
   return (
     <div className="page">
@@ -144,7 +167,7 @@ export default function Profile() {
         <Avatar user={p} size={150} />
         <div className="profile-info">
           <div className="row gap">
-            <h2 className="username">{p.username}<HumanBadge user={p} size={20} beta={false} /></h2>
+            <h1 className="username"><span className="username-text" title={p.username}>{p.username}</span><HumanBadge user={p} size={20} beta={false} /></h1>
             {p.is_me ? (
               <>
                 <Link className="btn" to="/settings">Edit profile</Link>
@@ -205,9 +228,9 @@ export default function Profile() {
 
       {p.can_view ? (
         <>
-          <div className="profile-tabs">
+          <div className="profile-tabs" role="tablist" aria-label="Posts by kind">
             {tabs.map(([k, label]) => (
-              <button key={k} className={tab === k ? "ptab active" : "ptab"} onClick={() => setTab(k)}>{label}</button>
+              <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "ptab active" : "ptab"} onClick={() => setTab(k)}>{label}</button>
             ))}
           </div>
           {tab === "drafts" ? <Drafts /> : <Tab key={`${p.username}-${tab}`} username={p.username} tab={tab} />}
@@ -224,7 +247,7 @@ export default function Profile() {
         </div>
       )}
 
-      {vouching && <VouchModal p={p} onClose={() => setVouching(false)} onDone={() => { setVouching(false); flash(`You vouched for ${p.username}`); load(); }} />}
+      {vouching && <VouchModal p={p} onClose={() => setVouching(false)} onDone={() => { setVouching(false); toast(`You vouched for ${p.username}`); load(); }} />}
       {list === "vouches" && <VouchList username={p.username} onClose={() => setList(null)} />}
       {list === "met" && <MetList username={p.username} onClose={() => setList(null)} />}
       {meeting && <MeetModal onClose={() => { setMeeting(false); load(); }} />}
@@ -243,7 +266,6 @@ export default function Profile() {
           </div>
         </Modal>
       )}
-      {notice && <div className="toast" role="status">{notice}</div>}
       {reporting && <ReportModal targetType="user" targetId={p.id} onClose={() => setReporting(false)} />}
     </div>
   );
@@ -251,18 +273,23 @@ export default function Profile() {
 
 function FollowList({ username, kind, onClose, isMe }) {
   const [users, setUsers] = useState(null);
-  const load = useCallback(() => api(`/users/${username}/${kind}`).then(setUsers), [username, kind]);
+  const load = useCallback(() => api(`/users/${username}/${kind}`).then(setUsers).catch((e) => { setUsers((u) => u || []); toast(e.message); }), [username, kind]);
   useEffect(() => {
     load();
   }, [load]);
   const remove = async (u) => {
-    if (kind === "followers") await api(`/users/${u.username}/follower`, { method: "DELETE" });
-    else await api(`/users/${u.username}/follow`, { method: "DELETE" });
+    try {
+      if (kind === "followers") await api(`/users/${u.username}/follower`, { method: "DELETE" });
+      else await api(`/users/${u.username}/follow`, { method: "DELETE" });
+      followCache.delete(u.username);
+    } catch (e) {
+      toast(e.message);
+    }
     load();
   };
   return (
     <Modal title={kind === "followers" ? "Followers" : "Following"} onClose={onClose}>
-      {!users && <p className="muted">Loading…</p>}
+      {!users && <RowsSkeleton count={4} avatar={44} />}
       {users?.length === 0 && <p className="muted center">Nobody yet.</p>}
       {users?.map((u) => (
         <UserRow key={u.id} user={u} onClick={onClose}>
@@ -313,7 +340,7 @@ function VouchModal({ p, onClose, onDone }) {
       footer={<div className="row gap">{error && <span className="error small grow">{error}</span>}<span className="grow" /><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={send}>Vouch</button></div>}>
       <div className="stack">
         <p className="small">You're saying <b>{p.username}</b> is a real person you know, and that what they post is their own work. Only vouch for people you'd stand behind.</p>
-        <input placeholder="How do you know them? (optional)" maxLength={140} value={note} onChange={(e) => setNote(e.target.value)} />
+        <input aria-label="How do you know them? (optional)" placeholder="How do you know them? (optional)" maxLength={140} value={note} onChange={(e) => setNote(e.target.value)} />
         <p className="muted tiny">Your vouch and note are public on their profile. You can withdraw it any time.</p>
       </div>
     </Modal>
@@ -327,7 +354,7 @@ function VouchList({ username, onClose }) {
   }, [username]);
   return (
     <Modal title="Vouched for by" onClose={onClose}>
-      {!list && <p className="muted">Loading…</p>}
+      {!list && <RowsSkeleton count={3} avatar={44} />}
       {list?.length === 0 && <p className="muted">Nobody has vouched yet.</p>}
       {list?.map((v) => (
         <div key={v.id} className="voucher">

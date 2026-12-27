@@ -24,11 +24,14 @@ use uuid::Uuid;
 use crate::{
     auth::AuthUser,
     error::{AppError, AppResult},
+    ratelimit,
     routes::notifications::Target,
     state::AppState,
 };
 
 const SCOPE: &str = "https://www.googleapis.com/auth/firebase.messaging";
+/// Devices one person gets pushes on.
+const MAX_DEVICES: i64 = 10;
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 /// Where docker-compose mounts the `secrets/` folder.
 const DEFAULT_FILE: &str = "/run/secrets/firebase-service-account.json";
@@ -140,6 +143,7 @@ async fn register(
     user: AuthUser,
     Json(b): Json<Register>,
 ) -> AppResult<Json<Value>> {
+    ratelimit::check(&s, &format!("pushdev:{}", user.id), 60, 3600).await?;
     let token = b.token.trim();
     if token.is_empty() || token.len() > 4096 {
         return Err(AppError::BadRequest("That device token isn't valid".into()));
@@ -156,6 +160,15 @@ async fn register(
     .bind(user.id)
     .bind(user.sid)
     .bind(&b.platform)
+    .execute(&s.db)
+    .await?;
+    // Old phones make room, so every push goes to a handful of devices at most.
+    sqlx::query(
+        "DELETE FROM push_devices WHERE token IN (SELECT token FROM push_devices WHERE user_id = $1 \
+         ORDER BY last_seen DESC OFFSET $2)",
+    )
+    .bind(user.id)
+    .bind(MAX_DEVICES)
     .execute(&s.db)
     .await?;
     Ok(Json(json!({ "ok": true, "enabled": fcm().is_some() })))

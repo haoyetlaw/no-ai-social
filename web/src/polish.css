@@ -82,10 +82,10 @@ label > .muted.small { font-weight: 400; margin-left: 6px; }
 /* On phones the always-on message tools took a third of the row and squeezed bubbles to a few words a line. */
 @media (hover: none) and (max-width: 640px) {
   .msg { max-width: 100%; gap: 6px; }
-  .msg-col { flex: 0 1 auto; max-width: calc(100% - 112px); }
-  .msg.mine .msg-col { max-width: calc(100% - 84px); }
   .msg-actions { flex: none; opacity: .6; }
-  .msg-actions .icon-btn { width: 26px; height: 26px; }
+  .msg-actions .icon-btn { width: 32px; min-width: 0; height: 32px; min-height: 0; }
+  /* Reply is also in the "…" menu, so the bubble gets that space */
+  .msg-actions > .icon-btn[aria-label="Reply"] { display: none; }
 }
 
 /* ---------- Sign-in ---------- */
@@ -122,6 +122,6 @@ label > .muted.small { font-weight: 400; margin-left: 6px; }
   .profile-head { gap: 18px; padding: 0 4px 22px; align-items: flex-start; }
   .profile-head > .avatar { width: 84px !important; height: 84px !important; }
   .profile-info { gap: 12px; }
-  .profile-info > .row .username { flex: 1 0 100%; font-size: 21px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .profile-info > .row > .btn { flex: 1 1 0; min-width: 0; padding-left: 10px; padding-right: 10px; }
+  .profile-info > .row .username { flex: 1 0 100%; font-size: 21px; }
+  .profile-info > .row > .btn { flex: 1 1 auto; min-width: 0; padding-left: 10px; padding-right: 10px; }
 }

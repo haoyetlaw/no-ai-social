@@ -9,6 +9,7 @@ import AvatarEditor from "../components/AvatarEditor";
 import UserRow from "../components/UserRow";
 import { getLimit, minutesToday, setLimit } from "../components/CalmTime";
 import { ask } from "../components/Dialogs";
+import { toast } from "../components/PostCard";
 import { RowsSkeleton } from "../components/Skeleton";
 import Icon from "../components/Icon";
 import { KINDS, deviceState, deviceSupported, setDevice } from "../lib/notifications";
@@ -121,10 +122,10 @@ export default function Settings() {
             />
           </div>
           {q.trim() ? (
-            <div className="settings-results" role="list" aria-label="Matching settings">
+            <div className="settings-results" role="group" aria-label="Matching settings">
               {results.length === 0 && <p className="muted small settings-noresult">Nothing matches “{q.trim()}”.</p>}
               {results.map(([k, row, label]) => (
-                <button key={`${k}-${row}`} role="listitem" onClick={() => go(k, row)}>
+                <button key={`${k}-${row}`} onClick={() => go(k, row)}>
                   <span className="strong">{label}</span>
                   <span className="muted small">{TITLE[k]}</span>
                 </button>
@@ -326,9 +327,10 @@ function AccountSection() {
           <div key={k} id={`set-${k}`} className={`cred-row ${open === k ? "open" : ""}`}>
             <button className="cred-summary" aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)}>
               <span className="cred-label">{label}</span>
-              <span className="cred-value">{value}{k === "email" && <> <EmailStatus /></>}</span>
+              <span className="cred-value">{value}</span>
               <span className="cred-edit">{open === k ? "Close" : "Change"}</span>
             </button>
+            {k === "email" && user.email && <div className="cred-status"><EmailStatus /></div>}
             {open === k && (
               <div className="cred-body">
                 {k === "username" && <UsernameForm done={() => setOpen(null)} />}
@@ -557,10 +559,10 @@ function PrivacySection({ go }) {
 
 function FollowRequests() {
   const [list, setList] = useState(null);
-  const load = () => api("/me/follow-requests").then(setList);
+  const load = () => api("/me/follow-requests").then(setList).catch(() => setList((l) => l || []));
   useEffect(() => { load(); }, []);
   const act = async (u, action) => {
-    await api(`/me/follow-requests/${u.username}/${action}`, { method: "POST" });
+    await api(`/me/follow-requests/${u.username}/${action}`, { method: "POST" }).catch((e) => toast(e.message));
     load();
   };
   return (
@@ -772,10 +774,12 @@ function NotificationSection({ go }) {
                 </div>
               );
             })}
-            <div className="ntable-foot">
+            <div className="ntable-foot" role="row">
+              <span role="cell">
               <button className="text-btn small" disabled={state.busy} onClick={() => flip("app", keys, !allOn)}>
                 {allOn ? `Turn off all ${group.toLowerCase()}` : `Turn on all ${group.toLowerCase()}`}
               </button>
+              </span>
             </div>
           </div>
         );

@@ -57,11 +57,12 @@
 .tp-avatar { display: block; height: 42px; }
 .tp-main { min-width: 0; }
 .tp-head { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 15px; line-height: 20px; white-space: nowrap; }
-.tp-name { display: inline-flex; align-items: center; gap: 3px; min-width: 0; color: var(--ink); }
+.tp-name { display: inline-flex; align-items: center; gap: 3px; min-width: 0; flex: 0 1 auto; color: var(--ink); }
 .tp-name b { overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
 .tp-name:hover b { text-decoration: underline; }
 .tp-handle, .tp-dot, .tp-time { color: var(--text-2); font-size: 15px; }
-.tp-handle { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 1; }
+/* when space runs out the @handle gives way first, then the name */
+.tp-handle { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 20; }
 .tp-time { flex-shrink: 0; }
 .tp-time:hover { text-decoration: underline; }
 .tp-head .pin-badge { margin-left: 6px; }
@@ -162,7 +163,7 @@
 .watch-desc:not(.open) > .btn.link { position: absolute; right: 14px; bottom: 8px; z-index: 1; padding: 0; }
 .watch-stats { display: flex; gap: 10px; font-size: 14px; font-weight: 600; }
 .watch-caption { margin-top: 6px; font-size: 14.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
-.watch-comments h3 { margin: 22px 0 10px; font: 700 19px/1.2 var(--font); }
+.watch-comments h2 { margin: 22px 0 10px; font: 700 19px/1.2 var(--font); }
 .watch .up-next .section-label { color: var(--ink); }
 @media (max-width: 1000px) {
   .watch, .watch.theater { grid-template-columns: 1fr; grid-template-areas: "player" "main" "side"; }
@@ -314,9 +315,9 @@
 }
 
 /* ========================================================================== shorts */
-.shorts { position: relative; height: 100vh; height: 100dvh; overflow-y: auto; scroll-snap-type: y mandatory; scrollbar-width: none; overscroll-behavior-y: contain; }
+.shorts { position: relative; flex: 1; min-height: 0; overflow-y: auto; scroll-snap-type: y mandatory; scrollbar-width: none; overscroll-behavior-y: contain; }
 .shorts::-webkit-scrollbar { display: none; }
-.short { box-sizing: border-box; height: 100vh; height: 100dvh; padding: 16px 0; display: flex; align-items: center; justify-content: center; gap: 14px; scroll-snap-align: start; scroll-snap-stop: always; }
+.short { box-sizing: border-box; height: 100%; padding: 16px 0; display: flex; align-items: center; justify-content: center; gap: 14px; scroll-snap-align: start; scroll-snap-stop: always; }
 .shorts-sentinel { height: 1px; }
 .short-stage { position: relative; height: 100%; max-height: 920px; aspect-ratio: 9 / 16; max-width: calc(100vw - 140px); overflow: hidden; border-radius: 16px; background: #000; color: #fff; }
 .short-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; background: #000; }
@@ -343,6 +344,7 @@
 .short-author { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 15px; text-shadow: 0 1px 4px rgba(0, 0, 0, .4); }
 .short-name { display: inline-flex; align-items: center; gap: 4px; color: #fff !important; }
 .short-name:hover b { text-decoration: underline; }
+.short-stage .beta-tag { color: rgba(255, 255, 255, .92); }
 .short-when { font-size: 13px; opacity: .75; }
 .short-follow { margin-left: 4px; padding: 4px 11px; border: 1px solid rgba(255, 255, 255, .9); border-radius: 8px; background: transparent; color: #fff; font: 600 13px/1.1 var(--font); cursor: pointer; transition: background .15s, color .15s; }
 .short-follow:hover { background: #fff; color: #000; }
@@ -398,7 +400,7 @@
 
 @media (max-width: 760px) {
   .shorts { position: fixed; inset: 0; z-index: 30; background: #000; }
-  .short { height: 100vh; height: 100dvh; padding: 0; gap: 0; position: relative; }
+  .short { padding: 0; gap: 0; position: relative; }
   .short-stage { width: 100%; height: 100%; max-width: none; max-height: none; aspect-ratio: auto; border-radius: 0; }
   .short-top { padding-top: max(14px, env(safe-area-inset-top)); }
   .short-info { padding: 70px 78px 104px 14px; }
@@ -426,3 +428,5 @@
   .composer-row { flex-wrap: wrap; }
   .composer-row input { flex: 1 1 100%; min-width: 0; }
 }
+/* the phone Shorts page is always black */
+@media (max-width: 760px) { .shorts .load-error { color: rgba(255, 255, 255, .85); border-color: rgba(255, 255, 255, .25); } }

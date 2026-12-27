@@ -87,7 +87,7 @@ export default function PostMedia({ post, onDoubleTap, playerProps }) {
         style={post.kind === "reel" ? undefined : { aspectRatio: `1 / ${ratio}` }}
         onClick={tap}
       >
-        <div className="pm-track" ref={track} onScroll={media.length > 1 ? onScroll : undefined} tabIndex={media.length > 1 ? 0 : undefined} onKeyDown={media.length > 1 ? onKey : undefined} aria-label={media.length > 1 ? `Photo ${i + 1} of ${media.length}` : undefined}>
+        <div className="pm-track" ref={track} onScroll={media.length > 1 ? onScroll : undefined} tabIndex={media.length > 1 ? 0 : undefined} onKeyDown={media.length > 1 ? onKey : undefined} role={media.length > 1 ? "group" : undefined} aria-label={media.length > 1 ? `Photo ${i + 1} of ${media.length}` : undefined}>
           {media.map((m) => (
             <div className="slide" key={m.id}><Item m={m} /><AltBadge m={m} /></div>
           ))}
@@ -115,7 +115,7 @@ export function Thumb({ post }) {
   return (
     <div className="thumb" ref={ref}>
       {post.kind === "text" ? (
-        <div className="thumb-text">{post.caption.slice(0, 140)}</div>
+        <div className="thumb-text">{post.caption.length > 140 ? `${post.caption.slice(0, 140).trimEnd()}…` : post.caption}</div>
       ) : (
         <img src={m?.thumb_url || m?.url} alt="" loading="lazy" />
       )}

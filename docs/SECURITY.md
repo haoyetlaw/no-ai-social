@@ -1,14 +1,14 @@
 # Security review
 
-Last reviewed: 14 December 2026. Covers the API (`api/`), the web app (`web/`), nginx, the media
+Last reviewed: 27 December 2026. Covers the API (`api/`), the web app (`web/`), nginx, the media
 worker and the Docker setup.
 
 ## What was checked
 
 | Area | Result |
 | --- | --- |
-| Passwords | Argon2 with a random salt. Login is rate-limited per account and per address. |
-| Sessions | Signed tokens tied to a session row, so logout, "sign out everywhere", bans and password changes take effect at once. |
+| Passwords | Argon2 with a random salt. Login is rate-limited per address, per account from one address, and (more loosely) per account overall, so guessing is slow but nobody can lock someone else out. |
+| Sessions | Signed tokens tied to a session row, so logout, "sign out everywhere", bans and password changes take effect at once, including on open live connections. |
 | SQL injection | Every query uses bound parameters. The few built with `format!` only insert fixed table names chosen in code. |
 | XSS | React escapes all text; no `dangerouslySetInnerHTML`. Links in profiles and chats only become `http(s)` links. nginx sends a strict Content-Security-Policy, `X-Frame-Options: DENY` and `nosniff`. |
 | Uploads | The worker decodes and re-encodes every photo, video and audio clip (with a decompression-bomb limit), so files are never served as uploaded. `/media` is read-only, sandboxed and `nosniff`. |
@@ -16,7 +16,47 @@ worker and the Docker setup.
 | Rate limits | Redis limits on sign-up, login, codes, posts, comments, likes, messages, uploads, reports and more, plus nginx limits per address. |
 | Secrets | Nothing secret is in the code. The API refuses to start outside test mode with the default `JWT_SECRET`. Internal ports listen on 127.0.0.1 only. |
 
-## Fixed in this review
+## Fixed on 27 December 2026
+
+The server as a whole, including logged-out browsing, badges, support tickets, notifications and
+calls. `scripts/security_test.py` covers most of these and runs in CI.
+
+**Who can see and do what**
+
+1. **Private posts leaked through notifications.** Mentioning or tagging someone who doesn't follow
+   a private account sent them the caption, picture and comment.
+2. **Taking back an account from a stranger.** Someone could sign up with another person's email and
+   add their own phone number. When the owner reset the password, the stranger could still sign in
+   by phone. A reset now drops other sign-ins if the address had never been confirmed.
+3. **Signed-out devices kept receiving messages.** Live connections now close when a session ends:
+   signing out, changing or resetting the password, an admin's "sign out", a ban or a deletion.
+4. **Admins could be banned through a report**, past the rule that their role goes first.
+5. **Private accounts' "met in person" list was public**, tag search and tag counts included private
+   posts, and people who blocked you showed up in likes, followers and vouches.
+6. Replying to a story got around the "who can message you" setting. Anyone who knew a message's id
+   could report it. You could like and answer comments by someone who blocked you.
+7. Emails from us greeted people with any text a stranger typed as a name, links included.
+8. A failed GIF search could write the GIPHY key to the log, and guests' ticket links were logged.
+
+**Losing or keeping the wrong data**
+
+9. **Process steps on posts disappeared after two days**, because the cleanup of unused uploads
+   didn't know about them.
+10. **Deleted files stayed online.** Deleting an account, sticker, profile picture or unused upload
+    left the file readable at its address. Files are now removed about a day later, unless
+    something still shows them (a photo sent in a chat stays for the other person).
+11. Deleting an account left its likes and comments in other people's counts, copies of its emails,
+    and groups without an admin.
+
+**Staying up**
+
+12. Requests could be 210 MB and take 30 minutes on every route. Now it's 2 MB and 60 seconds, except
+    for uploads and encrypted messages. Database queries stop after 20 seconds.
+13. The site keeps working when Redis is away (limits are counted by each API instance), and says
+    "try again" when the media worker is.
+14. Behind an HTTPS proxy, all visitors shared one rate limit. See `TRUSTED_PROXIES` in OPERATIONS.md.
+
+## Fixed on 14 December 2026
 
 1. **Anyone could become an admin (critical).** `ADMIN_EMAILS` made an account admin as soon as it
    signed up or changed to a listed email, without proving it owned the address. Someone could
@@ -55,8 +95,13 @@ worker and the Docker setup.
   starts. On a server, always set it in `.env`.
 - The login token lives in the browser's local storage. The CSP makes script injection hard, but an
   httpOnly cookie would be safer still; worth doing before a large launch.
-- A live chat connection is checked when it opens; one that is already open isn't closed the
-  moment its session is signed out (it ends when the page reloads or reconnects).
+- Behind an HTTPS proxy, set `TRUSTED_PROXIES` (see OPERATIONS.md).
+- Anyone who has a file's address can open it, including photos from private accounts. Addresses
+  are random and only shown to people allowed to see the post, but they can be passed on. Signed,
+  expiring addresses would close this.
+- Posts people delete, messages they unsend and content the team removes are hidden, not erased, so
+  reports can still be reviewed. Decide how long to keep them and purge them after that.
+- Admin accounts have no second sign-in step.
 - Real SMS for phone sign-in still needs a provider.
 - Set `TURN_SECRET` and `TURN_EXTERNAL_IP` (see OPERATIONS.md, "Set up calls").
 

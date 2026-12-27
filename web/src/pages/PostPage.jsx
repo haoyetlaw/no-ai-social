@@ -1,8 +1,11 @@
-import { useEffect, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { count, plural, timeAgo } from "../lib/format";
 import { useAuth } from "../lib/auth";
+import { useGoBack, useTitle } from "../lib/nav";
+import NotFound from "./NotFound";
+import LoadError from "../components/LoadError";
 import Comments from "../components/Comments";
 import PostMedia from "../components/PostMedia";
 import { ActionBar, AiNotice, PostHeader, PostMenu, usePostActions } from "../components/PostCard";
@@ -49,7 +52,7 @@ function DraftBar({ p, onPublished }) {
 }
 
 function Detail({ post }) {
-  const navigate = useNavigate();
+  const goBack = useGoBack();
   const a = usePostActions(post);
   const { p } = a;
   const [likers, setLikers] = useState(null);
@@ -57,7 +60,7 @@ function Detail({ post }) {
     <div className={p.kind === "text" ? "post-detail text" : "post-detail"}>
       <div className="detail-media"><PostMedia post={p} onDoubleTap={a.likeOnly} /><ShotStamp p={p} /><TypedStamp p={p} /></div>
       <div className="detail-side">
-        <PostHeader p={p} onDeleted={() => navigate(-1)} onChanged={a.setP} />
+        <PostHeader p={p} onDeleted={goBack} onChanged={a.setP} />
         {p.draft && <DraftBar p={p} onPublished={a.setP} />}
         <CreditRequest p={p} onChanged={a.setP} />
         <AiNotice p={p} onChanged={a.setP} />
@@ -122,7 +125,7 @@ function Channel({ p }) {
   const [status, follow, profile] = useFollow(p.author.username, true);
   return (
     <div className="watch-channel">
-      <Link to={`/${p.author.username}`}><Avatar user={p.author} size={42} /></Link>
+      <Link to={`/${p.author.username}`} aria-hidden="true" tabIndex={-1}><Avatar user={p.author} size={42} /></Link>
       <div className="watch-channel-name">
         <Link to={`/${p.author.username}`} className="plain strong">{p.author.display_name || p.author.username}<HumanBadge user={p.author} size={14} /></Link>
         <div className="muted tiny">{profile ? plural(profile.followers_count, "follower") : `@${p.author.username}`}</div>
@@ -138,7 +141,7 @@ function Channel({ p }) {
 
 /** Long videos get a watch page: the player, then title, channel, actions and the conversation. */
 function Watch({ post }) {
-  const navigate = useNavigate();
+  const goBack = useGoBack();
   const a = usePostActions(post);
   const { p } = a;
   const [more, setMore] = useState(false);
@@ -160,7 +163,7 @@ function Watch({ post }) {
           <Channel p={p} />
           <div className="watch-actions">
             {!p.draft && <ActionBar a={a} pills onComment={() => document.querySelector(".watch-comments .composer input, .watch-comments .composer textarea")?.focus()} />}
-            <PostMenu p={p} onDeleted={() => navigate(-1)} onChanged={a.setP} />
+            <PostMenu p={p} onDeleted={goBack} onChanged={a.setP} />
           </div>
         </div>
         {p.draft && <DraftBar p={p} onPublished={a.setP} />}
@@ -180,7 +183,7 @@ function Watch({ post }) {
         </div>
         {!p.draft && (
           <div className="watch-comments">
-            <h3>{plural(p.comment_count, "comment")}</h3>
+            <h2>{plural(p.comment_count, "comment")}</h2>
             <Comments post={p} onCountChange={(d) => a.setP({ ...p, comment_count: p.comment_count + d })} />
           </div>
         )}
@@ -192,7 +195,7 @@ function Watch({ post }) {
 
 /** A words post on its own: the words big, the details under, then the replies. */
 function TextDetail({ post }) {
-  const navigate = useNavigate();
+  const goBack = useGoBack();
   const a = usePostActions(post);
   const { p } = a;
   const [likers, setLikers] = useState(null);
@@ -200,17 +203,17 @@ function TextDetail({ post }) {
   return (
     <div className="tp-detail">
       <div className="tp-detail-top">
-        <button className="icon-btn" onClick={() => navigate(-1)} aria-label="Back"><Icon name="back" size={22} /></button>
+        <button className="icon-btn" onClick={goBack} aria-label="Back"><Icon name="back" size={22} /></button>
         <b>Post</b>
       </div>
       <article className="tp-focus">
         <div className="tp-focus-head">
-          <Link to={`/${p.author.username}`}><Avatar user={p.author} size={46} /></Link>
+          <Link to={`/${p.author.username}`} aria-hidden="true" tabIndex={-1}><Avatar user={p.author} size={46} /></Link>
           <div className="grow">
             <Link to={`/${p.author.username}`} className="plain tp-name"><b>{p.author.display_name || p.author.username}</b><HumanBadge user={p.author} size={15} /></Link>
             <div className="tp-handle">@{p.author.username}</div>
           </div>
-          <PostMenu p={p} onDeleted={() => navigate(-1)} onChanged={a.setP} />
+          <PostMenu p={p} onDeleted={goBack} onChanged={a.setP} />
         </div>
         {p.draft && <DraftBar p={p} onPublished={a.setP} />}
         <CreditRequest p={p} onChanged={a.setP} />
@@ -253,12 +256,18 @@ export default function PostPage() {
   const { id } = useParams();
   const from = useLocation().state?.from;
   const [post, setPost] = useState(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
+  const [error, setError] = useState(null);
+  const load = useCallback(() => {
     setPost(null);
-    api(`/posts/${id}`).then(setPost).catch((e) => setError(e.message));
+    setError(null);
+    let live = true;
+    api(`/posts/${id}`).then((p) => live && setPost(p)).catch((e) => live && setError(e));
+    return () => { live = false; };
   }, [id]);
-  if (error) return <div className="page narrow"><div className="card center"><h3>{error}</h3><p className="muted">The link may be broken, or the post may have been removed.</p><Link to="/">Go home</Link></div></div>;
+  useEffect(load, [load]);
+  useTitle(post && (post.title || `${post.author.display_name || post.author.username}${post.caption ? `: ${post.caption.slice(0, 60)}` : ""}`));
+  if (error && (error.status === 0 || error.status >= 500)) return <div className="page narrow"><LoadError message={error.message} onRetry={load} /></div>;
+  if (error) return <NotFound title="This post isn't here" text={error.status === 403 ? error.message : "The link may be broken, or the post may have been removed."} />;
   if (!post) return <div className="page narrow"><PostSkeleton /></div>;
   if (post.kind === "reel" && !post.draft) return <ShortsFeed key={post.id} first={post} />;
   return (

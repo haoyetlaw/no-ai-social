@@ -141,6 +141,7 @@ jobs:
       - run: python scripts/smoke_test.py http://localhost:8080
       - run: python scripts/e2e_test.py http://localhost:8080
       - run: python scripts/e2ee_calls_test.py http://localhost:8080
+      - run: python scripts/security_test.py http://localhost:8080
       - if: failure()
         run: docker compose logs --tail 200
       - if: always()
@@ -150,7 +151,7 @@ jobs:
   android-phone:
     name: Android app on a virtual phone
     runs-on: ubuntu-latest
-    needs: [api, worker, web, android]
+    needs: android
     env:
       DEV_MODE: "true"
       SDK_IMAGE: system-images;android-36;google_apis;x86_64
@@ -170,8 +171,11 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager --install emulator platform-tools "$SDK_IMAGE" > /dev/null
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n phone -k "$SDK_IMAGE" -d pixel_6
           nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect > emulator.log 2>&1 &
+          sleep 10; pgrep -f qemu-system > /dev/null || { cat emulator.log; exit 1; }
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - run: docker compose up -d --build --wait --wait-timeout 600
       - name: Wait for the phone

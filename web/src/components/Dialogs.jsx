@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useDialog } from "../lib/layers";
 
 // In-app replacements for window.confirm and window.alert.
 let push = null;
 const queue = [];
+let count = 0;
 
 /**
  * Ask a yes/no question in an in-app popup. Resolves true when confirmed.
@@ -11,7 +13,7 @@ const queue = [];
  */
 export function ask(title, { body = "", confirm = "OK", cancel = "Cancel", danger = false } = {}) {
   return new Promise((resolve) => {
-    const d = { title, body, confirm, cancel, danger, resolve };
+    const d = { id: ++count, title, body, confirm, cancel, danger, resolve };
     if (push) push(d);
     else queue.push(d);
   });
@@ -30,13 +32,17 @@ export function DialogHost() {
     return () => { push = null; };
   }, []);
   const d = list[0];
-  const okRef = useRef(null);
-  useEffect(() => { okRef.current?.focus(); }, [d]);
   if (!d) return null;
-  const close = (v) => { d.resolve(v); setList((l) => l.slice(1)); };
+  return <Question key={d.id} d={d} onAnswer={(v) => { d.resolve(v); setList((l) => l.slice(1)); }} />;
+}
+
+function Question({ d, onAnswer: close }) {
+  const box = useDialog(() => close(false));
+  const okRef = useRef(null);
+  useEffect(() => okRef.current?.focus(), []);
   return createPortal(
-    <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close(false)} onKeyDown={(e) => e.key === "Escape" && close(false)}>
-      <div className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dialog-title">
+    <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close(false)}>
+      <div className="dialog" ref={box} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby="dialog-title">
         <h2 id="dialog-title">{d.title}</h2>
         {d.body && <p>{d.body}</p>}
         <div className="dialog-actions">

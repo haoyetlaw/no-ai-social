@@ -52,12 +52,12 @@ function GuestLayout() {
             )}
           </NavLink>
         ))}
-        <NavLink to="/login" className="nav-item nav-profile" onClick={remember}>
+        <NavLink to="/login" className="nav-item nav-profile" aria-label="Log in" onClick={remember}>
           <span className="nav-icon"><Icon name="tag" /></span>
           <span className="nav-label">Log in</span>
         </NavLink>
         <span className="grow hide-mobile" />
-        <NavLink to="/help" className="nav-item hide-mobile">
+        <NavLink to="/help" className="nav-item hide-mobile" aria-label="Help">
           <span className="nav-icon"><Icon name="help" /></span>
           <span className="nav-label">Help</span>
         </NavLink>
@@ -66,7 +66,7 @@ function GuestLayout() {
           <Link to="/signup" className="btn primary wide" onClick={remember}>Create an account</Link>
         </div>
       </nav>
-      <main className={wideContent ? "content wide" : "content"}>
+      <main className={wideContent ? "content wide fit" : "content"}>
         <Announcement />
         <div key={location.pathname.split("/")[1]} className="page-enter">
           <Outlet />
@@ -127,6 +127,17 @@ function MemberLayout({ user }) {
     { to: "/messages", label: "Messages", icon: "messages", badge: unread, cls: "nav-messages" },
     { to: "/activity", label: "Notifications", icon: "heart", badge: alerts, desktopOnly: true },
   ];
+  // Tapping the tab you're on goes back to its top; at the top of Home, it looks for new posts.
+  const onTab = (e, to) => {
+    if (location.pathname !== to || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    if (window.scrollY > 10) {
+      e.preventDefault();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } else if (to === "/") {
+      e.preventDefault();
+      window.dispatchEvent(new Event("home-again"));
+    }
+  };
   const wideContent = location.pathname.startsWith("/messages") || location.pathname.startsWith("/reels");
   const isAdmin = user.role === "admin";
 
@@ -163,7 +174,7 @@ function MemberLayout({ user }) {
       <nav className="sidebar glass" aria-label="Main">
         <div className="sidebar-brand"><Brand size={30} /></div>
         {items.map((i) => (
-          <NavLink key={i.to} to={i.to} end={i.end} aria-label={i.label} className={["nav-item", i.cls, i.desktopOnly && "hide-mobile"].filter(Boolean).join(" ")}>
+          <NavLink key={i.to} to={i.to} onClick={(e) => onTab(e, i.to)} end={i.end} aria-label={i.label} className={["nav-item", i.cls, i.desktopOnly && "hide-mobile"].filter(Boolean).join(" ")}>
             {({ isActive }) => (
               <>
                 <span className="nav-icon">
@@ -185,21 +196,21 @@ function MemberLayout({ user }) {
         </NavLink>
         <span className="grow hide-mobile" />
         {isAdmin && (
-          <NavLink to="/admin" className="nav-item hide-mobile">
+          <NavLink to="/admin" className="nav-item hide-mobile" aria-label="Admin">
             <span className="nav-icon"><Icon name="admin" /></span>
             <span className="nav-label">Admin</span>
           </NavLink>
         )}
-        <NavLink to="/help" className={({ isActive }) => (isActive || location.pathname.startsWith("/support") ? "nav-item hide-mobile active" : "nav-item hide-mobile")}>
+        <NavLink to="/help" aria-label="Help and support" className={({ isActive }) => (isActive || location.pathname.startsWith("/support") ? "nav-item hide-mobile active" : "nav-item hide-mobile")}>
           <span className="nav-icon"><Icon name="help" /></span>
           <span className="nav-label">Help</span>
         </NavLink>
-        <NavLink to="/settings" className="nav-item hide-mobile">
+        <NavLink to="/settings" className="nav-item hide-mobile" aria-label="Settings">
           <span className="nav-icon"><Icon name="settings" /></span>
           <span className="nav-label">Settings</span>
         </NavLink>
       </nav>
-      <main className={wideContent ? "content wide" : "content"}>
+      <main className={wideContent ? "content wide fit" : "content"}>
         <Announcement />
         <VerifyBanner />
         <div key={location.pathname.split("/")[1]} className="page-enter">

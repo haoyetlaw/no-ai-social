@@ -17,18 +17,20 @@ import { AltEditor, Poll, PromptLine, QuoteEmbed, TypedStamp } from "./HumanSign
 import CreatePost from "./CreatePost";
 import { resumeAt } from "./VideoPlayer";
 import { CooldownPicker, CreditRequest, CreditsLine } from "./Credits";
-import { ask } from "./Dialogs";
+import { ask, tell } from "./Dialogs";
 import { signedIn } from "../lib/join";
+import { dropKept, patchKept } from "../lib/cache";
 
 /** Like, repost and save with instant feedback; rolls back if the server says no. */
 export function usePostActions(initial, onChange) {
   const [p, setP] = useState(initial);
   const update = (next) => {
     setP(next);
+    patchKept(next);
     onChange?.(next);
   };
   const toggle = async (field, path, countField) => {
-    if (!signedIn(field === "liked" ? "like posts" : field === "saved" ? "save posts" : "repost")) return;
+    if (!signedIn(field === "liked" ? "like posts" : field === "saved" ? "save posts" : "repost")) return false;
     const was = p[field];
     const optimistic = { ...p, [field]: !was };
     if (countField) optimistic[countField] = p[countField] + (was ? -1 : 1);
@@ -36,9 +38,11 @@ export function usePostActions(initial, onChange) {
     try {
       const r = await api(`/posts/${p.id}/${path}`, { method: was ? "DELETE" : "POST" });
       update({ ...optimistic, liked: r.liked, saved: r.saved, reposted: r.reposted, like_count: r.like_count, repost_count: r.repost_count });
+      return true;
     } catch (e) {
       update(p);
       alertOnce(e.message);
+      return false;
     }
   };
   return {
@@ -54,6 +58,7 @@ export function usePostActions(initial, onChange) {
 function alertOnce(msg) {
   const el = document.createElement("div");
   el.className = "toast";
+  el.setAttribute("role", "status");
   el.textContent = msg;
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 3000);
@@ -61,8 +66,12 @@ function alertOnce(msg) {
 export const toast = alertOnce;
 
 /** Logged-out visitors can still pass a post on: Share copies its link. */
-function copyLink(p) {
-  navigator.clipboard?.writeText(`${location.origin}/p/${p.id}`).then(() => toast("Link copied"));
+export function copyLink(p) {
+  const url = `${location.origin}/p/${p.id}`;
+  // Browsers only allow copying on https (and localhost), so fall back to showing the link.
+  const failed = () => tell("Copy this link", url);
+  if (!navigator.clipboard) return failed();
+  navigator.clipboard.writeText(url).then(() => toast("Link copied"), failed);
 }
 
 export function ActionBar({ a, onComment, vertical, compact, pills }) {
@@ -95,11 +104,11 @@ export function ActionBar({ a, onComment, vertical, compact, pills }) {
     <button
       key="repost"
       className={p.reposted ? "act act-repost reposted" : "act act-repost"}
-      onClick={() => {
+      onClick={async () => {
         // Visitors who aren't signed in get the join prompt from a.repost().
         if (!user || canRepost || p.reposted) {
-          a.repost();
-          if (user && !p.reposted) toast("Reposted to your profile");
+          const undoing = p.reposted;
+          if ((await a.repost()) && !undoing) toast("Reposted to your profile");
         } else {
           toast(own ? "You can't repost your own post" : "Posts from private accounts can't be reposted");
         }
@@ -313,6 +322,8 @@ export function PostMenu({ p, onDeleted, onChanged }) {
     if (!(await ask("Delete this post?", { body: "Its likes, comments and shares go with it. This can't be undone.", confirm: "Delete", danger: true }))) return;
     try {
       await api(`/posts/${p.id}`, { method: "DELETE" });
+      dropKept(p.id);
+      toast(p.draft ? "Draft deleted" : "Post deleted");
       onDeleted?.(p.id);
     } catch (e) {
       toast(e.message);
@@ -343,7 +354,7 @@ export function PostMenu({ p, onDeleted, onChanged }) {
 export function PostHeader({ p, onDeleted, onChanged, extra }) {
   return (
     <div className="post-head">
-      <Link to={`/${p.author.username}`} className="post-head-avatar"><Avatar user={p.author} size={34} /></Link>
+      <Link to={`/${p.author.username}`} className="post-head-avatar" aria-hidden="true" tabIndex={-1}><Avatar user={p.author} size={34} /></Link>
       <div className="grow">
         <Link to={`/${p.author.username}`} className="strong plain">{p.author.username}</Link>
         <HumanBadge user={p.author} />
@@ -384,7 +395,7 @@ function TextCard({ a, onDeleted }) {
     <article className="post-card tp" onClick={go}>
       <RepostLine p={p} />
       <div className="tp-grid">
-        <Link to={`/${p.author.username}`} className="tp-avatar" onClick={(e) => e.stopPropagation()}><Avatar user={p.author} size={42} /></Link>
+        <Link to={`/${p.author.username}`} className="tp-avatar" aria-hidden="true" tabIndex={-1} onClick={(e) => e.stopPropagation()}><Avatar user={p.author} size={42} /></Link>
         <div className="tp-main">
           <div className="tp-head">
             <Link to={`/${p.author.username}`} className="tp-name plain">
@@ -442,7 +453,7 @@ function VideoCard({ a, onDeleted }) {
         {seen > 0.02 && <span className="vc-seen"><span style={{ width: `${seen * 100}%` }} /></span>}
       </Link>
       <div className="vc-meta">
-        <Link to={`/${p.author.username}`}><Avatar user={p.author} size={38} /></Link>
+        <Link to={`/${p.author.username}`} aria-hidden="true" tabIndex={-1}><Avatar user={p.author} size={38} /></Link>
         <div className="grow">
           <Link to={`/p/${p.id}`} className="plain"><h3 className="vc-title">{p.title || p.caption.slice(0, 90)}</h3></Link>
           <div className="vc-sub">

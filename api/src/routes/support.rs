@@ -19,6 +19,7 @@ use crate::{
     ratelimit,
     routes::{admin::audit, media::owned_media},
     state::AppState,
+    validate,
 };
 
 pub const CATEGORIES: &[&str] = &[
@@ -439,12 +440,8 @@ async fn guest_open(
     Json(b): Json<GuestTicket>,
 ) -> AppResult<Json<Value>> {
     ratelimit::check(&s, &format!("guest-ticket:{}", client.ip), 5, 86400).await?;
-    let email = b.email.trim().to_lowercase();
-    if email.len() > 254 || !email.contains('@') || email.contains(char::is_whitespace) {
-        return Err(AppError::BadRequest(
-            "Enter the email address we should reply to".into(),
-        ));
-    }
+    let email = validate::email(&b.email)
+        .map_err(|_| AppError::BadRequest("Enter the email address we should reply to".into()))?;
     ratelimit::check(&s, &format!("guest-ticket-mail:{email}"), 5, 86400).await?;
     let subject = clean_subject(&b.subject)?;
     check_category(&b.category)?;

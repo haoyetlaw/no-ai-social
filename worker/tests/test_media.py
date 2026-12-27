@@ -297,3 +297,36 @@ def test_sample_videos_convert_like_uploads(kind, size):
         shutil.rmtree(os.path.dirname(path), ignore_errors=True)
     assert out.media_type == "video" and (out.width, out.height) == size
     assert 3500 <= out.duration_ms <= 4500 and out.thumb
+
+
+def test_only_uploads_can_be_deleted(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import main, storage
+
+    deleted = []
+
+    class Store:
+        def delete_object(self, Bucket, Key):
+            deleted.append(Key)
+
+    monkeypatch.setattr(storage, "_client", Store())
+    name = "0123456789abcdef0123456789abcdef"
+    uploads = [
+        f"images/{name}.jpg",
+        f"images/{name}_t.jpg",
+        f"videos/{name}_720.mp4",
+        f"videos/covers/{name}.jpg",
+        f"avatars/{name}.jpg",
+    ]
+    others = [
+        "/media/gifs/lol.gif",
+        f"/media/sealed/{name}.bin",
+        f"/media/images/../gifs/{name}.gif",
+        f"https://lh3.googleusercontent.com/images/{name}.jpg",
+        "",
+    ]
+    client = TestClient(main.app)  # no lifespan: storage isn't touched
+    r = client.post("/files/delete", json={"urls": [f"/media/{k}" for k in uploads] + others})
+    assert r.status_code == 200 and r.json() == {"deleted": len(uploads)}
+    assert deleted == uploads

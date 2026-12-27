@@ -12,8 +12,10 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::{
+    accounts,
     auth::AdminUser,
     error::{AppError, AppResult},
+    hub,
     routes::{admin::audit, site},
     state::AppState,
 };
@@ -265,6 +267,7 @@ async fn force_logout(
     .execute(&s.db)
     .await?
     .rows_affected();
+    hub::close(&s, id, hub::Ended::All).await;
     let note = body.map(|b| b.0.note).unwrap_or_default();
     audit(&s, admin.id, "force_logout", "user", id, &note).await?;
     Ok(Json(json!({ "ended": n })))
@@ -293,10 +296,7 @@ async fn delete_user(
     if role == "admin" {
         return Err(AppError::BadRequest("Remove their admin role first".into()));
     }
-    sqlx::query("DELETE FROM users WHERE id = $1")
-        .bind(id)
-        .execute(&s.db)
-        .await?;
+    accounts::delete(&s, &[id]).await?;
     let note = body.map(|b| b.0.note).unwrap_or_default();
     audit(
         &s,
@@ -439,13 +439,13 @@ async fn cleanup_preview(State(s): State<AppState>, _a: AdminUser) -> AppResult<
 /// Deletes the accounts the automated tests made (emails ending in @test.com),
 /// and everything they posted. Admin accounts are kept.
 async fn cleanup(State(s): State<AppState>, AdminUser(admin): AdminUser) -> AppResult<Json<Value>> {
-    let n = sqlx::query(&format!(
-        "DELETE FROM users WHERE {TEST_ACCOUNTS} AND id <> $1"
+    let ids: Vec<Uuid> = sqlx::query_scalar(&format!(
+        "SELECT id FROM users WHERE {TEST_ACCOUNTS} AND id <> $1"
     ))
     .bind(admin.id)
-    .execute(&s.db)
-    .await?
-    .rows_affected();
+    .fetch_all(&s.db)
+    .await?;
+    let n = accounts::delete(&s, &ids).await?;
     audit(
         &s,
         admin.id,

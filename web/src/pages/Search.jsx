@@ -6,6 +6,7 @@ import { FORMATS, FormatHead, MixedGrid, PhotoTile, Shelf, ShortCard, VideoRow, 
 import { plural } from "../lib/format";
 import Icon from "../components/Icon";
 import PersonRow from "../components/PersonRow";
+import LoadError from "../components/LoadError";
 import { RowsSkeleton, TileSkeleton } from "../components/Skeleton";
 
 /** The rounded search field used at the top of Search and Explore. */
@@ -116,7 +117,8 @@ function PostResults({ term, type, limit }) {
     <>
       <MixedGrid posts={items} type={type} from={{ type: "search", q: term, kind: type }} />
       {feed.loading && <TileSkeleton count={feed.items.length ? 4 : 8} />}
-      {!feed.loading && feed.items.length === 0 && <p className="muted center">No posts match “{term}”.</p>}
+      {feed.error && <LoadError message={feed.error} onRetry={feed.retry} />}
+      {!feed.loading && !feed.error && feed.items.length === 0 && <p className="muted center">No posts match “{term}”.</p>}
       <div ref={sentinel} />
     </>
   );
@@ -141,7 +143,7 @@ export function SearchResults({ term }) {
 
   return (
     <div className="search-results">
-      <div className="type-chips search-tabs" role="tablist">
+      <div className="type-chips search-tabs" role="tablist" aria-label="Kind of result">
         {TABS.map(([k, label, icon]) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "chip on" : "chip"} onClick={() => setTab(k)}>
             <Icon name={icon} size={15} stroke={2} /> {label}

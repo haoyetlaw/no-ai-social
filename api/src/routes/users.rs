@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Multipart, Path, Query, State},
+    extract::{DefaultBodyLimit, Multipart, Path, Query, State},
     routing::{delete, get, post},
     Json, Router,
 };
@@ -12,9 +12,11 @@ use crate::{
     auth::{AuthUser, MaybeUser},
     error::{AppError, AppResult},
     models::{Me, Profile, UserSummary, SUMMARY_COLUMNS},
+    ratelimit,
     routes::auth::load_me,
     state::AppState,
     validate,
+    worker::{self, Picture},
 };
 
 const PAGE: i64 = 30;
@@ -23,7 +25,12 @@ const MAX_AVATAR_BYTES: usize = 8 * 1024 * 1024;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/me", get(me).patch(update_me))
-        .route("/me/avatar", post(upload_avatar).delete(remove_avatar))
+        .route(
+            "/me/avatar",
+            post(upload_avatar)
+                .delete(remove_avatar)
+                .layer(DefaultBodyLimit::max(MAX_AVATAR_BYTES + 64 * 1024)),
+        )
         .route("/me/follow-requests", get(follow_requests))
         .route(
             "/me/follow-requests/{username}/accept",
@@ -215,7 +222,8 @@ async fn upload_avatar(
     user: AuthUser,
     mut form: Multipart,
 ) -> AppResult<Json<Me>> {
-    let mut file: Option<(Vec<u8>, String, String)> = None;
+    ratelimit::check(&s, &format!("avatar:{}", user.id), 30, 3600).await?;
+    let mut file: Option<Picture> = None;
     while let Some(field) = form
         .next_field()
         .await
@@ -234,42 +242,18 @@ async fn upload_avatar(
             if bytes.len() > MAX_AVATAR_BYTES {
                 return Err(AppError::BadRequest("Photos can be at most 8 MB".into()));
             }
-            file = Some((bytes.to_vec(), name, mime));
+            file = Some(Picture { bytes, name, mime });
         }
     }
-    let (bytes, name, mime) =
-        file.ok_or_else(|| AppError::BadRequest("Choose a photo to upload".into()))?;
-    if !mime.starts_with("image/") {
+    let file = file.ok_or_else(|| AppError::BadRequest("Choose a photo to upload".into()))?;
+    if !file.mime.starts_with("image/") {
         return Err(AppError::BadRequest(
             "Profile pictures must be images".into(),
         ));
     }
 
     // The Python media worker crops, resizes and stores the image.
-    let part = reqwest::multipart::Part::bytes(bytes)
-        .file_name(name)
-        .mime_str(&mime)?;
-    let res = s
-        .http
-        .post(format!("{}/images/avatar", s.config.worker_url))
-        .multipart(reqwest::multipart::Form::new().part("file", part))
-        .send()
-        .await?;
-    if !res.status().is_success() {
-        let detail = res
-            .json::<Value>()
-            .await
-            .ok()
-            .and_then(|v| v["detail"].as_str().map(String::from));
-        return Err(AppError::BadRequest(
-            detail.unwrap_or_else(|| "Could not process that photo".into()),
-        ));
-    }
-    let body: Value = res.json().await?;
-    let url = body["url"]
-        .as_str()
-        .ok_or_else(|| AppError::Internal(anyhow::anyhow!("worker gave no url")))?;
-
+    let url = worker::store_picture(&s, "avatar", file, "Could not process that photo").await?;
     sqlx::query("UPDATE users SET avatar_url = $2, updated_at = now() WHERE id = $1")
         .bind(user.id)
         .bind(url)
@@ -485,11 +469,13 @@ async fn list_follows(
     let list = sqlx::query_as::<_, UserSummary>(&format!(
         "SELECT {SUMMARY_COLUMNS} FROM follows f JOIN users u ON u.id = f.{join_col} \
          WHERE f.{where_col} = $1 AND f.status = 'accepted' AND u.status = 'active' \
+           AND ($4::uuid IS NULL OR NOT is_blocked($4, u.id)) \
          ORDER BY f.created_at DESC LIMIT $2 OFFSET $3"
     ))
     .bind(target.id)
     .bind(PAGE)
     .bind(offset.max(0))
+    .bind(viewer)
     .fetch_all(&s.db)
     .await?;
     Ok(Json(list))
@@ -518,6 +504,7 @@ async fn follow(
     user: AuthUser,
     Path(username): Path<String>,
 ) -> AppResult<Json<Value>> {
+    ratelimit::check(&s, &format!("follow:{}", user.id), 300, 3600).await?;
     let target = find_user(&s, &username).await?;
     if target.id == user.id {
         return Err(AppError::BadRequest("You can't follow yourself".into()));

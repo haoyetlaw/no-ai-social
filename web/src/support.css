@@ -184,3 +184,5 @@ a.ticket-row:hover { border-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   .faq-chevron, .help-cat, .ticket-cat, .desk-row { transition: none; }
 }
+
+.ticket-cat.on > span { color: var(--ink); }
