@@ -64,11 +64,25 @@ worker and the Docker setup.
 
 **What is end-to-end encrypted**
 
-- Text and emoji messages in one-to-one chats, once both people have opened Messages on an
-  up-to-date app. Each browser makes its own key pair with [libsodium](https://doc.libsodium.org/)
-  (`crypto_box`: X25519 key agreement, XSalsa20-Poly1305 authenticated encryption). The private
-  key stays in that browser's IndexedDB. Every message is sealed separately for each current
-  device of both people, so the server stores and relays only ciphertext it can't read.
+- Text, emoji, photos, videos, voice messages, GIFs, stickers, captions and story replies, in
+  one-to-one chats and groups, once everyone in the chat has opened an up-to-date app. Each
+  browser makes its own key pair with [libsodium](https://doc.libsodium.org/). The private key
+  stays in that browser's IndexedDB.
+- A message is encrypted once with a random key (`crypto_secretbox`: XSalsa20-Poly1305). That key,
+  with a hash of the encrypted message, is then sealed for each current device of everyone in the
+  chat (`crypto_box`: X25519 + XSalsa20-Poly1305). The hash matters in groups: everyone there knows
+  the message key, and without it a member working with the server could swap in other words.
+- The sealed content repeats the chat, the kind of message and what it replies to, so the server
+  can't move a message to another chat or change what it answers. Text lengths are padded.
+- Files are encrypted in the browser with their own key
+  ([`crypto_secretstream`](https://doc.libsodium.org/secret-key_cryptography/secretstream):
+  XChaCha20-Poly1305 in chunks), which travels inside the sealed message. Storage holds bytes the
+  server can't read. The server can't strip details from them, so the browser does it first: photos
+  are redrawn, and the location and camera boxes of MP4 and MOV files are blanked.
+- A group that has started stays encrypted. Someone added without a key can't read along until they
+  open the app. New members can't read earlier messages; people who leave can't read later ones.
+- Encryption never turns off by itself. If a chat was encrypted and no longer can be, the app asks
+  before sending anything readable.
 - The setup of voice and video calls. Call audio and video are always encrypted by WebRTC
   (DTLS-SRTP), browser to browser or through the TURN relay, which can't decrypt them. The offer
   and answer that carry the DTLS fingerprints are sealed like messages, so the server can't
@@ -77,12 +91,12 @@ worker and the Docker setup.
 
 **What is not**
 
-- Group chats, photos, videos, voice messages, GIFs, image stickers, shared posts and story
-  replies. Media goes through the server's converter, which needs to see it. Each chat says which
-  case it's in, and non-encrypted items in an encrypted chat carry an open-lock mark.
-- Metadata: who talks to whom and when, message sizes, reactions, read receipts, typing, and
+- Shared posts. The server fetches the post for each reader, so it knows which one was sent. They
+  carry an open-lock mark. A note sent along with one is encrypted.
+- Metadata: who talks to whom and when, group names and members, what kind each message is, file
+  sizes, reactions, read receipts, typing, and
   call times and lengths. These are needed to deliver messages and stay visible to the server.
-- Messages sent before both people had a key.
+- Messages sent before everyone had a key.
 
 **Limits, said plainly**
 
@@ -104,11 +118,18 @@ worker and the Docker setup.
 - *Signing out keeps the key* in that browser, so you can read your history when you sign back in.
   On a shared computer, remove the key in Settings > Where you're signed in > Encryption keys.
 
+- *Groups are only as sure as their member list.* The server decides who is in a group. Every
+  addition shows as a line in the chat, and the app says when someone has a new device, but a
+  malicious server could hide an extra device from people who don't compare safety numbers.
+- *Files aren't converted.* Videos in encrypted chats are sent as they were filmed (up to 100 MB),
+  so an unusual format may not play for everyone; the viewer then offers a download. MP4 metadata
+  tracks are removed from the index, but their raw samples stay in the file as unlabeled bytes.
+
 **Moderation and search**
 
 - Admins can't read encrypted messages. When someone reports one, the app offers to include the
-  text the reporter sees, and the report says it was "shared by the reporter". Admins can't prove
-  that text is genuine (there's no message franking yet), so judge it with the account's other
-  activity. Unsending a message deletes its sealed copies from the server.
+  text or file the reporter sees, and the report says it was shared by the reporter. Admins can't prove
+  that it is genuine (there's no message franking yet), so judge it with the account's other
+  activity. Unsending a message deletes its sealed copies and its file from the server.
 - There is no server-side search of message text, for encrypted chats or otherwise; chat search
   matches names. Any future message search for encrypted chats has to run in the browser.

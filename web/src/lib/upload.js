@@ -136,11 +136,11 @@ const sleep = (ms, signal) =>
   });
 
 /** One attempt at sending the file. */
-function send(file, capture, signal, onBytes) {
+function send(file, capture, signal, onBytes, sealed) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     // Videos answer after a few seconds at most, then the app follows the conversion itself.
-    xhr.open("POST", kindOf(file) === "video" ? "/api/media?wait=3" : "/api/media");
+    xhr.open("POST", sealed ? "/api/media/sealed" : kindOf(file) === "video" ? "/api/media?wait=3" : "/api/media");
     const token = getToken();
     if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.upload.onprogress = (e) => e.lengthComputable && onBytes(e.loaded, e.total);
@@ -178,13 +178,14 @@ export const retryable = (e) => e instanceof ApiError && (e.status === 0 || e.st
  *   preparing (shrinking a photo), uploading (progress 0..1 with bytes and time left),
  *   retrying, processing (a video converting on the server, progress 0..1).
  * signal (an AbortController's) cancels it.
+ * sealed: the file is already encrypted, so it's stored as it is. Resolves with { id, url }.
  */
-export async function upload(file, { capture, signal, onUpdate } = {}) {
+export async function upload(file, { capture, signal, onUpdate, sealed } = {}) {
   const update = (u) => onUpdate?.(u);
   active++;
   try {
     let body = file;
-    if (!capture) {
+    if (!capture && !sealed) {
       update({ phase: "preparing", progress: 0 });
       body = await shrinkPhoto(file);
     }
@@ -211,7 +212,7 @@ export async function upload(file, { capture, signal, onUpdate } = {}) {
             total,
             detail: total > 2 * 1024 * 1024 ? `${formatBytes(loaded)} of ${formatBytes(total)}${left ? ` · ${left}` : ""}` : "",
           });
-        });
+        }, sealed);
         break;
       } catch (e) {
         // A camera ticket works once, so a camera shot isn't resent.
@@ -221,6 +222,7 @@ export async function upload(file, { capture, signal, onUpdate } = {}) {
         await sleep(wait, signal);
       }
     }
+    if (sealed) return media;
     // Long videos convert in the background: follow along until they're ready.
     return await follow(media, { signal, onUpdate });
   } finally {
