@@ -158,7 +158,6 @@ test("sign-up keeps out under-13s and asks under-18s for a parent", async ({ pag
 
   await page.getByLabel("Country").selectOption("AU");
   await page.getByLabel("Birthday").fill(`${year - 9}-01-01`);
-  await guardian.check();
   await send.click();
   await expect(page.getByRole("alert")).toContainText("at least 16 to use Human in your country");
   await page.getByLabel("Country").selectOption("MY");

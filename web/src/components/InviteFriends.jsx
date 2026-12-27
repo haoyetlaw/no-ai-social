@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { isNative, shareOut } from "../lib/native";
 import { ask } from "./Dialogs";
 import Icon from "./Icon";
@@ -9,6 +10,7 @@ import { toast } from "./PostCard";
 const canShare = isNative || (typeof navigator !== "undefined" && !!navigator.share);
 
 function InviteModal({ onClose }) {
+  const { user } = useAuth();
   const [invite, setInvite] = useState(null);
   const [error, setError] = useState("");
   const load = (method) =>
@@ -39,6 +41,7 @@ function InviteModal({ onClose }) {
       <div className="sheet invite-sheet">
         <span className="result-icon"><Icon name="users" size={28} /></span>
         <p>Send this link to a friend. When they join with it, you'll follow each other straight away.</p>
+        {user?.suspended_until && <p className="strong small">Your link won't work until your suspension ends.</p>}
         {error ? <p className="error" role="alert">{error}</p> : <input readOnly aria-label="Your invite link" value={invite?.url || "Making your link…"} onFocus={(e) => e.target.select()} />}
         {canShare && <button className="btn primary wide" disabled={!invite} onClick={share}>Share link</button>}
         <button className={canShare ? "btn wide" : "btn primary wide"} disabled={!invite} onClick={copy}>Copy link</button>

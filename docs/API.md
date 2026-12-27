@@ -70,7 +70,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | GET | `/users/{username}/followers`, `/following` | |
 | GET | `/search/users?q=` | |
 | GET / POST | `/me/invite` | Your invite link: `{code, url, joined}`. POST makes a new one and the old one stops working |
-| GET | `/invites/{code}` | `{from}`: who an invite is from. No sign-in needed |
+| GET | `/invites/{code}` | `{from}`: who an invite is from. No sign-in needed. 404 while they're suspended, and for someone they blocked |
 | POST | `/invites/{code}` | Joins with an invite: you and the sender follow each other, even if private. Only for accounts under 7 days old, once each, and 50 a day per link; otherwise `connected` is false and nothing changes |
 | GET | `/me/suggestions` | People followed by people you follow (with `mutual_count`, `followed_by`), then popular public accounts that have posted. `?tags=film,music` puts people who post with those tags first (`tag_matches`) |
 

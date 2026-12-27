@@ -20,7 +20,7 @@ use crate::{
     hub,
     mailer::{self, Template},
     ratelimit,
-    routes::{admin, comments},
+    routes::{admin, calls, comments},
     state::AppState,
 };
 
@@ -97,6 +97,7 @@ pub async fn record(s: &AppState, d: New<'_>) -> AppResult<()> {
     .await?;
     if d.kind == "suspension" {
         refresh_suspension(s, d.user).await?;
+        calls::hang_up(s, d.user).await;
     }
     tell(s, d.user).await;
     Ok(())

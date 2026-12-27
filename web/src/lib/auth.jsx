@@ -1,4 +1,5 @@
 import { createContext, startTransition, useCallback, useContext, useEffect, useState } from "react";
+import { sayGoodbye } from "./goodbye";
 import { api, hasSession, moveOldSession, setSession } from "./api";
 import { forgetEverything } from "./cache";
 
@@ -34,6 +35,7 @@ export function AuthProvider({ children }) {
   const settledIn = () => setJustJoined(false);
   /** `leave` goes to a page for visitors, so the next person to log in doesn't land where this one was. */
   const signOut = async (everywhere = false, leave) => {
+    await sayGoodbye();
     try {
       await api(everywhere ? "/auth/logout-all" : "/auth/logout", { method: "POST" });
     } catch {

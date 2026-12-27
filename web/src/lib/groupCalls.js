@@ -13,6 +13,7 @@
 import { useSyncExternalStore } from "react";
 import { api } from "./api";
 import { onForget } from "./cache";
+import { onSignOut } from "./goodbye";
 import { getMedia, lastWords, loadIceServers, onAnyCall, registerLine, startTone, stopTone, switchCamera, unwrapDescription, wrapDescription } from "./callMedia";
 import { forgetAllKeys } from "./e2ee";
 import { clientId, live } from "./live";
@@ -445,8 +446,9 @@ export function declineGroupCall() {
 }
 
 export function leaveGroupCall(note) {
-  if (state.call?.id) api(`/group-calls/${state.call.id}/leave`, { method: "POST", body: { client_id: clientId } }).catch(() => {});
+  const told = state.call?.id && api(`/group-calls/${state.call.id}/leave`, { method: "POST", body: { client_id: clientId } }).catch(() => {});
   cleanup(note);
+  return told;
 }
 
 const tellState = () => state.phase === "in" && api(`/group-calls/${state.call.id}/state`, { method: "POST", body: { client_id: clientId, mic: state.mic, cam: state.cam } }).catch(() => {});
@@ -513,7 +515,7 @@ export function startGroupCalls(user) {
     else if (ev.event === "still_there" && ev.to_client === clientId) state.phase === "in" && state.call.id === ev.call_id && checkIn();
     else if (ev.event === "removed") {
       if (state.ring?.id === ev.call_id) stopRing();
-      if (state.phase === "in" && state.call.id === ev.call_id) cleanup("You're no longer in this group");
+      if (state.phase === "in" && state.call.id === ev.call_id) cleanup(ev.reason === "account" ? "You can't be in calls right now" : "You're no longer in this group");
     }
   });
   const bye = () => state.phase === "in" && lastWords(`/group-calls/${state.call.id}/leave`, { client_id: clientId });
@@ -528,6 +530,7 @@ export function startGroupCalls(user) {
 }
 
 // Signing out ends the call and forgets what we knew about others.
+onSignOut(() => busy() && leaveGroupCall());
 onForget(() => {
   if (busy()) leaveGroupCall();
   stopRing();

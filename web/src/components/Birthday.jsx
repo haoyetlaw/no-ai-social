@@ -6,6 +6,7 @@ import { COUNTRIES } from "../lib/countries";
 import Brand from "./Brand";
 
 const ADULT = 18; // under this, a parent or guardian agrees too (api/src/routes/birthday.rs)
+const MIN_AGE = 13; // the lowest anywhere
 
 export const NOTHING_YET = { birth_date: "", country: "", guardian_ok: false };
 
@@ -23,7 +24,8 @@ export const isMinor = (born) => !!born && age(born) < ADULT;
 export function birthdayProblem({ birth_date, country, guardian_ok }) {
   if (!birth_date) return "Enter your birthday";
   if (!country) return "Choose your country";
-  if (isMinor(birth_date) && !guardian_ok) return "Ask a parent or guardian to agree first";
+  // Someone too young everywhere hears that from the server. A parent agreeing wouldn't change it.
+  if (isMinor(birth_date) && age(birth_date) >= MIN_AGE && !guardian_ok) return "Ask a parent or guardian to agree first";
   return "";
 }
 

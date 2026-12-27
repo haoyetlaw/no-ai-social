@@ -11,6 +11,8 @@
 import { useSyncExternalStore } from "react";
 import { api } from "./api";
 import { getMedia, lastWords, loadIceServers, onAnyCall, registerLine, startTone, stopTone, switchCamera, unwrapDescription, wrapDescription } from "./callMedia";
+import { onForget } from "./cache";
+import { onSignOut } from "./goodbye";
 import { clientId, live } from "./live";
 
 const RING_TIMEOUT = 45_000;
@@ -262,8 +264,9 @@ export function decline() {
 }
 
 export function hangUp(note = "Call ended") {
-  if (state.call?.id) api(`/calls/${state.call.id}/end`, { method: "POST" }).catch(() => {});
+  const told = state.call?.id && api(`/calls/${state.call.id}/end`, { method: "POST" }).catch(() => {});
   cleanup(note);
+  return told;
 }
 
 export function toggleMic() {
@@ -360,3 +363,13 @@ export function startCalls(user) {
     started = false;
   };
 }
+
+// Signing out, or being signed out, ends the call and lets go of the microphone and camera.
+// A call that only rings here keeps ringing on their other devices.
+const inCall = () => ["starting", "outgoing", "connecting", "connected"].includes(state.phase);
+onSignOut(() => inCall() && hangUp());
+onForget(() => {
+  if (state.phase === "idle") return;
+  cleanup();
+  set({ call: null });
+});

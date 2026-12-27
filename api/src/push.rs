@@ -260,6 +260,13 @@ pub fn activity(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target) {
     });
 }
 
+/// A group's name. Groups without one have an empty title.
+fn named(title: Option<String>, otherwise: &str) -> String {
+    title
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or_else(|| otherwise.into())
+}
+
 /// Pushes "new message" to everyone in a chat except the sender and anyone who muted it.
 pub fn message(s: &AppState, conversation: Uuid, sender: Uuid) {
     let s = s.clone();
@@ -291,7 +298,7 @@ pub fn message(s: &AppState, conversation: Uuid, sender: Uuid) {
         };
         let (title, body) = if group {
             (
-                title.unwrap_or_else(|| "Group chat".into()),
+                named(title, "Group chat"),
                 format!("@{name} sent a message"),
             )
         } else {
@@ -364,7 +371,7 @@ pub fn group_call(
             return;
         };
         let what = if video { "video" } else { "voice" };
-        let title = title.unwrap_or_else(|| "Group call".into());
+        let title = named(title, "Group call");
         ring(
             &s,
             &to,

@@ -270,6 +270,7 @@ device names the device and says to approve only one that is in front of you.
 - Someone who is suspended can read, delete their own things, change settings, block, report and write
   to support. Everything else that writes is refused in one place (`open_to_suspended` in `auth.rs`),
   so new routes are closed to them unless they're added there.
+  A suspension, a ban or deleting the account also ends their calls at once (`calls::hang_up`).
 - There is no server-side search of message text, for encrypted chats or otherwise; chat search
   matches names. Message search runs on the device: `/messages/searchable` hands the app sealed
   messages in big pages, and the browser opens and searches them. The text stays in memory until the

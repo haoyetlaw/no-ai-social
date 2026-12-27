@@ -631,11 +631,89 @@ async def group_calls():
         await wb.close()
 
 
+async def calls_and_moderation():
+    """Calls when someone is suspended, banned, blocked or deletes their account."""
+    names = [f"em{i}_{RUN}" for i in range(5)]
+    tokens = [signup(n) for n in names]
+    ids = [call("GET", "/me", token=t)[1]["id"] for t in tokens]
+    ann, ben, cat, dan, eve = tokens
+
+    def chat(token, other):
+        return call("POST", "/conversations", {"usernames": [other]}, token)[1]["id"]
+
+    def in_a_call(a, b, conv):
+        s, c = call("POST", f"/conversations/{conv}/calls", {"kind": "audio", "client_id": "m-a"}, a)
+        s, r = call("POST", f"/calls/{c['id']}/accept", {"client_id": "m-b"}, b)
+        assert s == 200, r
+        return c["id"]
+
+    def decide(user, action):
+        s, r = call("POST", f"/admin/users/{user}/decide", {"action": action, "days": 3, "reason": "harassment"}, ADMIN)
+        assert s == 200, r
+
+    def status(call_id, token):
+        return call("GET", f"/calls/{call_id}", token=token)[1]["status"]
+
+    s, grp = call("POST", "/conversations", {"usernames": names[1:4], "title": "Moderated"}, ann)
+    path = f"/conversations/{grp['id']}/group-call"
+    people = lambda: [p["user"]["username"] for p in call("GET", path, token=ann)[1]["call"]["people"]]
+
+    # A block ends the call, and keeps the rest of the chat quiet too.
+    ab = chat(ann, names[1])
+    s, m = call("POST", f"/conversations/{ab}/messages", {"kind": "text", "body": "hello"}, ben)
+    c = in_a_call(ann, ben, ab)
+    call("POST", f"/users/{names[0]}/block", token=ben)
+    check("blocking someone ends the call with them", status(c, ann) == "ended")
+    s, r = call("PUT", f"/messages/{m['id']}/reaction", {"emoji": "👍"}, ann)
+    check("a blocked person can't react to messages", s == 403, r)
+    ws = await live(ben)
+    if ws:
+        call("POST", f"/conversations/{ab}/typing", token=ann)
+        call("POST", f"/conversations/{ab}/read", token=ann)
+        call("POST", f"/conversations/{grp['id']}/typing", token=ann)
+        ev = json.loads(await asyncio.wait_for(ws.recv(), 5))
+        check("and the other doesn't see them typing or reading, except in groups", ev["type"] == "typing" and ev["conversation_id"] == grp["id"], ev)
+        await ws.close()
+    call("DELETE", f"/users/{names[0]}/block", token=ben)
+
+    # Suspended in a one-to-one call, then in a group call.
+    c = in_a_call(ann, ben, ab)
+    decide(ids[1], "suspend")
+    check("a suspension ends their call", status(c, ann) == "ended")
+    s, r = call("POST", f"/conversations/{ab}/calls", {"kind": "audio", "client_id": "m-a"}, ann)
+    check("and nobody can ring them, without saying why", s == 409 and "suspend" not in r["error"], r)
+    ws = await live(cat, "m-c")
+    s, g = call("POST", path, {"kind": "audio", "client_id": "m-a"}, ann)
+    check("a group call doesn't ring them either", names[1] not in [u["username"] for u in g["ringing"]] and len(g["ringing"]) == 2, g)
+    call("POST", path, {"kind": "audio", "client_id": "m-c"}, cat)
+    call("POST", path, {"kind": "audio", "client_id": "m-d"}, dan)
+    decide(ids[2], "suspend")
+    check("a suspension takes them out of a group call at once", people() == [names[0], names[3]], people())
+    if ws:
+        while True:
+            ev = json.loads(await asyncio.wait_for(ws.recv(), 5))
+            if ev.get("event") == "removed":
+                break
+        check("and their app is told, so it hangs up", ev["call_id"] == g["id"] and ev["reason"] == "account", ev)
+        await ws.close()
+    s, r = call("POST", "/me/delete", {"confirm": names[3], "password": "password123"}, dan)
+    check("someone who deletes their account leaves the call at once", s == 200 and people() == [names[0]], r)
+    call("POST", f"/group-calls/{g['id']}/leave", {"client_id": "m-a"}, ann)
+
+    ae = chat(ann, names[4])
+    c = in_a_call(ann, eve, ae)
+    decide(ids[4], "ban")
+    check("a ban ends their call", status(c, ann) == "ended")
+    s, r = call("POST", f"/conversations/{ae}/calls", {"kind": "audio", "client_id": "m-a"}, ann)
+    check("and a banned person doesn't ring", s == 409, r)
+
+
 key_backup()
 device_links()
 history_and_search()
 asyncio.run(calls())
 asyncio.run(group_calls())
+asyncio.run(calls_and_moderation())
 while stored(f["url"]) is not None and time.time() < unsent_at + 60:
     time.sleep(1)
 check("unsending deletes the file from storage", stored(f["url"]) is None)
