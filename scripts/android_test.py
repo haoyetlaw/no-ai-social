@@ -102,6 +102,17 @@ def tap(pattern, cls=None, secs=45):
     time.sleep(1)
 
 
+def tap_below(pattern, swipes=4):
+    """Like tap, for something that may be further down the page."""
+    w, h = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1])
+    for _ in range(swipes):
+        if wait(pattern, secs=5):
+            break
+        sh(f"input swipe {w // 2} {h * 7 // 10} {w // 2} {h * 3 // 10} 300")
+        time.sleep(1)
+    tap(pattern)
+
+
 def fields():
     """The text boxes on the page, top to bottom, without Chrome's address bar."""
     out = []
@@ -173,6 +184,11 @@ while time.time() < end and front() != APP:
         tap("Go back to the app")
     time.sleep(1)
 check("the browser hands back to the app", front() == APP, front())
+# A new person starts with two welcome steps.
+check("a new person is welcomed", wait("^Welcome, ", secs=60))
+tap_below("^Skip for now$")
+check("and offered people to follow", wait("^Follow a few people$"))
+tap_below("^(Skip for now|Look around)$")
 check("the app is signed in", wait(r"^Settings$", secs=60))
 
 # ---------------------------------------------------------------- the app survives

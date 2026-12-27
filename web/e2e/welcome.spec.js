@@ -88,7 +88,7 @@ test("coming back: new posts are offered, and the feed says where they end", asy
   await away("visible");
   await page.getByRole("button", { name: "1 new post" }).click();
   await expect(card(page, after)).toBeVisible();
-  const texts = page.locator("article.post-card, .seen-divider");
+  const texts = page.locator("article.post-card:not(.ad-card), .seen-divider");
   await expect(texts.nth(0)).toContainText(after);
   await expect(texts.nth(1)).toHaveText("That's everything new since your last visit");
   await expect(texts.nth(2)).toContainText(before);
