@@ -15,6 +15,8 @@ import ShareModal from "./ShareModal";
 import Icon from "./Icon";
 import HumanBadge from "./HumanBadge";
 import { ProcessStrip, ShotStamp } from "./Provenance";
+import { forgetSubtitles, loadSubtitles } from "../lib/subtitles";
+import { SubtitleEditor, SubtitlesRows } from "./Subtitles";
 import { AltEditor, Poll, PromptLine, QuoteEmbed, TypedStamp } from "./HumanSignals";
 import CreateWindow from "./CreateWindow";
 import { resumeAt } from "./VideoPlayer";
@@ -153,18 +155,30 @@ export function EditPostModal({ p, onClose, onSaved }) {
   const [off, setOff] = useState(p.comments_disabled);
   const [cooldown, setCooldown] = useState(p.comment_cooldown || 0);
   const [alt, setAlt] = useState(() => p.media.map((m) => m.alt || ""));
+  const [subs, setSubs] = useState(null); // every item's subtitles, once they've been opened
+  const [editing, setEditing] = useState(null); // which video's subtitles are open
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const save = async () => {
     setBusy(true);
     setError("");
     try {
-      onSaved(await api(`/posts/${p.id}`, { method: "PATCH", body: { caption, comments_disabled: off, comment_cooldown: cooldown, ...(p.kind === "video" ? { title } : {}), ...(p.media.length ? { alt } : {}) } }));
+      onSaved(await api(`/posts/${p.id}`, { method: "PATCH", body: { caption, comments_disabled: off, comment_cooldown: cooldown, ...(p.kind === "video" ? { title } : {}), ...(p.media.length ? { alt } : {}), ...(subs ? { subtitles: subs } : {}) } }));
+      if (subs) forgetSubtitles(p.id);
       onClose();
     } catch (e) {
       setError(e.message);
     } finally {
       setBusy(false);
+    }
+  };
+  const videos = p.media.map((m, i) => ({ m, i })).filter(({ m }) => m.media_type === "video");
+  const openSubtitles = async ({ index }) => {
+    try {
+      if (!subs) setSubs(p.media.some((m) => m.subtitles) ? await loadSubtitles(p.id) : p.media.map(() => []));
+      setEditing(index);
+    } catch (e) {
+      setError(e.message);
     }
   };
   return (
@@ -194,6 +208,23 @@ export function EditPostModal({ p, onClose, onSaved }) {
             <summary className="small strong">Descriptions (alt text)</summary>
             <AltEditor items={p.media} value={alt} onChange={setAlt} />
           </details>
+        )}
+        {videos.length > 0 && (
+          <details className="edit-alt">
+            <summary className="small strong">Subtitles</summary>
+            <SubtitlesRows
+              items={videos.map(({ m, i }, n) => ({ key: m.id, index: i, number: n + 1, src: m.url, poster: m.thumb_url || undefined, count: subs ? subs[i].length : m.subtitles ? null : 0 }))}
+              onOpen={openSubtitles}
+            />
+          </details>
+        )}
+        {editing != null && (
+          <SubtitleEditor
+            src={p.media[editing].url}
+            value={subs[editing]}
+            onClose={() => setEditing(null)}
+            onSave={(lines) => { setSubs(subs.map((x, i) => (i === editing ? lines : x))); setEditing(null); }}
+          />
         )}
         {p.typed_live && caption !== p.caption && <p className="muted tiny">Changing the words removes the Typed by hand mark.</p>}
       </div>

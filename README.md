@@ -110,6 +110,7 @@ same tab removes all of it.
 - **Quote posts:** quote any public post with your own words. The quoted post shows inside yours, the original counts its quotes, and its author is told.
 - **Polls:** words posts can ask a question with 2 to 4 choices for an hour up to a week. Results show once you've voted, so early numbers don't sway anyone.
 - **Descriptions:** every photo and video can carry a description its poster wrote, for screen readers. Viewers tap ALT to read it. Never generated.
+- **Subtitles:** creators type them while the video plays or upload an .srt or .vtt file, when they post or later. Every player has a CC button. Never generated.
 - **Accessibility:** everything works with a keyboard and a screen reader. **Settings > Accessibility** has four text sizes, stronger contrast, less motion, and switches for videos that start by themselves and single-key shortcuts. They stay on the device and add to what the device itself asks for.
 - **Calm by design:** the home feed is in plain time order and ends with "You're all caught up" after the last 3 days of posts; reels pause for a "take a breath" card every 20 videos; an optional daily time reminder lives in Settings.
 - **Drafts and pinned posts:** save a post as a draft and publish it later; pin up to 3 posts to the top of your profile and up to 3 reels to the top of your Reels tab; take a reel off the home feed while keeping it on your Reels tab; edit a caption or turn comments off after posting.

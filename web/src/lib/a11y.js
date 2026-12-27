@@ -2,7 +2,7 @@
 // less motion. The choices live on this device, and start from what the phone or computer says.
 
 const KEY = "human:access";
-const START = { text: "normal", contrast: false, still: false, autoplay: true, shortcuts: true };
+const START = { text: "normal", contrast: false, still: false, autoplay: true, shortcuts: true, subtitles: true };
 
 const wantsContrast = window.matchMedia("(prefers-contrast: more)");
 const wantsStill = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -16,6 +16,13 @@ try {
 
 export const access = () => chosen;
 
+const watching = new Set();
+/** Calls `fn` whenever a choice changes. Gives back a function that stops it. */
+export function onAccess(fn) {
+  watching.add(fn);
+  return () => watching.delete(fn);
+}
+
 /** What the device itself asks for. Those settings stay on whatever is chosen here. */
 export const deviceWants = () => ({ contrast: wantsContrast.matches, still: wantsStill.matches });
 
@@ -27,6 +34,7 @@ export function setAccess(patch) {
     /* it still counts until the page closes */
   }
   apply();
+  watching.forEach((fn) => fn());
 }
 
 /** The stylesheets look at these (styles/access.css). */

@@ -27,6 +27,9 @@ pub struct MediaView {
     /// What the photo or video shows, written by the person who posted it.
     #[sqlx(default)]
     pub alt: String,
+    /// Has subtitles. The lines themselves come from `/posts/{id}/subtitles`, when a video is played.
+    #[sqlx(default)]
+    pub subtitles: bool,
     /// Smaller versions of a long video, for slow connections: 720p and 480p, largest first.
     #[sqlx(default)]
     pub variants: sqlx::types::Json<Vec<Variant>>,
@@ -270,7 +273,8 @@ async fn hydrate_level(
 
     let found: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
     let media = sqlx::query_as::<_, PostMediaRow>(
-        "SELECT pm.post_id, m.id, m.media_type, m.url, m.thumb_url, m.width, m.height, m.duration_ms, m.captured_live, m.variants, pm.alt \
+        "SELECT pm.post_id, m.id, m.media_type, m.url, m.thumb_url, m.width, m.height, m.duration_ms, m.captured_live, m.variants, pm.alt, \
+           pm.subtitles IS NOT NULL AS subtitles \
          FROM post_media pm JOIN media m ON m.id = pm.media_id WHERE pm.post_id = ANY($1) ORDER BY pm.position",
     )
     .bind(&found)
