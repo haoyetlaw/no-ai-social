@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint src e2e playwright.config.js",
-    "e2e": "playwright test"
+    "e2e": "playwright test --project=desktop --project=phone"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",

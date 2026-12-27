@@ -94,7 +94,7 @@ export const test = base.extend({
   visit: async ({ browser, problems, contextOptions }, use, info) => {
     const open = [];
     await use(async (person) => {
-      const context = await browser.newContext({ ...info.project.use, ...contextOptions, permissions: ["microphone", "camera", "clipboard-read", "clipboard-write"] });
+      const context = await browser.newContext({ ...info.project.use, ...contextOptions });
       open.push(context);
       // Only on the first load, so logging out in a test stays logged out.
       if (person) await context.addInitScript((t) => {
