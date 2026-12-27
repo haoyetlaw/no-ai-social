@@ -9,7 +9,8 @@
  *  - a MAC key (keyed BLAKE2b) that proves an entry came from a device that had the code.
  *    Without it, the server could slip in a key it knows and forge messages to you with it.
  *
- * A device only joins a backup when it is given the code. Trusting whatever public key the
+ * A device only joins a backup when it is given the code, or by another of your devices that you
+ * approved it from (deviceLink.js). Trusting whatever public key the
  * server names would let the server collect everyone's private keys.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -125,6 +126,41 @@ export async function restoreBackup(user, code) {
   return found.length;
 }
 
+/* ---------- Handing keys to another device yourself (deviceLink.js) ---------- */
+
+/** Every key this browser has, and its place in the backup, ready to be sealed. */
+export async function exportKeys(user) {
+  const [s, mine, joined] = await Promise.all([sodium(), everyKey(user), load(`backup:${user.id}`)]);
+  return {
+    user: user.id,
+    devices: mine.map((k) => ({ id: k.id, key: enc(s, k.privateKey) })),
+    backup: joined ? { id: joined.id, publicKey: joined.publicKey, macKey: enc(s, joined.macKey) } : null,
+  };
+}
+
+/** Takes in what exportKeys gave. Only for keys known to come from one's own device. */
+export async function importKeys(user, { user: owner, devices, backup }) {
+  if (owner !== user.id) throw new Error("Those keys belong to another account");
+  const s = await sodium();
+  const had = new Set((await everyKey(user)).map((k) => k.id));
+  const found = devices.filter((d) => !had.has(d.id)).map((d) => {
+    const privateKey = dec(s, d.key);
+    return { id: d.id, privateKey, publicKey: enc(s, s.crypto_scalarmult_base(privateKey)) };
+  });
+  if (found.length) await holdKeys(user, found);
+  if (backup) await join(user, backup.id, { publicKey: backup.publicKey, macKey: dec(s, backup.macKey) });
+  changed({ restored: found.length > 0 });
+  return found.length;
+}
+
+/** Whether there are older devices of yours and this browser has none of their keys. */
+async function isNew(user) {
+  const mine = await myDevice(user); // first, so that it's in the list
+  const [{ items }, held] = await Promise.all([api("/e2ee/devices"), heldKeys(user)]);
+  const me = items.find((d) => d.id === mine?.id);
+  return !!me && !held.length && items.some((d) => d.active && d.created_at < me.created_at);
+}
+
 async function addMissing(s, user, joined, backup) {
   const there = new Set(backup.keys.map((k) => k.device_id));
   const missing = (await everyKey(user)).filter((k) => !there.has(k.id));
@@ -142,11 +178,12 @@ export async function stopBackup(user, id) {
  *  - "off": there is no backup
  *  - "locked": there is one, and this browser hasn't been given its code
  *  - "on": this browser's keys are in it (adds them if they weren't yet)
+ * `fresh` says that this browser could get older messages from another device of yours.
  */
 async function checkBackup(user) {
   const [backup, joined] = await Promise.all([fetchBackup(), load(`backup:${user.id}`)]);
-  if (!backup) return { state: "off", backup: null };
-  if (joined?.id !== backup.id || joined.publicKey !== backup.public_key) return { state: "locked", backup };
+  if (!backup) return { state: "off", backup: null, fresh: await isNew(user).catch(() => false) };
+  if (joined?.id !== backup.id || joined.publicKey !== backup.public_key) return { state: "locked", backup, fresh: true };
   await addMissing(await sodium(), user, joined, backup);
   return { state: "on", backup };
 }

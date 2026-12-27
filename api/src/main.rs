@@ -171,6 +171,7 @@ fn app(state: AppState, config: &Config) -> Router {
         .merge(routes::message_search::router())
         .merge(routes::e2ee::router())
         .merge(routes::key_backup::router())
+        .merge(routes::device_links::router())
         .merge(routes::calls::router())
         .merge(routes::group_calls::router())
         .merge(push::router())

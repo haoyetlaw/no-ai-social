@@ -114,7 +114,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | GET | `/conversations/{id}/media` | Photos, videos and GIFs sent in the chat, newest first (up to 60) |
 | DELETE | `/messages/{id}` | Unsend your own message |
 | POST | `/ws/ticket` | One-time ticket, valid 60 seconds |
-| GET | `/ws?ticket=` | WebSocket. Events (`type`): `hello`, `message`, `unsend`, `read`, `typing`, `reaction`, `call`, `group_call`, `key_backup` (your backup was started, replaced or turned off) |
+| GET | `/ws?ticket=` | WebSocket. Events (`type`): `hello`, `message`, `unsend`, `read`, `typing`, `reaction`, `call`, `group_call`, `key_backup` (your backup was started, replaced or turned off), `device_link` (`id` changed; `asking: {device_id, label}` when a new device of yours shows a code) |
 
 ## End-to-end encryption
 
@@ -129,6 +129,10 @@ Messages are encrypted in the browser with libsodium, in one-to-one chats and gr
 | GET / POST | `/e2ee/backup` | Your encrypted key backup: `{backup: null}` or `{backup: {id, public_key, created_at, keys: [{device_id, sealed, mac}]}}`. POST `{public_key, keys, replaces?}` starts one. `replaces` must be the id of the current backup when there is one, else 409 |
 | POST | `/e2ee/backup/{id}/keys` | `{keys}`: adds or updates keys of your own devices. 404 means the backup was replaced or turned off |
 | DELETE | `/e2ee/backup/{id}` | Turn the backup off |
+| POST | `/e2ee/links` | Approve a new device by scanning a code. `{side: "new", device_id}` when the new device shows the code, `{side: "old"}` when the old one does. Returns `{id, expires_in: 300}` |
+| GET / DELETE | `/e2ee/links/{id}` | `{id, side, device_id, label, device_since, public_key, key_mac, sealed, sealed_mac}`, for you only. DELETE when done or to call it off. 404 once it's gone |
+| POST | `/e2ee/links/{id}/offer` | `{device_id, public_key, mac}` from the new device, after it scanned an "old" code. Once |
+| POST | `/e2ee/links/{id}/keys` | `{sealed, mac}` from the old device. Once |
 | GET | `/messages/searchable` | Text, photo and video messages from all your chats, newest first, for searching on the device. `?conversation=` for one chat, `?before=` for the next page. Up to 300 messages or about 2 MB a page |
 | GET | `/conversations/{id}/keys` | `{end_to_end, is_group, members: [{user_id, devices, past_devices, former?}]}`, each device `{id, public_key}`. `end_to_end` is true once everyone has a device; a group that has started stays true. `former` marks people who left |
 | POST | `/media/sealed` | Multipart `file`, already encrypted, up to 101 MB. Returns `{id, url}`. Use it in a message within a day |
