@@ -55,7 +55,7 @@
 .modal-body { overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 4px 22px 20px; }
 .modal-foot { padding: 14px 22px; border-top: 1px solid var(--line); }
 .toast {
-  position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%); padding: 12px 20px; z-index: 100; font-size: 15px; font-weight: 500;
+  position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%); padding: 12px 20px; z-index: 1100; font-size: 15px; font-weight: 500;
   animation: toast-in .5s var(--spring); border: 0; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: var(--press-shadow);
   background: var(--ink) !important; color: var(--paper) !important; border-radius: 10px !important;
 }
@@ -136,7 +136,7 @@
 
 /* in-app dialogs */
 .dialog-backdrop {
-  position: fixed; inset: 0; z-index: 300; background: rgba(0, 0, 0, .45); display: grid; place-items: center; padding: 20px;
+  position: fixed; inset: 0; z-index: 1060; background: rgba(0, 0, 0, .45); display: grid; place-items: center; padding: 20px;
   animation: fade-in .15s ease;
 }
 .dialog {
