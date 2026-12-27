@@ -39,6 +39,7 @@ export default {
         "Semua orang, walaupun tanpa akaun, boleh melihat profil dan hantaran awam. Dengan akaun peribadi, hanya pengikut yang anda terima boleh melihat hantaran anda.",
         "Syarikat yang bekerja untuk kami: yang mengehos pelayan dan sandaran kami serta menghantar e-mel kami. Mereka hanya boleh menggunakannya untuk tugas itu.",
         "Google, jika anda log masuk dengannya, dan untuk pemberitahuan dalam aplikasi Android. GIPHY, yang memaparkan GIF: apabila anda melihatnya, GIPHY menerima alamat IP anda.",
+        "Pembuat pelayar anda (Apple, Google, Mozilla atau Microsoft), jika anda menghidupkan pemberitahuan di situ. Mereka menghantarnya, tetapi tidak boleh membacanya.",
         "Pihak berkuasa, apabila dikehendaki oleh undang-undang.",
         "Pemilik baharu, jika perkhidmatan ini dijual. Kami akan memberitahu anda terlebih dahulu.",
       ],

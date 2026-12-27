@@ -5,6 +5,7 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { api } from "./api";
 import { level as LEVEL } from "./android-level.json";
+import { isApple, isInstalled } from "./device";
 import { live } from "./live";
 
 export const isNative = Capacitor.isNativePlatform();
@@ -223,6 +224,18 @@ const toBase64 = (blob) => new Promise((resolve, reject) => {
  */
 export async function saveFile(blob, name) {
   if (!isNative) {
+    // On the iPhone's Home Screen a download opens over the app with no way back. The share sheet
+    // has Save to Files and Save Image.
+    const file = isApple && isInstalled && new File([blob], name, { type: blob.type || "application/octet-stream" });
+    if (file && navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file] });
+        return true;
+      } catch (e) {
+        if (e?.name === "AbortError") return false;
+        // Too long after the tap: download it after all.
+      }
+    }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = name;

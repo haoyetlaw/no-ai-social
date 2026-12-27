@@ -49,6 +49,12 @@ Every change on `main` publishes a fresh APK at
 open that page on your phone, tap **Human.apk**, and install. Step-by-step help, push notification
 setup and build instructions: [docs/ANDROID.md](docs/ANDROID.md).
 
+### On your iPhone or iPad
+
+Open the site in Safari, tap **Share**, then **Add to Home Screen**. It opens full screen with its own
+icon and can send notifications. The site has to be on `https://`. Details and a checklist for trying
+it on a real phone: [docs/IPHONE.md](docs/IPHONE.md).
+
 ### Make yourself an admin
 
 Put your email in `.env` as `ADMIN_EMAILS=you@example.com` and restart (`docker compose up -d`)
@@ -155,7 +161,7 @@ On Windows PowerShell, set variables with `$env:DEV_MODE="true"` on the line bef
 ## Not done yet
 
 - Real SMS sending for phone sign-up (needs a provider such as Twilio).
-- An iPhone app (the Android app is in `web/android`; the web app works on iPhones).
+- An App Store app for iPhone. For now iPhones install the web app from Safari: [docs/IPHONE.md](docs/IPHONE.md).
 - Group calls with more than 6 people (they need a media server).
 - "Shot on Human" raises the bar but is not proof: someone could photograph a screen. Signed camera
   metadata (C2PA) from native apps would make it much stronger.

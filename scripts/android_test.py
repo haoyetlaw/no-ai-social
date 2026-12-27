@@ -225,11 +225,20 @@ def wait(pattern, kind=None, secs=45):
 
 
 def press(page, i):
-    """Touches the middle of an element, as a finger would."""
-    x, y = page.js(f"""(() => {{ const e = window.__seen[{i}]; e.scrollIntoView({{ block: "center", behavior: "instant" }});
-        const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()""")
+    """Touches the middle of an element, as a finger would, once it stays in place: the keyboard moves the page."""
+    where = f"""(() => {{ const e = window.__seen[{i}]; e.scrollIntoView({{ block: "center", behavior: "instant" }});
+        const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()"""
+    places = [page.js(where)]
+    end = time.time() + 5
+    while time.time() < end and (len(places) < 4 or len({tuple(p) for p in places[-4:]}) > 1):
+        time.sleep(0.1)
+        places.append(page.js(where))
+    x, y = places[-1]
     page.call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": x, "y": y}])
-    page.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+    try:
+        page.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+    except OSError:
+        pass  # The tap worked and took us elsewhere, so there's no page left to answer.
 
 
 def try_tap(pattern, kind=None):
@@ -253,6 +262,23 @@ def tap(pattern, kind=None, secs=45):
     fail(f"find {pattern!r} to tap")
 
 
+def tap_until(pattern, done, secs=45):
+    """Taps a button until `done()`, as a person would: a tap gets lost while the keyboard slides away."""
+    end = time.time() + secs
+    tries = 0
+    while time.time() < end:
+        tries += bool(try_tap(pattern))
+        pause = time.time() + 5
+        while time.time() < pause:
+            if done():
+                if tries > 1:
+                    print(f"      ({pattern} took {tries} taps)")
+                return True
+            clear_dialog()
+            time.sleep(1)
+    return False
+
+
 def type_into(number, text):
     """Replaces what's in the page's first (0), second (1)... text box."""
     def use(page):
@@ -260,7 +286,9 @@ def type_into(number, text):
         if len(boxes) <= number:
             return None
         press(page, boxes[number])
-        time.sleep(1)
+        end = time.time() + 5
+        while time.time() < end and "mInputShown=true" not in sh("dumpsys input_method | grep mInputShown"):
+            time.sleep(0.2)
         page.js(f"window.__seen[{boxes[number]}].select()")
         page.call("Input.insertText", text=text)
         return page.js(f"window.__seen[{boxes[number]}].value")
@@ -303,11 +331,9 @@ print("      WebView", sh("dumpsys webviewupdate | grep 'Current WebView package
 start()
 check("first launch asks for the server", wait("Connect to Human", secs=90))
 type_into(0, "10.0.2.2:9")
-tap("^Connect$")
-check("a wrong address says nothing answered", wait("Nothing answered"))
+check("a wrong address says nothing answered", tap_until("^Connect$", lambda: find("Nothing answered")))
 type_into(0, HOST)
-tap("^Connect$")
-check("the server opens in the app", wait(r"Log in", secs=90))
+check("the server opens in the app", tap_until("^Connect$", lambda: find("Log in"), secs=90))
 
 # ---------------------------------------------------------------- Google sign-in through the browser
 tap(r"^Log in$")
@@ -316,7 +342,7 @@ tap(r"^Continue with Google$")
 check("Google sign-in opens the browser", wait("Sign in to the Human app", secs=90) and front() == "com.android.chrome", front())
 type_into(0, f"phone{RUN}@gmail.com")
 type_into(1, "Phone Person")
-tap(r"^Continue with Google$")
+tap_until("^Continue with Google$", lambda: front() == APP or find("Go back to the app"))
 end = time.time() + 40
 while time.time() < end and front() != APP:
     try_tap("Go back to the app")

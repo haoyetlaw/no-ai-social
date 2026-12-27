@@ -2,7 +2,8 @@
 //!
 //! Optional: without a Firebase service account (the `FCM_SERVICE_ACCOUNT` JSON, or a file at
 //! `FCM_SERVICE_ACCOUNT_FILE`, by default `secrets/firebase-service-account.json` in the project
-//! folder), nothing is sent and everything else works as before. Pushes never fail the request that caused them.
+//! folder), nothing is sent to Android and everything else works as before. Browsers and iPhones are
+//! reached by `web_push.rs`, without Firebase. Pushes never fail the request that caused them.
 //! Message pushes never include what was written, only who wrote.
 
 use std::{
@@ -28,6 +29,7 @@ use crate::{
     ratelimit,
     routes::notifications::Target,
     state::AppState,
+    web_push,
 };
 
 const SCOPE: &str = "https://www.googleapis.com/auth/firebase.messaging";
@@ -71,7 +73,7 @@ pub fn init() {
                     Ok(s) => s,
                     Err(_) => {
                         tracing::info!(
-                            "push notifications off: no Firebase service account at {path}"
+                            "Android push notifications off: no Firebase service account at {path}"
                         );
                         return None;
                     }
@@ -227,9 +229,6 @@ pub fn activity_text(kind: &str) -> &'static str {
 
 /// Pushes an activity notification that was just saved. Runs in the background.
 pub fn activity(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target) {
-    if fcm().is_none() {
-        return;
-    }
     let s = s.clone();
     let kind = kind.to_string();
     tokio::spawn(async move {
@@ -263,9 +262,6 @@ pub fn activity(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target) {
 
 /// Pushes "new message" to everyone in a chat except the sender and anyone who muted it.
 pub fn message(s: &AppState, conversation: Uuid, sender: Uuid) {
-    if fcm().is_none() {
-        return;
-    }
     let s = s.clone();
     tokio::spawn(async move {
         let to: Vec<Uuid> = sqlx::query_scalar(
@@ -316,9 +312,6 @@ pub fn message(s: &AppState, conversation: Uuid, sender: Uuid) {
 
 /// Rings a phone whose app is closed: "@name is calling you", with Answer and Decline.
 pub fn call(s: &AppState, call: Uuid, conversation: Uuid, caller: Uuid, callee: Uuid, video: bool) {
-    if fcm().is_none() {
-        return;
-    }
     let s = s.clone();
     tokio::spawn(async move {
         let Ok(Some(name)) =
@@ -358,9 +351,6 @@ pub fn group_call(
     to: Vec<Uuid>,
     video: bool,
 ) {
-    if fcm().is_none() {
-        return;
-    }
     let s = s.clone();
     tokio::spawn(async move {
         let Ok(Some((name, title))) = sqlx::query_as::<_, (String, Option<String>)>(
@@ -417,7 +407,8 @@ struct Ring<'a> {
     decline: &'a str,
 }
 
-/// Apps that ring by themselves get the call as data. The others show a notification.
+/// Apps that ring by themselves get the call as data. The others, browsers and iPhones show a
+/// notification.
 async fn ring(s: &AppState, to: &[Uuid], r: Ring<'_>, title: &str, body: &str) {
     let data = json!({
         "type": "call",
@@ -433,7 +424,10 @@ async fn ring(s: &AppState, to: &[Uuid], r: Ring<'_>, title: &str, body: &str) {
     let others = devices(s, to, Some(false)).await;
     let url = format!("/messages/{}", r.conversation);
     let tag = format!("call-{}", r.conversation);
-    send(s, others, |t| notification(t, title, body, &url, &tag)).await;
+    tokio::join!(
+        send(s, others, |t| notification(t, title, body, &url, &tag)),
+        web_push::send(s, to, title, body, &url, &tag),
+    );
 }
 
 /// How long a ring is worth delivering, and its decline ticket worth keeping.
@@ -489,6 +483,7 @@ fn notification(token: &str, title: &str, body: &str, url: &str, tag: &str) -> V
     })
 }
 
+/// Reaches people everywhere they turned notifications on: browsers, iPhones and Android phones.
 async fn send_to_users(
     s: &AppState,
     users: &[Uuid],
@@ -497,8 +492,10 @@ async fn send_to_users(
     url: &str,
     tag: &str,
 ) {
-    let tokens = devices(s, users, None).await;
-    send(s, tokens, |t| notification(t, title, body, url, tag)).await;
+    tokio::join!(web_push::send(s, users, title, body, url, tag), async {
+        let tokens = devices(s, users, None).await;
+        send(s, tokens, |t| notification(t, title, body, url, tag)).await;
+    },);
 }
 
 /// The phones of these people, or only those that do (or don't) ring by themselves.
