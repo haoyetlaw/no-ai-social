@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./lib/auth";
 import { lazyPage } from "./lib/lazyPage";
 import Layout from "./components/Layout";
+import { BirthdayGate } from "./components/Birthday";
 import AppSignIn from "./pages/AppSignIn";
 import AuthPage from "./pages/AuthPage";
 import Explore from "./pages/Explore";
@@ -28,6 +29,8 @@ const Reels = lazyPage(() => import("./pages/Reels"));
 const Settings = lazyPage(() => import("./pages/Settings"));
 const TagPage = lazyPage(() => import("./pages/TagPage"));
 const Prompt = lazyPage(() => import("./pages/Prompt"));
+const PrivacyPage = lazyPage(() => import("./pages/Legal").then((m) => ({ default: m.PrivacyPage })));
+const TermsPage = lazyPage(() => import("./pages/Legal").then((m) => ({ default: m.TermsPage })));
 
 export default function App() {
   return (
@@ -41,6 +44,7 @@ export default function App() {
 
 function Pages() {
   const { user, loading } = useAuth();
+  const { pathname } = useLocation();
   if (loading) return <SplashSkeleton />;
 
   if (!user) {
@@ -63,7 +67,9 @@ function Pages() {
           <Route path="reels" element={<Reels />} />
           <Route path="p/:id" element={<PostPage />} />
           <Route path="tags/:tag" element={<TagPage />} />
-          <Route path="help" element={<HelpHome />} />
+          <Route path="terms" element={<TermsPage />} />
+        <Route path="privacy" element={<PrivacyPage />} />
+        <Route path="help" element={<HelpHome />} />
           <Route path="help/:slug" element={<HelpArticle />} />
           <Route path="support/new" element={<NewTicket />} />
           <Route path="support/guest/:id" element={<GuestTicketPage />} />
@@ -73,6 +79,9 @@ function Pages() {
       </Routes>
     );
   }
+
+  // The terms and the privacy policy stay readable while deciding.
+  if (user.needs_birthday && !["/terms", "/privacy"].includes(pathname)) return <BirthdayGate />;
 
   return (
     <Routes>
@@ -96,6 +105,8 @@ function Pages() {
         <Route path="prompt/:day" element={FEATURES.dailyPrompt ? <Prompt /> : <Navigate to="/" replace />} />
         <Route path="settings" element={<Settings />} />
         <Route path="link-device" element={<LinkDevicePage />} />
+        <Route path="terms" element={<TermsPage />} />
+        <Route path="privacy" element={<PrivacyPage />} />
         <Route path="help" element={<HelpHome />} />
         <Route path="help/:slug" element={<HelpArticle />} />
         <Route path="support" element={<SupportList />} />

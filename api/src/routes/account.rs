@@ -18,8 +18,9 @@ use crate::{
     auth::{hash_password, verify_password, AuthUser},
     error::{AppError, AppResult},
     hub::{self, Ended},
-    models::{Me, ME_COLUMNS},
+    models::Me,
     ratelimit,
+    routes::auth::load_me,
     state::AppState,
     validate,
 };
@@ -36,15 +37,6 @@ pub fn router() -> Router<AppState> {
         .route("/me/sessions", get(sessions).delete(end_other_sessions))
         .route("/me/sessions/{id}", delete(end_session))
         .route("/me/delete", post(delete_account))
-}
-
-pub async fn load_me(s: &AppState, id: Uuid) -> AppResult<Me> {
-    Ok(sqlx::query_as::<_, Me>(sqlx::AssertSqlSafe(format!(
-        "SELECT {ME_COLUMNS} FROM users WHERE id = $1"
-    )))
-    .bind(id)
-    .fetch_one(&s.db)
-    .await?)
 }
 
 /// Checks the current password when the account has one. Accounts made with

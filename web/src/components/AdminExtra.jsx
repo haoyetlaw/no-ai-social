@@ -152,6 +152,7 @@ export function UserDetail({ id, onClose, onChanged }) {
               <dt>Email</dt><dd>{u.email || "—"} {u.email && (u.email_verified ? <span className="pill ok">verified</span> : <span className="pill warn">unverified</span>)}</dd>
               <dt>Phone</dt><dd>{u.phone || "—"}</dd>
               <dt>Signs in with</dt><dd>{[u.has_password && "password", u.google_linked && "Google", u.phone && "phone code"].filter(Boolean).join(", ") || "—"}</dd>
+              <dt>Birthday</dt><dd>{u.birth_date || "—"}</dd>
               <dt>Joined</dt><dd>{new Date(u.created_at).toLocaleDateString()}</dd>
             </dl>
             <div className="mini-tiles">
@@ -170,6 +171,11 @@ export function UserDetail({ id, onClose, onChanged }) {
                 <button className="btn small" onClick={() => act(() => api(`/admin/users/${id}`, { method: "PATCH", body: { status: "active" } }), null, "Unbanned")}>Unban</button>
               ) : (
                 <button className="btn small danger-solid" onClick={() => act(() => api(`/admin/users/${id}`, { method: "PATCH", body: { status: "banned" } }), `Ban @${u.username}?`, "Banned")}>Ban</button>
+              )}
+              {u.birth_date && (
+                <button className="btn small" onClick={() => act(() => api(`/admin/users/${id}/clear-birthday`, { method: "POST" }), `Clear @${u.username}'s birthday? The app asks them for it again. Only do this if you're sure they mistyped it.`, "Birthday cleared")}>
+                  Correct birthday
+                </button>
               )}
               {u.email && !u.email_verified && (
                 <button className="btn small" onClick={() => act(() => api(`/admin/users/${id}/verify-email`, { method: "POST" }), `Mark ${u.email} as verified? Only do this if you know they own it.`, "Email marked verified")}>

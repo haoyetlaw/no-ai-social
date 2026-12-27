@@ -36,7 +36,7 @@ export function useTitle(title) {
 const TITLES = {
   "": SITE, search: "Search", explore: "Explore", reels: "Reels", activity: "Notifications", messages: "Messages",
   settings: "Settings", admin: "Admin", help: "Help", support: "Support", login: "Log in", signup: "Create an account",
-  "verify-email": "Confirm your email", "reset-password": "Choose a new password", prompt: "Daily prompt", p: "Post",
+  "verify-email": "Confirm your email", "reset-password": "Choose a new password", prompt: "Daily prompt", privacy: "Privacy policy", terms: "Terms of use", p: "Post",
 };
 
 /** The tab name for each part of the app. Profiles, posts and tags give a more exact one themselves. */

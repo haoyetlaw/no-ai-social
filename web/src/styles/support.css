@@ -193,3 +193,10 @@ a.ticket-row:hover { border-color: var(--accent); }
   .faq-chevron, .help-cat, .ticket-cat, .desk-row { transition: none; }
 }
 .ticket-cat.on > span { color: var(--ink); }
+
+/* Privacy policy and terms */
+.legal-head { font-size: 19px; margin: 28px 0 8px; }
+.help-text li { margin-bottom: 6px; }
+.help-text section a { text-decoration: underline; text-underline-offset: 3px; }
+.help-contact .help-legal { flex-basis: 100%; margin: 0; }
+.settings-legal { padding: 10px 14px 0; }

@@ -142,6 +142,10 @@ def process_image(data: bytes) -> Output:
     return Output("image", f"images/{base}.jpg", full, "image/jpeg", f"images/{base}_t.jpg", thumb, w, h)
 
 
+# Phones write where a video was filmed, and on what, into the file. None of it is passed on.
+NO_METADATA = ["-map_metadata", "-1", "-map_metadata:s", "-1", "-map_chapters", "-1"]
+
+
 def _run(cmd: list[str], timeout: float = FFMPEG_TIMEOUT) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(cmd, capture_output=True, timeout=timeout, check=False)
@@ -254,7 +258,7 @@ def process_video(path: str, progress: Progress | None = None, edit: Edit | None
     for label, target, crf in [("main", out_path, "23")] + [(f"v{p}", vp, "24") for p, vp in variant_paths]:
         cmd += ["-map", f"[{label}]", "-c:v", "libx264", "-preset", "veryfast", "-crf", crf, "-r", "30"]
         cmd += ["-map", "0:a:0", "-c:a", "aac", "-b:a", "128k", "-ac", "2"] if has_audio else ["-an"]
-        cmd += ["-movflags", "+faststart", "-t", f"{min(duration / 1000, MAX_VIDEO_SECONDS):.3f}", target]
+        cmd += [*NO_METADATA, "-movflags", "+faststart", "-t", f"{min(duration / 1000, MAX_VIDEO_SECONDS):.3f}", target]
     timeout = FFMPEG_TIMEOUT + FFMPEG_SECONDS_PER_SECOND * duration / 1000
     if _run_with_progress(cmd, min(duration, MAX_VIDEO_SECONDS * 1000), timeout, progress) != 0:
         raise BadMedia("We couldn't convert that video")
@@ -329,6 +333,7 @@ def process_audio(path: str) -> Output:
             "96k",
             "-ac",
             "1",
+            *NO_METADATA,
             "-movflags",
             "+faststart",
             "-t",

@@ -22,9 +22,16 @@ paid plan first.
 
 ## 1. Before anything else
 
-- **Write a privacy policy and terms of use.** The app doesn't have these pages yet. Most countries
-  require a privacy policy when you collect emails, and Google asks for one before everyone can use
-  Google sign-in. Decide your minimum age too.
+- **Read the privacy policy and terms.** They're in the app at `/privacy` (English and Malay) and
+  `/terms`, and the texts are in `web/src/legal`. They describe what the app really does, but ask a
+  lawyer to check them, and a native speaker to read the Malay one. Google asks for a privacy policy
+  before everyone can use Google sign-in.
+- **Choose the name and email people will see there.** Setup asks for them. A company name and a
+  separate address, such as `hello@human.example`, keep your own details private.
+- **Know the age rules.** The app keeps out under-13s and asks under-18s for a parent's agreement,
+  as Malaysia's data protection rules require. Malaysia's minimum of 16 is for platforms with 8 million
+  users there. Other countries have their own, such as 16 in Australia, and they change often.
+  Check a country's rules before you advertise there.
 - **Decide who reads reports.** People will post things you have to remove. Someone needs to look at
   Admin > Reports every day.
 
@@ -70,7 +77,7 @@ cd human
 sudo scripts/setup-server.sh
 ```
 
-It asks for the name, your email and the server's address, makes up all the passwords, and starts
+It asks for the name, your email, the server's address and who runs the site, makes up all the passwords, and starts
 the site. The first time takes 10 to 20 minutes. HTTPS sets itself up and renews by itself.
 
 **Now copy the settings somewhere safe.** Show them with `sudo cat .env` and save the text in your

@@ -112,7 +112,12 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
 
 - Set the server up with [the launch guide](LAUNCH.md). It makes the secrets, turns on https and backups,
   and closes test mode; the API refuses to start with unsafe settings.
-- Write a privacy policy and terms of use. The app has no pages for them yet.
+- Have a lawyer read the privacy policy and terms (`web/src/legal`). They describe what the app does,
+  but a lawyer hasn't checked them.
+- The minimum age is 13 everywhere, checked from the birthday people type. Some countries ask for
+  more, or for proof ([launch guide](LAUNCH.md), step 1).
+- Videos and audio uploaded before 27 December 2026 may still contain the place they were recorded.
+  Newer ones don't.
 - Serving files from a CDN (`PUBLIC_MEDIA_URL`) skips the expiring links. Use the CDN's own signed
   addresses, or leave `PUBLIC_MEDIA_URL` alone while there are private accounts.
 - Posts people delete, messages they unsend and content the team removes are hidden, not erased, so

@@ -107,6 +107,7 @@ the links on screen instead.
 | `REDIS_URL` | api | local | Redis connection |
 | `WORKER_URL` | api | `http://localhost:8001` | Media worker |
 | `ADMIN_EMAILS` | api | empty | Emails that sign up as admins |
+| `OPERATOR_NAME`, `CONTACT_EMAIL` | api | empty | Who runs the site and how to reach them, shown in the privacy policy and terms |
 | `GOOGLE_CLIENT_ID` | api | empty | Real Google sign-in (see above) |
 | `PUBLIC_URL` | api | `http://localhost:8080` | Your site's address, used in email links |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD` | api | empty, 587, starttls | Sending email (see above) |

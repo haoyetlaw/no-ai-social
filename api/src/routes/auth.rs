@@ -20,7 +20,7 @@ use crate::{
     mailer::{self, Purpose},
     models::{AuthResponse, Me, ME_COLUMNS},
     ratelimit,
-    routes::second_step,
+    routes::{birthday, second_step},
     state::AppState,
     validate,
 };
@@ -88,12 +88,14 @@ async fn config(State(s): State<AppState>) -> Json<Value> {
 }
 
 pub async fn load_me(s: &AppState, id: Uuid) -> AppResult<Me> {
-    let me = sqlx::query_as::<_, Me>(sqlx::AssertSqlSafe(format!(
+    let mut me = sqlx::query_as::<_, Me>(sqlx::AssertSqlSafe(format!(
         "SELECT {ME_COLUMNS} FROM users WHERE id = $1"
     )))
     .bind(id)
     .fetch_one(&s.db)
     .await?;
+    // Test accounts made by scripts have none, and aren't asked.
+    me.needs_birthday &= !s.config.dev_mode;
     Ok(me)
 }
 
@@ -122,6 +124,7 @@ async fn respond_with(
             "This account has been suspended".into(),
         ));
     }
+    birthday::ensure_old_enough(s, id).await?;
     if is_new {
         crate::routes::site::auto_follow_new(s, id).await?;
     }
@@ -261,6 +264,11 @@ struct RegisterBody {
     username: String,
     #[serde(default)]
     display_name: String,
+    /// "2000-12-31". May only be left out in test mode.
+    birth_date: Option<chrono::NaiveDate>,
+    /// Needed under 18: a parent or guardian agreed.
+    #[serde(default)]
+    guardian_ok: bool,
 }
 
 async fn register(
@@ -269,6 +277,11 @@ async fn register(
     Json(b): Json<RegisterBody>,
 ) -> AppResult<Json<AuthResponse>> {
     ratelimit::check(&s, &format!("register:{}", client.ip), 20, 3600).await?;
+    match b.birth_date {
+        Some(born) => birthday::check_new(born, b.guardian_ok)?,
+        None if s.config.dev_mode => {}
+        None => return Err(AppError::BadRequest("Enter your birthday".into())),
+    }
     let email = validate::email(&b.email)?;
     validate::password(&b.password)?;
     let username = validate::username(&b.username)?;
@@ -276,13 +289,15 @@ async fn register(
     crate::routes::site::ensure_signups_open(&s, Some(&email)).await?;
     let hash = hash_password(&b.password).await?;
     let id = Uuid::now_v7();
-    sqlx::query("INSERT INTO users (id, username, display_name, email, password_hash, role) VALUES ($1, $2, $3, $4, $5, $6)")
+    sqlx::query("INSERT INTO users (id, username, display_name, email, password_hash, role, birth_date, guardian_ok_at) VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8 THEN now() END)")
         .bind(id)
         .bind(&username)
         .bind(&display_name)
         .bind(&email)
         .bind(&hash)
         .bind(role_for(&s, Some(&email), false))
+        .bind(b.birth_date)
+        .bind(b.birth_date.is_some_and(birthday::is_minor))
         .execute(&s.db)
         .await?;
     let link = email_verification(&s, id).await?;

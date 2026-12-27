@@ -26,6 +26,7 @@ async fn run(s: &AppState) {
     for (what, res) in [
         ("sessions", old_sessions(s).await),
         ("uploads", unused_uploads(s).await),
+        ("too young", routes::birthday::sweep(s).await),
         ("help searches", old_help_searches(s).await),
         ("files", files(s).await),
         ("device codes", routes::device_links::sweep(s).await),
