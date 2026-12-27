@@ -8,6 +8,7 @@
   },
   "android": {
     "allowMixedContent": true,
+    "minWebViewVersion": 107,
     "backgroundColor": "#f6f5f2"
   },
   "plugins": {

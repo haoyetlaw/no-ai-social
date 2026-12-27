@@ -17,6 +17,7 @@ import Icon from "../components/Icon";
 import { KINDS, deviceState, deviceSupported, setDevice } from "../lib/notifications";
 import { BadgeSettings } from "../components/Badges";
 import { isNative, openNotificationSettings, pushState, saveFile, setPush } from "../lib/native";
+import { askBattery, askFullScreen, phoneAllows, setStandby, standbyOn } from "../lib/phone";
 import E2eeDevices from "../components/E2eeDevices";
 import { SecondStepForm } from "../components/SecondStep";
 import { collectData } from "../lib/exportData";
@@ -661,6 +662,68 @@ const PHONE_TEXT = {
 };
 PHONE_TEXT.off = PHONE_TEXT.ask = "Get messages, calls and activity on this phone, even when Human is closed.";
 
+/**
+ * Calls and messages in the background. Without Firebase on the server, the app can keep its own
+ * connection open instead. Shows nothing in an installed app that's too old for it.
+ */
+function PhoneBackground({ push }) {
+  const [on, setOn] = useState(standbyOn);
+  const [allows, setAllows] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const check = () => !document.hidden && phoneAllows().then(setAllows);
+    check();
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, []);
+  if (!allows || push === "checking") return null;
+
+  const flip = async (next) => {
+    setError("");
+    try {
+      await setStandby(next);
+      setOn(next);
+      if (next && !allows.battery) await askBattery();
+      setAllows(await phoneAllows());
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  return (
+    <>
+      {(push === "unavailable" || on) && (
+        <div className="setting-row" id="set-standby">
+          <Icon name="phone" size={22} />
+          <div className="grow">
+            <div className="strong">Stay connected in the background</div>
+            <div className="muted small">
+              Calls ring and messages arrive while Human is in the background. Uses some battery and shows a small notification. Swiping Human away from your recent apps stops it.
+            </div>
+            {on && !allows.battery && (
+              <p className="small">Your phone may still cut the connection while it sleeps. <button className="text-btn" onClick={askBattery}>Allow it to stay on</button></p>
+            )}
+            {error && <p className="error">{error}</p>}
+          </div>
+          <label className="switch">
+            <input type="checkbox" aria-label="Stay connected in the background" checked={on} onChange={(e) => flip(e.target.checked)} />
+            <span />
+          </label>
+        </div>
+      )}
+      {(on || push === "on") && !allows.fullScreen && (
+        <div className="setting-row">
+          <Icon name="phone" size={22} />
+          <div className="grow">
+            <div className="strong">Calls on the lock screen</div>
+            <div className="muted small">Android only shows calls as a small notification for now. Allow full-screen notifications to see who's calling.</div>
+          </div>
+          <button className="btn small" onClick={askFullScreen}>Open settings</button>
+        </div>
+      )}
+    </>
+  );
+}
+
 /** The same row inside the Android app, where notifications are real pushes. */
 function PhoneNotifications() {
   const [state, setState] = useState("checking");
@@ -684,6 +747,7 @@ function PhoneNotifications() {
   };
 
   return (
+    <>
     <div className="setting-row" id="set-device">
       <Icon name="devices" size={22} />
       <div className="grow">
@@ -699,6 +763,8 @@ function PhoneNotifications() {
         </label>
       )}
     </div>
+    <PhoneBackground push={state} />
+    </>
   );
 }
 
