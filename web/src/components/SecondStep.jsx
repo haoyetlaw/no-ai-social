@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { copyText } from "../lib/clipboard";
+import { saveFile } from "../lib/native";
 import Icon from "./Icon";
 import Modal from "./Modal";
 
@@ -90,14 +91,11 @@ function QrCode({ text }) {
 function RecoveryCodes({ codes, onDone }) {
   const { user } = useAuth();
   const [copied, setCopied] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [{ busy, error }, send] = useSend();
   const save = () => {
     const text = `Human recovery codes for @${user.username}\nEach one signs you in once if you don't have your phone.\n\n${codes.join("\n")}\n`;
-    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `human-recovery-codes-${user.username}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
+    send(async () => setSaved(await saveFile(new Blob([text], { type: "text/plain" }), `human-recovery-codes-${user.username}.txt`)));
   };
   return (
     <div className="stack">
@@ -105,9 +103,10 @@ function RecoveryCodes({ codes, onDone }) {
       <ul className="recovery-codes">{codes.map((c) => <li key={c}>{c}</li>)}</ul>
       <div className="row gap wrap">
         <button type="button" className="btn" onClick={() => copyText(codes.join("\n")).then(setCopied)}>{copied ? "Copied" : "Copy"}</button>
-        <button type="button" className="btn" onClick={save}>Save as a file</button>
+        <button type="button" className="btn" onClick={save} disabled={busy}>{saved ? "Saved" : "Save as a file"}</button>
         <button type="button" className="btn primary" onClick={onDone}>I've saved them</button>
       </div>
+      {error && <p className="error" role="alert">{error}</p>}
     </div>
   );
 }

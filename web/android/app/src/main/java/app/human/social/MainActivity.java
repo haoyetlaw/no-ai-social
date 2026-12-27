@@ -1,11 +1,17 @@
 package app.human.social;
 
+import android.graphics.Color;
 import android.os.Bundle;
 import android.webkit.CookieManager;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
+import androidx.activity.SystemBarStyle;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.CapConfig;
+import com.getcapacitor.Logger;
+import com.getcapacitor.WebViewListener;
 
 /**
  * The whole app is the Human web app, loaded from the server the person picked on first launch.
@@ -28,7 +34,20 @@ public class MainActivity extends BridgeActivity {
             }
         }
         super.onCreate(savedInstanceState);
-        EdgeToEdge.enable(this);
+        SystemBarStyle clear = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT);
+        EdgeToEdge.enable(this, clear, clear);
+        bridge.addWebViewListener(new WebViewListener() {
+            /**
+             * Android may stop the page's own process to free memory, mostly while the app is in the
+             * background. Without this the whole app would crash; instead it opens again.
+             */
+            @Override
+            public boolean onRenderProcessGone(WebView webView, RenderProcessGoneDetail detail) {
+                Logger.warn("The page's process stopped (" + (detail.didCrash() ? "crash" : "low memory") + "): opening again");
+                recreate();
+                return true;
+            }
+        });
         // Shows behind the status bar until the page sets its own colour.
         getWindow().getDecorView().setBackgroundColor(ContextCompat.getColor(this, R.color.app_background));
     }

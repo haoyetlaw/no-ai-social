@@ -15,6 +15,7 @@ import { UsernameField, usernameProblem } from "../components/SignupFields";
 import Icon from "../components/Icon";
 import { KINDS, deviceState, deviceSupported, setDevice } from "../lib/notifications";
 import { BadgeSettings } from "../components/Badges";
+import { isNative, openNotificationSettings, pushState, saveFile, setPush } from "../lib/native";
 import E2eeDevices from "../components/E2eeDevices";
 import { SecondStepForm } from "../components/SecondStep";
 import { collectData } from "../lib/exportData";
@@ -614,10 +615,84 @@ function Cell({ on, label, disabled, onChange }) {
   );
 }
 
+/** Pop-ups while Human is open in a browser tab. */
+function BrowserPopups() {
+  const [device, setDeviceState] = useState(deviceState);
+  return (
+    <div className="setting-row" id="set-device">
+      <Icon name="devices" size={22} />
+      <div className="grow">
+        <div className="strong">Pop-ups on this device</div>
+        <div className="muted small">
+          {device === "unsupported"
+            ? "This browser can't show notifications."
+            : device === "blocked"
+              ? "Your browser is blocking notifications from Human. Allow them in the browser's site settings, then come back."
+              : "Shows a notification while Human is open in a tab you're not looking at. Pick which kinds below, under Device."}
+        </div>
+      </div>
+      {deviceSupported() && device !== "blocked" && (
+        <label className="switch">
+          <input type="checkbox" aria-label="Pop-ups on this device" checked={device === "on"} onChange={async (e) => setDeviceState(await setDevice(e.target.checked))} />
+          <span />
+        </label>
+      )}
+    </div>
+  );
+}
+
+const PHONE_TEXT = {
+  checking: "Checking…",
+  unavailable: "Not available yet: this Human server hasn't set up phone notifications.",
+  blocked: "Android is blocking notifications from Human. Allow them in your phone's settings.",
+  on: "This phone gets messages, calls and activity, even when Human is closed. Pick which kinds below, under Device.",
+};
+PHONE_TEXT.off = PHONE_TEXT.ask = "Get messages, calls and activity on this phone, even when Human is closed.";
+
+/** The same row inside the Android app, where notifications are real pushes. */
+function PhoneNotifications() {
+  const [state, setState] = useState("checking");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const check = () => !document.hidden && pushState().then(setState);
+    check();
+    // Coming back from Android's settings.
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, []);
+
+  const flip = async (on) => {
+    setError("");
+    try {
+      setState(await setPush(on));
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
+  return (
+    <div className="setting-row" id="set-device">
+      <Icon name="devices" size={22} />
+      <div className="grow">
+        <div className="strong">Notifications on this phone</div>
+        <div className="muted small">{PHONE_TEXT[state]}</div>
+        {error && <p className="error">{error}</p>}
+      </div>
+      {state === "blocked" && <button className="btn small" onClick={openNotificationSettings}>Open settings</button>}
+      {["on", "off", "ask"].includes(state) && (
+        <label className="switch">
+          <input type="checkbox" aria-label="Notifications on this phone" checked={state === "on"} onChange={(e) => flip(e.target.checked)} />
+          <span />
+        </label>
+      )}
+    </div>
+  );
+}
+
 function NotificationSection({ go }) {
   const { user } = useAuth();
   const [state, run] = useSaver();
-  const [device, setDeviceState] = useState(deviceState);
   const save = (patch, done) => run(() => api("/me", { method: "PATCH", body: patch }), done);
   const lists = {
     app: new Set(user.notify_off || []),
@@ -659,25 +734,7 @@ function NotificationSection({ go }) {
           </div>
         </div>
 
-        <div className="setting-row" id="set-device">
-          <Icon name="devices" size={22} />
-          <div className="grow">
-            <div className="strong">Pop-ups on this device</div>
-            <div className="muted small">
-              {device === "unsupported"
-                ? "This browser can't show notifications."
-                : device === "blocked"
-                  ? "Your browser is blocking notifications from Human. Allow them in the browser's site settings, then come back."
-                  : "Shows a notification while Human is open in a tab you're not looking at. Pick which kinds below, under Device."}
-            </div>
-          </div>
-          {deviceSupported() && device !== "blocked" && (
-            <label className="switch">
-              <input type="checkbox" aria-label="Pop-ups on this device" checked={device === "on"} onChange={async (e) => setDeviceState(await setDevice(e.target.checked))} />
-              <span />
-            </label>
-          )}
-        </div>
+        {isNative ? <PhoneNotifications /> : <BrowserPopups />}
 
         <div className="setting-row column" id="set-email">
           <div>
@@ -881,13 +938,9 @@ function DataSection() {
   const [progress, setProgress] = useState("");
   const download = () => run(async () => {
     const data = await collectData(user, (done, total) => setProgress(`Reading chat ${done + 1} of ${total}…`)).finally(() => setProgress(""));
-    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `human-${user.username}-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }, "Downloaded");
+    const file = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    await saveFile(file, `human-${user.username}-${new Date().toISOString().slice(0, 10)}.json`);
+  }, isNative ? "Saved to your phone" : "Downloaded");
   const del = async () => {
     if (await run(() => api("/me/delete", { method: "POST", body: { confirm, password: pw } }), "Deleted")) signOut(false);
   };

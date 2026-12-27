@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import Brand from "../components/Brand";
 import { PasswordField, passwordProblem, UsernameField, usernameProblem } from "../components/SignupFields";
 import { useAuth } from "../lib/auth";
+import { isNative, startGoogleSignIn } from "../lib/native";
 import { ForgotPassword } from "./EmailPages";
 
 export default function AuthPage({ mode }) {
@@ -42,7 +43,7 @@ export default function AuthPage({ mode }) {
           <div key={method} className="fade-in">
             {method === "email" && (signup ? <EmailSignup /> : <EmailLogin resetEnabled={config?.password_reset_enabled !== false} />)}
             {method === "phone" && <PhoneAuth />}
-            {method === "google" && config && <GoogleAuth config={config} />}
+            {method === "google" && config && (isNative ? <GoogleInApp config={config} /> : <GoogleAuth config={config} />)}
           </div>
         </div>
         <p className="auth-switch">
@@ -191,7 +192,27 @@ function PhoneAuth() {
   );
 }
 
-function GoogleAuth({ config }) {
+/** In the Android app: signs in through the phone's browser, because Google refuses to do it here. */
+function GoogleInApp({ config }) {
+  const { run, error, busy } = useSubmit();
+  // Google only works on https addresses, so not on a home server's http://192.168….
+  const allowed = window.isSecureContext || config.google_dev_mode;
+  if (!allowed) {
+    return <p className="muted small center">Google only allows signing in to servers with an https address, and this one is on plain http. Use your email here.</p>;
+  }
+  return (
+    <div className="stack">
+      <button className="btn primary" disabled={busy} onClick={() => run(startGoogleSignIn)}>Continue with Google</button>
+      <p className="muted small center">This opens your browser to sign in, then brings you back here.</p>
+      {error && <p className="error">{error}</p>}
+    </div>
+  );
+}
+
+const signInHere = (google) => api("/auth/google", { method: "POST", body: google });
+
+/** `send` gets what Google returned and passes it to the server. */
+export function GoogleAuth({ config, send = signInHere }) {
   const { run, error, busy } = useSubmit();
   const buttonRef = useRef(null);
   const [devEmail, setDevEmail] = useState("");
@@ -202,7 +223,7 @@ function GoogleAuth({ config }) {
     const render = () => {
       window.google.accounts.id.initialize({
         client_id: config.google_client_id,
-        callback: (resp) => run(() => api("/auth/google", { method: "POST", body: { credential: resp.credential } })),
+        callback: (resp) => run(() => send({ credential: resp.credential })),
       });
       window.google.accounts.id.renderButton(buttonRef.current, { theme: "outline", size: "large", width: 300 });
     };
@@ -229,7 +250,7 @@ function GoogleAuth({ config }) {
       className="stack"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => api("/auth/google", { method: "POST", body: { dev_email: devEmail, dev_name: devName } }));
+        run(() => send({ dev_email: devEmail, dev_name: devName }));
       }}
     >
       <p className="dev-note">Test mode: Google isn't set up yet, so this pretends Google said you are this person.</p>

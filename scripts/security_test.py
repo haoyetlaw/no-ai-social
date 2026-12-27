@@ -470,6 +470,19 @@ check("a browser that kept a token swaps it for the cookie", s == 200 and not r 
 check("which takes a valid token", web("POST", "/auth/web-session", token=E[:-3] + "abc")[2] == "")
 
 
+def app_signin(email):
+    """The Android app's Google sign-in: the browser gets a code, and the app trades it for a session."""
+    verifier = uuid.uuid4().hex * 2
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    browser = web("POST", "/auth/app/google", {"challenge": challenge, "dev_email": email, "dev_name": "Phone Person"})
+    return browser, web("POST", "/auth/app/finish", {"code": browser[1].get("code"), "verifier": verifier})
+
+
+browser, (s, r, c) = app_signin(f"ap{RUN}@gmail.com")
+check("the Android app's Google sign-in leaves the browser signed out", browser[0] == 200 and browser[2] == "", browser)
+check("and gives the app the cookie", s == 200 and "token" not in r and web("GET", "/me", cookie=c.split(";")[0])[0] == 200, [r, c])
+
+
 # ---------------------------------------------------------------- the second sign-in step
 def code_for(secret, ahead=0):
     key = base64.b32decode(secret + "=" * (-len(secret) % 8))
@@ -519,6 +532,8 @@ s, r = call("POST", "/auth/password/reset", {"token": r["dev_link"].split("token
 check("a password reset asks for it as well", s == 403 and r.get("second_step"), r)
 s, r = call("POST", "/auth/google", {"dev_email": f"{boss}@test.com"})
 check("and so does Google", s == 403 and r.get("second_step"), r)
+_, (s2, r2, c2) = app_signin(f"{boss}@test.com")
+check("and the Android app's Google sign-in", s2 == 403 and r2.get("second_step") and c2 == "", r2)
 s, r = call("POST", "/auth/second-step", {"ticket": r["second_step"], "code": recovery[1]})
 S = r["token"]
 check("the admin list shows who has it", any(a["username"] == boss and a["second_step"] for a in call("GET", "/admin/security", token=S)[1]["admins"]))

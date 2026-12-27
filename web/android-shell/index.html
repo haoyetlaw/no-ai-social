@@ -135,6 +135,14 @@
     setTimeout(() => { $("retry").disabled = false; $("retry").textContent = "Try again"; }, 3000);
   });
 
+  // The phone found a network again, or the person came back to the app: try once by itself.
+  const retryQuietly = async () => {
+    const at = $("current").textContent;
+    if (!$("offline").hidden && !document.hidden && at && (await reachable(at))) native()?.reload();
+  };
+  window.addEventListener("online", retryQuietly);
+  document.addEventListener("visibilitychange", retryQuietly);
+
   $("change").addEventListener("click", () => showSetup($("current").textContent));
 
   (async () => {
