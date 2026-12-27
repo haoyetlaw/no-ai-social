@@ -21,6 +21,7 @@ use crate::{
     models::{AuthResponse, Me, ME_COLUMNS},
     ratelimit,
     routes::second_step,
+    sign_in_alerts,
     state::AppState,
     validate,
 };
@@ -68,6 +69,7 @@ async fn logout_all(State(s): State<AppState>, user: AuthUser) -> AppResult<Json
         .bind(user.id)
         .execute(&s.db)
         .await?;
+    sign_in_alerts::forget(&s, user.id).await?;
     hub::close(&s, user.id, Ended::All).await;
     Ok(Json(json!({ "ok": true })))
 }
@@ -140,12 +142,14 @@ pub async fn start_and_answer(
     dev_email_link: Option<String>,
 ) -> AppResult<Json<AuthResponse>> {
     let token = start_session(s, id, client).await?;
+    let device_token = sign_in_alerts::check(s, id, client).await;
     let user = load_me(s, id).await?;
     Ok(Json(AuthResponse {
         token,
         user,
         is_new,
         dev_email_link,
+        device_token,
     }))
 }
 
@@ -714,6 +718,7 @@ async fn reset_password(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    sign_in_alerts::forget(&s, id).await?;
     hub::close(&s, id, Ended::All).await;
     promote_listed_admin(&s, id).await?;
     respond(&s, id, false, &client).await

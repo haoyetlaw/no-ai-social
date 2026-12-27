@@ -165,7 +165,7 @@ export function Security() {
   );
 }
 
-const KIND = { verify_email: "Confirm email", password_reset: "Password reset" };
+export const EMAIL_KIND = { verify_email: "Confirm email", password_reset: "Password reset", new_sign_in: "New sign-in alert", support_received: "Support ticket received", support_reply: "Support reply" };
 const STATUS = { sent: ["ok", "Sent"], logged: ["", "Recorded"], queued: ["", "Sending"], failed: ["bad", "Failed"] };
 
 /** Every email the site sent (or, without a provider, recorded). */
@@ -219,7 +219,7 @@ function emailRows(e, open, toggle) {
   return [
     <tr key={e.id}>
       <td><b className="small">{e.to_email}</b>{e.username && <div className="muted tiny">@{e.username}</div>}</td>
-      <td className="small">{KIND[e.kind] || e.kind}</td>
+      <td className="small">{EMAIL_KIND[e.kind] || e.kind}</td>
       <td><span className={`pill ${cls}`}>{label}</span>{e.error && <div className="error tiny">{e.error}</div>}</td>
       <td className="small">{timeAgo(e.created_at)} ago</td>
       <td><button className="btn link small" onClick={toggle}>{open ? "Hide" : "Show"}</button></td>
