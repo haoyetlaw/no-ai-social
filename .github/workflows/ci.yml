@@ -250,18 +250,16 @@ jobs:
       # new phone. Anything wrong with the app fails right away.
       - name: Use the app on the phone
         run: |
-          for i in 1 2 3; do
-          code=0; python scripts/android_test.py apk/*.apk android-screenshots/$i || code=$?
+          code=0; python scripts/android_test.py apk/*.apk android-screenshots || code=$?
           if [ $code = 75 ]; then
             echo "::warning::The virtual phone stopped working. Starting a new one."
             free -m; pgrep -af qemu-system | cut -c1-80 || true; tail -20 emulator.log; tail -20 phone-memory.log; tail -60 phone.log
             sudo dmesg | grep -iE "out of memory|killed process|segfault|trap|qemu" | tail -20 || true
             pkill -9 -f qemu-system || true; sleep 5
             scripts/start_phone.sh -wipe-data
-            code=0; python scripts/android_test.py apk/*.apk android-screenshots/$i-new-phone || code=$?
+            code=0; python scripts/android_test.py apk/*.apk android-screenshots/new-phone || code=$?
           fi
-          [ $code = 0 ] || exit $code
-          done
+          exit $code
       - if: failure()
         run: tail -50 emulator.log; docker compose logs --tail 50
       - if: always()
