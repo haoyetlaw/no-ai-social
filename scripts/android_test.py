@@ -136,13 +136,17 @@ def tap(pattern, cls=None, secs=45):
     time.sleep(1)
 
 
-def fields(count, secs=30):
+def fields(count, secs=60):
     """The text boxes on the page, top to bottom, without Chrome's address bar."""
     end = time.time() + secs
+    looks = 0
     while time.time() < end:
         out = text_boxes()
         if len(out) == count:
             return out
+        looks += 1
+        if looks % 5 == 0:
+            look_again(looks // 5)
         time.sleep(1)
     fail(f"find {count} text boxes")
 
