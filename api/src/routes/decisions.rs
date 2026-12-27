@@ -158,6 +158,17 @@ pub async fn put_back(s: &AppState, target_type: &str, id: Uuid) -> AppResult<()
     .bind(id)
     .execute(&s.db)
     .await?;
+    // Taken down as AI and put back: it's been checked, so it isn't disputed any more.
+    if target_type == "post" {
+        sqlx::query(
+            "UPDATE posts SET ai_status = 'cleared' WHERE id = $1 AND 'ai_generated' = \
+               (SELECT reason FROM decisions WHERE target_type = 'post' AND target_id = $1 AND kind = 'removal' \
+                ORDER BY created_at DESC LIMIT 1)",
+        )
+        .bind(id)
+        .execute(&s.db)
+        .await?;
+    }
     Ok(())
 }
 

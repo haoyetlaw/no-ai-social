@@ -18,6 +18,7 @@ use crate::{
     routes::{
         decisions,
         gifs::allowed_gif_url,
+        media::refuse_generated,
         posts::{owned_media, UNDO_SECONDS},
     },
     state::AppState,
@@ -267,6 +268,7 @@ async fn create(
             ));
         }
         let m = owned_media(&s, user.id, &[mid]).await?.remove(0);
+        refuse_generated(std::slice::from_ref(&m))?;
         if m.media_type == "video" {
             return Err(AppError::BadRequest(
                 "Comments take photos, GIFs or audio, not videos".into(),

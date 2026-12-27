@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::routes::notifications::{notify, notify_followers, notify_mentions, retract, Target};
-use crate::routes::{credits, decisions, polls, prompts, series};
+use crate::routes::{credits, decisions, media, polls, prompts, series};
 use crate::{
     ads,
     auth::{AuthUser, MaybeUser},
@@ -205,6 +205,7 @@ async fn create_post(
         .filter(|id| seen.insert(*id))
         .collect();
     let media = owned_media(&s, user.id, &ids).await?;
+    media::refuse_generated(&media)?;
     let images = media.iter().filter(|m| m.media_type == "image").count();
     let videos = media.iter().filter(|m| m.media_type == "video").count();
     let audio = media.iter().any(|m| m.media_type == "audio");
@@ -362,6 +363,7 @@ async fn create_post(
     let credited = credits::resolve(&s, user.id, &b.credits).await?;
     let step_ids: Vec<Uuid> = b.process.iter().map(|p| p.media_id).collect();
     let steps = owned_media(&s, user.id, &step_ids).await?;
+    media::refuse_generated(&steps)?;
     if steps.iter().any(|m| m.media_type == "audio") {
         return Err(AppError::BadRequest(
             "Process steps are photos or videos".into(),
@@ -861,8 +863,19 @@ async fn edit_post(
         ));
     }
     let mut tx = s.db.begin().await?;
+    // A moderator checked the old words, not these: the post can be flagged again, and starts over.
+    sqlx::query(
+        "UPDATE ai_flags f SET counted = false FROM posts p WHERE p.id = $1 AND f.post_id = p.id AND p.author_id = $2 \
+           AND p.kind = 'text' AND p.ai_status = 'cleared' AND $3 <> p.caption",
+    )
+    .bind(id)
+    .bind(user.id)
+    .bind(&caption)
+    .execute(&mut *tx)
+    .await?;
     let n = sqlx::query(
         "UPDATE posts SET \
+           ai_status = CASE WHEN $3 IS NOT NULL AND $3 <> caption AND kind = 'text' AND ai_status = 'cleared' THEN 'none' ELSE ai_status END, \
            typed_live = CASE WHEN $3 IS NOT NULL AND $3 <> caption THEN false ELSE typed_live END, \
            writing = CASE WHEN $3 IS NOT NULL AND $3 <> caption THEN NULL ELSE writing END, \
            caption = COALESCE($3, caption), comments_disabled = COALESCE($4, comments_disabled), \

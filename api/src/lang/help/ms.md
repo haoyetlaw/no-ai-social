@@ -23,17 +23,18 @@ Ketik Cipta, pilih foto, video atau teks, tambah kapsyen dan kongsi.
 
 Anda juga boleh menyimpan hantaran sebagai draf dan menyiapkannya kemudian dari tab Draf pada profil anda.
 
-=== why-was-my-post-flagged-as-ai 189b4ae01943
+=== why-was-my-post-flagged-as-ai 986162274b64
 Mengapakah hantaran saya ditanda sebagai mungkin AI?
-Orang boleh menandakan hantaran yang mereka rasa dibuat dengan AI. Anda boleh membantahnya.
+Beberapa ahli berpendapat ia mungkin dibuat oleh AI. Anda boleh menerangkan cara anda membuatnya, dan moderator membuat keputusan.
 
-Apabila beberapa orang menandakan sesuatu hantaran sebagai dijana AI, satu notis dipaparkan padanya sementara pasukan kami menyemaknya.
+Apabila cukup ramai ahli lama menandakan sesuatu hantaran sebagai dibuat oleh AI, ia dipaparkan sebagai **Dipertikaikan** sehingga moderator menyemaknya. Anda menerima pemberitahuan. Seorang sahaja tidak boleh menyebabkannya, dan tanda daripada akaun baharu tidak dikira.
 
 ## Apa yang anda boleh lakukan
-- Buka hantaran itu dan bantah tanda tersebut.
-- Terangkan cara anda membuatnya. Foto proses, draf atau gambar daripada kamera dalam aplikasi sangat membantu.
+- Buka hantaran itu dan pilih **Terangkan cara anda membuatnya**. Semua orang yang melihat hantaran itu boleh membaca jawapan anda.
+- Nyatakan kamera, alat atau langkah yang anda gunakan, dan tawarkan draf atau fail asal jika ada.
 
-Pasukan kami menyemak setiap bantahan dan membuang notis itu jika hantaran itu memang hasil anda.
+## Apa yang berlaku seterusnya
+Moderator melihat hantaran dan jawapan anda. Jika mereka tidak menemui tanda AI, notis itu dibuang dan hantaran itu tidak boleh ditanda lagi. Jika mereka memutuskan ia dibuat oleh AI, hantaran itu dibuang dan anda boleh [membuat rayuan](/support/decisions).
 
 === reset-your-password 363e4c374358
 Saya terlupa kata laluan
@@ -101,14 +102,16 @@ Apabila moderator membuang sesuatu milik anda, atau memberi amaran, menggantung 
 ## Jika ia satu kesilapan
 Pilih **Rayu keputusan ini** di sebelah keputusan itu dan nyatakan sebabnya. Anda boleh merayu setiap keputusan sekali, dalam tempoh 180 hari. Seorang ahli pasukan kami membacanya dan menjawab di tempat yang sama. Jika anda betul, kami menarik balik keputusan itu. Kami tidak dapat memulihkan mesej, kerana mesej dipadam apabila ia dibuang.
 
-=== get-the-vouched-badge 33b4d73ace56
+=== get-the-vouched-badge 88e3fd41e4bd
 Bagaimanakah cara mendapatkan lencana manusia terjamin?
-Orang yang pernah bertemu anda boleh memberi jaminan bahawa anda manusia sebenar.
+Tiga ahli terjamin yang mengenali anda boleh memberi jaminan bahawa anda orang sebenar.
 
-Lencana terjamin menunjukkan bahawa orang yang sudah dipercayai di Human telah mengesahkan anda manusia sebenar.
+Lencana **Manusia terjamin** menunjukkan bahawa orang yang sudah dipercayai di Human menyatakan anda orang sebenar yang mereka kenali.
 
-- Temui seseorang secara bersemuka dan gunakan **Pernah bertemu** dengan kod pertemuan anda.
-- Minta orang yang mengenali anda memberi jaminan dari profil anda.
+- Ikuti satu sama lain, kemudian minta mereka membuka profil anda dan memilih **Beri jaminan untuk** anda di bawah **Lagi pilihan**. Hanya ahli terjamin boleh memberi jaminan.
+- Dengan 3 jaminan, lencana itu muncul. Ia hilang jika jaminan ditarik balik, atau jika pemberi jaminan diharamkan.
+
+**Pernah bertemu** ialah perkara berasingan. Ia menunjukkan dengan siapa anda pernah bertukar kod, dan tidak dikira sebagai jaminan.
 
 Lencana ini tidak boleh dibeli.
 
@@ -241,3 +244,23 @@ Siri anda ada pada profil anda, di bawah **Lagi**, kemudian **Siri**. Buka satu 
 
 ## Untuk penonton
 Di sebelah video dalam siri terdapat senarai bahagiannya, dan bahagian seterusnya dimainkan apabila satu bahagian tamat.
+
+=== how-we-know ea4553534fe9
+Bagaimanakah saya tahu sesuatu hantaran dibuat oleh manusia?
+Apa yang ditunjukkan oleh tanda pada hantaran, dan apa yang tidak dapat dibuktikannya.
+
+Tiada aplikasi yang dapat membuktikan dengan pasti bahawa seseorang membuat sesuatu. Human menunjukkan apa yang diketahuinya supaya anda boleh menilai sendiri. Buka **Lagi pilihan** pada mana-mana hantaran dan pilih **Apa yang kami tahu tentang hantaran ini**.
+
+## Maksud tanda-tanda itu
+- **Diambil di Human:** foto itu datang daripada kamera dalam aplikasi, sejurus selepas diambil. Ia tidak dapat mengetahui apa yang dihalakan oleh kamera, contohnya gambar pada skrin lain.
+- **Ditaip dengan tangan:** perkataan itu ditaip dalam aplikasi, hampir tiada yang ditampal, dan anda boleh melihat ia ditulis. Ia tidak dapat mengetahui sama ada ia disalin dari tempat lain.
+- **Cara ia dibuat:** lakaran, draf dan rakaman yang ditambah oleh orang itu. Tiada sesiapa menyemaknya, jadi lihatlah sendiri.
+- **Disunting dengan AI:** fail itu sendiri menyatakan bahawa alat AI mengubah sebahagian daripadanya.
+- **Manusia terjamin:** sekurang-kurangnya 3 ahli terjamin, atau pasukan kami, menyatakan mereka tahu ini orang sebenar. Ia tentang orangnya, bukan setiap hantaran.
+- **Disemak oleh moderator:** seseorang dalam pasukan kami telah melihatnya dan tidak menemui tanda AI. Mereka boleh tersilap.
+
+## Fail yang menyatakan ia dibuat oleh AI
+Banyak alat AI menulis label ke dalam failnya. Human menolak fail sebegitu dalam hantaran, cerita dan komen. Label itu mudah hilang, contohnya dalam tangkapan skrin, jadi fail tanpa label masih mungkin dibuat oleh AI.
+
+## Hantaran tanpa tanda
+Kebanyakan hantaran tiada tanda. Itu tidak bermakna AI membuatnya. Jika sesuatu kelihatan seperti buatan AI, pilih **Nampak seperti buatan AI…** di bawah **Lagi pilihan**.

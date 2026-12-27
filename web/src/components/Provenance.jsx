@@ -1,16 +1,21 @@
 import { useEffect, useState } from "react";
 import Icon from "./Icon";
 import Modal from "./Modal";
+import { ProofModal } from "./Proof";
 import { tr, trn } from "../lib/tr";
 
 /** A rubber-stamp mark on photos taken live with Human's own camera. */
 export function ShotStamp({ p }) {
+  const [open, setOpen] = useState(false);
   if (!p.shot_on_human) return null;
   return (
-    <div className="shot-stamp" title={tr("Every photo in this post was taken live in Human's camera, with no imports or edits.")}>
-      <Icon name="seal" size={13} />
-      <span>{tr("Shot on Human")}</span>
-    </div>
+    <>
+      <button className="shot-stamp" title={tr("Taken with the camera in the app. Press to see what that shows.")} onClick={(e) => { e.stopPropagation(); setOpen(true); }}>
+        <Icon name="seal" size={13} />
+        <span>{tr("Shot on Human")}</span>
+      </button>
+      {open && <ProofModal p={p} onClose={() => setOpen(false)} />}
+    </>
   );
 }
 
@@ -64,6 +69,7 @@ function ProcessViewer({ p, onClose }) {
         <div className="process-caption">
           <span className="process-step">{s.final ? tr("Final") : tr("Step {i} of {n}", { i: i + 1, n: p.process.length })}</span>
           {!s.final && s.note && <span className="process-note">{s.note}</span>}
+          {s.media.captured_live && <span className="process-live"><Icon name="camera" size={13} /> {tr("Shot on Human")}</span>}
         </div>
         <div className="process-timeline" role="tablist">
           {steps.map((st, j) => (
@@ -72,6 +78,7 @@ function ProcessViewer({ p, onClose }) {
             </button>
           ))}
         </div>
+        <p className="muted tiny">{tr("{name} added these steps. Nobody at Human checked them.", { name: p.author.username })}</p>
       </div>
     </Modal>
   );

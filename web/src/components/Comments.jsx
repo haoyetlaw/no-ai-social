@@ -90,7 +90,7 @@ function Comment({ c, post, onReply, onDeleted, onReplyDeleted, isReply }) {
         <div>
           <Link to={`/${c.author.username}`} className="strong plain">{c.author.username}</Link><HumanBadge user={c.author} size={13} />{" "}
           {c.body && <RichText text={c.body} />}
-          {c.typed_live && <span className="typed-mark" title={tr("Typed by hand in Human, nothing pasted")}><Icon name="keyboard" size={12} label={tr("Typed by hand")} /></span>}
+          {c.typed_live && <span className="typed-mark" title={tr("Typed by hand in Human, almost nothing pasted")}><Icon name="keyboard" size={12} label={tr("Typed by hand")} /></span>}
         </div>
         <Attachment c={c} />
         <div className="comment-meta muted tiny">

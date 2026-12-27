@@ -442,6 +442,19 @@ function Log() {
 
 const AI_REASON = { image: "AI image", video: "AI video", text: "AI text", deepfake: "Deepfake", other: "Other" };
 
+/** What the post itself shows about how it was made. None of it settles the matter. */
+function Evidence({ p }) {
+  const live = p.media.filter((m) => m.captured_live).length;
+  const list = [
+    live > 0 && `${live} of ${p.media.length} shot with the in-app camera`,
+    p.typed_live && "Typed in the app",
+    p.kind === "text" && !p.typed_live && "Not typed in the app",
+    p.process.length > 0 && `${p.process.length} process ${p.process.length === 1 ? "step" : "steps"}`,
+    p.media.some((m) => m.ai_label === "edited") && "File says: edited with AI",
+  ].filter(Boolean);
+  return <div className="muted tiny">{list.length ? list.join(" · ") : "Nothing in the post shows how it was made."}</div>;
+}
+
 function AiDisputes() {
   const [list, setList] = useState(null);
   const load = useCallback(() => api("/admin/ai-disputes").then(setList).catch((e) => toast(e.message)), []);
@@ -467,9 +480,10 @@ function AiDisputes() {
             {d.post.ai_status !== "disputed" && <div className="muted tiny">Not marked as disputed: some flags come from new accounts, or people whose flags were often wrong. Only you see this.</div>}
             <div className="row gap wrap">{Object.entries(d.reasons).map(([k, n]) => <span key={k} className="pill">{AI_REASON[k] || k} × {n}</span>)}</div>
             {d.post.caption && <div className="small ellipsis2">{d.post.caption}</div>}
+            <Evidence p={d.post} />
             {d.post.ai_response ? <blockquote className="ai-response"><span className="tiny muted">Creator says</span>{d.post.ai_response}</blockquote> : <div className="muted tiny">The creator hasn't answered yet.</div>}
             <div className="row gap">
-              <button className="btn primary small" onClick={() => decide(d, "human")}>Made by a person</button>
+              <button className="btn primary small" onClick={() => decide(d, "human")}>No sign of AI: keep</button>
               <button className="btn small danger-solid" onClick={() => decide(d, "ai")}>AI-made: remove</button>
             </div>
           </div>

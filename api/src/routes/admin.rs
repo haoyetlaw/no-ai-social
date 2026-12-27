@@ -567,6 +567,7 @@ async fn ban(s: &AppState, admin: Uuid, id: Uuid, note: &str) -> AppResult<bool>
     calls::hang_up(s, id).await;
     hub::close(s, id, hub::Ended::All).await;
     human::discount_flags(s, id).await?;
+    human::refresh_vouchees(s, id).await?;
     audit(s, admin, "ban_user", "user", id, note).await?;
     Ok(true)
 }
@@ -582,6 +583,7 @@ pub async fn unban(s: &AppState, admin: Uuid, id: Uuid, note: &str) -> AppResult
     .rows_affected();
     if n > 0 {
         decisions::ban_lifted(s, id).await?;
+        human::refresh_vouchees(s, id).await?;
         audit(s, admin, "unban_user", "user", id, note).await?;
     }
     Ok(())

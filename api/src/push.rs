@@ -229,6 +229,10 @@ pub fn activity_text(l: Lang, kind: &str) -> &'static str {
         "vouch" => l.tr("@{name} vouched that you're a real person"),
         "credit" => l.tr("@{name} credited you on a post"),
         "post" => l.tr("@{name} shared a new post"),
+        "ai_disputed" => {
+            l.tr("Members think a post of yours may be AI-made. You can explain how you made it")
+        }
+        "ai_cleared" => l.tr("A moderator checked your post and found no sign of AI"),
         _ => l.tr("@{name} has something new for you"),
     }
 }

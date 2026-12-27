@@ -340,7 +340,7 @@ async fn join(s: &AppState, owner: Uuid, u: &Upload) -> AppResult<Uuid> {
             let result = if sealed {
                 sealed::save(&s, owner, &body, size).await?.0
             } else {
-                media::save(&s, owner, body, size, false).await?
+                media::save(&s, owner, body, size, false, "").await?
             };
             sqlx::query("UPDATE uploads SET result_id = $2 WHERE id = $1")
                 .bind(upload)

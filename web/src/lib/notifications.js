@@ -20,9 +20,14 @@ export const TEXT = {
   met: tr("confirmed you met in person."),
   quote: tr("quoted your post."),
   post: tr("shared a new post."),
+  ai_disputed: tr("Members think a post of yours may be AI-made. Explain how you made it, and a moderator will decide."),
+  ai_cleared: tr("A moderator checked your post and found no sign of AI."),
   support_reply: tr("replied to your ticket:"),
   support_status: tr("updated your ticket:"),
 };
+
+/** News about your own post that isn't from another member, so it names nobody. */
+export const OWN_NEWS = ["ai_disputed", "ai_cleared"];
 
 /** Settings labels, in the groups the settings page shows. */
 export const KINDS = [
@@ -109,8 +114,9 @@ export function showDeviceNotification(ev, navigate) {
   if (!ev.push || pushing() || deviceState() !== "on" || !document.hidden) return;
   const who = ev.actor?.display_name || ev.actor?.username || tr("Someone");
   const text = (TEXT[ev.kind] || "").replace(/:$/, ".");
+  const body = OWN_NEWS.includes(ev.kind) ? text : `${who} ${text}`;
   try {
-    const n = new Notification("Human", { body: `${who} ${text}`, tag: ev.id, icon: "/icons/icon-192.png" });
+    const n = new Notification("Human", { body, tag: ev.id, icon: "/icons/icon-192.png" });
     n.onclick = () => {
       window.focus();
       navigate(ev.post_id ? `/p/${ev.post_id}` : ev.actor?.username ? `/${ev.actor.username}` : "/activity");

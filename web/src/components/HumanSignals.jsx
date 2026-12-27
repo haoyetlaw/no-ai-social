@@ -102,7 +102,7 @@ export function TypedStamp({ p, inline }) {
       <button
         className={inline ? "typed-stamp inline" : "typed-stamp"}
         onClick={(e) => { e.stopPropagation(); setOpen(true); }}
-        title={tr("Typed in Human over {time}, with nothing pasted. Click to watch it being written.", { time: minutes(p.writing.ms) })}
+        title={tr("Typed in Human over {time}, with almost nothing pasted. Click to watch it being written.", { time: minutes(p.writing.ms) })}
       >
         <Icon name="keyboard" size={13} />
         <span>{tr("Typed by hand")}</span>
@@ -182,7 +182,7 @@ export function WritingReplay({ p, onClose }) {
                 <button key={s} aria-pressed={s === speed} aria-label={tr("Speed {speed}×", { speed: s })} className={s === speed ? "chip on" : "chip"} onClick={() => setSpeed(s)}>{s}×</button>
               ))}
             </div>
-            <p className="muted tiny">{tr("Every keystroke was recorded as {name} wrote this in Human, and the server checked that they add up to the post. Long pauses are shortened.", { name: p.author.username })}</p>
+            <p className="muted tiny">{tr("Every keystroke was recorded as {name} wrote this in Human, and the server checked that they add up to the post. Long pauses are shortened. It shows the words were typed, not whether they were copied from somewhere.", { name: p.author.username })}</p>
           </>
         )}
       </div>
