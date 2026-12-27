@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { copyText } from "../lib/clipboard";
 import Icon from "./Icon";
 import Modal from "./Modal";
 
@@ -103,7 +104,7 @@ function RecoveryCodes({ codes, onDone }) {
       <p><b>Save these recovery codes now.</b> Each one signs you in once if you lose your phone. You won't see them again.</p>
       <ul className="recovery-codes">{codes.map((c) => <li key={c}>{c}</li>)}</ul>
       <div className="row gap wrap">
-        <button type="button" className="btn" onClick={() => navigator.clipboard?.writeText(codes.join("\n")).then(() => setCopied(true), () => {})}>{copied ? "Copied" : "Copy"}</button>
+        <button type="button" className="btn" onClick={() => copyText(codes.join("\n")).then(setCopied)}>{copied ? "Copied" : "Copy"}</button>
         <button type="button" className="btn" onClick={save}>Save as a file</button>
         <button type="button" className="btn primary" onClick={onDone}>I've saved them</button>
       </div>

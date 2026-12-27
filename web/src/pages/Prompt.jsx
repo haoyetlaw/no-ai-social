@@ -60,7 +60,7 @@ export default function Prompt() {
             </p>
           </div>
         )}
-        {!head?.locked && answers.items.map((p) => <PostCard key={p.id} post={p} onDeleted={() => answers.reload()} />)}
+        {!head?.locked && answers.items.map((p) => <PostCard key={p.id} post={p} onDeleted={() => { answers.reload(); return answers.reload; }} />)}
         {!head?.locked && !answers.loading && head && answers.items.length === 0 && (
           <p className="muted center">No answers {isToday ? "yet" : "that day"}.</p>
         )}

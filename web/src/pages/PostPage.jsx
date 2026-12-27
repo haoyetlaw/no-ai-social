@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useLocation, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { count, plural, timeAgo } from "../lib/format";
 import { useAuth } from "../lib/auth";
@@ -51,8 +51,18 @@ function DraftBar({ p, onPublished }) {
   );
 }
 
-function Detail({ post }) {
+/** After deleting the post you're looking at: go back, and return here on Undo. */
+function useLeaveDeleted() {
   const goBack = useGoBack();
+  const navigate = useNavigate();
+  return (id) => {
+    goBack();
+    return () => navigate(`/p/${id}`);
+  };
+}
+
+function Detail({ post }) {
+  const leave = useLeaveDeleted();
   const a = usePostActions(post);
   const { p } = a;
   const [likers, setLikers] = useState(null);
@@ -60,7 +70,7 @@ function Detail({ post }) {
     <div className={p.kind === "text" ? "post-detail text" : "post-detail"}>
       <div className="detail-media"><PostMedia post={p} onDoubleTap={a.likeOnly} /><ShotStamp p={p} /><TypedStamp p={p} /></div>
       <div className="detail-side">
-        <PostHeader p={p} onDeleted={goBack} onChanged={a.setP} />
+        <PostHeader p={p} onDeleted={leave} onChanged={a.setP} />
         {p.draft && <DraftBar p={p} onPublished={a.setP} />}
         <CreditRequest p={p} onChanged={a.setP} />
         <AiNotice p={p} onChanged={a.setP} />
@@ -141,7 +151,7 @@ function Channel({ p }) {
 
 /** Long videos get a watch page: the player, then title, channel, actions and the conversation. */
 function Watch({ post }) {
-  const goBack = useGoBack();
+  const leave = useLeaveDeleted();
   const a = usePostActions(post);
   const { p } = a;
   const [more, setMore] = useState(false);
@@ -163,7 +173,7 @@ function Watch({ post }) {
           <Channel p={p} />
           <div className="watch-actions">
             {!p.draft && <ActionBar a={a} pills onComment={() => document.querySelector(".watch-comments .composer input, .watch-comments .composer textarea")?.focus()} />}
-            <PostMenu p={p} onDeleted={goBack} onChanged={a.setP} />
+            <PostMenu p={p} onDeleted={leave} onChanged={a.setP} />
           </div>
         </div>
         {p.draft && <DraftBar p={p} onPublished={a.setP} />}
@@ -196,6 +206,7 @@ function Watch({ post }) {
 /** A words post on its own: the words big, the details under, then the replies. */
 function TextDetail({ post }) {
   const goBack = useGoBack();
+  const leave = useLeaveDeleted();
   const a = usePostActions(post);
   const { p } = a;
   const [likers, setLikers] = useState(null);
@@ -213,7 +224,7 @@ function TextDetail({ post }) {
             <Link to={`/${p.author.username}`} className="plain tp-name"><b>{p.author.display_name || p.author.username}</b><HumanBadge user={p.author} size={15} /></Link>
             <div className="tp-handle">@{p.author.username}</div>
           </div>
-          <PostMenu p={p} onDeleted={goBack} onChanged={a.setP} />
+          <PostMenu p={p} onDeleted={leave} onChanged={a.setP} />
         </div>
         {p.draft && <DraftBar p={p} onPublished={a.setP} />}
         <CreditRequest p={p} onChanged={a.setP} />

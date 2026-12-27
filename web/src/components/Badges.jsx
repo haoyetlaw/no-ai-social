@@ -6,6 +6,7 @@ import Avatar from "./Avatar";
 import HumanBadge, { BADGES, BadgeMark, badgesOf } from "./HumanBadge";
 import { toast } from "./PostCard";
 import { ask } from "./Dialogs";
+import CardTable from "./CardTable";
 
 /** A profile's badges spelled out under the name. Vouched has its own line, so it's left out. */
 export function ProfileBadges({ user, isMe = false }) {
@@ -402,23 +403,15 @@ function Holders({ onChanged }) {
           <button className="btn small primary" disabled={!grantName.trim()}>Give {BADGES[badge].label}</button>
         </form>
       </div>
-      <div className="table-scroll" tabIndex={0} role="region" aria-label="Table, scrolls sideways">
-        <table className="data-table full">
-          <thead>
-            <tr><th>User</th><th>Since</th><th><span className="sr-only">Actions</span></th></tr>
-          </thead>
-          <tbody>
-            {list?.map((h) => (
-              <tr key={h.user.id}>
-                <td><Link to={`/${h.user.username}`} className="row gap plain"><Avatar user={h.user} size={28} /> <span><b>{h.user.username}</b><HumanBadge user={h.user} size={13} /><br /><span className="muted tiny">{h.user.display_name}</span></span></Link></td>
-                <td className="small">{h.since ? new Date(h.since).toLocaleDateString() : "—"}</td>
-                <td className="nowrap"><button className="btn small" onClick={() => remove(h.user)}>Remove badge</button></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {list?.length === 0 && <p className="muted center">Nobody has this badge{q ? " matching that search" : ""}.</p>}
-      </div>
+      <CardTable label="People with this badge" columns={["User", "Since", ""]} empty={list?.length === 0 && `Nobody has this badge${q ? " matching that search" : ""}.`}>
+        {list?.map((h) => (
+          <tr key={h.user.id}>
+            <td><Link to={`/${h.user.username}`} className="row gap plain"><Avatar user={h.user} size={28} /> <span><b>{h.user.username}</b><HumanBadge user={h.user} size={13} /><br /><span className="muted tiny">{h.user.display_name}</span></span></Link></td>
+            <td className="small">{h.since ? new Date(h.since).toLocaleDateString() : "—"}</td>
+            <td className="nowrap"><button className="btn small" onClick={() => remove(h.user)}>Remove badge</button></td>
+          </tr>
+        ))}
+      </CardTable>
     </section>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import Brand from "../components/Brand";
+import { PasswordField, passwordProblem, UsernameField, usernameProblem } from "../components/SignupFields";
 import { useAuth } from "../lib/auth";
 import { ForgotPassword } from "./EmailPages";
 
@@ -93,8 +94,8 @@ function EmailLogin({ resetEnabled }) {
         run(() => api("/auth/login", { method: "POST", body: { identifier, password } }));
       }}
     >
-      <input aria-label="Username or email" placeholder="Username or email" value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoComplete="username" />
-      <input aria-label="Password" placeholder="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+      <input aria-label="Username or email" placeholder="Username or email" value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+      <PasswordField value={password} onChange={setPassword} />
       <button className="btn primary" disabled={busy || !identifier || !password}>Log in</button>
       <button type="button" className="btn link small" onClick={() => setForgot(true)}>Forgot password?</button>
       {error && <p className="error" role="alert">{error}</p>}
@@ -105,21 +106,26 @@ function EmailLogin({ resetEnabled }) {
 function EmailSignup() {
   const { run, error, busy } = useSubmit();
   const [f, setF] = useState({ email: "", display_name: "", username: "", password: "" });
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const [missing, setMissing] = useState("");
+  const put = (k) => (v) => setF((now) => ({ ...now, [k]: v }));
+  const set = (k) => (e) => put(k)(e.target.value);
   return (
     <form
       className="stack"
       onSubmit={(e) => {
         e.preventDefault();
+        const problem = !f.username ? "Pick a username" : usernameProblem(f.username) ? "Fix your username first" : passwordProblem(f.password);
+        setMissing(problem);
+        if (problem) return;
         run(() => api("/auth/register", { method: "POST", body: f }));
       }}
     >
       <input aria-label="Email" placeholder="Email" type="email" value={f.email} onChange={set("email")} autoComplete="email" />
       <input aria-label="Full name" placeholder="Full name" value={f.display_name} onChange={set("display_name")} autoComplete="name" />
-      <input aria-label="Username" placeholder="Username" value={f.username} onChange={set("username")} autoComplete="username" />
-      <input aria-label="Password" placeholder="Password (8+ characters)" type="password" value={f.password} onChange={set("password")} autoComplete="new-password" />
+      <UsernameField value={f.username} onChange={put("username")} />
+      <PasswordField fresh placeholder="Password" value={f.password} onChange={put("password")} about={[f.username, f.email.split("@")[0]]} />
       <button className="btn primary" disabled={busy}>Sign up</button>
-      {error && <p className="error" role="alert">{error}</p>}
+      {(missing || error) && <p className="error" role="alert">{missing || error}</p>}
     </form>
   );
 }
@@ -176,8 +182,8 @@ function PhoneAuth() {
         <>
           <p className="muted">New here? Pick a username to finish signing up.</p>
           <input aria-label="Full name" placeholder="Full name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-          <input aria-label="Username" placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)} />
-          <button className="btn primary" disabled={busy || !username}>Create account</button>
+          <UsernameField value={username} onChange={setUsername} />
+          <button className="btn primary" disabled={busy || !!usernameProblem(username)}>Create account</button>
         </>
       )}
       {error && <p className="error" role="alert">{error}</p>}

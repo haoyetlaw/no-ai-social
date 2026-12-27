@@ -23,6 +23,7 @@ commenting, following, messaging, posting) answers 401 without a token.
 | --- | --- | --- |
 | GET | `/auth/config` | Which sign-in methods are on, Google client id, dev mode |
 | POST | `/auth/register` | `{email, password, username, display_name}` |
+| GET | `/usernames/{name}` | Can this username be picked? `{available, reason?, suggestion?}`. For checking while someone types; at most 200 per address every 10 minutes |
 | POST | `/auth/login` | `{identifier, password}` where identifier is email or username |
 | POST | `/auth/phone/start` | `{phone}`; sends a code (in dev mode the code is returned as `dev_code`) |
 | POST | `/auth/phone/verify` | `{phone, code, username?, display_name?}` (name needed only the first time) |
@@ -76,6 +77,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | POST | `/media/{id}/cover` | Multipart `file` (a picture, up to 8 MB): sets your ready video's cover (`thumb_url`) |
 | POST | `/posts` | `{kind: photo/carousel/reel/video/text, title (videos, 1 to 100 characters), caption, media_ids, tagged, comments_disabled}`. Reels and carousel videos are up to 3 min; `video` is one long video |
 | GET / PATCH / DELETE | `/posts/{id}` | PATCH `{caption?, title?, comments_disabled?}` |
+| POST | `/posts/{id}/restore` | Undo deleting your own post, within 2 minutes. Returns the post. |
 | POST / DELETE | `/posts/{id}/like`, `/save`, `/repost` | |
 | GET | `/posts/{id}/likes` | |
 | POST | `/posts/{id}/share` | `{method: "dm" or "link", usernames?, conversation_ids?, note?}` |
@@ -93,6 +95,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | GET / POST | `/posts/{id}/comments` | POST `{body?, parent_id?, gif_url?, media_id?}` (photo or audio media) |
 | GET | `/comments/{id}/replies` | |
 | DELETE | `/comments/{id}` | By the author or the post owner |
+| POST | `/comments/{id}/restore` | Undo deleting a comment, within 2 minutes and only by whoever deleted it. Its replies come back too. `{restored}` is how many. |
 | POST / DELETE | `/comments/{id}/like` | |
 | GET | `/gifs/search?q=` | GIPHY when configured, otherwise the built-in set |
 

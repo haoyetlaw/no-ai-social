@@ -440,7 +440,7 @@ async fn owner_of(s: &AppState, target_type: &str, id: Uuid) -> AppResult<Option
 async fn take_down(s: &AppState, target_type: &str, id: Uuid) -> AppResult<()> {
     match target_type {
         "post" => {
-            sqlx::query("UPDATE posts SET status = 'removed' WHERE id = $1")
+            sqlx::query("UPDATE posts SET status = 'removed', removed_by = NULL WHERE id = $1")
                 .bind(id)
                 .execute(&s.db)
                 .await?;
@@ -452,7 +452,7 @@ async fn take_down(s: &AppState, target_type: &str, id: Uuid) -> AppResult<()> {
                     .fetch_optional(&s.db)
                     .await?
             {
-                remove_comment(s, id, pid).await?;
+                remove_comment(s, id, pid, None).await?;
             }
         }
         "story" => {

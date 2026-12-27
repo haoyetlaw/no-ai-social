@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
+import { copyText } from "../lib/clipboard";
 import { count, timeAgo } from "../lib/format";
 import Avatar from "./Avatar";
 import { toast } from "./PostCard";
 import { ask } from "./Dialogs";
 import { FEATURES } from "../lib/features";
+import CardTable from "./CardTable";
 
 const KIND_LABEL = { photo: "Photos", carousel: "Carousels", reel: "Shorts", video: "Long videos", text: "Words" };
 
@@ -178,7 +180,7 @@ export function UserDetail({ id, onClose, onChanged }) {
                 <button className="btn small" onClick={() => act(async () => {
                   const r = await api(`/admin/users/${id}/password-reset`, { method: "POST" });
                   if (r.dev_link && (await ask("Test mode: no email was sent", { body: `The reset link is ${r.dev_link}`, confirm: "Copy link" }))) {
-                    await navigator.clipboard?.writeText(r.dev_link).catch(() => {});
+                    await copyText(r.dev_link);
                   }
                 }, `Email @${u.username} a link to choose a new password?`, "Reset email sent")}>
                   Send password reset
@@ -268,37 +270,31 @@ export function Content() {
         </select>
         <label className="row gap small"><input type="checkbox" checked={f.reported} onChange={(e) => setF({ ...f, reported: e.target.checked })} /> Reported only</label>
       </div>
-      <div className="table-scroll" tabIndex={0} role="region" aria-label="Table, scrolls sideways">
-        <table className="data-table full">
-          <thead><tr><th>Post</th><th>Author</th><th>Kind</th><th>Likes</th><th>Comments</th><th>Reports</th><th>Posted</th><th><span className="sr-only">Actions</span></th></tr></thead>
-          <tbody>
-            {list?.map((p) => (
-              <tr key={p.id} className={p.status === "removed" ? "dim" : ""}>
-                <td>
-                  <Link to={`/p/${p.id}`} className="row gap plain admin-post-cell">
-                    {p.thumb ? <img src={p.thumb} alt="" /> : <span className="words-chip">Aa</span>}
-                    <span className="clamp2">{p.title ? <b>{p.title} </b> : null}{p.caption || <i className="muted">No caption</i>}</span>
-                  </Link>
-                </td>
-                <td><Link to={`/${p.author}`}>@{p.author}</Link></td>
-                <td className="small">{KIND_LABEL[p.kind] || p.kind}</td>
-                <td>{count(p.like_count)}</td>
-                <td>{count(p.comment_count)}</td>
-                <td>{p.open_reports ? <span className="pill bad">{p.open_reports}</span> : "—"}</td>
-                <td className="small nowrap">{timeAgo(p.created_at)} ago</td>
-                <td className="nowrap">
-                  {p.status === "removed" ? (
-                    <button className="btn small" onClick={() => act(p, "restore")}>Restore</button>
-                  ) : (
-                    <button className="btn small danger-solid" onClick={() => act(p, "remove")}>Remove</button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {list?.length === 0 && <p className="muted center">No posts match.</p>}
-      </div>
+      <CardTable label="Posts" columns={["Post", "Author", "Kind", "Likes", "Comments", "Reports", "Posted", ""]} empty={list?.length === 0 && "No posts match."}>
+        {list?.map((p) => (
+          <tr key={p.id} className={p.status === "removed" ? "dim" : ""}>
+            <td>
+              <Link to={`/p/${p.id}`} className="row gap plain admin-post-cell">
+                {p.thumb ? <img src={p.thumb} alt="" /> : <span className="words-chip">Aa</span>}
+                <span className="clamp2">{p.title ? <b>{p.title} </b> : null}{p.caption || <i className="muted">No caption</i>}</span>
+              </Link>
+            </td>
+            <td><Link to={`/${p.author}`}>@{p.author}</Link></td>
+            <td className="small">{KIND_LABEL[p.kind] || p.kind}</td>
+            <td>{count(p.like_count)}</td>
+            <td>{count(p.comment_count)}</td>
+            <td>{p.open_reports ? <span className="pill bad">{p.open_reports}</span> : "—"}</td>
+            <td className="small nowrap">{timeAgo(p.created_at)} ago</td>
+            <td className="nowrap">
+              {p.status === "removed" ? (
+                <button className="btn small" onClick={() => act(p, "restore")}>Restore</button>
+              ) : (
+                <button className="btn small danger-solid" onClick={() => act(p, "remove")}>Remove</button>
+              )}
+            </td>
+          </tr>
+        ))}
+      </CardTable>
     </>
   );
 }

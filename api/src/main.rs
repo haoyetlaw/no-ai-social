@@ -173,6 +173,7 @@ fn app(state: AppState, config: &Config) -> Router {
             routes::auth::router().layer(middleware::from_fn(web_session::use_cookie)),
         )
         .route("/media-link", get(media_links::check))
+        .route("/usernames/{name}", get(routes::auth::check_username))
         .merge(routes::users::router())
         .merge(routes::account::router())
         .merge(routes::export::router())

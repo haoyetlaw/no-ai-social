@@ -364,7 +364,9 @@ async fn add_items(
             "You can only add your own stories".into(),
         ));
     }
-    sqlx::query("INSERT INTO highlight_items (highlight_id, story_id) SELECT $1, unnest($2::uuid[]) ON CONFLICT DO NOTHING")
+    sqlx::query("INSERT INTO highlight_items (highlight_id, story_id, added_at) \
+         SELECT $1, story, now() + n * interval '1 microsecond' FROM unnest($2::uuid[]) WITH ORDINALITY AS x(story, n) \
+         ON CONFLICT DO NOTHING")
         .bind(highlight)
         .bind(story_ids)
         .execute(&mut *tx)

@@ -1,0 +1,119 @@
+/* Colours, spacing, type and shadows, for light and dark. Everything else uses these names. */
+:root {
+  --badge-creator: #2563c9;
+  --badge-brand: #b07d12;
+  color-scheme: light dark;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  --glass-border: var(--line);
+  --glass-shadow: none;
+  --paper: #f6f5f2;
+  --bg: #f6f5f2;
+  --surface: #fcfbf9;
+  --surface-2: #f0eee9;
+  --ink: #26282c;
+  --text: #26282c;
+  --text-2: #686b70;
+  --text-3: #9c9fa4;
+  --muted: #686b70;
+  --line: #e4e1db;
+  --fill: #eeece7;
+  --fill-strong: #e4e1da;
+  --accent: #4b7a6d;
+  --accent-press: #3f6a5e;
+  --accent-soft: rgba(75, 122, 109, .13);
+  --on-accent: #ffffff;
+  --human: #4b7a6d;
+  --like: #d9534f;
+  --danger: #c0453a;
+  --green: #4b7a6d;
+  --orange: #c98a2e;
+  --glass: rgba(252, 251, 249, .94);
+  --card-shadow: 0 0 0 1px var(--line);
+  --lift-shadow: 0 8px 30px rgba(38, 40, 44, .08);
+  --press-shadow: none;
+  --bubble-in: #ebe9e4;
+  --r-sm: 6px;
+  --r: 10px;
+  --r-lg: 14px;
+  --r-xl: 18px;
+  background: var(--bg);
+  color: var(--ink);
+  --heart: #ff3040;
+  --font: "Inter Variable", "Inter", "IBM Plex Sans Arabic", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --serif: var(--font);
+  --hand: var(--font);
+  --fs-2xs: 11px;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-base: 15px;
+  --fs-md: 17px;
+  --fs-lg: 20px;
+  --fs-xl: 24px;
+  --fs-2xl: 30px;
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+  --s-10: 40px;
+  --ease: cubic-bezier(.2, 0, 0, 1);
+  --spring: cubic-bezier(.2, 0, 0, 1);
+  --bounce: cubic-bezier(.2, 0, 0, 1);
+  --t-fast: .12s;
+  --t: .2s;
+  --tap: 44px;
+  --nav-h: 64px;
+  --focus: 0 0 0 3px var(--accent-soft), 0 0 0 1px var(--accent);
+  font-family: var(--font);
+  font-size: var(--fs-base);
+  line-height: 1.5;
+  letter-spacing: -.006em;
+  font-feature-settings: "cv11", "ss03";
+  font-optical-sizing: auto;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --badge-creator: #6ea4ff;
+    --badge-brand: #e3b341;
+    --paper: #16181b;
+    --bg: #16181b;
+    --surface: #1c1f22;
+    --surface-2: #24272b;
+    --ink: #e9e7e2;
+    --text: #e9e7e2;
+    --text-2: #a3a6ab;
+    --text-3: #6d7177;
+    --muted: #a3a6ab;
+    --line: #2d3135;
+    --fill: #212428;
+    --fill-strong: #2b2f33;
+    --accent: #82b5a6;
+    --accent-press: #97c4b6;
+    --accent-soft: rgba(130, 181, 166, .16);
+    --on-accent: #16181b;
+    --human: #82b5a6;
+    --like: #f07470;
+    --danger: #ef6f64;
+    --green: #82b5a6;
+    --orange: #e0a95a;
+    --glass: rgba(28, 31, 34, .94);
+    --bubble-in: #26292d;
+    --lift-shadow: 0 8px 30px rgba(0, 0, 0, .45);
+    background: var(--bg);
+    color: var(--ink);
+  }
+}
+@media (max-width: 760px) {
+  :root {
+    --fs-2xl: 26px;
+  }
+}
+@media (max-width: 380px) {
+  :root {
+    --fs-base: 14.5px;
+  }
+}

@@ -1,3 +1,4 @@
+import { PasswordField } from "../components/SignupFields";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
@@ -104,7 +105,7 @@ export function ResetPasswordPage() {
       <h1 className="auth-title">Choose a new password</h1>
       <p className="muted center small">You'll be signed out everywhere else, in case someone else knew the old one.</p>
       <form className="stack" onSubmit={submit}>
-        <input type="password" aria-label="New password" placeholder="New password (8+ characters)" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus />
+        <PasswordField fresh placeholder="New password" value={pw} onChange={setPw} autoFocus />
         <input type="password" aria-label="Type it again" placeholder="Type it again" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
         {mismatch && <p className="error">The two passwords don't match.</p>}
         <button className="btn primary" disabled={busy || pw.length < 8 || pw !== again}>Save and log in</button>

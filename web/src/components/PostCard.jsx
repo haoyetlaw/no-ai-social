@@ -20,6 +20,8 @@ import { CooldownPicker, CreditRequest, CreditsLine } from "./Credits";
 import { ask, tell } from "./Dialogs";
 import { signedIn } from "../lib/join";
 import { dropKept, patchKept } from "../lib/cache";
+import { copyText } from "../lib/clipboard";
+import { toast } from "../lib/toast";
 
 /** Like, repost and save with instant feedback; rolls back if the server says no. */
 export function usePostActions(initial, onChange) {
@@ -41,7 +43,7 @@ export function usePostActions(initial, onChange) {
       return true;
     } catch (e) {
       update(p);
-      alertOnce(e.message);
+      toast(e.message);
       return false;
     }
   };
@@ -55,23 +57,12 @@ export function usePostActions(initial, onChange) {
   };
 }
 
-function alertOnce(msg) {
-  const el = document.createElement("div");
-  el.className = "toast";
-  el.setAttribute("role", "status");
-  el.textContent = msg;
-  document.body.appendChild(el);
-  setTimeout(() => el.remove(), 3000);
-}
-export const toast = alertOnce;
+export { toast };
 
 /** Logged-out visitors can still pass a post on: Share copies its link. */
 export function copyLink(p) {
   const url = `${location.origin}/p/${p.id}`;
-  // Browsers only allow copying on https (and localhost), so fall back to showing the link.
-  const failed = () => tell("Copy this link", url);
-  if (!navigator.clipboard) return failed();
-  navigator.clipboard.writeText(url).then(() => toast("Link copied"), failed);
+  copyText(url).then((ok) => (ok ? toast("Link copied") : tell("Copy this link", url)));
 }
 
 export function ActionBar({ a, onComment, vertical, compact, pills }) {
@@ -288,7 +279,10 @@ export function AiNotice({ p, onChanged }) {
   );
 }
 
-/** The "…" menu for a post: edit, pin, delete, flag, report. */
+/**
+ * The "…" menu for a post: edit, pin, delete, flag, report.
+ * `onDeleted` takes the post off the screen and may return a function that puts it back (Undo).
+ */
 export function PostMenu({ p, onDeleted, onChanged }) {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -323,15 +317,25 @@ export function PostMenu({ p, onDeleted, onChanged }) {
     }
   };
   const remove = async () => {
-    if (!(await ask("Delete this post?", { body: "Its likes, comments and shares go with it. This can't be undone.", confirm: "Delete", danger: true }))) return;
+    if (!(await ask(p.draft ? "Delete this draft?" : "Delete this post?", { body: p.draft ? "" : "Its likes, comments and shares go with it.", confirm: "Delete", danger: true }))) return;
     try {
       await api(`/posts/${p.id}`, { method: "DELETE" });
-      dropKept(p.id);
-      toast(p.draft ? "Draft deleted" : "Post deleted");
-      onDeleted?.(p.id);
     } catch (e) {
-      toast(e.message);
+      return toast(e.message);
     }
+    const remember = dropKept(p.id);
+    const putBack = onDeleted?.(p.id);
+    const undo = async () => {
+      try {
+        await api(`/posts/${p.id}/restore`, { method: "POST" });
+        remember();
+        putBack?.();
+        toast(p.draft ? "Your draft is back" : "Your post is back");
+      } catch (e) {
+        toast(e.message);
+      }
+    };
+    toast(p.draft ? "Draft deleted" : "Post deleted", { action: "Undo", onAction: undo });
   };
   return (
     <span className="post-menu" onClick={(e) => e.stopPropagation()}>
