@@ -93,7 +93,8 @@ echo
 echo "Checking the settings"
 docker compose run --rm --no-deps -T api api check || stop "Fix the settings in .env and run this again."
 # Caddy needs the two web ports for itself. Say what has them, or its own error is all there is to go on.
-if command -v ss >/dev/null && [ -z "$(docker compose ps -q --status running caddy)" ]; then
+# With CADDY_OPTIONS (the automatic checks) it keeps to one address, and others may have the rest.
+if [ -z "${CADDY_OPTIONS:-}" ] && command -v ss >/dev/null && [ -z "$(docker compose ps -q --status running caddy)" ]; then
     taken=$(ss -Hltnp '( sport = :80 or sport = :443 )')
     [ -z "$taken" ] || stop "Another program on this server uses port 80 or 443. Turn it off and run this again:
 $taken"

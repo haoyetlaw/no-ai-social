@@ -17,6 +17,13 @@ export function usernameProblem(name) {
   return "";
 }
 
+/** A username made from someone's name: "José Álvarez" gives "jose.alvarez". "" when it has no Latin letters. */
+export function suggestUsername(name) {
+  const u = name.normalize("NFKD").replace(/[\u0300-\u036f'’]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, ".").slice(0, 30).replace(/^\.+|\.+$/g, "");
+  return u.length < 3 ? "" : u;
+}
+
 /** The line under a field. Announced when it settles, not on every key. */
 function Hint({ id, tone, children }) {
   return (

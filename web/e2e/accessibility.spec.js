@@ -36,7 +36,7 @@ for (const colorScheme of ["light", "dark"]) {
       const chat = await ada.call("POST", "/conversations", { usernames: [bob.username] });
       await ada.call("POST", `/conversations/${chat.id}/messages`, { kind: "text", body: "Hello" });
       const page = await visit(bob);
-      for (const path of ["/", "/activity", "/messages", `/messages/${chat.id}`, "/settings", "/support", "/support/new", `/p/${post.id}`, `/${bob.username}`]) await check(page, path);
+      for (const path of ["/", "/welcome", "/activity", "/messages", `/messages/${chat.id}`, "/settings", "/support", "/support/new", `/p/${post.id}`, `/${bob.username}`]) await check(page, path);
     });
 
     test("for the admin", async ({ visit }) => {

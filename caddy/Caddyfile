@@ -3,6 +3,8 @@
 {
 	# No remote control of Caddy; `docker compose restart caddy` applies changes.
 	admin off
+	# Empty on a real server, where it answers on every address.
+	{$CADDY_OPTIONS}
 }
 
 {$DOMAIN} {
