@@ -1,9 +1,11 @@
 package app.human.social;
 
+import android.graphics.Color;
 import android.os.Bundle;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
+import androidx.activity.SystemBarStyle;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.CapConfig;
@@ -31,7 +33,8 @@ public class MainActivity extends BridgeActivity {
             }
         }
         super.onCreate(savedInstanceState);
-        EdgeToEdge.enable(this);
+        SystemBarStyle clear = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT);
+        EdgeToEdge.enable(this, clear, clear);
         bridge.addWebViewListener(new WebViewListener() {
             /**
              * Android may stop the page's own process to free memory, mostly while the app is in the

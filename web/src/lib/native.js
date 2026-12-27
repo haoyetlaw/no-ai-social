@@ -77,10 +77,12 @@ export async function startNative({ navigate, onSignIn, onSignInError }) {
 
 /** Matches the strip behind Android's status bar to the page background. */
 function syncSystemBars() {
-  const bg = getComputedStyle(document.body).backgroundColor;
-  const m = bg.match(/\d+(\.\d+)?/g);
-  if (!m || m.length < 3) return;
-  const [r, g, b] = m.map(Number);
+  // The colour is on <html>; <body> is see-through, which would come out as black.
+  const rgba = [document.body, document.documentElement]
+    .map((el) => (getComputedStyle(el).backgroundColor.match(/\d+(\.\d+)?/g) || []).map(Number))
+    .find((c) => c.length >= 3 && c[3] !== 0);
+  if (!rgba) return;
+  const [r, g, b] = rgba;
   const hex = "#" + [r, g, b].map((n) => Math.round(n).toString(16).padStart(2, "0")).join("");
   const dark = 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
   HumanApp.setSystemBars({ color: hex, dark }).catch(() => {});

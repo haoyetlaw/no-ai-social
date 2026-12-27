@@ -41,7 +41,7 @@ def fail(name, detail=""):
     shot("FAILED")
     print("FAIL ", name, detail)
     print("On screen:", [label(n) for n in nodes() if label(n)][:60])
-    print(adb("logcat", "-d", "-s", "Capacitor", "Capacitor/Console", "chromium", "AndroidRuntime", "ActivityTaskManager", "DEBUG")[-6000:])
+    print(adb("logcat", "-d", "-s", "Capacitor", "Capacitor/Console", "chromium", "AndroidRuntime:E", "ActivityTaskManager", "DEBUG")[-6000:])
     sys.exit(1)
 
 
@@ -162,9 +162,9 @@ tap(r"^Log in$")
 tap(r"^Google$")
 tap(r"^Continue with Google$")
 check("Google sign-in opens the browser", wait("Sign in to the Human app", secs=90) and front() == "com.android.chrome", front())
-email, name = fields()[-2:]
-type_into(email, f"phone{RUN}@gmail.com")
-type_into(name, "Phone Person")
+type_into(fields()[-2], f"phone{RUN}@gmail.com")
+# The keyboard moved the page, so look again. (The first field is Chrome's address bar.)
+type_into(fields()[-1], "Phone Person")
 sh("input keyevent KEYCODE_ENTER")
 end = time.time() + 40
 while time.time() < end and front() != APP:
