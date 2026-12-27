@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { insertAfter } from "../lib/cache";
 import { api } from "../lib/api";
 import { usePaged, useOnScreen, useScrollMemory } from "../lib/hooks";
 import AdCard from "../components/AdCard";
@@ -100,7 +101,12 @@ function MemberHome() {
   const shown = paused ? feed.items.slice(0, boundary) : feed.items;
   const freshCount = shown.filter((i) => i.type === "post" && new Date(i.post.created_at).getTime() >= cutoff).length;
   const sentinel = useOnScreen(() => !paused && feed.hasMore && feed.more());
-  const remove = (id) => feed.setItems((items) => items.filter((i) => i.type !== "post" || i.post.id !== id));
+  const remove = (id) => {
+    const at = feed.items.findIndex((i) => i.type === "post" && i.post.id === id);
+    const [item, before] = [feed.items[at], feed.items[at - 1]];
+    feed.setItems((items) => items.filter((i) => i.type !== "post" || i.post.id !== id));
+    return () => feed.setItems((items) => insertAfter(items, item, before));
+  };
 
   return (
     <div className="home-layout">

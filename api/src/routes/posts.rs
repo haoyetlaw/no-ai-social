@@ -57,6 +57,7 @@ pub fn router() -> Router<AppState> {
         .route("/posts/{id}/quotes", get(quotes))
         .route("/feed", get(home_feed))
         .route("/posts/{id}/publish", post(publish_draft))
+        .route("/posts/{id}/restore", post(undo_delete))
         .route("/posts/{id}/pin", post(pin).delete(unpin))
         .route(
             "/posts/{id}/home",
@@ -810,7 +811,7 @@ async fn delete_post(
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
-    let n = sqlx::query("UPDATE posts SET status = 'removed', updated_at = now() WHERE id = $1 AND (author_id = $2 OR $3) AND status IN ('active', 'draft')")
+    let n = sqlx::query("UPDATE posts SET removed_from = status, status = 'removed', removed_by = $2, removed_at = now(), updated_at = now() WHERE id = $1 AND (author_id = $2 OR $3) AND status IN ('active', 'draft')")
         .bind(id)
         .bind(user.id)
         .bind(user.role == "admin")
@@ -823,6 +824,33 @@ async fn delete_post(
         ));
     }
     Ok(Json(json!({ "deleted": true })))
+}
+
+/// How long the Undo button works. The app shows it for a few seconds; the rest covers slow
+/// connections.
+pub const UNDO_SECONDS: i32 = 120;
+
+/// Puts back a post you just deleted, as it was (live or a draft).
+async fn undo_delete(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<PostView>> {
+    let n = sqlx::query(
+        "UPDATE posts SET status = removed_from, removed_from = NULL, removed_by = NULL, removed_at = NULL, updated_at = now() \
+         WHERE id = $1 AND status = 'removed' AND removed_by = $2 AND removed_from IS NOT NULL \
+           AND removed_at > now() - make_interval(secs => $3)",
+    )
+    .bind(id)
+    .bind(user.id)
+    .bind(UNDO_SECONDS as f64)
+    .execute(&s.db)
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Err(AppError::NotFound("It's too late to undo that".into()));
+    }
+    Ok(Json(content::one_or_draft(&s, Some(user.id), id).await?))
 }
 
 // ---------- likes, saves, reposts ----------

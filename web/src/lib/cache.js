@@ -37,9 +37,29 @@ export function patchKept(post) {
   }
 }
 
-/** A post was deleted: take it out of every remembered list. */
+/** Puts an item back into a list, after the one it used to follow. The list may have reloaded since. */
+export function insertAfter(items, item, before) {
+  const find = (x) => items.findIndex((i) => x && postOf(i).id === postOf(x).id);
+  if (find(item) >= 0) return items;
+  const at = find(before) + 1;
+  return [...items.slice(0, at), item, ...items.slice(at)];
+}
+
+/** A post was deleted: take it out of every remembered list. Returns a function that undoes it. */
 export function dropKept(id) {
-  for (const k of kept.values()) k.items = k.items.filter((item) => postOf(item)?.id !== id);
+  const undo = [];
+  for (const [key, k] of kept) {
+    k.items.forEach((item, i) => {
+      if (postOf(item)?.id === id) undo.push([key, item, k.items[i - 1]]);
+    });
+    k.items = k.items.filter((item) => postOf(item)?.id !== id);
+  }
+  return () => {
+    for (const [key, item, before] of undo) {
+      const k = kept.get(key);
+      if (k) k.items = insertAfter(k.items, item, before);
+    }
+  };
 }
 
 /** Forget the lists, so they load again (after posting something new). */

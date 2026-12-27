@@ -10,6 +10,7 @@ import HelpText from "./HelpText";
 import { ask } from "./Dialogs";
 import { toast } from "./PostCard";
 import { CATEGORIES, CATEGORY_LABEL, StatusPill, Thread } from "../pages/Support";
+import CardTable from "./CardTable";
 
 const PRIORITY = { urgent: "Urgent", high: "High", normal: "Normal", low: "Low" };
 const VIEWS = [
@@ -399,36 +400,29 @@ export function HelpEditor() {
           </div>
         </div>
       )}
-      <div className="table-scroll" tabIndex={0} role="region" aria-label="Table, scrolls sideways">
-        <table className="data-table full">
-          <thead>
-            <tr><th>Article</th><th>Section</th><th>Views</th><th>Helpful</th><th>FAQ</th><th>Live</th><th><span className="sr-only">Actions</span></th></tr>
-          </thead>
-          <tbody>
-            {list === null && <tr><td colSpan={7}><span className="skeleton sk-line" /></td></tr>}
-            {list?.map((a) => {
-              const votes = a.helpful_yes + a.helpful_no;
-              return (
-                <tr key={a.id}>
-                  <td>
-                    <b>{a.title}</b>
-                    <div className="muted tiny">/help/{a.slug}</div>
-                  </td>
-                  <td className="small">{HELP_CATEGORIES.find(([k]) => k === a.category)?.[1]}</td>
-                  <td>{count(a.views)}</td>
-                  <td className="small">{votes ? <span className={a.helpful_yes / votes < 0.6 ? "pill warn" : "pill ok"}>{Math.round((a.helpful_yes / votes) * 100)}% of {votes}</span> : <span className="muted">–</span>}</td>
-                  <td><input type="checkbox" checked={a.is_faq} onChange={() => toggle(a, "is_faq")} aria-label={`Show ${a.title} in FAQs`} /></td>
-                  <td><input type="checkbox" checked={a.published} onChange={() => toggle(a, "published")} aria-label={`Publish ${a.title}`} /></td>
-                  <td className="row gap">
-                    <button className="btn small" onClick={() => setEditing(a)}>Edit</button>
-                    <button className="btn small danger" onClick={() => remove(a)} aria-label={`Delete ${a.title}`}><Icon name="trash" size={14} /></button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <CardTable label="Help articles" columns={["Article", "Section", "Views", "Helpful", "FAQ", "Live", ""]}>
+        {list === null && <tr><td colSpan={7}><span className="skeleton sk-line" /></td></tr>}
+        {list?.map((a) => {
+          const votes = a.helpful_yes + a.helpful_no;
+          return (
+            <tr key={a.id}>
+              <td>
+                <b>{a.title}</b>
+                <div className="muted tiny">/help/{a.slug}</div>
+              </td>
+              <td className="small">{HELP_CATEGORIES.find(([k]) => k === a.category)?.[1]}</td>
+              <td>{count(a.views)}</td>
+              <td className="small">{votes ? <span className={a.helpful_yes / votes < 0.6 ? "pill warn" : "pill ok"}>{Math.round((a.helpful_yes / votes) * 100)}% of {votes}</span> : <span className="muted">–</span>}</td>
+              <td><input type="checkbox" checked={a.is_faq} onChange={() => toggle(a, "is_faq")} aria-label={`Show ${a.title} in FAQs`} /></td>
+              <td><input type="checkbox" checked={a.published} onChange={() => toggle(a, "published")} aria-label={`Publish ${a.title}`} /></td>
+              <td className="row gap">
+                <button className="btn small" onClick={() => setEditing(a)}>Edit</button>
+                <button className="btn small danger" onClick={() => remove(a)} aria-label={`Delete ${a.title}`}><Icon name="trash" size={14} /></button>
+              </td>
+            </tr>
+          );
+        })}
+      </CardTable>
     </>
   );
 }

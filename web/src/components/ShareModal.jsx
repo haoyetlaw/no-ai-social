@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { copyText } from "../lib/clipboard";
 import { useDebounced } from "../lib/hooks";
 import { useAuth } from "../lib/auth";
 import { sendMessage } from "../lib/chat";
@@ -69,12 +70,8 @@ export default function ShareModal({ post, onClose, onShared, onQuote }) {
   };
 
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(link);
-      flash("Link copied");
-    } catch {
-      setMsg(link);
-    }
+    if (await copyText(link)) flash("Link copied");
+    else setMsg(link);
     counted();
   };
   // The phone's own share sheet (Android's in the app, the browser's elsewhere).
