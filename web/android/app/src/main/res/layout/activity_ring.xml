@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The full-screen "someone is calling", shown over the lock screen (RingActivity). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/ring_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/ring_background"
+    android:gravity="center_horizontal"
+    android:orientation="vertical">
+
+    <Space android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="2" />
+
+    <TextView
+        android:id="@+id/ring_initial"
+        android:layout_width="112dp"
+        android:layout_height="112dp"
+        android:background="@drawable/ring_avatar"
+        android:gravity="center"
+        android:importantForAccessibility="no"
+        android:textColor="@color/ring_ink"
+        android:textSize="44sp" />
+
+    <TextView
+        android:id="@+id/ring_name"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="2"
+        android:paddingHorizontal="24dp"
+        android:textColor="@color/ring_ink"
+        android:textSize="28sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/ring_kind"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textColor="@color/ring_muted"
+        android:textSize="16sp" />
+
+    <Space android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="3" />
+
+    <TextView
+        android:id="@+id/ring_unlock"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="20dp"
+        android:text="@string/ring_unlock"
+        android:textColor="@color/ring_muted"
+        android:textSize="14sp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="48dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <LinearLayout style="@style/RingChoice">
+            <ImageButton
+                android:id="@+id/ring_decline"
+                style="@style/RingButton"
+                android:background="@drawable/ring_decline"
+                android:contentDescription="@string/ring_decline"
+                android:src="@drawable/ic_call_end" />
+            <TextView style="@style/RingLabel" android:text="@string/ring_decline" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/RingChoice">
+            <ImageButton
+                android:id="@+id/ring_answer"
+                style="@style/RingButton"
+                android:background="@drawable/ring_answer"
+                android:contentDescription="@string/ring_answer"
+                android:src="@drawable/ic_call" />
+            <TextView style="@style/RingLabel" android:text="@string/ring_answer" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

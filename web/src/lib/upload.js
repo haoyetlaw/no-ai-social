@@ -1,4 +1,5 @@
 import { ApiError, WEB_HEADERS, api, hasSession } from "./api";
+import { keepUploading } from "./phone";
 
 /** What the server accepts. Checked here first so nobody waits for an upload that will be refused. */
 export const LIMITS = {
@@ -182,6 +183,8 @@ export const retryable = (e) => e instanceof ApiError && (e.status === 0 || e.st
 export async function upload(file, { capture, signal, onUpdate, sealed } = {}) {
   const update = (u) => onUpdate?.(u);
   active++;
+  // In the Android app, the sending goes on when the app leaves the screen.
+  const background = keepUploading(file);
   try {
     let body = file;
     if (!capture && !sealed) {
@@ -203,6 +206,7 @@ export async function upload(file, { capture, signal, onUpdate, sealed } = {}) {
             speed = speed ? speed * 0.8 + s * 0.2 : s;
             last = { t: now, loaded };
           }
+          background.progress(loaded / total);
           const left = speed > 0 && now - started > 1500 ? formatLeft((total - loaded) / speed) : "";
           update({
             phase: "uploading",
@@ -221,9 +225,13 @@ export async function upload(file, { capture, signal, onUpdate, sealed } = {}) {
         await sleep(wait, signal);
       }
     }
+    background.done();
     if (sealed) return media;
     // Long videos convert in the background: follow along until they're ready.
     return await follow(media, { signal, onUpdate });
+  } catch (e) {
+    background.done(e);
+    throw e;
   } finally {
     active--;
   }

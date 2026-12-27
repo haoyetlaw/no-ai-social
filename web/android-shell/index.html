@@ -31,6 +31,7 @@
   button { width: 100%; font-family: inherit; font-size: 16px; font-weight: 600; line-height: 1; border: 0; border-radius: 12px; padding: 16px; cursor: pointer; }
   .primary { background: var(--accent); color: var(--on-accent); }
   .ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  a.button { display: block; text-align: center; text-decoration: none; font-weight: 600; line-height: 1; border-radius: 12px; padding: 16px; }
   button:disabled { opacity: .55; }
   .error { color: var(--bad); }
   .hint { font-size: 14px; }
@@ -43,10 +44,18 @@
 <main>
   <div class="logo" aria-hidden="true">H</div>
 
+  <section id="old" class="stack" hidden>
+    <h1>Update Android System WebView</h1>
+    <p>Human needs a newer version of the part of Android that shows web pages. Your phone has version <span id="old-version"></span>, and Human needs 107 or newer.</p>
+    <p class="hint">Open the Play Store, update <strong>Android System WebView</strong> and <strong>Chrome</strong>, then open Human again.</p>
+    <a class="button primary" href="https://play.google.com/store/apps/details?id=com.google.android.webview">Open the Play Store</a>
+  </section>
+
   <section id="offline" class="stack" hidden>
     <h1>Can't reach Human</h1>
     <p>The app couldn't connect to <strong id="current"></strong>. Check that you're online and that the server is running.</p>
     <p class="hint">Running it on your own computer? Your phone has to be on the same Wi-Fi, and the computer must be on with Docker started.</p>
+    <p id="nearby" class="error" role="alert" hidden></p>
     <button class="primary" id="retry">Try again</button>
     <button class="ghost" id="change">Use a different address</button>
   </section>
@@ -64,6 +73,17 @@
     <button class="primary" id="go" type="submit">Connect</button>
   </form>
 </main>
+<script>
+  // Written for very old web views, which can't even read the script below. The number is
+  // android.minWebViewVersion in capacitor.config.json; the app opens this page when it's older.
+  (function () {
+    var version = /Chrome\/(\d+)/.exec(navigator.userAgent);
+    window.tooOld = !!version && Number(version[1]) < 107;
+    if (!window.tooOld) return;
+    document.getElementById("old-version").textContent = version[1];
+    document.getElementById("old").hidden = false;
+  })();
+</script>
 <script>
   // Talks to the app's own small native plugin (HumanAppPlugin.java) through Capacitor's bridge.
   const native = () => window.Capacitor?.Plugins?.HumanApp;
@@ -84,6 +104,15 @@
     }
   }
 
+  // Android 17 and newer ask before an app may reach the home network. Older apps lack the method.
+  async function allowed(origin) {
+    try {
+      return (await native().allowLocalNetwork({ url: origin })) || {};
+    } catch {
+      return { granted: true };
+    }
+  }
+
   async function reachable(origin) {
     // Any answer from the server's health check counts. It works without CORS because the reply is opaque.
     const ctrl = new AbortController();
@@ -97,6 +126,8 @@
       clearTimeout(timer);
     }
   }
+
+  const NEARBY = "Android isn't letting Human reach your home network. In your phone's settings, open Apps > Human > Permissions and allow nearby devices.";
 
   function showSetup(prefill) {
     $("offline").hidden = true;
@@ -116,9 +147,10 @@
     }
     $("go").disabled = true;
     $("go").textContent = "Connecting…";
+    const permission = await allowed(origin);
     const ok = await reachable(origin);
     if (!ok) {
-      err.textContent = `Nothing answered at ${origin}. Check the address and that the server is running.`;
+      err.textContent = permission.granted === false ? NEARBY : `Nothing answered at ${origin}. Check the address and that the server is running.`;
       err.hidden = false;
       $("go").disabled = false;
       $("go").textContent = "Connect";
@@ -146,10 +178,16 @@
   $("change").addEventListener("click", () => showSetup($("current").textContent));
 
   (async () => {
+    if (window.tooOld) return;
     const info = (await native()?.get()) || {};
     if (info.url) {
       $("current").textContent = info.url;
       $("offline").hidden = false;
+      // Perhaps it's only waiting for that permission, such as after an update to Android 17.
+      const permission = await allowed(info.url);
+      $("nearby").textContent = NEARBY;
+      $("nearby").hidden = permission.granted !== false;
+      if (permission.asked && permission.granted) native()?.reload();
     } else {
       showSetup(info.defaultUrl || "");
     }

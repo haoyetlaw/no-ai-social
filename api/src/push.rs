@@ -17,6 +17,7 @@ use axum::{
     Json, Router,
 };
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
+use redis::AsyncCommands;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
@@ -28,6 +29,7 @@ use crate::{
     ratelimit,
     routes::notifications::Target,
     state::AppState,
+    web_push,
 };
 
 const SCOPE: &str = "https://www.googleapis.com/auth/firebase.messaging";
@@ -132,6 +134,9 @@ struct Register {
     token: String,
     #[serde(default = "android")]
     platform: String,
+    /// The app shows incoming calls itself (see `ring`).
+    #[serde(default)]
+    rings: bool,
 }
 
 fn android() -> String {
@@ -153,14 +158,15 @@ async fn register(
         return Err(AppError::BadRequest("Unknown platform".into()));
     }
     sqlx::query(
-        "INSERT INTO push_devices (token, user_id, session_id, platform) VALUES ($1,$2,$3,$4) \
+        "INSERT INTO push_devices (token, user_id, session_id, platform, rings) VALUES ($1,$2,$3,$4,$5) \
          ON CONFLICT (token) DO UPDATE SET user_id = EXCLUDED.user_id, session_id = EXCLUDED.session_id, \
-         platform = EXCLUDED.platform, last_seen = now()",
+         platform = EXCLUDED.platform, rings = EXCLUDED.rings, last_seen = now()",
     )
     .bind(token)
     .bind(user.id)
     .bind(user.sid)
     .bind(&b.platform)
+    .bind(b.rings)
     .execute(&s.db)
     .await?;
     // Old phones make room, so every push goes to a handful of devices at most.
@@ -303,8 +309,8 @@ pub fn message(s: &AppState, conversation: Uuid, sender: Uuid) {
     });
 }
 
-/// Rings a phone whose app is closed: "@name is calling you". Opens the chat when tapped.
-pub fn call(s: &AppState, conversation: Uuid, caller: Uuid, callee: Uuid, video: bool) {
+/// Rings a phone whose app is closed: "@name is calling you", with Answer and Decline.
+pub fn call(s: &AppState, call: Uuid, conversation: Uuid, caller: Uuid, callee: Uuid, video: bool) {
     let s = s.clone();
     tokio::spawn(async move {
         let Ok(Some(name)) =
@@ -315,22 +321,35 @@ pub fn call(s: &AppState, conversation: Uuid, caller: Uuid, callee: Uuid, video:
         else {
             return;
         };
-        let body = if video { "Video call" } else { "Voice call" };
-        let url = format!("/messages/{conversation}");
-        send_to_users(
+        let title = format!("@{name} is calling you");
+        let decline = decline_ticket(&s, call, callee).await.unwrap_or_default();
+        ring(
             &s,
             &[callee],
-            &format!("@{name} is calling you"),
-            body,
-            &url,
-            &format!("call-{conversation}"),
+            Ring {
+                call,
+                conversation,
+                name: &format!("@{name}"),
+                video,
+                group: false,
+                decline: &decline,
+            },
+            &title,
+            if video { "Video call" } else { "Voice call" },
         )
         .await;
     });
 }
 
 /// Rings phones for a group call: the group's name, and who started it.
-pub fn group_call(s: &AppState, conversation: Uuid, caller: Uuid, to: Vec<Uuid>, video: bool) {
+pub fn group_call(
+    s: &AppState,
+    call: Uuid,
+    conversation: Uuid,
+    caller: Uuid,
+    to: Vec<Uuid>,
+    video: bool,
+) {
     let s = s.clone();
     tokio::spawn(async move {
         let Ok(Some((name, title))) = sqlx::query_as::<_, (String, Option<String>)>(
@@ -344,16 +363,123 @@ pub fn group_call(s: &AppState, conversation: Uuid, caller: Uuid, to: Vec<Uuid>,
             return;
         };
         let what = if video { "video" } else { "voice" };
-        send_to_users(
+        let title = title.unwrap_or_else(|| "Group call".into());
+        ring(
             &s,
             &to,
-            &title.unwrap_or_else(|| "Group call".into()),
+            Ring {
+                call,
+                conversation,
+                name: &title,
+                video,
+                group: true,
+                decline: "",
+            },
+            &title,
             &format!("@{name} started a {what} call"),
-            &format!("/messages/{conversation}"),
-            &format!("call-{conversation}"),
         )
         .await;
     });
+}
+
+/// Stops phones ringing for a call that was answered elsewhere, declined or given up.
+pub fn stop_ringing(s: &AppState, call: Uuid, callee: Uuid) {
+    if fcm().is_none() {
+        return;
+    }
+    let s = s.clone();
+    tokio::spawn(async move {
+        let tokens = devices(&s, &[callee], Some(true)).await;
+        send(&s, tokens, |t| {
+            data_message(t, json!({ "type": "call_over", "call": call }))
+        })
+        .await;
+    });
+}
+
+struct Ring<'a> {
+    call: Uuid,
+    conversation: Uuid,
+    name: &'a str,
+    video: bool,
+    group: bool,
+    decline: &'a str,
+}
+
+/// Apps that ring by themselves get the call as data. The others, browsers and iPhones show a
+/// notification.
+async fn ring(s: &AppState, to: &[Uuid], r: Ring<'_>, title: &str, body: &str) {
+    let data = json!({
+        "type": "call",
+        "call": r.call,
+        "conversation": r.conversation,
+        "name": r.name,
+        "video": r.video.to_string(),
+        "group": r.group.to_string(),
+        "decline": r.decline,
+    });
+    let ringing = devices(s, to, Some(true)).await;
+    send(s, ringing, |t| data_message(t, data.clone())).await;
+    let others = devices(s, to, Some(false)).await;
+    let url = format!("/messages/{}", r.conversation);
+    let tag = format!("call-{}", r.conversation);
+    tokio::join!(
+        send(s, others, |t| notification(t, title, body, &url, &tag)),
+        web_push::send(s, to, title, body, &url, &tag),
+    );
+}
+
+/// How long a ring is worth delivering, and its decline ticket worth keeping.
+const RING_TTL_SECS: u64 = 60;
+
+/// Lets the phone decline this one call without opening the app, which holds the sign-in.
+async fn decline_ticket(s: &AppState, call: Uuid, callee: Uuid) -> Option<String> {
+    let ticket = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    let mut r = s.redis.clone();
+    let kept: redis::RedisResult<()> = r
+        .set_ex(
+            format!("declinecall:{ticket}"),
+            format!("{call}:{callee}"),
+            RING_TTL_SECS,
+        )
+        .await;
+    kept.ok().map(|_| ticket)
+}
+
+/// The call and person a decline ticket is for. Works once.
+pub async fn take_decline_ticket(s: &AppState, ticket: &str) -> Option<(Uuid, Uuid)> {
+    if ticket.len() != 64 || !ticket.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut r = s.redis.clone();
+    let kept: Option<String> = r.get_del(format!("declinecall:{ticket}")).await.ok()?;
+    let kept = kept?;
+    let (call, callee) = kept.split_once(':')?;
+    Some((call.parse().ok()?, callee.parse().ok()?))
+}
+
+fn data_message(token: &str, data: Value) -> Value {
+    json!({
+        "message": {
+            "token": token,
+            "data": data,
+            "android": { "priority": "HIGH", "ttl": format!("{RING_TTL_SECS}s") }
+        }
+    })
+}
+
+fn notification(token: &str, title: &str, body: &str, url: &str, tag: &str) -> Value {
+    json!({
+        "message": {
+            "token": token,
+            "notification": { "title": title, "body": body },
+            "data": { "url": url },
+            "android": {
+                "priority": "HIGH",
+                "notification": { "tag": tag, "channel_id": channel(tag), "color": "#4b7a6d" }
+            }
+        }
+    })
 }
 
 /// Reaches people everywhere they turned notifications on: browsers, iPhones and Android phones.
@@ -365,30 +491,29 @@ async fn send_to_users(
     url: &str,
     tag: &str,
 ) {
-    tokio::join!(
-        crate::web_push::send(s, users, title, body, url, tag),
-        send_to_android(s, users, title, body, url, tag),
-    );
+    tokio::join!(web_push::send(s, users, title, body, url, tag), async {
+        let tokens = devices(s, users, None).await;
+        send(s, tokens, |t| notification(t, title, body, url, tag)).await;
+    },);
 }
 
-async fn send_to_android(
-    s: &AppState,
-    users: &[Uuid],
-    title: &str,
-    body: &str,
-    url: &str,
-    tag: &str,
-) {
-    let Some(fcm) = fcm() else { return };
-    let tokens: Vec<String> = sqlx::query_scalar(
+/// The phones of these people, or only those that do (or don't) ring by themselves.
+async fn devices(s: &AppState, users: &[Uuid], rings: Option<bool>) -> Vec<String> {
+    sqlx::query_scalar(
         "SELECT d.token FROM push_devices d JOIN sessions se ON se.id = d.session_id \
          JOIN users u ON u.id = d.user_id \
-         WHERE d.user_id = ANY($1) AND se.revoked_at IS NULL AND u.status = 'active'",
+         WHERE d.user_id = ANY($1) AND se.revoked_at IS NULL AND u.status = 'active' \
+         AND ($2::bool IS NULL OR d.rings = $2)",
     )
     .bind(users)
+    .bind(rings)
     .fetch_all(&s.db)
     .await
-    .unwrap_or_default();
+    .unwrap_or_default()
+}
+
+async fn send(s: &AppState, tokens: Vec<String>, message: impl Fn(&str) -> Value) {
+    let Some(fcm) = fcm() else { return };
     if tokens.is_empty() {
         return;
     }
@@ -400,17 +525,7 @@ async fn send_to_android(
         fcm.project_id
     );
     for token in tokens {
-        let msg = json!({
-            "message": {
-                "token": token,
-                "notification": { "title": title, "body": body },
-                "data": { "url": url },
-                "android": {
-                    "priority": "HIGH",
-                    "notification": { "tag": tag, "channel_id": channel(tag), "color": "#4b7a6d" }
-                }
-            }
-        });
+        let msg = message(&token);
         let res = s
             .http
             .post(&endpoint)
@@ -507,6 +622,19 @@ mod tests {
         assert_eq!(channel("call-0190"), "calls");
         assert_eq!(channel("activity-like"), "activity");
         assert_eq!(channel("activity-follow_request"), "activity");
+    }
+
+    #[test]
+    fn rings_are_data_only_so_the_app_shows_them() {
+        let m = data_message("t", json!({ "type": "call", "video": "true" }));
+        assert!(m["message"].get("notification").is_none());
+        assert_eq!(m["message"]["android"]["priority"], "HIGH");
+        // Firebase refuses data values that aren't strings.
+        assert!(m["message"]["data"]
+            .as_object()
+            .unwrap()
+            .values()
+            .all(Value::is_string));
     }
 
     #[test]

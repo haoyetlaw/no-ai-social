@@ -3,4 +3,11 @@
     <!-- Behind the status and navigation bars; matches the web app's page colour. -->
     <color name="app_background">#F6F5F2</color>
     <color name="notification_accent">#4B7A6D</color>
+    <!-- The full-screen ringing of a call. Always dark, so it doesn't light up a bedroom. -->
+    <color name="ring_background">#16181B</color>
+    <color name="ring_surface">#2E3236</color>
+    <color name="ring_ink">#F2F0EB</color>
+    <color name="ring_muted">#B4B7BB</color>
+    <color name="ring_accept">#2E7D5B</color>
+    <color name="ring_refuse">#C4372E</color>
 </resources>

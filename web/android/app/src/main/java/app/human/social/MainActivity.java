@@ -23,9 +23,18 @@ import com.getcapacitor.WebViewListener;
  */
 public class MainActivity extends BridgeActivity {
 
+    /** Whether the person can see the app. While they can, the page rings and shows things itself. */
+    static boolean onScreen() {
+        return shown != null;
+    }
+
+    /** Opening the app anew starts the next one of these before the last one stops, so it matters which one stopped. */
+    private static volatile MainActivity shown;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(HumanAppPlugin.class);
+        registerPlugin(HumanPhonePlugin.class);
         String server = HumanAppPlugin.savedUrl(this);
         if (server != null) {
             CapConfig withServer = HumanAppPlugin.configFor(this, server);
@@ -50,6 +59,20 @@ public class MainActivity extends BridgeActivity {
         });
         // Shows behind the status bar until the page sets its own colour.
         getWindow().getDecorView().setBackgroundColor(ContextCompat.getColor(this, R.color.app_background));
+    }
+
+    @Override
+    public void onStart() {
+        shown = this;
+        super.onStart();
+        // The page takes over the ringing.
+        Rings.stop(this, null);
+    }
+
+    @Override
+    public void onStop() {
+        if (shown == this) shown = null;
+        super.onStop();
     }
 
     /** The sign-in is a cookie. Android saves cookies now and then; make sure it has before the app is closed. */

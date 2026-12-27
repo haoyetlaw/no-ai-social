@@ -72,6 +72,9 @@ jobs:
     # Writing is only needed to publish the APK as a release from main.
     permissions:
       contents: write
+      pull-requests: read
+    outputs:
+      images: ${{ steps.phones.outputs.images }}
     env:
       # Optional. Paste the google-services.json from Firebase into this repository secret to
       # turn on push notifications (see docs/ANDROID.md).
@@ -91,6 +94,18 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
+      - name: Pick the virtual phones to test on
+        id: phones
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          images='["android-36"]'
+          if [ -n "$PR" ] && gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename' \
+            | grep -qE '^web/android|^web/capacitor|^web/src/lib/(phone|native)|^scripts/android_|^\.github/workflows/ci\.yml'; then
+            images='["android-36", "android-37.0", "android-34", "android-29"]'
+          fi
+          echo "images=$images" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - name: Add the Firebase file for push notifications
         if: env.GOOGLE_SERVICES_JSON != ''
@@ -217,13 +232,18 @@ jobs:
         run: docker compose down -v
 
   # Installs the APK from the job above on a virtual phone and uses it against the real stack.
+  # Android 16 every time. When the Android part or its tests change, also Android 17, 14 and 10.
   android-phone:
-    name: Android app on a virtual phone
+    name: Android app on a virtual phone (${{ matrix.image }})
     runs-on: ubuntu-latest
     needs: android
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.android.outputs.images) }}
     env:
       DEV_MODE: "true"
-      SDK_IMAGE: system-images;android-36;google_apis;x86_64
+      SDK_IMAGE: system-images;${{ matrix.image }};google_apis;x86_64
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
@@ -235,9 +255,6 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      # The emulator opens network ports at random and sometimes took one the TURN server needs.
-      - name: Keep the call ports free
-        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=49160-49359
       - name: Start the virtual phone
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
@@ -252,23 +269,27 @@ jobs:
       # The emulator itself sometimes crashes. The test ends with code 75 only then, and gets one
       # new phone. Anything wrong with the app fails right away.
       - name: Use the app on the phone
+        if: matrix.image == 'android-36'
         run: |
-          code=0; python scripts/android_test.py apk/*.apk android-screenshots || code=$?
+          code=0; python scripts/android_test.py apk/*.apk android-screenshots/app || code=$?
           if [ $code = 75 ]; then
             echo "::warning::The virtual phone stopped working. Starting a new one."
             free -m; pgrep -af qemu-system | cut -c1-80 || true; tail -20 emulator.log; tail -20 phone-memory.log; tail -60 phone.log
             sudo dmesg | grep -iE "out of memory|killed process|segfault|trap|qemu" | tail -20 || true
             pkill -9 -f qemu-system || true; sleep 5
             scripts/start_phone.sh -wipe-data
-            code=0; python scripts/android_test.py apk/*.apk android-screenshots/new-phone || code=$?
+            code=0; python scripts/android_test.py apk/*.apk android-screenshots/app-on-a-new-phone || code=$?
           fi
           exit $code
+      - name: Calls, sharing and uploads in the background
+        if: always()
+        run: python scripts/android_background_test.py apk/*.apk android-screenshots/background
       - if: failure()
-        run: tail -50 emulator.log; docker compose logs --tail 50
+        run: tail -50 emulator.log; tail -100 phone.log; docker compose logs --tail 50
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: android-screenshots
+          name: ${{ matrix.image == 'android-36' && 'android-screenshots' || format('android-screenshots-{0}', matrix.image) }}
           path: |
             android-screenshots
             phone.log

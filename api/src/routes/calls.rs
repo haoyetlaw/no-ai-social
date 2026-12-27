@@ -46,6 +46,7 @@ pub fn router() -> Router<AppState> {
         .route("/calls/{id}", get(get_one))
         .route("/calls/{id}/accept", post(accept))
         .route("/calls/{id}/decline", post(decline))
+        .route("/calls/decline", post(decline_from_ring))
         .route("/calls/{id}/end", post(end))
         .route("/calls/{id}/signal", post(signal))
         .route("/calls/{id}/alive", post(alive))
@@ -235,7 +236,7 @@ async fn start(
         &json!({ "type": "call", "event": "ring", "call": v }),
     )
     .await;
-    crate::push::call(&s, conv, user.id, callee, b.kind == "video");
+    crate::push::call(&s, id, conv, user.id, callee, b.kind == "video");
     // Nobody picked up: it's a missed call.
     let s2 = s.clone();
     tokio::spawn(async move {
@@ -331,6 +332,7 @@ async fn accept(
     .await?
     .ok_or_else(|| AppError::Conflict("That call already ended or was answered".into()))?;
     let who = people(&row);
+    crate::push::stop_ringing(&s, id, user.id);
     let v = view(&s, row).await?;
     // The caller starts the connection; the callee's other tabs stop ringing.
     hub::publish(
@@ -375,6 +377,24 @@ async fn decline(
     Ok(Json(json!({ "ok": true })))
 }
 
+#[derive(Deserialize)]
+struct RingTicket {
+    ticket: String,
+}
+
+/// Declines from the phone's ringing screen while the app itself is closed. The one-time
+/// ticket came with the ring (see `push::call`), so no sign-in is needed.
+async fn decline_from_ring(
+    State(s): State<AppState>,
+    Json(b): Json<RingTicket>,
+) -> AppResult<Json<Value>> {
+    let (id, callee) = crate::push::take_decline_ticket(&s, &b.ticket)
+        .await
+        .ok_or_else(|| AppError::NotFound("That call is over".into()))?;
+    finish(&s, id, Some(callee), "declined", "declined").await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
 async fn end(
     State(s): State<AppState>,
     user: AuthUser,
@@ -416,6 +436,9 @@ async fn finish(
     } else {
         ringing_status
     };
+    if let (None, Some(callee)) = (c.answered_at, c.callee_id) {
+        crate::push::stop_ringing(s, c.id, callee);
+    }
     hub::publish(
         s,
         &people(&c),

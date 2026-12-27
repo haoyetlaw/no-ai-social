@@ -4,4 +4,7 @@
     <string name="title_activity_main">Human</string>
     <string name="package_name">app.human.social</string>
     <string name="custom_url_scheme">app.human.social</string>
+    <string name="ring_answer">Answer</string>
+    <string name="ring_decline">Decline</string>
+    <string name="ring_unlock">Unlock your phone to answer</string>
 </resources>

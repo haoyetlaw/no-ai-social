@@ -461,7 +461,7 @@ async fn join(
     };
     let v = save(&s, tx, id).await?;
     if !ring.is_empty() {
-        crate::push::group_call(&s, conv, user.id, ring, v.kind == "video");
+        crate::push::group_call(&s, id, conv, user.id, ring, v.kind == "video");
         let s = s.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(RING_SECS)).await;
