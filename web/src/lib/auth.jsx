@@ -7,7 +7,7 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(hasSession);
-  // True right after creating an account, so the app can send new people to finish their profile.
+  // True from creating an account until the welcome steps (pages/Welcome) are done or skipped.
   const [justJoined, setJustJoined] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -31,6 +31,7 @@ export function AuthProvider({ children }) {
     setJustJoined(!!res.is_new);
     setUser(res.user);
   };
+  const settledIn = () => setJustJoined(false);
   /** `leave` goes to a page for visitors, so the next person to log in doesn't land where this one was. */
   const signOut = async (everywhere = false, leave) => {
     try {
@@ -58,7 +59,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, setUser, loading, signIn, signOut, refresh, justJoined }}>
+    <AuthContext.Provider value={{ user, setUser, loading, signIn, signOut, refresh, justJoined, settledIn }}>
       {children}
     </AuthContext.Provider>
   );

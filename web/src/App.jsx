@@ -28,6 +28,7 @@ const Reels = lazyPage(() => import("./pages/Reels"));
 const Settings = lazyPage(() => import("./pages/Settings"));
 const TagPage = lazyPage(() => import("./pages/TagPage"));
 const Prompt = lazyPage(() => import("./pages/Prompt"));
+const Welcome = lazyPage(() => import("./pages/Welcome"));
 const AppSignIn = lazyPage(() => import("./pages/AppSignIn"));
 const oneOf = (load, name) => lazyPage(() => load().then((m) => ({ default: m[name] })));
 const help = () => import("./pages/Help");
@@ -79,7 +80,7 @@ function Pages() {
         <Route path="/app-signin" element={<AppSignIn />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
-        {["/activity", "/messages/*", "/settings", "/link-device", "/prompt/*", "/admin", "/support", "/support/:id"].map((path) => (
+        {["/activity", "/messages/*", "/settings", "/link-device", "/prompt/*", "/admin", "/support", "/support/:id", "/welcome"].map((path) => (
           <Route key={path} path={path} element={<LoginFirst />} />
         ))}
         <Route element={<Layout />}>
@@ -108,9 +109,10 @@ function Pages() {
 
   return (
     <Routes>
-      {/* Where you land after logging in. New accounts go finish their profile. */}
+      {/* Where you land after logging in. New accounts get the welcome steps first. */}
       <Route path="/login" element={<BackToWhereYouWere />} />
       <Route path="/signup" element={<BackToWhereYouWere />} />
+      <Route path="/welcome" element={<Welcome />} />
       <Route path="/app-signin" element={<AppSignIn />} />
       <Route path="/verify-email" element={<VerifyEmailPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
@@ -153,8 +155,9 @@ function LoginFirst() {
   return <Navigate to="/login" replace />;
 }
 
-/** Right after logging in: back to the page the visitor was on, or Home. */
+/** Right after logging in: back to the page the visitor was on, or Home. Welcome does it for new people. */
 function BackToWhereYouWere() {
-  const [to] = useState(takeReturnPath);
+  const { justJoined } = useAuth();
+  const [to] = useState(() => (justJoined ? "/welcome" : takeReturnPath()));
   return <Navigate to={to} replace />;
 }

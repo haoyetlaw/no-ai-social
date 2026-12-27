@@ -26,7 +26,7 @@ import { GridSkeleton, ProfileSkeleton, RowsSkeleton } from "../components/Skele
 
 const TABS = [
   ["posts", "Posts"],
-  ["reels", "Reels"],
+  ["reels", "Shorts"],
   ["reposts", "Reposts"],
   ["tagged", "Tagged"],
   ["credited", "Credited"],
@@ -35,12 +35,18 @@ const TABS = [
 
 const EMPTY = {
   posts: "No posts yet.",
-  reels: "No reels yet.",
+  reels: "No shorts yet.",
   reposts: "No reposts yet.",
   tagged: "Posts they're tagged in show up here.",
   credited: "Posts that credit them show up here.",
   commented: "Posts they've commented on show up here.",
   saved: "Tap the bookmark on a post to keep it here. Only you can see this tab.",
+};
+
+const YOUR_EMPTY = {
+  tagged: "Posts you're tagged in show up here.",
+  credited: "Posts that credit you show up here.",
+  commented: "Posts you've commented on show up here.",
 };
 
 function Drafts() {
@@ -53,7 +59,24 @@ function Drafts() {
   return <Grid posts={list} />;
 }
 
-function Tab({ username, tab }) {
+const create = () => window.dispatchEvent(new CustomEvent("create-post", { detail: "photo" }));
+
+/** Your own profile before the first post. */
+function FirstPost({ me }) {
+  const bare = !me.avatar_url || !me.bio;
+  return (
+    <div className="empty">
+      <div className="strong">Share your first post</div>
+      <div className="muted">A photo, a short, a longer video or just a few words. As long as you made it.</div>
+      <div className="row gap center first-post">
+        <button className="btn primary" onClick={create}>Create a post</button>
+        {bare && <Link className="btn" to="/settings?s=profile">{me.avatar_url ? "Write your bio" : me.bio ? "Add a photo" : "Add a photo and bio"}</Link>}
+      </div>
+    </div>
+  );
+}
+
+function Tab({ username, tab, me }) {
   // Coming back from a post finds the list where it was; a fresh visit starts at the top.
   const [back] = useState(useNavigationType() === "POP");
   const [pinned, setPinned] = useState([]);
@@ -73,7 +96,7 @@ function Tab({ username, tab }) {
     <>
       <Grid posts={tab === "posts" || tab === "reels" ? [...pinned, ...feed.items] : feed.items} from={{ type: "profile", username, tab: tab === "saved" ? "posts" : tab }} />
       {feed.error && <LoadError message={feed.error} onRetry={feed.retry} />}
-      {!feed.loading && !feed.error && feed.items.length === 0 && !((tab === "posts" || tab === "reels") && pinned.length) && <div className="empty">{EMPTY[tab] || "Nothing here yet."}</div>}
+      {!feed.loading && !feed.error && feed.items.length === 0 && !((tab === "posts" || tab === "reels") && pinned.length) && (me && tab === "posts" ? <FirstPost me={me} /> : <div className="empty">{(me && YOUR_EMPTY[tab]) || EMPTY[tab] || "Nothing here yet."}</div>)}
       {feed.loading && <GridSkeleton count={feed.items.length ? 3 : 9} />}
       <div ref={sentinel} />
     </>
@@ -223,7 +246,8 @@ export default function Profile() {
       </header>
 
       {p.is_me && !p.vouched && !p.badges?.includes("human") && <VerifyHumanCard onDone={load} />}
-      {p.is_me && !p.vouched && <GetVouched count={p.vouch_count} />}
+      {/* One step at a time: being vouched for comes after confirming you're human. */}
+      {p.is_me && !p.vouched && (p.badges?.includes("human") || p.vouch_count > 0) && <GetVouched count={p.vouch_count} />}
       {p.can_view && <Highlights username={p.username} isMe={p.is_me} />}
 
       {p.can_view ? (
@@ -233,7 +257,7 @@ export default function Profile() {
               <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "ptab active" : "ptab"} onClick={() => setTab(k)}>{label}</button>
             ))}
           </div>
-          {tab === "drafts" ? <Drafts /> : <Tab key={`${p.username}-${tab}`} username={p.username} tab={tab} />}
+          {tab === "drafts" ? <Drafts /> : <Tab key={`${p.username}-${tab}`} username={p.username} tab={tab} me={p.is_me ? p : null} />}
         </>
       ) : p.blocked ? (
         <div className="empty">

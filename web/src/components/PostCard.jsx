@@ -307,7 +307,7 @@ export function PostMenu({ p, onDeleted, onChanged }) {
     try {
       await api(`/posts/${p.id}/pin`, { method: on ? "POST" : "DELETE" });
       onChanged?.({ ...p, pinned: on });
-      toast(on ? (p.kind === "reel" ? "Pinned to your Reels tab" : "Pinned to your profile") : "Unpinned");
+      toast(on ? (p.kind === "reel" ? "Pinned to your Shorts tab" : "Pinned to your profile") : "Unpinned");
     } catch (e) {
       toast(e.message);
     }
@@ -316,7 +316,7 @@ export function PostMenu({ p, onDeleted, onChanged }) {
     try {
       await api(`/posts/${p.id}/home`, { method: shown ? "POST" : "DELETE" });
       onChanged?.({ ...p, hidden_from_home: !shown });
-      toast(shown ? "Back on the home feed" : "Removed from the home feed. It stays on your Reels tab.");
+      toast(shown ? "Back on the home feed" : "Removed from the home feed. It stays on your Shorts tab.");
     } catch (e) {
       toast(e.message);
     }

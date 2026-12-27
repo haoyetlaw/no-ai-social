@@ -94,6 +94,14 @@
 .caught-up .btn { margin-top: 16px; }
 .older-divider { display: flex; align-items: center; gap: 12px; margin: 8px 0 18px; color: var(--text-2); font-size: 13px; }
 .older-divider::before, .older-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.seen-divider span { display: inline-flex; align-items: center; gap: 6px; text-align: center; }
+.seen-divider .icon { color: var(--human); flex: none; }
+
+/* new posts are waiting: stays in reach while you scroll */
+.new-posts { position: sticky; top: 16px; z-index: 20; display: flex; width: max-content; max-width: 100%; margin: 0 auto 12px; border-radius: 999px; box-shadow: var(--lift-shadow); animation: rise .3s var(--ease) backwards; }
+@media (max-width: 760px) {
+  .new-posts { top: calc(68px + env(safe-area-inset-top)); }
+}
 
 /* text posts: a written page, not a gradient */
 .text-post, .thumb-text, .notif-thumb.text { font-family: var(--serif); font-weight: 500; background: var(--surface-2) !important; color: var(--ink) !important; }

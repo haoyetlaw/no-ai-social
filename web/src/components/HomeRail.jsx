@@ -27,20 +27,28 @@ function FollowLink({ u }) {
   );
 }
 
-/** The column beside the home feed on wide screens: you, people to follow, what's being talked about, and long videos. */
-export default function HomeRail() {
+/** Where the column fits. Narrower screens don't load it at all. Same width as .home-rail in layout.css. */
+export const RAIL_FITS = "(min-width: 1181px)";
+
+/**
+ * The column beside the home feed on wide screens: you, people to follow, what's being talked
+ * about, and long videos. `people={false}` when the feed is already suggesting people.
+ */
+export default function HomeRail({ people: withPeople = true }) {
   const { user } = useAuth();
   const [people, setPeople] = useState(null);
   const [tags, setTags] = useState(null);
   const [videos, setVideos] = useState(null);
   useEffect(() => {
-    api("/me/suggestions").then((r) => setPeople(r.slice(0, 5))).catch(() => setPeople([]));
     api("/tags/trending").then(setTags).catch(() => setTags([]));
     api("/explore?type=videos").then((r) => setVideos(r.items.slice(0, 3))).catch(() => setVideos([]));
   }, []);
+  useEffect(() => {
+    if (withPeople) api("/me/suggestions").then((r) => setPeople(r.slice(0, 5))).catch(() => setPeople([]));
+  }, [withPeople]);
   return (
     <aside className="home-rail" aria-label="More for you">
-      {user ? (
+      {user && (
         <Link to={`/${user.username}`} className="rail-me plain">
           <Avatar user={user} size={48} />
           <span className="grow">
@@ -49,15 +57,9 @@ export default function HomeRail() {
           </span>
           <span className="small rail-link">Profile</span>
         </Link>
-      ) : (
-        <section className="rail-card">
-          <b>New to Human?</b>
-          <p className="muted small">Join to follow people, like and comment, and share what you make.</p>
-          <Link to="/signup" className="btn primary small">Create an account</Link>
-        </section>
       )}
 
-      {people?.length > 0 && (
+      {withPeople && people?.length > 0 && (
         <section className="rail-card">
           <div className="rail-head"><b>{user ? "Suggested for you" : "Popular on Human"}</b><Link to="/explore" className="small rail-link">See all</Link></div>
           {people.map((u) => (
@@ -66,7 +68,7 @@ export default function HomeRail() {
                 <Avatar user={u} size={36} />
                 <span className="rail-person-text">
                   <span className="strong rail-name"><span className="ellipsis">{u.username}</span><HumanBadge user={u} size={12} /></span>
-                  <span className="muted tiny ellipsis">{u.followed_by ? `Followed by ${u.followed_by}` : "Popular on Human"}</span>
+                  <span className="muted tiny ellipsis">{u.followed_by ? `Followed by ${u.followed_by}` : u.bio || "Popular on Human"}</span>
                 </span>
               </Link>
               <FollowLink u={u} />
