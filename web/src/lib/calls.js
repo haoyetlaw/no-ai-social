@@ -9,12 +9,9 @@
  * them for its own without the seal failing.
  */
 import { useSyncExternalStore } from "react";
-import { api, WEB_HEADERS } from "./api";
+import { api } from "./api";
+import { clientId, getMedia, lastWords, loadIceServers, onAnyCall, registerLine, startTone, stopTone, switchCamera, unwrapDescription, wrapDescription } from "./callMedia";
 import { live } from "./live";
-import { chatKeys, open, seal } from "./e2ee";
-
-/** This tab's id. Signaling is addressed to one tab, not every tab of a person. */
-export const clientId = (crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`).replace(/[^a-zA-Z0-9-]/g, "").slice(0, 64);
 
 const RING_TIMEOUT = 45_000;
 /** A call that was answered but never connects ends after this long. */
@@ -37,82 +34,17 @@ export function useCall() {
   );
 }
 
+registerLine(() => state.phase !== "idle" && state.phase !== "ended");
+
 let me = null;
 let pc = null;
 let pendingIce = [];
 let early = []; // signals that arrived before this tab's connection was ready
-let iceServers = null;
-let tone = null;
 let restartTimer = null;
 let ringTimer = null;
 let connectTimer = null;
 let aliveTimer = null;
 let attempt = 0; // changes when a call is started or ended, so slow steps notice they're too late
-
-/* ---------- Sounds (made on the fly, no files) ---------- */
-
-function startTone(kind) {
-  stopTone();
-  try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const gain = ctx.createGain();
-    gain.gain.value = 0;
-    gain.connect(ctx.destination);
-    const osc = ctx.createOscillator();
-    osc.frequency.value = kind === "incoming" ? 660 : 440;
-    osc.connect(gain);
-    osc.start();
-    // Incoming: two short rings every 2 s. Outgoing: one long tone every 3 s.
-    const beat = () => {
-      const t = ctx.currentTime;
-      const on = (a, b) => {
-        gain.gain.setValueAtTime(0.08, t + a);
-        gain.gain.setValueAtTime(0, t + b);
-      };
-      if (kind === "incoming") {
-        on(0, 0.35);
-        on(0.5, 0.85);
-      } else on(0, 1.2);
-    };
-    beat();
-    const timer = setInterval(beat, kind === "incoming" ? 2000 : 3000);
-    tone = { ctx, timer };
-  } catch {
-    tone = null;
-  }
-}
-
-function stopTone() {
-  if (!tone) return;
-  clearInterval(tone.timer);
-  tone.ctx.close().catch(() => {});
-  tone = null;
-}
-
-/* ---------- Media ---------- */
-
-async function getMedia(kind) {
-  if (!navigator.mediaDevices?.getUserMedia) {
-    throw new Error(location.protocol === "https:" || location.hostname === "localhost" ? "This browser can't make calls" : "Calls need the site to be opened over https");
-  }
-  try {
-    return await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      video: kind === "video" ? { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" } : false,
-    });
-  } catch (e) {
-    if (e.name === "NotAllowedError") throw new Error(kind === "video" ? "Allow camera and microphone access to call" : "Allow microphone access to call");
-    if (e.name === "NotFoundError") throw new Error(kind === "video" ? "No camera or microphone found" : "No microphone found");
-    throw new Error("Couldn't start your camera or microphone");
-  }
-}
-
-async function loadIceServers() {
-  if (iceServers && Date.now() < iceServers.until) return iceServers.list;
-  const r = await api("/calls/ice-servers");
-  iceServers = { list: r.ice_servers, until: Date.now() + (r.ttl - 600) * 1000 };
-  return r.ice_servers;
-}
 
 /* ---------- Signaling ---------- */
 
@@ -122,38 +54,19 @@ const send = (data) =>
 
 const other = () => (state.call?.caller?.id === me?.id ? state.call?.callee : state.call?.caller);
 
-/** Seals an offer or answer for the other person's devices when the chat is encrypted. */
 async function sendDescription(desc) {
-  const payload = { c: state.call.id, type: desc.type, sdp: desc.sdp };
-  let sealed = null;
-  try {
-    sealed = await seal(me, state.call.conversation_id, payload);
-  } catch {
-    sealed = null;
-  }
+  const { sealed, data } = await wrapDescription(me, state.call.conversation_id, other()?.id, { c: state.call.id, type: desc.type, sdp: desc.sdp });
   if (sealed) set({ sealedOut: true });
-  send(sealed ? { kind: "sealed", ...sealed } : { kind: "description", type: desc.type, sdp: desc.sdp });
+  send(data);
 }
 
 async function readDescription(data) {
-  if (data.kind === "description") {
-    // A call that started sealed must not continue with unsealed keys.
-    if (state.sealedIn) throw new Error("unsealed");
-    set({ sealedIn: false });
-    return { type: data.type, sdp: data.sdp };
-  }
-  // The sender's key comes from the chat's key list, never from the message itself.
-  const find = async (opts) => {
-    const from = (await chatKeys(state.call.conversation_id, opts)).members.find((m) => m.user_id === other()?.id);
-    return [...(from?.devices || []), ...(from?.past_devices || [])].find((d) => d.id === data.sender_device);
-  };
-  // They may have picked up on a device that's newer than our list.
-  const device = (await find()) || (await find({ fresh: true }));
-  if (!device) throw new Error("unknown device");
-  const p = await open(me, state.call.conversation_id, { senderId: other().id, senderKey: device.public_key, envelopes: data.envelopes });
-  if (p.c !== state.call.id) throw new Error("wrong call");
-  set({ sealedIn: true });
-  return { type: p.type, sdp: p.sdp };
+  const { sealed, payload } = await unwrapDescription(me, state.call.conversation_id, other()?.id, data);
+  // A call that started sealed must not continue with unsealed keys.
+  if (!sealed && state.sealedIn) throw new Error("unsealed");
+  if (sealed && payload.c !== state.call.id) throw new Error("wrong call");
+  set({ sealedIn: sealed });
+  return { type: payload.type, sdp: payload.sdp };
 }
 
 let making = false;
@@ -289,14 +202,14 @@ function cleanup(note) {
 
 /** Starts a call from a one-to-one chat. Throws with a readable message. */
 export async function startCall(user, conv, kind) {
-  if (state.phase !== "idle" && state.phase !== "ended") throw new Error("You're already in a call");
+  if (onAnyCall()) throw new Error("You're already in a call");
   me = user;
   const peer = conv.members.find((m) => m.id !== user.id);
   set({ phase: "starting", call: { conversation_id: conv.id, kind, caller: user, callee: peer }, mic: true, cam: kind === "video", note: "", sealedIn: null, sealedOut: null, connectedAt: null, remoteMic: true, remoteCam: true, facing: "user" });
   const mine = ++attempt;
   let stream;
   try {
-    stream = await getMedia(kind);
+    stream = await getMedia({ video: kind === "video" });
   } catch (e) {
     if (mine !== attempt) return;
     set({ phase: "idle", call: null });
@@ -326,7 +239,7 @@ export async function accept() {
   set({ phase: "connecting" });
   const mine = ++attempt;
   try {
-    const stream = await getMedia(state.call.kind);
+    const stream = await getMedia({ video: state.call.kind === "video" });
     // They gave up while the browser was still asking for the microphone.
     if (mine !== attempt) return stream.getTracks().forEach((t) => t.stop());
     set({ localStream: stream, mic: true, cam: state.call.kind === "video" });
@@ -369,28 +282,10 @@ export function toggleCam() {
 
 /** Front and back camera on phones. */
 export async function flipCamera() {
-  const track = state.localStream?.getVideoTracks()[0];
-  if (!track) return;
-  const facing = track.getSettings().facingMode === "environment" ? "user" : "environment";
-  const sender = pc?.getSenders().find((x) => x.track?.kind === "video");
   const local = state.localStream;
-  const turnOn = async (mode) => {
-    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: mode, width: { ideal: 1280 }, height: { ideal: 720 } } });
-    const next = s.getVideoTracks()[0];
-    if (state.localStream !== local) return next.stop(); // the call ended meanwhile
-    next.enabled = state.cam;
-    await sender?.replaceTrack(next);
-    local.addTrack(next);
-    set({ localVersion: (state.localVersion || 0) + 1, facing: next.getSettings().facingMode || mode });
-  };
-  // Most phones can't have both cameras on, so the first one has to stop before the second starts.
-  track.stop();
-  local.removeTrack(track);
-  try {
-    await turnOn(facing);
-  } catch {
-    await turnOn(facing === "user" ? "environment" : "user").catch(() => {}); // only one camera: turn it back on
-  }
+  const sender = pc?.getSenders().find((x) => x.track?.kind === "video");
+  const facing = await switchCamera(local, { on: state.cam, give: (t) => sender?.replaceTrack(t), isOver: () => state.localStream !== local });
+  if (facing) set({ localVersion: (state.localVersion || 0) + 1, facing });
 }
 
 /* ---------- Live events ---------- */
@@ -398,7 +293,7 @@ export async function flipCamera() {
 let started = false;
 
 function ring(c) {
-  if (state.phase !== "idle" && state.phase !== "ended") return;
+  if (onAnyCall()) return;
   attempt++;
   set({ phase: "incoming", call: c, note: "", sealedIn: null, sealedOut: null, connectedAt: null, remoteMic: true, remoteCam: true, facing: "user" });
   startTone("incoming");
@@ -453,7 +348,7 @@ export function startCalls(user) {
   // A tab that closes mid-call hangs up, so the other side isn't left waiting.
   const bye = () => {
     if (state.call?.id && ["outgoing", "connecting", "connected"].includes(state.phase)) {
-      fetch(`/api/calls/${state.call.id}/end`, { method: "POST", keepalive: true, headers: WEB_HEADERS }).catch(() => {});
+      lastWords(`/calls/${state.call.id}/end`);
     }
   };
   window.addEventListener("pagehide", bye);

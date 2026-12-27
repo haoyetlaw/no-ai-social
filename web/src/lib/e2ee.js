@@ -150,18 +150,23 @@ function knownKey(keys, userId, publicKey) {
 
 /* ---------- Sealing and opening ---------- */
 
-/** Seals `payload` for every current device in the chat. Null when that isn't possible. */
-export async function seal(user, convId, payload, { fresh = false } = {}) {
+/**
+ * Seals `payload` for every current device in the chat, or only for those of the person `to`.
+ * Null when that isn't possible.
+ */
+export async function seal(user, convId, payload, { fresh = false, to = null } = {}) {
   const [s, device, keys] = await Promise.all([sodium(), myDevice(user), chatKeys(convId, { fresh })]);
   if (!device || !keys.end_to_end) return null;
   const mine = keys.members.find((m) => m.user_id === user.id);
   if (!mine?.devices.some((d) => d.id === device.id)) {
     // Our own key isn't listed yet (it was just made): ask again once.
-    if (!fresh) return seal(user, convId, payload, { fresh: true });
+    if (!fresh) return seal(user, convId, payload, { fresh: true, to });
     return null;
   }
   const plain = s.from_string(JSON.stringify(payload));
-  const envelopes = keys.members.flatMap((m) =>
+  const readers = to ? keys.members.filter((m) => m.user_id === to) : keys.members;
+  if (!readers.some((m) => m.devices.length)) return null;
+  const envelopes = readers.flatMap((m) =>
     m.devices.map((d) => {
       const nonce = s.randombytes_buf(s.crypto_box_NONCEBYTES);
       const box = s.crypto_box_easy(plain, nonce, dec(s, d.public_key), device.privateKey);
@@ -196,6 +201,31 @@ export async function open(user, convId, { senderId, senderKey, envelopes }) {
   try {
     const plain = s.crypto_box_open_easy(dec(s, env.ciphertext), dec(s, env.nonce), dec(s, senderKey), key.privateKey);
     return JSON.parse(s.to_string(plain));
+  } catch {
+    throw fail("broken");
+  }
+}
+
+/* ---------- Things too big to repeat for every device ---------- */
+
+/** Encrypts `payload` once, and seals its key for each device. Null when that isn't possible. */
+export async function sealLarge(user, convId, payload, opts) {
+  const s = await sodium();
+  const key = s.randombytes_buf(s.crypto_secretbox_KEYBYTES);
+  const nonce = s.randombytes_buf(s.crypto_secretbox_NONCEBYTES);
+  const box = s.crypto_secretbox_easy(s.from_string(JSON.stringify(payload)), nonce, key);
+  const sealedKey = await seal(user, convId, { v: 2, k: enc(s, key), h: enc(s, s.crypto_generichash(32, box)) }, opts);
+  return sealedKey && { ...sealedKey, sealed: { nonce: enc(s, nonce), ciphertext: enc(s, box) } };
+}
+
+/** Opens what sealLarge made. Throws like `open`. */
+export async function openLarge(user, convId, { sealed, ...rest }) {
+  const env = await open(user, convId, rest);
+  const s = await sodium();
+  try {
+    const box = dec(s, sealed.ciphertext);
+    if (enc(s, s.crypto_generichash(32, box)) !== env.h) throw fail("broken");
+    return JSON.parse(s.to_string(s.crypto_secretbox_open_easy(box, dec(s, sealed.nonce), dec(s, env.k))));
   } catch {
     throw fail("broken");
   }

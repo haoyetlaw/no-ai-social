@@ -152,6 +152,10 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
   and answer that carry the DTLS fingerprints are sealed like messages, so the server can't
   quietly swap in its own keys and listen. The call screen says "End-to-end encrypted" only when
   both directions were sealed; otherwise it says "Encrypted".
+- Group calls work the same way between each two people in the call, so there is no media server that
+  could listen. Every offer and answer names the call and both people's places in it, so the server
+  can't reuse one elsewhere. The screen says "End-to-end encrypted" only when every connection is
+  sealed. Like the group itself, who is let in is up to the server: everyone in the call is on screen.
 
 **What is not**
 
