@@ -61,7 +61,9 @@ def check(name, ok, detail=""):
 
 def nodes():
     """Everything on screen, web page included, as Android's accessibility services see it."""
-    sh("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml")
+    out = sh("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml")
+    if "ERROR" in out:
+        print("      reading the screen:", out)
     try:
         return list(ET.fromstring(adb("exec-out", "cat", "/sdcard/ui.xml")).iter("node"))
     except ET.ParseError:

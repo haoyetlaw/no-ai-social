@@ -92,9 +92,11 @@ def status(call_id):
     return api("GET", f"/calls/{call_id}", token=friend).get("status")
 
 
-def tap_in_notification(button):
+def tap_in_notification(button, secs=45):
     sh("cmd statusbar expand-notifications")
-    tap(button)
+    time.sleep(2)
+    shot("notifications")
+    tap(button, secs=secs)
     sh("cmd statusbar collapse")
 
 
@@ -261,8 +263,9 @@ def hang_up_from_notification():
     call_id = ring()
     tap_in_notification("^Answer$")
     check("answering from the notification connects it", until(lambda: status(call_id) == "active", 30), status(call_id))
+    check("and shows the call in a notification", until(lambda: service("Call") and "|7002|" in sh("cmd notification list"), 10))
     sh("input keyevent KEYCODE_HOME")
-    tap_in_notification("(?i)^hang up$|^End$")
+    tap_in_notification("(?i)^hang up$|^End$", secs=25)
     check("hanging up from the notification ends it", until(lambda: status(call_id) == "ended", 20), status(call_id))
     check("and lets go of the microphone", until(lambda: not service("Call"), 15))
 

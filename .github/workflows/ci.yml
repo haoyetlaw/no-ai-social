@@ -263,18 +263,22 @@ jobs:
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n phone -k "$SDK_IMAGE" -d pixel_6
-          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect > emulator.log 2>&1 &
+          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -memory 4096 -gpu swiftshader_indirect > emulator.log 2>&1 &
           sleep 10; pgrep -f qemu-system > /dev/null || { cat emulator.log; exit 1; }
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - run: docker compose up -d --build --wait --wait-timeout 600
       - name: Wait for the phone
-        run: timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+        run: |
+          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          # Kept outside the phone, so it's there even when the phone itself stops answering.
+          mkdir -p android-screenshots
+          nohup sh -c 'while :; do adb wait-for-device logcat -T 1; sleep 1; done' > android-screenshots/phone.log 2>&1 &
       - if: matrix.image == 'android-36'
         run: python scripts/android_test.py apk/*.apk android-screenshots/app
       - if: always()
         run: python scripts/android_background_test.py apk/*.apk android-screenshots/background
       - if: failure()
-        run: tail -50 emulator.log; docker compose logs --tail 50
+        run: tail -50 emulator.log; tail -100 android-screenshots/phone.log; docker compose logs --tail 50
       - if: always()
         uses: actions/upload-artifact@v7
         with:
