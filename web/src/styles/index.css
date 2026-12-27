@@ -1,0 +1,24 @@
+/* Every style in the app, one file per area. Change a look where it is written instead of adding
+   an override in another file. The order matters: later files win over earlier ones. */
+@import "./tokens.css";
+@import "./base.css";
+@import "./buttons.css";
+@import "./helpers.css";
+@import "./controls.css";
+@import "./people.css";
+@import "./feed.css";
+@import "./media.css";
+@import "./shorts.css";
+@import "./stories.css";
+@import "./create.css";
+@import "./explore.css";
+@import "./profile.css";
+@import "./chat.css";
+@import "./admin.css";
+@import "./auth.css";
+@import "./states.css";
+@import "./layout.css";
+@import "./loading.css";
+@import "./activity.css";
+@import "./settings.css";
+@import "./support.css";
