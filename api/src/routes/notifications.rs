@@ -20,7 +20,7 @@ use crate::{
     auth::AuthUser,
     content,
     error::{AppError, AppResult},
-    hub, mailer,
+    guard, hub, mailer,
     models::{UserSummary, SUMMARY_COLUMNS},
     state::AppState,
 };
@@ -122,15 +122,15 @@ async fn just_pushed(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Targe
     }
     let about = t.comment.or(t.post).unwrap_or_default();
     let mut r = s.redis.clone();
-    redis::cmd("SET")
-        .arg(format!("pushed:{kind}:{actor}:{user}:{about}"))
+    let mut cmd = redis::cmd("SET");
+    cmd.arg(format!("pushed:{kind}:{actor}:{user}:{about}"))
         .arg(1)
         .arg("NX")
         .arg("EX")
-        .arg(3600)
-        .query_async::<Option<String>>(&mut r)
+        .arg(3600);
+    guard::optional(cmd.query_async::<Option<String>>(&mut r))
         .await
-        .is_ok_and(|set| set.is_none())
+        .is_some_and(|set| set.is_none())
 }
 
 /// Removes a notification when the action is undone (unlike, unfollow, cancelled request).

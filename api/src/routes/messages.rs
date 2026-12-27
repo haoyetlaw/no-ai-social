@@ -348,7 +348,7 @@ async fn view_conversations(
     .await?;
     let rows: Vec<(Uuid, Uuid, String, DateTime<Utc>, bool, bool)> = sqlx::query_as(
         "SELECT conversation_id, user_id, role, last_read_at, pinned_at IS NOT NULL, muted \
-         FROM conversation_members WHERE conversation_id = ANY($1) ORDER BY joined_at",
+         FROM conversation_members WHERE conversation_id = ANY($1) ORDER BY joined_at, user_id",
     )
     .bind(ids)
     .fetch_all(&s.db)

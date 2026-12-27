@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{error::AppError, state::AppState};
+use crate::{error::AppError, guard, state::AppState};
 
 /// Fixed-window limit stored in Redis, shared by every API instance.
 /// `key` names the bucket, such as "login:1.2.3.4".
@@ -30,8 +30,8 @@ pub async fn hit(s: &AppState, key: &str, limit: u32, window_secs: u64) -> bool 
     let k = format!("rl:{key}");
     // The window starts at the first use and isn't pushed back by later ones, so someone who
     // keeps trying is let in again once it ends.
-    let counted: Result<(u32,), _> = redis::pipe()
-        .atomic()
+    let mut pipe = redis::pipe();
+    pipe.atomic()
         .cmd("SET")
         .arg(&k)
         .arg(0)
@@ -39,21 +39,17 @@ pub async fn hit(s: &AppState, key: &str, limit: u32, window_secs: u64) -> bool 
         .arg(window_secs)
         .arg("NX")
         .ignore()
-        .incr(&k, 1u32)
-        .query_async(&mut r)
-        .await;
+        .incr(&k, 1u32);
+    let counted: Option<(u32,)> = guard::optional(pipe.query_async(&mut r)).await;
     let count = match counted {
-        Ok((n,)) => n,
-        Err(e) => {
-            // Without Redis, each API instance counts for itself: limits still hold, and
-            // people can still use the site.
-            tracing::warn!("rate limit store unavailable, counting locally: {e}");
-            LOCAL.lock().unwrap_or_else(|p| p.into_inner()).count(
-                key,
-                Duration::from_secs(window_secs),
-                Instant::now(),
-            )
-        }
+        Some((n,)) => n,
+        // Without Redis, each API instance counts for itself: limits still hold, and people
+        // can still use the site.
+        None => LOCAL.lock().unwrap_or_else(|p| p.into_inner()).count(
+            key,
+            Duration::from_secs(window_secs),
+            Instant::now(),
+        ),
     };
     count <= limit
 }

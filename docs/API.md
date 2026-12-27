@@ -171,7 +171,7 @@ A live `{"type": "notification"}` event arrives on the WebSocket when a new one 
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/ads/{id}/impression`, `/ads/{id}/click` | Impressions count once per session |
+| POST | `/ads/{id}/impression`, `/ads/{id}/click` | Both count once per session |
 | POST | `/reports` | `{target_type: post/comment/user/message, target_id, reason, details?}` |
 | GET | `/admin/stats` | Totals and 14-day sign-up and post series |
 | GET / PATCH | `/admin/users`, `/admin/users/{id}` | PATCH `{status?: active/banned, role?, note?}`; GET supports `?q=&status=&offset=` |
@@ -368,7 +368,7 @@ Two people standing together swap a one-time code. It can't be done alone, so th
 |---|---|---|
 | POST | `/me/meet-code` | `{code, expires_in: 300}`. Six letters and digits (no 0/O/1/I). A new code replaces your old one. |
 | POST | `/meet` | `{code}` (case, spaces and dashes ignored). Works once. Returns `{user, new}`; the other person gets a `met` notification. 20 tries an hour. |
-| GET | `/users/{username}/met` | People they've met, newest first |
+| GET | `/users/{username}/met` | People they've met, newest first. 403 for a private account you don't follow |
 
 Profiles return `met_count` and `met_by_me`.
 

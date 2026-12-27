@@ -15,7 +15,8 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::{
-    auth::AuthUser, content::PostView, error::AppResult, routes::posts::FeedItem, state::AppState,
+    auth::AuthUser, content::PostView, error::AppResult, guard, routes::posts::FeedItem,
+    state::AppState,
 };
 
 pub const FIRST_AD_MIN: u32 = 3;
@@ -98,11 +99,14 @@ async fn pick(
 ) -> AppResult<(Vec<usize>, Vec<AdView>)> {
     let key = format!("ads:{}:{surface}", user.sid);
     let mut r = s.redis.clone();
-    let (served, next_at): (Option<u32>, Option<u32>) = redis::pipe()
-        .hget(&key, "served")
-        .hget(&key, "next_at")
-        .query_async(&mut r)
-        .await?;
+    let mut read = redis::pipe();
+    read.hget(&key, "served").hget(&key, "next_at");
+    // Without the pacing there's no telling how many ads they've seen, so they see none.
+    let Some((served, next_at)) =
+        guard::optional(read.query_async::<(Option<u32>, Option<u32>)>(&mut r)).await
+    else {
+        return Ok((vec![], vec![]));
+    };
     let (served, next_at, after) = plan(
         served.unwrap_or(0),
         next_at,

@@ -11,7 +11,7 @@ use futures::StreamExt;
 use tokio::sync::{mpsc, RwLock};
 use uuid::Uuid;
 
-use crate::state::AppState;
+use crate::{guard, state::AppState};
 
 /// Events waiting for one connection. A phone that stopped reading is cut off when its queue
 /// is full, instead of piling up memory here; the app reconnects and loads what it missed.
@@ -129,9 +129,7 @@ pub async fn publish(s: &AppState, users: &[Uuid], event: &serde_json::Value) {
     for u in users {
         pipe.publish(format!("user:{u}"), &payload).ignore();
     }
-    if let Err(e) = pipe.query_async::<()>(&mut r).await {
-        tracing::warn!("publish failed: {e}");
-    }
+    guard::optional(pipe.query_async::<()>(&mut r)).await;
 }
 
 /// Closes a person's live connections after their sessions were revoked. Call it once the
@@ -139,14 +137,9 @@ pub async fn publish(s: &AppState, users: &[Uuid], event: &serde_json::Value) {
 pub async fn close(s: &AppState, user: Uuid, ended: Ended) {
     s.hub.close_local(user, ended).await;
     let mut r = s.redis.clone();
-    if let Err(e) = redis::cmd("PUBLISH")
-        .arg(format!("session:{user}"))
-        .arg(ended.encode())
-        .query_async::<()>(&mut r)
-        .await
-    {
-        tracing::warn!("closing live connections failed: {e}");
-    }
+    let mut cmd = redis::cmd("PUBLISH");
+    cmd.arg(format!("session:{user}")).arg(ended.encode());
+    guard::optional(cmd.query_async::<()>(&mut r)).await;
 }
 
 /// Listens to Redis for events and hands them to local connections. Reconnects on failure.

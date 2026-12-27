@@ -5,6 +5,7 @@ mod config;
 mod content;
 mod error;
 mod google;
+mod guard;
 mod housekeeping;
 mod hub;
 mod mailer;
@@ -110,7 +111,8 @@ async fn main() -> anyhow::Result<()> {
         redis::Client::open(config.redis_url.as_str())?,
         redis::aio::ConnectionManagerConfig::new()
             .set_connection_timeout(Duration::from_secs(3))
-            .set_response_timeout(Duration::from_secs(3)),
+            .set_response_timeout(Duration::from_secs(3))
+            .set_number_of_retries(1),
     )
     .await?;
     // Calls that take longer (uploads, making samples) set their own timeout.
