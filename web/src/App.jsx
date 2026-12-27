@@ -8,6 +8,7 @@ import Explore from "./pages/Explore";
 import Home from "./pages/Home";
 import Search from "./pages/Search";
 import { ResetPasswordPage, VerifyEmailPage } from "./pages/EmailPages";
+import { LinkDevicePage } from "./components/LinkDevice";
 import NotFound from "./pages/NotFound";
 import { PageTitles, ScrollToTop } from "./lib/nav";
 import { FEATURES } from "./lib/features";
@@ -59,7 +60,7 @@ function Pages() {
         <Route path="/app-signin" element={<AppSignIn />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
-        {["/activity", "/messages/*", "/settings", "/prompt/*", "/admin", "/support", "/support/:id"].map((path) => (
+        {["/activity", "/messages/*", "/settings", "/link-device", "/prompt/*", "/admin", "/support", "/support/:id"].map((path) => (
           <Route key={path} path={path} element={<LoginFirst />} />
         ))}
         <Route element={<Layout />}>
@@ -101,6 +102,7 @@ function Pages() {
         <Route path="prompt" element={FEATURES.dailyPrompt ? <Prompt /> : <Navigate to="/" replace />} />
         <Route path="prompt/:day" element={FEATURES.dailyPrompt ? <Prompt /> : <Navigate to="/" replace />} />
         <Route path="settings" element={<Settings />} />
+        <Route path="link-device" element={<LinkDevicePage />} />
         <Route path="help" element={<HelpHome />} />
         <Route path="help/:slug" element={<HelpArticle />} />
         <Route path="support" element={<SupportList />} />

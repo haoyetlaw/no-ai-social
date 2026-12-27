@@ -5,6 +5,7 @@ import { timeAgo } from "../lib/format";
 import { download } from "./Chat";
 import { ask } from "./Dialogs";
 import Icon from "./Icon";
+import LinkDevice from "./LinkDevice";
 import Modal from "./Modal";
 import { toast } from "./PostCard";
 
@@ -74,7 +75,7 @@ function NewCode({ user, replaces, onClose }) {
   );
 }
 
-function EnterCode({ user, onLost, onClose }) {
+function EnterCode({ user, onLost, onScan, onClose }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -101,13 +102,17 @@ function EnterCode({ user, onLost, onClose }) {
         </label>
         {error && <p className="error small" role="alert">{error}</p>}
         <button className="btn primary" disabled={!code.trim() || busy}>{busy ? "Restoring…" : "Restore messages"}</button>
+        <button type="button" className="linkish small" onClick={onScan}>Use my other device instead</button>
         <button type="button" className="linkish small muted" onClick={onLost}>I lost my code</button>
       </form>
     </Modal>
   );
 }
 
-/** Both popups, and the way from one to the other. `open` is "new", "enter" or null. */
+/**
+ * The popups, and the ways from one to the other. `open` is "new" (make a code), "enter" (type
+ * it), "get" (keys from another device), "give" (keys to another device) or null.
+ */
 function BackupDialogs({ user, backup, open, setOpen }) {
   const lost = async () => {
     const ok = await ask("Start a new backup?", {
@@ -118,14 +123,16 @@ function BackupDialogs({ user, backup, open, setOpen }) {
     if (ok) setOpen("new");
   };
   if (open === "new") return <NewCode user={user} replaces={backup?.id || null} onClose={() => setOpen(null)} />;
-  if (open === "enter") return <EnterCode user={user} onLost={lost} onClose={() => setOpen(null)} />;
+  if (open === "enter") return <EnterCode user={user} onLost={lost} onScan={() => setOpen("get")} onClose={() => setOpen(null)} />;
+  if (open === "get") return <LinkDevice side="new" onCode={backup && (() => setOpen("enter"))} onClose={() => setOpen(null)} />;
+  if (open === "give") return <LinkDevice side="old" onClose={() => setOpen(null)} />;
   return null;
 }
 
 /** Message backup in Settings. */
 export function BackupCard() {
   const { user } = useAuth();
-  const { state, backup } = useKeyBackup(user);
+  const { state, backup, fresh } = useKeyBackup(user);
   const [open, setOpen] = useState(null);
   const fail = (e) => toast(e.message);
   const replace = async () => {
@@ -155,13 +162,13 @@ export function BackupCard() {
             {state === "off" && (
               <>
                 <div className="strong">Off</div>
-                <div className="muted small">If you lose this device, its encrypted messages are lost too. Moving to a new device? Turn this on where you can still read your messages, then enter the code on the new one.</div>
+                <div className="muted small">If you lose this device, its encrypted messages are lost too. A backup keeps them safe.</div>
               </>
             )}
             {state === "locked" && (
               <>
                 <div className="strong">On, but not on this browser</div>
-                <div className="muted small">Enter your recovery code to read older messages here and add this browser to the backup.</div>
+                <div className="muted small">Approve this browser from another device, or enter your recovery code, to read older messages here.</div>
               </>
             )}
             {state === "on" && (
@@ -178,19 +185,30 @@ export function BackupCard() {
             {(state === "on" || state === "locked") && <button type="button" className="btn small" onClick={turnOff}>Turn off</button>}
           </div>
         </div>
+        <div className="setting-row backup-row">
+          <div className="session-icon" aria-hidden="true"><Icon name="devices" size={18} /></div>
+          <div className="grow">
+            <div className="strong">Your other devices</div>
+            <div className="muted small">{fresh ? "Get your older messages from a phone or browser that has them. You scan a code, and there's nothing to type." : "Let a new phone or browser read the messages this one can. You scan a code, and there's nothing to type."}</div>
+          </div>
+          <div className="backup-buttons">
+            {fresh && <button type="button" className="btn primary small" onClick={() => setOpen("get")}>Get messages</button>}
+            <button type="button" className="btn small" onClick={() => setOpen("give")}>Add a device</button>
+          </div>
+        </div>
       </div>
       <BackupDialogs user={user} backup={backup} open={open} setOpen={setOpen} />
     </>
   );
 }
 
-/** A reminder above your chats: enter your code here, or set a backup up. Goes away for good when dismissed. */
+/** A reminder above your chats: get your older messages, or set a backup up. Goes away for good when dismissed. */
 export function BackupNudge({ user, encrypted }) {
-  const { state, backup } = useKeyBackup(user);
+  const { state, backup, fresh } = useKeyBackup(user);
   const [open, setOpen] = useState(null);
-  const key = `backup-nudge:${user.id}:${backup?.id || "off"}`;
+  const key = `backup-nudge:${user.id}:${backup?.id || (fresh ? "new" : "off")}`;
   const [, setHidden] = useState(0);
-  const wanted = state === "locked" || (state === "off" && encrypted);
+  const wanted = fresh || (state === "off" && encrypted);
   const dismiss = () => {
     localStorage.setItem(key, "1");
     setHidden((n) => n + 1);
@@ -201,8 +219,9 @@ export function BackupNudge({ user, encrypted }) {
         <div className="backup-nudge">
           <Icon name="key" size={18} />
           <div className="grow">
-            <div className="strong small">{state === "locked" ? "Read your older messages here" : "Keep your messages if you lose this device"}</div>
-            <button type="button" className="linkish small" onClick={() => setOpen(state === "locked" ? "enter" : "new")}>{state === "locked" ? "Enter your recovery code" : "Turn on message backup"}</button>
+            <div className="strong small">{fresh ? "Read your older messages here" : "Keep your messages if you lose this device"}</div>
+            <button type="button" className="linkish small" onClick={() => setOpen(fresh ? "get" : "new")}>{fresh ? "Use your other device" : "Turn on message backup"}</button>
+            {state === "locked" && <> <span className="muted small">or</span> <button type="button" className="linkish small" onClick={() => setOpen("enter")}>Enter your recovery code</button></>}
           </div>
           <button type="button" className="icon-btn" aria-label="Dismiss" onClick={dismiss}><Icon name="close" size={16} /></button>
         </div>

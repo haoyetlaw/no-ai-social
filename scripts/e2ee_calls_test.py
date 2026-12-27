@@ -415,6 +415,44 @@ def key_backup():
     check("turn the backup off", r["backup"] is None, r)
 
 
+def device_links():
+    """The server's part in approving a new device: it passes on notes it can't read."""
+    gil, hal = f"kg_{RUN}l", f"kh_{RUN}"
+    G1, H = signup(gil), signup(hal)
+    s, old = call("POST", "/e2ee/devices", {"public_key": b64(32), "label": "Chrome on Mac"}, G1)
+    s, new = call("POST", "/e2ee/devices", {"public_key": b64(32), "label": "Safari on iPhone"}, G1)
+    s, r = call("POST", "/e2ee/links", {"side": "new"}, G1)
+    check("a new device says which one it is", s == 400, r)
+    s, r = call("POST", "/e2ee/links", {"side": "new", "device_id": new["id"]}, H)
+    check("and can't be someone else's", s == 400, r)
+    s, l1 = call("POST", "/e2ee/links", {"side": "new", "device_id": new["id"]}, G1)
+    path = f"/e2ee/links/{l1['id']}"
+    s, r = call("GET", path, token=G1)
+    check("your other device sees what it would approve", s == 200 and r["label"] == "Safari on iPhone" and r["sealed"] is None, r)
+    note = {"sealed": b64(500), "mac": b64(32)}
+    check("nobody else can see or answer it", call("GET", path, token=H)[0] == 404 and call("POST", f"{path}/keys", note, H)[0] == 404)
+    call("DELETE", path, token=H)
+    s, r = call("POST", f"{path}/keys", {**note, "mac": b64(16)}, G1)
+    check("malformed keys are refused", s == 400, r)
+    s, r = call("POST", f"{path}/keys", {**note, "sealed": b64(60_000)}, G1)
+    check("and oversized ones", s == 400, r)
+    s, r = call("POST", f"{path}/keys", note, G1)
+    s2, r2 = call("POST", f"{path}/keys", {"sealed": b64(500), "mac": b64(32)}, G1)
+    s3, r3 = call("GET", path, token=G1)
+    check("keys are passed on once, as sent", s == 200 and s2 == 409 and r3["sealed"] == note["sealed"] and r3["sealed_mac"] == note["mac"], [r, r2, r3])
+    call("DELETE", path, token=G1)
+    check("and are gone once picked up", call("GET", path, token=G1)[0] == 404)
+    s, l2 = call("POST", "/e2ee/links", {"side": "old"}, G1)
+    path = f"/e2ee/links/{l2['id']}"
+    s, r = call("POST", f"{path}/keys", note, G1)
+    check("nothing to seal for before the new device answered", s == 409, r)
+    offer = {"device_id": new["id"], "public_key": b64(32), "mac": b64(32)}
+    s, r = call("POST", f"{path}/offer", offer, G1)
+    s2, r2 = call("POST", f"{path}/offer", {**offer, "public_key": b64(32)}, G1)
+    s3, r3 = call("GET", path, token=G1)
+    check("a second device can't take its place", s == 200 and s2 == 409 and r3["public_key"] == offer["public_key"] and r3["label"] == "Safari on iPhone", [r, r2, r3])
+
+
 def history_and_search():
     """Opening a chat at one message, and the pages apps search through."""
     fay, gus = f"kf_{RUN}", f"kg_{RUN}"
@@ -559,6 +597,7 @@ async def group_calls():
 
 
 key_backup()
+device_links()
 history_and_search()
 asyncio.run(calls())
 asyncio.run(group_calls())

@@ -28,6 +28,7 @@ async fn run(s: &AppState) {
         ("uploads", unused_uploads(s).await),
         ("help searches", old_help_searches(s).await),
         ("files", files(s).await),
+        ("device codes", routes::device_links::sweep(s).await),
         ("encrypted files", routes::sealed::sweep(s).await),
     ] {
         match res {

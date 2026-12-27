@@ -63,6 +63,7 @@ const INDEX = [
   ["people", "muted", "Muted accounts", "mute unmute hide"],
   ["sessions", "sessions", "Devices you're signed in on", "log out sign out everywhere security"],
   ["sessions", "backup", "Message backup", "recovery code restore encrypted messages new phone"],
+  ["sessions", "backup", "Add a device", "scan qr code approve link new phone browser old messages"],
   ["sessions", "keys", "Encryption keys", "encrypted messages devices"],
   ["notifications", "pause", "Pause all notifications", "quiet do not disturb snooze"],
   ["notifications", "device", "Notifications on this device", "push browser pop up alerts"],
