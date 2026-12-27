@@ -704,18 +704,41 @@ struct Suggestion {
     #[sqlx(flatten)]
     #[serde(flatten)]
     user: UserSummary,
+    bio: String,
+    followers_count: i64,
     /// How many people you follow also follow them.
     mutual_count: i64,
     /// One of those people, to show "Followed by ...".
     followed_by: Option<String>,
+    /// How many of the asked-for tags they've posted with.
+    tag_matches: i64,
 }
 
-/// People to follow: first those followed by people you follow, then popular public accounts.
+#[derive(Deserialize)]
+struct SuggestQuery {
+    /// Tags you're interested in, separated by commas.
+    tags: Option<String>,
+}
+
+const MAX_SUGGEST_TAGS: usize = 40;
+
+/// People to follow: first those who post with the tags you asked for, then those followed by
+/// people you follow, then popular public accounts. Someone nobody you know follows is only
+/// suggested once they've posted something, so following them adds to your feed.
 /// Logged-out visitors get the popular public accounts only.
 async fn suggestions(
     State(s): State<AppState>,
     MaybeUser(user): MaybeUser,
+    Query(q): Query<SuggestQuery>,
 ) -> AppResult<Json<Vec<Suggestion>>> {
+    let tags: Vec<String> = q
+        .tags
+        .unwrap_or_default()
+        .split(',')
+        .map(|t| t.trim().trim_start_matches('#').to_lowercase())
+        .filter(|t| !t.is_empty())
+        .take(MAX_SUGGEST_TAGS)
+        .collect();
     let list = sqlx::query_as::<_, Suggestion>(sqlx::AssertSqlSafe(format!(
         "WITH mine AS (SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted'), \
          friends AS ( \
@@ -724,25 +747,33 @@ async fn suggestions(
            FROM follows f JOIN mine ON mine.followee_id = f.follower_id \
            JOIN users fu ON fu.id = f.follower_id \
            WHERE f.status = 'accepted' GROUP BY f.followee_id), \
+         topical AS ( \
+           SELECT p.author_id AS id, count(DISTINCT h.tag) AS tag_matches \
+           FROM (SELECT DISTINCT unnest($2::text[]) AS tag) w \
+           CROSS JOIN LATERAL (SELECT tag, post_id FROM post_hashtags WHERE tag = w.tag ORDER BY post_id DESC LIMIT 300) h \
+           JOIN posts p ON p.id = h.post_id AND p.status = 'active' \
+           JOIN users u ON u.id = p.author_id AND u.status = 'active' AND NOT u.is_private \
+           GROUP BY p.author_id \
+           ORDER BY 2 DESC, max(p.created_at) DESC LIMIT 60), \
          popular AS ( \
-           SELECT u.id, 0::bigint AS mutual_count, NULL::text AS followed_by, \
-                  u.follower_count AS fans \
-           FROM users u WHERE u.status = 'active' AND NOT u.is_private ORDER BY u.follower_count DESC, u.created_at DESC LIMIT 60), \
-         pool AS ( \
-           SELECT id, mutual_count, followed_by, 1 AS tier FROM friends \
-           UNION ALL SELECT id, mutual_count, followed_by, 2 FROM popular) \
-         SELECT DISTINCT ON (p.id) {SUMMARY_COLUMNS}, p.mutual_count, p.followed_by, p.tier \
-         FROM pool p JOIN users u ON u.id = p.id AND u.status = 'active' AND u.show_in_suggestions \
-         WHERE p.id IS DISTINCT FROM $1 AND NOT EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = p.id) \
-           AND NOT is_blocked($1, p.id) \
-         ORDER BY p.id, p.tier"
+           SELECT u.id FROM users u WHERE u.status = 'active' AND NOT u.is_private \
+             AND EXISTS (SELECT 1 FROM posts p WHERE p.author_id = u.id AND p.status = 'active') \
+           ORDER BY u.follower_count DESC, u.created_at DESC LIMIT 60), \
+         pool AS (SELECT id FROM friends UNION SELECT id FROM topical UNION SELECT id FROM popular) \
+         SELECT {SUMMARY_COLUMNS}, u.bio, u.follower_count::bigint AS followers_count, \
+                coalesce(fr.mutual_count, 0) AS mutual_count, fr.followed_by, \
+                coalesce(t.tag_matches, 0) AS tag_matches \
+         FROM pool JOIN users u ON u.id = pool.id AND u.status = 'active' AND u.show_in_suggestions \
+         LEFT JOIN friends fr ON fr.id = pool.id LEFT JOIN topical t ON t.id = pool.id \
+         WHERE pool.id IS DISTINCT FROM $1 AND NOT EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = pool.id) \
+           AND NOT is_blocked($1, pool.id) \
+         ORDER BY tag_matches DESC, mutual_count DESC, u.follower_count DESC, u.created_at DESC \
+         LIMIT 12"
     )))
     .bind(user.map(|u| u.id))
+    .bind(&tags)
     .fetch_all(&s.db)
     .await?;
-    let mut list = list;
-    list.sort_by_key(|x| std::cmp::Reverse(x.mutual_count));
-    list.truncate(12);
     Ok(Json(list))
 }
 

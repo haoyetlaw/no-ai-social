@@ -8,6 +8,11 @@ test("sign up, log out and log back in", async ({ page }) => {
   await page.getByLabel("Username", { exact: true }).fill(username);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign up" }).click();
+  // The welcome steps, skipped.
+  await expect(page.getByRole("heading", { name: "Welcome, Nina Fox" })).toBeVisible();
+  await page.getByRole("button", { name: "Skip for now" }).click();
+  await expect(page.getByRole("heading", { name: "Follow a few people" })).toBeVisible();
+  await page.getByRole("button", { name: /Skip for now|Look around/ }).click();
   await expect(page.getByRole("button", { name: "Add to your story" })).toBeVisible();
 
   await nav(page, "Settings");
@@ -59,7 +64,7 @@ test("confirming the email removes the reminder", async ({ visit }) => {
   const page = await visit(await signUp("vera"));
   await page.goto("/");
   const reminder = page.locator(".verify-bar");
-  await reminder.getByRole("button", { name: "Send link" }).click();
+  await reminder.getByRole("button", { name: "Send again" }).click();
   await reminder.getByRole("link", { name: "open the link" }).click();
   await expect(page.getByRole("heading", { name: "Email confirmed" })).toBeVisible();
   await page.getByRole("link", { name: "Back to Human" }).click();

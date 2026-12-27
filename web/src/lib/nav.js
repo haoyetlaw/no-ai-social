@@ -34,8 +34,8 @@ export function useTitle(title) {
 }
 
 const TITLES = {
-  "": SITE, search: "Search", explore: "Explore", reels: "Reels", activity: "Notifications", messages: "Messages",
-  settings: "Settings", admin: "Admin", help: "Help", support: "Support", login: "Log in", signup: "Create an account",
+  "": SITE, search: "Search", explore: "Explore", reels: "Shorts", activity: "Notifications", messages: "Messages",
+  settings: "Settings", admin: "Admin", help: "Help", support: "Support", login: "Log in", signup: "Create an account", welcome: "Welcome",
   "verify-email": "Confirm your email", "reset-password": "Choose a new password", prompt: "Daily prompt", p: "Post",
 };
 

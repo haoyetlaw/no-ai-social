@@ -1,0 +1,161 @@
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
+import { takeReturnPath } from "../lib/join";
+import Avatar from "../components/Avatar";
+import AvatarEditor from "../components/AvatarEditor";
+import Brand from "../components/Brand";
+import Icon from "../components/Icon";
+import PersonRow from "../components/PersonRow";
+import { RowsSkeleton } from "../components/Skeleton";
+
+const BIO_MAX = 150;
+
+/** What people are into, and the tags they tend to use for it. */
+const INTERESTS = [
+  ["Photography", "camera", ["photography", "photo", "sunset", "city", "night", "portrait", "analog"]],
+  ["Film", "reels", ["film", "video", "shorts", "cinema", "documentary"]],
+  ["Writing", "pen", ["writing", "poetry", "books", "reading", "journal"]],
+  ["Handmade", "hammer", ["handmade", "woodworking", "collage", "diy", "ceramics", "knitting"]],
+  ["Music", "music", ["music", "guitar", "piano", "song", "singing"]],
+  ["Food", "food", ["food", "cooking", "baking", "recipe", "coffee"]],
+  ["Outdoors", "mountain", ["landscape", "outside", "hiking", "forest", "coast", "nature", "travel"]],
+  ["Art", "palette", ["art", "drawing", "painting", "sketchbook", "illustration", "process"]],
+];
+
+/** Right after signing up: a face and a line about you, then people to follow. Both can be skipped. */
+export default function Welcome() {
+  const { settledIn } = useAuth();
+  const navigate = useNavigate();
+  const [step, setStep] = useState(0);
+  const title = useRef(null);
+  const go = (n) => {
+    setStep(n);
+    window.scrollTo(0, 0);
+  };
+  // Tells screen readers that the page moved on.
+  useEffect(() => {
+    title.current?.focus();
+  }, [step]);
+  const finish = () => {
+    settledIn();
+    navigate(takeReturnPath(), { replace: true });
+  };
+  const Step = step === 0 ? ProfileStep : PeopleStep;
+  return (
+    <main className="auth-screen single welcome">
+      <section className="auth-panel">
+        <div className="welcome-top">
+          <Brand size={34} />
+          <span className="muted small">Step {step + 1} of 2</span>
+        </div>
+        <div className="auth-card glass-card fade-in" key={step}>
+          <Step titleRef={title} onNext={step === 0 ? () => go(1) : finish} onBack={() => go(0)} />
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function ProfileStep({ titleRef, onNext }) {
+  const { user, setUser } = useAuth();
+  const [name, setName] = useState(user.display_name);
+  const [bio, setBio] = useState(user.bio);
+  const [picked, setPicked] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const file = useRef(null);
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    try {
+      setUser(await fn());
+      return true;
+    } catch (e) {
+      setError(e.message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const upload = async (blob) => {
+    const form = new FormData();
+    form.append("file", blob, "avatar.jpg");
+    await run(() => api("/me/avatar", { method: "POST", form }));
+    setPicked(null);
+  };
+  const changed = name !== user.display_name || bio !== user.bio;
+  const save = async (e) => {
+    e.preventDefault();
+    if (!changed || (await run(() => api("/me", { method: "PATCH", body: { display_name: name, bio } })))) onNext();
+  };
+  const empty = !changed && !user.avatar_url && !user.bio;
+  return (
+    <form className="stack" onSubmit={save}>
+      <div>
+        <h1 className="auth-title" ref={titleRef} tabIndex={-1}>Welcome, {user.display_name || user.username}</h1>
+        <p className="muted center small">Show people there's a person here. You can change this any time.</p>
+      </div>
+      <input ref={file} type="file" accept="image/*" hidden aria-label="Profile photo" onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) setPicked(f); }} />
+      <button type="button" className="welcome-photo" disabled={busy} onClick={() => file.current.click()}>
+        <span className="welcome-face">
+          <Avatar user={user} size={104} />
+          <span className="welcome-cam"><Icon name="camera" size={18} /></span>
+        </span>
+        <span className="strong small">{user.avatar_url ? "Change photo" : "Add a photo"}</span>
+      </button>
+      {picked && <AvatarEditor file={picked} onCancel={() => setPicked(null)} onSave={upload} />}
+      <label className="welcome-label">Name<input value={name} maxLength={50} autoComplete="name" onChange={(e) => setName(e.target.value)} /></label>
+      <label className="welcome-label">
+        <span>About you <span className="muted small">{bio.length}/{BIO_MAX}</span></span>
+        <textarea rows={2} maxLength={BIO_MAX} value={bio} placeholder="What do you make, or like to look at?" onChange={(e) => setBio(e.target.value)} />
+      </label>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className={empty ? "btn" : "btn primary"} disabled={busy}>{empty ? "Skip for now" : "Continue"}</button>
+    </form>
+  );
+}
+
+function PeopleStep({ titleRef, onNext, onBack }) {
+  const [liked, setLiked] = useState([]);
+  const [list, setList] = useState(null);
+  const [followed, setFollowed] = useState([]);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    const tags = INTERESTS.filter(([label]) => liked.includes(label)).flatMap(([, , t]) => t);
+    api(`/me/suggestions${tags.length ? `?tags=${tags.join(",")}` : ""}`, { signal: ctrl.signal })
+      .then(setList)
+      .catch((e) => e.name !== "AbortError" && setList((old) => old || []));
+    return () => ctrl.abort();
+  }, [liked]);
+  const toggle = (label) => setLiked((now) => (now.includes(label) ? now.filter((l) => l !== label) : [...now, label]));
+  const onStatus = (u, status) => setFollowed((now) => [...now.filter((f) => f.id !== u.id), ...(status === "none" ? [] : [{ ...u, follow_status: status }])]);
+  // The server leaves out people you already follow. Those you just followed go on top instead
+  // of vanishing when the list changes, so a second tap can undo it.
+  const people = list && [...followed.filter((f) => !list.some((u) => u.id === f.id)), ...list];
+  return (
+    <div className="stack">
+      <div>
+        <h1 className="auth-title" ref={titleRef} tabIndex={-1}>Follow a few people</h1>
+        <p className="muted center small">Your home feed shows only people you follow, newest first. Pick what you like and we'll put those people on top.</p>
+      </div>
+      <div className="welcome-likes" role="group" aria-label="What do you like?">
+        {INTERESTS.map(([label, icon]) => (
+          <button key={label} type="button" className={liked.includes(label) ? "chip on" : "chip"} aria-pressed={liked.includes(label)} onClick={() => toggle(label)}>
+            <Icon name={icon} size={15} stroke={2} /> {label}
+          </button>
+        ))}
+      </div>
+      <div className="welcome-people">
+        {!people && <RowsSkeleton count={4} avatar={52} />}
+        {people?.length === 0 && <p className="muted center small">You're one of the first here, so there's nobody to suggest yet. Explore shows new people as they post.</p>}
+        {people?.map((u) => <PersonRow key={u.id} user={u} compact onStatus={(s) => onStatus(u, s)} />)}
+      </div>
+      <button type="button" className={followed.length ? "btn primary" : "btn"} onClick={onNext}>
+        {followed.length ? "Go to your feed" : people?.length === 0 ? "Look around" : "Skip for now"}
+      </button>
+      <button type="button" className="btn link small" onClick={onBack}>Back</button>
+    </div>
+  );
+}

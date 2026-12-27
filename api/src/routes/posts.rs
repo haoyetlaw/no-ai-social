@@ -56,6 +56,7 @@ pub fn router() -> Router<AppState> {
         .route("/posts/{id}/writing", get(writing_log))
         .route("/posts/{id}/quotes", get(quotes))
         .route("/feed", get(home_feed))
+        .route("/feed/new", get(feed_new))
         .route("/posts/{id}/publish", post(publish_draft))
         .route("/posts/{id}/restore", post(undo_delete))
         .route("/posts/{id}/pin", post(pin).delete(unpin))
@@ -1000,6 +1001,8 @@ pub enum FeedItem {
 pub struct FeedPage {
     pub items: Vec<FeedItem>,
     pub next_cursor: Option<String>,
+    /// The server's time when this was read. `/feed/new?since=` counts what came after it.
+    pub as_of: DateTime<Utc>,
 }
 
 #[derive(Deserialize)]
@@ -1027,6 +1030,7 @@ async fn home_feed(
     let Some(user) = user else {
         return public_feed(&s, &q).await;
     };
+    let as_of = Utc::now();
     let (at, after_id) = decode_cursor(q.cursor.as_deref())?;
     let kf = kind_filter(q.kind.as_deref())?;
     let rows = sqlx::query_as::<_, FeedRow>(sqlx::AssertSqlSafe(format!(
@@ -1078,7 +1082,47 @@ async fn home_feed(
         }
     }
     let items = ads::mix(&s, &user, "feed", posts).await;
-    Ok(Json(FeedPage { items, next_cursor }))
+    Ok(Json(FeedPage {
+        items,
+        next_cursor,
+        as_of,
+    }))
+}
+
+#[derive(Deserialize)]
+struct NewQuery {
+    since: DateTime<Utc>,
+    #[serde(rename = "type")]
+    kind: Option<String>,
+}
+
+/// How many posts and reposts by other people joined your home feed after `since`, counted up
+/// to 50. Lets the app offer them when you come back to it, without loading the feed again.
+async fn feed_new(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<NewQuery>,
+) -> AppResult<Json<Value>> {
+    let kf = kind_filter(q.kind.as_deref())?;
+    let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "WITH followed AS (SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted' \
+           AND followee_id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1)) \
+         SELECT count(*) FROM ( \
+           SELECT p.id FROM posts p \
+             WHERE p.status = 'active' AND {kf} AND NOT p.hidden_from_home AND p.created_at > $2 \
+               AND p.author_id <> $1 AND p.author_id IN (SELECT followee_id FROM followed) \
+           UNION \
+           SELECT r.post_id FROM reposts r JOIN posts p ON p.id = r.post_id \
+             WHERE p.status = 'active' AND {kf} AND NOT p.hidden_from_home AND r.created_at > $2 \
+               AND r.user_id IN (SELECT followee_id FROM followed) AND p.author_id <> $1 \
+               AND p.author_id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1) \
+           LIMIT 50) fresh"
+    )))
+    .bind(user.id)
+    .bind(q.since)
+    .fetch_one(&s.db)
+    .await?;
+    Ok(Json(json!({ "count": n })))
 }
 
 /// What logged-out visitors see on Home: the newest posts from public accounts.
@@ -1244,6 +1288,7 @@ async fn page_of(
     bind_id: Option<Uuid>,
     cursor: Option<&str>,
 ) -> AppResult<Json<FeedPage>> {
+    let as_of = Utc::now();
     let (at, after) = decode_cursor(cursor)?;
     let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(bind_id)
@@ -1265,6 +1310,7 @@ async fn page_of(
             })
             .collect(),
         next_cursor,
+        as_of,
     }))
 }
 

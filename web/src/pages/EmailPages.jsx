@@ -164,6 +164,8 @@ export function ForgotPassword({ onBack, enabled }) {
   );
 }
 
+const DAY_MS = 86400000;
+
 /** Asks people with an unverified email to confirm it. Hides for the session when closed. */
 export function VerifyBanner() {
   const { user } = useAuth();
@@ -179,15 +181,17 @@ export function VerifyBanner() {
       setError(e.message);
     }
   };
+  // Signing up sends the first link, so new people only have to look for it.
+  const first = !sent && Date.now() - new Date(user.created_at).getTime() < DAY_MS;
   return (
     <div className="verify-bar" role="status">
       <Icon name="mail" size={16} />
       <span>
-        {sent ? <>We sent a new link to <b>{user.email}</b>.</> : <><span className="long">Confirm your email, <b>{user.email}</b>, so you can get back in if you forget your password.</span><span className="short">Confirm your email address.</span></>}
+        {sent ? <>We sent a new link to <b>{user.email}</b>.</> : first ? <><span className="long">We emailed a link to <b>{user.email}</b>. Open it to confirm the address is yours.</span><span className="short">Open the link we emailed you.</span></> : <><span className="long">Confirm your email, <b>{user.email}</b>, so you can get back in if you forget your password.</span><span className="short">Confirm your email address.</span></>}
         {sent?.dev_link && <> Test mode: <Link to={localPath(sent.dev_link)}>open the link</Link>.</>}
         {error && <> {error}</>}
       </span>
-      {!sent && <button className="btn small" onClick={resend}>Send link</button>}
+      {!sent && <button className="btn small" onClick={resend}>{first ? "Send again" : "Send link"}</button>}
       <button className="verify-close" aria-label="Hide" onClick={() => { sessionStorage.setItem("verify-hidden", "1"); setHidden(true); }}>×</button>
     </div>
   );

@@ -1,22 +1,43 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { insertAfter } from "../lib/cache";
 import { api } from "../lib/api";
-import { usePaged, useOnScreen, useScrollMemory } from "../lib/hooks";
+import { useMedia, usePaged, useOnScreen, useScrollMemory } from "../lib/hooks";
 import AdCard from "../components/AdCard";
 import CreatePost from "../components/CreatePost";
 import PostCard from "../components/PostCard";
 import { StoryTray } from "../components/Stories";
 import Suggested from "../components/Suggested";
-import HomeRail from "../components/HomeRail";
+import HomeRail, { RAIL_FITS } from "../components/HomeRail";
 import Icon from "../components/Icon";
 import { TypeChips } from "./Explore";
 import { PromptCard, usePrompt } from "../components/HumanSignals";
 import { useAuth } from "../lib/auth";
 import LoadError from "../components/LoadError";
 import { FeedSkeleton } from "../components/Skeleton";
+import { lastVisit, sawHome, stillHere } from "../lib/visit";
 
 const FRESH_DAYS = 3;
+/** With fewer posts than this, Home leads with people to follow. */
+const FEW_POSTS = 4;
+/** Coming back sooner than this doesn't ask the server for new posts. */
+const AWAY_MS = 60 * 1000;
+
+// Kept outside the page, because you can follow someone, or come back, while Home isn't open.
+/** When the feed in memory was loaded (the server's time). */
+let loadedAt = null;
+let checkedAt = 0;
+let followedSince = false;
+window.addEventListener("followed", () => (followedSince = true));
+
+/** Where the posts you hadn't seen end. Older ones carry on below. */
+function SeenDivider({ nothingNew }) {
+  return (
+    <div className="older-divider seen-divider">
+      <span><Icon name="check" size={14} stroke={2.4} /> {nothingNew ? "Nothing new since your last visit" : "That's everything new since your last visit"}</span>
+    </div>
+  );
+}
 
 /** The end of the new posts: the feed tells you, instead of scrolling forever. */
 function CaughtUp({ count, onOlder }) {
@@ -42,6 +63,7 @@ export default function Home() {
 /** Home for logged-out visitors: the newest posts from public accounts, read-only. */
 function GuestHome() {
   const [type, setType] = useState("all");
+  const wide = useMedia(RAIL_FITS);
   const feed = usePaged(async (cursor) => {
     const r = await api(`/feed?type=${type}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
     return { items: r.items, next: r.next_cursor };
@@ -62,7 +84,7 @@ function GuestHome() {
       </section>
       <TypeChips value={type} onChange={setType} />
       {feed.items.map((it) => it.type === "post" && <PostCard key={it.post.id} post={it.post} />)}
-      {feed.loading && <div className="skeleton-card" />}
+      {feed.loading && <FeedSkeleton count={feed.items.length ? 1 : 3} />}
       {feed.error && <LoadError message={feed.error} onRetry={feed.retry} />}
       {!feed.loading && !feed.error && feed.items.length === 0 && (
         <div className="card center stack">
@@ -73,20 +95,34 @@ function GuestHome() {
       {!feed.loading && !feed.hasMore && feed.items.length > 0 && <p className="muted center small">That's everything public for now.</p>}
       <div ref={sentinel} />
     </div>
-    <HomeRail />
+    {wide && <HomeRail />}
     </div>
   );
 }
 
 function MemberHome() {
+  const { user } = useAuth();
+  const wide = useMedia(RAIL_FITS);
   const [creating, setCreating] = useState(null);
   const prompt = usePrompt();
+  const [waiting, setWaiting] = useState(""); // what the "new posts" button offers, if anything
+  const [seenTo, setSeenTo] = useState(() => lastVisit(user));
   const [answering, setAnswering] = useState(null);
   const [older, setOlder] = useState(false);
   const [type, setType] = useState(() => sessionStorage.getItem("home:type") || "all");
   const [cutoff] = useState(() => Date.now() - FRESH_DAYS * 86400000);
   const feed = usePaged(async (cursor) => {
     const r = await api(`/feed?type=${type}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    if (!cursor) {
+      loadedAt = r.as_of;
+      checkedAt = Date.now();
+      followedSince = false;
+      setWaiting("");
+      if (type === "all") {
+        setSeenTo(lastVisit(user));
+        sawHome(user, r.as_of);
+      }
+    }
     return { items: r.items, next: r.next_cursor };
   }, [type], { keep: `home:${type}` });
   useScrollMemory(`home:${type}`, feed.items.length > 0);
@@ -96,9 +132,65 @@ function MemberHome() {
     window.addEventListener("home-again", reload);
     return () => window.removeEventListener("home-again", reload);
   });
+  // Decided once per visit, so the suggestions don't jump away while you're following people from them.
+  const [few, setFew] = useState(null);
+  if (few === null && !feed.loading && !feed.error) setFew(feed.items.filter((i) => i.type === "post").length < FEW_POSTS);
+
+  // Following someone adds their posts. A nearly empty feed fills up by itself; a full one asks
+  // first, so nothing moves under your thumb.
+  const latest = useRef(null);
+  const [restored] = useState(feed.items.length > 0);
+  latest.current = { reload, few };
+  useEffect(() => {
+    let soon;
+    const added = () => {
+      clearTimeout(soon);
+      soon = setTimeout(() => {
+        followedSince = false;
+        if (latest.current.few) latest.current.reload();
+        else setWaiting("Show posts from who you followed");
+      }, 600);
+    };
+    if (followedSince && restored) added();
+    window.addEventListener("followed", added);
+    return () => {
+      clearTimeout(soon);
+      window.removeEventListener("followed", added);
+    };
+  }, [restored]);
+
+  // Back after a while, in this tab or from another page: offer what arrived since.
+  const check = useCallback(() => {
+    if (document.visibilityState !== "visible" || !loadedAt || Date.now() - checkedAt < AWAY_MS) return;
+    checkedAt = Date.now();
+    api(`/feed/new?type=${type}&since=${encodeURIComponent(loadedAt)}`)
+      .then((r) => r.count > 0 && setWaiting(r.count === 1 ? "1 new post" : `${r.count >= 50 ? "50+" : r.count} new posts`))
+      .catch(() => {});
+  }, [type]);
+  useEffect(() => {
+    check();
+    const change = () => {
+      if (document.visibilityState === "hidden") stillHere(user);
+      else check();
+    };
+    document.addEventListener("visibilitychange", change);
+    return () => {
+      stillHere(user);
+      document.removeEventListener("visibilitychange", change);
+    };
+  }, [check, user]);
+  const showWaiting = () => {
+    setWaiting("");
+    setOlder(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    reload();
+  };
+
   const boundary = feed.items.findIndex((i) => i.type === "post" && new Date(i.post.created_at).getTime() < cutoff);
   const paused = !older && boundary >= 0;
   const shown = paused ? feed.items.slice(0, boundary) : feed.items;
+  // The first post you had already been given last time. Reposts can be of old posts, so they don't count.
+  const seen = seenTo && type === "all" ? shown.findIndex((i) => i.type === "post" && !i.post.reposted_by && new Date(i.post.created_at) <= new Date(seenTo)) : -1;
   const freshCount = shown.filter((i) => i.type === "post" && new Date(i.post.created_at).getTime() >= cutoff).length;
   const sentinel = useOnScreen(() => !paused && feed.hasMore && feed.more());
   const remove = (id) => {
@@ -112,19 +204,21 @@ function MemberHome() {
     <div className="home-layout">
     <div className="page feed-page">
       <h1 className="sr-only">Home</h1>
+      {waiting && <button className="btn primary new-posts" onClick={showWaiting}><Icon name="refresh" size={16} /> {waiting}</button>}
       <StoryTray onCreate={() => setCreating("story")} />
       <PromptCard prompt={prompt} onAnswer={setAnswering} />
       <TypeChips value={type} onChange={(t) => { setType(t); setOlder(false); sessionStorage.setItem("home:type", t); }} />
-      {!feed.loading && !feed.error && feed.items.length < 4 && <Suggested />}
+      {few && <Suggested title="People to follow" />}
       {shown.map((it, k) => (
         <Fragment key={it.type === "ad" ? `ad-${k}-${it.ad.id}` : `${it.post.id}-${it.post.reposted_by?.id || ""}`}>
           {older && k === boundary && boundary > 0 && <div className="older-divider">Older than {FRESH_DAYS} days</div>}
+          {k === seen && <SeenDivider nothingNew={k === 0} />}
           {it.type === "ad" ? <AdCard ad={it.ad} /> : <PostCard post={it.post} onDeleted={remove} />}
-          {k === 3 && <Suggested />}
+          {k === 3 && few === false && !wide && <Suggested />}
         </Fragment>
       ))}
       {paused && <CaughtUp count={freshCount} onOlder={() => setOlder(true)} />}
-      {feed.loading && <FeedSkeleton count={feed.items.length ? 1 : 3} />}
+      {feed.loading && !paused && <FeedSkeleton count={feed.items.length ? 1 : 3} />}
       {feed.error && <LoadError message={feed.error} onRetry={feed.retry} />}
       {!feed.loading && !feed.error && feed.items.length === 0 && (
         <div className="card center stack">
@@ -141,7 +235,7 @@ function MemberHome() {
       {creating && <CreatePost initialType={creating} onClose={() => setCreating(null)} />}
       {answering && <CreatePost initialType={answering} prompt={prompt} onClose={() => setAnswering(null)} />}
     </div>
-    <HomeRail />
+    {wide && <HomeRail people={few === false} />}
     </div>
   );
 }

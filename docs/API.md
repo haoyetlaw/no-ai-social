@@ -67,7 +67,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | DELETE | `/users/{username}/follower` | Remove someone who follows you |
 | GET | `/users/{username}/followers`, `/following` | |
 | GET | `/search/users?q=` | |
-| GET | `/me/suggestions` | People followed by people you follow (with `mutual_count`, `followed_by`), then popular public accounts |
+| GET | `/me/suggestions` | People followed by people you follow (with `mutual_count`, `followed_by`), then popular public accounts that have posted. `?tags=film,music` puts people who post with those tags first (`tag_matches`) |
 
 ## Posts and feeds
 
@@ -84,6 +84,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | GET | `/posts/{id}/likes` | |
 | POST | `/posts/{id}/share` | `{method: "dm" or "link", usernames?, conversation_ids?, note?}` |
 | GET | `/feed` | People you follow, plus reposts, with ads mixed in (`type: "post"` or `"ad"`). Logged out: the newest posts from public accounts, no reposts or ads |
+| GET | `/feed/new?since=` | `{ "count": n }`: posts and reposts by others since a feed page's `as_of`, up to 50. Takes `type` like `/feed` |
 | GET | `/reels`, `/explore` | Ranked; reels also carry ads. `/feed` and `/explore` take `?type=all/videos/shorts/photos/words` |
 | GET | `/search/posts?q=&type=&offset=` | Full-text search over titles and captions |
 | GET | `/users/{username}/posts?tab=` | `posts`, `reels`, `reposts`, `tagged`, `commented` |

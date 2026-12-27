@@ -29,7 +29,7 @@ function Card({ u, onHide }) {
     setGone(true);
     setTimeout(() => onHide(u.id), 250);
   };
-  const why = u.mutual_count > 1 ? `Followed by ${u.followed_by} and ${u.mutual_count - 1} more` : u.followed_by ? `Followed by ${u.followed_by}` : "Popular on Human";
+  const why = u.mutual_count > 1 ? `Followed by ${u.followed_by} and ${u.mutual_count - 1} more` : u.followed_by ? `Followed by ${u.followed_by}` : u.bio || "Popular on Human";
   return (
     <div className={gone ? "suggest-card gone" : "suggest-card"}>
       <button className="icon-btn x" onClick={hide} aria-label={`Hide ${u.username}`}><Icon name="close" size={14} stroke={2.4} /></button>
