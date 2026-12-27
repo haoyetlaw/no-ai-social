@@ -12,7 +12,7 @@ use axum::{
     Json, Router,
 };
 use chrono::Utc;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use rand::{rngs::OsRng, RngCore};
 use redis::AsyncCommands;
 use serde::{Deserialize, Serialize};

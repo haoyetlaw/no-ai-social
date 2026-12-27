@@ -88,10 +88,12 @@ async fn config(State(s): State<AppState>) -> Json<Value> {
 }
 
 pub async fn load_me(s: &AppState, id: Uuid) -> AppResult<Me> {
-    let me = sqlx::query_as::<_, Me>(&format!("SELECT {ME_COLUMNS} FROM users WHERE id = $1"))
-        .bind(id)
-        .fetch_one(&s.db)
-        .await?;
+    let me = sqlx::query_as::<_, Me>(sqlx::AssertSqlSafe(format!(
+        "SELECT {ME_COLUMNS} FROM users WHERE id = $1"
+    )))
+    .bind(id)
+    .fetch_one(&s.db)
+    .await?;
     Ok(me)
 }
 

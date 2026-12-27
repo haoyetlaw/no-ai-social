@@ -554,9 +554,9 @@ async fn set_pin(s: &AppState, user: &AuthUser, id: Uuid, on: bool) -> AppResult
     let kind = kind.ok_or_else(|| AppError::NotFound("That post isn't yours or is gone".into()))?;
     if on {
         let (group, noun) = pin_group(&kind);
-        let pinned: i64 = sqlx::query_scalar(&format!(
+        let pinned: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT count(*) FROM posts WHERE author_id = $1 AND status = 'active' AND pinned_at IS NOT NULL AND id <> $2 AND {group}"
-        ))
+        )))
         .bind(user.id)
         .bind(id)
         .fetch_one(&s.db)
@@ -674,10 +674,10 @@ async fn pinned_posts(
     if !visible {
         return Err(AppError::Forbidden("This account is private".into()));
     }
-    let ids: Vec<Uuid> = sqlx::query_scalar(&format!(
+    let ids: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT id FROM posts WHERE author_id = $1 AND status = 'active' AND pinned_at IS NOT NULL AND {group} \
          ORDER BY pinned_at DESC LIMIT $2"
-    ))
+    )))
     .bind(uid)
     .bind(MAX_PINNED)
     .fetch_all(&s.db)
@@ -871,7 +871,7 @@ async fn toggle(
     } else {
         format!("DELETE FROM {table} WHERE user_id = $1 AND post_id = $2")
     };
-    let changed = sqlx::query(&sql)
+    let changed = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(user.id)
         .bind(post_id)
         .execute(&mut *tx)
@@ -879,9 +879,9 @@ async fn toggle(
         .rows_affected();
     if let (Some(col), 1) = (counter, changed) {
         let delta = if on { 1 } else { -1 };
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE posts SET {col} = GREATEST({col} + $2, 0) WHERE id = $1"
-        ))
+        )))
         .bind(post_id)
         .bind(delta)
         .execute(&mut *tx)
@@ -975,11 +975,11 @@ async fn likers(
 ) -> AppResult<Json<Vec<UserSummary>>> {
     let viewer = v.map(|v| v.id);
     content::one(&s, viewer, id).await?;
-    let list = sqlx::query_as::<_, UserSummary>(&format!(
+    let list = sqlx::query_as::<_, UserSummary>(sqlx::AssertSqlSafe(format!(
         "SELECT {SUMMARY_COLUMNS} FROM likes l JOIN users u ON u.id = l.user_id WHERE l.post_id = $1 AND u.status = 'active' \
            AND ($2::uuid IS NULL OR NOT is_blocked($2, u.id)) \
          ORDER BY l.created_at DESC LIMIT 100"
-    ))
+    )))
     .bind(id)
     .bind(viewer)
     .fetch_all(&s.db)
@@ -1029,7 +1029,7 @@ async fn home_feed(
     };
     let (at, after_id) = decode_cursor(q.cursor.as_deref())?;
     let kf = kind_filter(q.kind.as_deref())?;
-    let rows = sqlx::query_as::<_, FeedRow>(&format!(
+    let rows = sqlx::query_as::<_, FeedRow>(sqlx::AssertSqlSafe(format!(
         "WITH followed AS (SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted' \
            AND followee_id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1)), \
          items AS ( \
@@ -1041,7 +1041,7 @@ async fn home_feed(
                AND p.author_id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1) \
          ) \
          SELECT post_id, at, reposter FROM items WHERE (at, post_id) < ($2, $3) ORDER BY at DESC, post_id DESC LIMIT $4"
-    ))
+    )))
     .bind(user.id)
     .bind(at)
     .bind(after_id)
@@ -1061,9 +1061,9 @@ async fn home_feed(
     let mut posts = content::hydrate(&s, Some(user.id), &ids).await?;
     let reposter_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.reposter).collect();
     if !reposter_ids.is_empty() {
-        let reposters = sqlx::query_as::<_, UserSummary>(&format!(
+        let reposters = sqlx::query_as::<_, UserSummary>(sqlx::AssertSqlSafe(format!(
             "SELECT {SUMMARY_COLUMNS} FROM users u WHERE u.id = ANY($1)"
-        ))
+        )))
         .bind(&reposter_ids)
         .fetch_all(&s.db)
         .await?;
@@ -1115,12 +1115,12 @@ async fn ranked(
     limit: i64,
 ) -> AppResult<Vec<PostView>> {
     let visible = content::visible_author("$1");
-    let ids: Vec<Uuid> = sqlx::query_scalar(&format!(
+    let ids: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT p.id FROM posts p JOIN users u ON u.id = p.author_id \
          WHERE p.status = 'active' AND {kind_filter} AND {visible} \
            AND u.id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1) \
          ORDER BY {HOT_SCORE} DESC, p.created_at DESC, p.id LIMIT $2 OFFSET $3"
-    ))
+    )))
     .bind(viewer)
     .bind(limit)
     .bind(offset.max(0))
@@ -1245,7 +1245,7 @@ async fn page_of(
     cursor: Option<&str>,
 ) -> AppResult<Json<FeedPage>> {
     let (at, after) = decode_cursor(cursor)?;
-    let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(sql)
+    let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(bind_id)
         .bind(at)
         .bind(after)
@@ -1333,12 +1333,12 @@ async fn tag_posts(
     let tag = tag.trim().trim_start_matches('#').to_lowercase();
     let viewer = v.map(|v| v.id);
     let (at, after) = decode_cursor(q.cursor.as_deref())?;
-    let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(&format!(
+    let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT p.id, p.created_at FROM post_hashtags h JOIN posts p ON p.id = h.post_id JOIN users u ON u.id = p.author_id \
          WHERE h.tag = $1 AND p.status = 'active' AND {} AND (p.created_at, p.id) < ($2, $3) \
          ORDER BY 2 DESC, 1 DESC LIMIT $4",
         content::visible_author("$5")
-    ))
+    )))
     .bind(&tag)
     .bind(at)
     .bind(after)
@@ -1346,11 +1346,11 @@ async fn tag_posts(
     .bind(viewer)
     .fetch_all(&s.db)
     .await?;
-    let count: i64 = sqlx::query_scalar(&format!(
+    let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT count(*) FROM post_hashtags h JOIN posts p ON p.id = h.post_id JOIN users u ON u.id = p.author_id \
          WHERE h.tag = $1 AND p.status = 'active' AND {}",
         content::visible_author("$2")
-    ))
+    )))
     .bind(&tag)
     .bind(viewer)
     .fetch_one(&s.db)
@@ -1375,13 +1375,13 @@ async fn trending_tags(
     State(s): State<AppState>,
     MaybeUser(user): MaybeUser,
 ) -> AppResult<Json<Value>> {
-    let rows: Vec<(String, i64)> = sqlx::query_as(&format!(
+    let rows: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT h.tag::text, count(DISTINCT p.id) FROM post_hashtags h JOIN posts p ON p.id = h.post_id \
            JOIN users u ON u.id = p.author_id \
          WHERE p.status = 'active' AND p.created_at > now() - interval '7 days' AND {} \
          GROUP BY h.tag ORDER BY 2 DESC, 1 LIMIT 8",
         content::visible_author("$1")
-    ))
+    )))
     .bind(user.map(|u| u.id))
     .fetch_all(&s.db)
     .await?;
@@ -1406,13 +1406,13 @@ async fn search_tags(
             .replace('%', "\\%")
             .replace('_', "\\_")
     );
-    let rows: Vec<(String, i64)> = sqlx::query_as(&format!(
+    let rows: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT h.tag::text, count(*) FROM post_hashtags h JOIN posts p ON p.id = h.post_id \
            JOIN users u ON u.id = p.author_id \
          WHERE h.tag::text LIKE $1 AND p.status = 'active' AND {} \
          GROUP BY h.tag ORDER BY count(*) DESC, h.tag LIMIT 20",
         content::visible_author("$2")
-    ))
+    )))
     .bind(like)
     .bind(user.map(|u| u.id))
     .fetch_all(&s.db)
@@ -1464,7 +1464,7 @@ async fn search_posts(
             .replace('_', "\\_")
     );
     let visible = content::visible_author("$1");
-    let ids: Vec<Uuid> = sqlx::query_scalar(&format!(
+    let ids: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT p.id FROM posts p JOIN users u ON u.id = p.author_id \
          WHERE p.status = 'active' AND {kf} AND {visible} \
            AND (to_tsvector('simple', p.title || ' ' || p.caption) @@ plainto_tsquery('simple', $2) \
@@ -1472,7 +1472,7 @@ async fn search_posts(
          ORDER BY ts_rank(to_tsvector('simple', p.title || ' ' || p.caption), plainto_tsquery('simple', $2)) DESC, \
            p.like_count DESC, p.created_at DESC \
          LIMIT 24 OFFSET $4"
-    ))
+    )))
     .bind(viewer)
     .bind(term)
     .bind(like)

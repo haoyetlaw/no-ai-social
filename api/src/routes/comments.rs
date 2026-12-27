@@ -133,7 +133,7 @@ async fn fetch(
         "{SELECT} WHERE {filter} AND c.status = 'active' AND u.status = 'active' AND NOT is_blocked($1, u.id) AND (c.created_at, c.id) > ($3, $4) \
          ORDER BY c.created_at, c.id LIMIT $5"
     );
-    let rows: Vec<CommentView> = sqlx::query_as::<_, CommentRow>(&sql)
+    let rows: Vec<CommentView> = sqlx::query_as::<_, CommentRow>(sqlx::AssertSqlSafe(sql))
         .bind(viewer)
         .bind(id)
         .bind(at)
@@ -342,12 +342,13 @@ async fn create(
         .chain(parent_author)
         .collect();
     notify_mentions(&s, user.id, &body, target, &told).await;
-    let c: CommentView = sqlx::query_as::<_, CommentRow>(&format!("{SELECT} WHERE c.id = $2"))
-        .bind(Some(user.id))
-        .bind(id)
-        .fetch_one(&s.db)
-        .await?
-        .into();
+    let c: CommentView =
+        sqlx::query_as::<_, CommentRow>(sqlx::AssertSqlSafe(format!("{SELECT} WHERE c.id = $2")))
+            .bind(Some(user.id))
+            .bind(id)
+            .fetch_one(&s.db)
+            .await?
+            .into();
     Ok(Json(json!(c)))
 }
 
