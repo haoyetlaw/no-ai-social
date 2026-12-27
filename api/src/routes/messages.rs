@@ -682,6 +682,7 @@ async fn remove_member(
     if removed == 0 {
         return Err(AppError::NotFound("They aren't in this group".into()));
     }
+    super::group_calls::left_group(&s, id, target).await?;
     // Keep the group usable: promote someone if the last admin left.
     sqlx::query(
         "UPDATE conversation_members SET role = 'admin' WHERE conversation_id = $1 AND user_id = \

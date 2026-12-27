@@ -115,8 +115,8 @@ Voice and video calls connect browser to browser. When that fails (mobile data, 
 strict routers) they go through the `turn` service (coturn), which only forwards encrypted
 packets. On a server:
 
-1. Open UDP and TCP port 3478 and UDP ports 49160 to 49200 in the firewall. Each relayed call
-   uses up to four ports; widen `min-port`/`max-port` in `turn/turnserver.conf` and the port
+1. Open UDP and TCP port 3478 and UDP ports 49160 to 49359 in the firewall. A one-to-one
+   call uses up to four of them and a group call of six up to sixty; widen `min-port`/`max-port` in `turn/turnserver.conf` and the port
    range in `docker-compose.yml` for more calls at once.
 2. In `.env`, set `TURN_EXTERNAL_IP` to the server's public IP and `TURN_SECRET` to the output
    of `openssl rand -hex 32`.
@@ -124,6 +124,10 @@ packets. On a server:
    and `STUN_URLS=stun:turn.example.com:3478`.
 4. Browsers only allow the camera and microphone on `https://` sites (and `localhost`), so calls
    need HTTPS in production.
+
+Group calls have no media server: each person sends their sound and picture to each of the others. That
+keeps them end-to-end encrypted and costs the server nothing, but it's why they stop at six people.
+Larger calls would need a media server (an SFU such as LiveKit) with its own encryption layer.
 
 Test it with "Trickle ICE" (webrtc.github.io/samples): paste a TURN login from
 `GET /api/calls/ice-servers` and look for `relay` candidates. The admin Security tab warns when

@@ -270,7 +270,7 @@ turn = [x for x in ice["ice_servers"] if "username" in x]
 check("ICE servers include STUN", s == 200 and any(str(u).startswith("stun:") for x in ice["ice_servers"] for u in x["urls"]), ice)
 check("and a TURN login tied to the user", turn and turn[0]["username"].endswith(me_a["id"].replace("-", "")) and turn[0]["credential"], ice)
 s, r = call("POST", f"/conversations/{grp['id']}/calls", {"kind": "video", "client_id": "tab-a"}, A)
-check("group calls aren't supported yet", s == 400, r)
+check("a group can't be called like one person", s == 400, r)
 s, r = call("POST", f"/conversations/{dm['id']}/calls", {"kind": "hologram", "client_id": "tab-a"}, A)
 check("only voice or video", s == 400, r)
 
@@ -441,7 +441,125 @@ def history_and_search():
     check("encrypted ones come sealed, with your copies only", got and all(x["body"] == "" and x["sender_key"] and {e["device_id"] for e in x["envelopes"]} <= {b1["id"], b2["id"]} for x in got), r)
 
 
+async def group_calls():
+    """Who's in a group call, who it rings, and who may signal whom."""
+    path = f"/conversations/{grp['id']}/group-call"
+    ids = lambda c: [p["user"]["username"] for p in c["people"]]
+    ringing = lambda c: sorted(u["username"] for u in c["ringing"])
+    tab = lambda name, **more: {"kind": "video", "client_id": name, **more}
+    try:
+        import websockets  # noqa: F401
+
+        wb = await live(B)
+    except ImportError:
+        wb = None
+
+    async def update(ok):
+        while wb:
+            ev = json.loads(await asyncio.wait_for(wb.recv(), 5))
+            if ev["type"] == "group_call" and ev["event"] == "update" and ok(ev["call"]):
+                return ev["call"]
+
+    s, r = call("GET", path, token=A)
+    check("no group call to begin with", s == 200 and r["call"] is None, r)
+    s, r = call("POST", f"/conversations/{dm['id']}/group-call", tab("g-a"), A)
+    check("group calls are for groups", s == 400, r)
+    s, r = call("POST", path, tab("g-d"), D)
+    check("people outside the group can't call it", s == 404, r)
+    s, g = call("POST", path, tab("g-a", cam=True), A)
+    check("start a group call", s == 200 and ids(g) == [alice] and g["people"][0]["cam"] and ringing(g) == sorted([bob, carol]), g)
+    if wb:
+        c = await update(lambda c: c["id"] == g["id"])
+        check("the group hears about it live", bob in ringing(c), c)
+    call_path = f"/group-calls/{g['id']}"
+    s, r = call("GET", "/group-calls/active", token=C)
+    check("an app that just opened finds it ringing", [c["id"] for c in r["calls"]] == [g["id"]], r)
+    s, r = call("POST", f"{call_path}/decline", token=C)
+    s, r = call("GET", path, token=C)
+    check("declining stops your ringing only", ringing(r["call"]) == [bob] and ids(r["call"]) == [alice], r)
+    s, j = call("POST", path, {"kind": "audio", "client_id": "g-b"}, B)
+    check("joining goes to the same call", s == 200 and j["id"] == g["id"] and j["kind"] == "video" and ids(j) == [alice, bob] and not j["ringing"], j)
+    check("later people have higher numbers, and news is newer", j["people"][1]["seq"] > j["people"][0]["seq"] and j["rev"] > g["rev"], j)
+    s, r = call("POST", f"/conversations/{dm['id']}/calls", {"kind": "audio", "client_id": "g-x"}, A)
+    check("no second call while you're in one", s == 409, r)
+    s, dm_c = call("POST", "/conversations", {"usernames": [bob]}, C)
+    s, r = call("POST", f"/conversations/{dm_c['id']}/calls", {"kind": "audio", "client_id": "c-1"}, C)
+    check("someone in a group call is busy", s == 409 and "another call" in r["error"], r)
+
+    offer = {"client_id": "g-b", "to": "g-a", "data": {"kind": "sealed", "f": 1}}
+    s, r = call("POST", f"{call_path}/signal", offer, B)
+    check("people in the call can signal each other", s == 200, r)
+    s, r = call("POST", f"{call_path}/signal", {**offer, "client_id": "g-c"}, C)
+    check("people who aren't in it can't", s == 409, r)
+    s, r = call("POST", f"{call_path}/signal", {**offer, "client_id": "g-a"}, B)
+    check("nor from someone else's tab", s == 409, r)
+    s, r = call("POST", f"{call_path}/signal", {**offer, "data": {"x": "y" * 40000}}, B)
+    check("oversized group signaling is refused", s == 400, r)
+    s, r = call("POST", f"{call_path}/signal", {"client_id": "g-a", "to": "g-b", "data": {"kind": "ice", "n": 1}}, A)
+    while wb:
+        ev = json.loads(await asyncio.wait_for(wb.recv(), 5))
+        if ev["type"] == "group_call" and ev["event"] == "signal":
+            check("a signal says who it's from, whatever it claims", ev["from"] == me_a["id"] and ev["from_client"] == "g-a" and ev["data"] == {"kind": "ice", "n": 1}, ev)
+            break
+
+    s, r = call("POST", f"{call_path}/state", {"client_id": "g-b", "mic": False, "cam": False}, B)
+    s, r = call("GET", path, token=A)
+    check("others see that you're muted", r["call"]["people"][1]["mic"] is False, r)
+    s, moved = call("POST", path, tab("g-b2"), B)
+    check("joining on another device moves you there", ids(moved) == [alice, bob] and moved["people"][1]["client_id"] == "g-b2" and moved["people"][1]["seq"] > j["people"][1]["seq"], moved)
+    call("POST", f"{call_path}/leave", {"client_id": "g-b"}, B)
+    s, r = call("POST", f"{call_path}/alive", {"client_id": "g-b2"}, B)
+    check("the old device closing doesn't end it", s == 200 and r["in_call"], r)
+    s, r = call("POST", f"{call_path}/alive", {"client_id": "g-b"}, B)
+    check("and learns that it isn't in the call", s == 200 and not r["in_call"], r)
+
+    # Six people fit.
+    extra = []
+    for i in range(5):
+        name = f"eg{i}_{RUN}"
+        extra.append((name, signup(name)))
+    call("POST", f"/conversations/{grp['id']}/members", {"usernames": [n for n, _ in extra]}, A)
+    joined = [call("POST", path, tab(f"g-{n[:3]}"), t)[0] for n, t in extra]
+    check("a call holds six people", joined == [200, 200, 200, 200, 409], joined)
+    s, r = call("DELETE", f"/conversations/{grp['id']}/members/{extra[0][0]}", token=A)
+    s, r = call("GET", path, token=A)
+    check("removing someone from the group takes them out of the call", extra[0][0] not in ids(r["call"]) and len(ids(r["call"])) == 5, r)
+    s, r = call("GET", path, token=extra[0][1])
+    check("and hides it from them", s == 404, r)
+    for n, t in extra[1:4]:
+        call("POST", f"{call_path}/leave", {"client_id": f"g-{n[:3]}"}, t)
+    call("POST", f"{call_path}/leave", {"client_id": "g-a"}, A)
+    s, r = call("GET", path, token=A)
+    check("the call goes on without its starter", ids(r["call"]) == [bob], r)
+    call("POST", f"{call_path}/leave", {"client_id": "g-b2"}, B)
+    s, r = call("GET", path, token=A)
+    check("and ends with the last person", r["call"] is None, r)
+    s, hist = call("GET", f"{G}/messages", token=A)
+    log = json.loads(next(m for m in hist["items"] if m["kind"] == "call")["body"])
+    check("it's logged once, with how many came", log["group"] and log["people"] == 6 and log["status"] == "ended" and sum(m["kind"] == "call" for m in hist["items"]) == 1, log)
+
+    # Two people press Call at the same moment.
+    both = await asyncio.gather(*(asyncio.to_thread(call, "POST", path, tab(n), t) for n, t in (("g-a", A), ("g-b", B))))
+    check("calling at the same moment makes one call", both[0][1]["id"] == both[1][1]["id"], both)
+    g2 = both[0][1]["id"]
+    for n, t in (("g-a", A), ("g-b", B)):
+        call("POST", f"/group-calls/{g2}/leave", {"client_id": n}, t)
+
+    # Who doesn't get rung.
+    call("PUT", f"/conversations/{grp['id']}/prefs", {"muted": True}, C)
+    call("POST", f"/users/{alice}/block", token=B)
+    s, g3 = call("POST", path, tab("g-a"), A)
+    check("muting the group or a block means no ringing", s == 200 and bob not in ringing(g3) and carol not in ringing(g3) and extra[4][0] in ringing(g3), g3)
+    call("DELETE", f"/users/{alice}/block", token=B)
+    call("POST", f"/group-calls/{g3['id']}/leave", {"client_id": "g-a"}, A)
+    s, hist = call("GET", f"{G}/messages", token=A)
+    check("a call nobody joined says so", json.loads(hist["items"][0]["body"])["status"] == "missed", hist["items"][0])
+    if wb:
+        await wb.close()
+
+
 key_backup()
 history_and_search()
 asyncio.run(calls())
+asyncio.run(group_calls())
 print(f"\nAll {passed} checks passed.")
