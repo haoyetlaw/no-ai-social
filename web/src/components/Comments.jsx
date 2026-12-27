@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { duration, timeAgo } from "../lib/format";
+import { isTeam } from "../lib/moderation";
 import { usePaged } from "../lib/hooks";
 import Avatar from "./Avatar";
 import { GifPicker, UploadButton, VoiceRecorder } from "./Pickers";
@@ -62,7 +63,7 @@ function Comment({ c, post, onReply, onDeleted, onReplyDeleted, isReply }) {
       toast(e.message);
     }
   };
-  const canDelete = !!user && (c.author.id === user.id || post.author.id === user.id || user.role === "admin");
+  const canDelete = !!user && (c.author.id === user.id || post.author.id === user.id || isTeam(user));
   const remove = async () => {
     try {
       await api(`/comments/${c.id}`, { method: "DELETE" });

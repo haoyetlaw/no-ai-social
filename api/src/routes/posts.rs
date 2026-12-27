@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::routes::notifications::{notify, notify_followers, notify_mentions, retract, Target};
-use crate::routes::{credits, polls, prompts};
+use crate::routes::{credits, decisions, polls, prompts};
 use crate::{
     ads,
     auth::{AuthUser, MaybeUser},
@@ -814,17 +814,15 @@ async fn delete_post(
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
-    let n = sqlx::query("UPDATE posts SET removed_from = status, status = 'removed', removed_by = $2, removed_at = now(), updated_at = now() WHERE id = $1 AND (author_id = $2 OR $3) AND status IN ('active', 'draft')")
+    let author: Uuid = sqlx::query_scalar("UPDATE posts SET removed_from = status, status = 'removed', removed_by = $2, removed_at = now(), updated_at = now() WHERE id = $1 AND (author_id = $2 OR ($3 AND status = 'active')) AND status IN ('active', 'draft') RETURNING author_id")
         .bind(id)
         .bind(user.id)
-        .bind(user.role == "admin")
-        .execute(&s.db)
+        .bind(user.is_team())
+        .fetch_optional(&s.db)
         .await?
-        .rows_affected();
-    if n == 0 {
-        return Err(AppError::NotFound(
-            "That post isn't yours or is gone".into(),
-        ));
+        .ok_or_else(|| AppError::NotFound("That post isn't yours or is gone".into()))?;
+    if author != user.id {
+        decisions::record(&s, decisions::removal(author, "post", id, user.id)).await?;
     }
     Ok(Json(json!({ "deleted": true })))
 }
@@ -853,6 +851,7 @@ async fn undo_delete(
     if n == 0 {
         return Err(AppError::NotFound("It's too late to undo that".into()));
     }
+    decisions::put_back(&s, "post", id).await?;
     Ok(Json(content::one_or_draft(&s, Some(user.id), id).await?))
 }
 

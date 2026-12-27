@@ -695,7 +695,7 @@ check("filter reports by reason and kind", len(queue("reason=scam")) == 1 and qu
 check("most reported first", queue("sort=most")[0]["target_id"] == bad[0])
 ids = [x["id"] for x in rows]
 s, r = call("POST", "/admin/reports/bulk", {"ids": ids, "action": "dismiss"}, R)
-check("only admins act on reports in bulk", s == 403, r)
+check("only the team acts on reports in bulk", s == 403, r)
 s, r = call("POST", "/admin/reports/bulk", {"ids": ids, "action": "dismiss", "note": "looked fine"}, ADMIN)
 check("dismiss several reports", s == 200 and len(r["done"]) == 3 and r["failed"] == [] and queue() == [], r)
 old = queue("status=dismissed")
@@ -724,6 +724,146 @@ check("sign several accounts out", len(r["done"]) == 1 and call("GET", "/me", to
 s, r = call("POST", "/admin/users/bulk", {"ids": [], "action": "ban"}, ADMIN)
 s2, r = call("POST", "/admin/users/bulk", {"ids": [tess], "action": "delete"}, ADMIN)
 check("bulk actions are checked", s == 400 and s2 == 400, r)
+
+# ---------------------------------------------------------------- reasons, appeals, suspensions and moderators
+people = {}
+for n in ("umar", "vito", "walt", "mona"):
+    s, r = call("POST", "/auth/register", {"email": f"{n}_{RUN}@test.com", "password": "password123", "username": f"{n}_{RUN}", "display_name": n})
+    people[n] = (r["user"]["id"], r["token"])
+(umar, UT), (vito, VT), (walt, WT), (mona, MT) = people.values()
+s, r = call("PATCH", f"/admin/users/{mona}", {"role": "moderator"}, ADMIN)
+check("make someone a moderator", s == 200 and call("GET", "/me", token=MT)[1]["role"] == "moderator", r)
+
+
+def reported(token, caption, by=None, reason="hate"):
+    """A new post and the report about it."""
+    pid = call("POST", "/posts", {"kind": "text", "caption": f"{caption} {RUN}", "media_ids": []}, token)[1]["id"]
+    call("POST", "/reports", {"target_type": "post", "target_id": pid, "reason": reason}, by or WT)
+    return pid, next(x["id"] for x in call("GET", "/admin/reports", token=MT)[1] if x["target_id"] == pid)
+
+
+def decided(token):
+    return call("GET", "/me/decisions", token=token)[1]
+
+
+for path in ("users", "security", "emails", "overview", "actions", "ads", f"users/{umar}/detail", "site", "stats"):
+    s, r = call("GET", f"/admin/{path}", token=MT)
+    check(f"moderators can't open admin/{path}", s == 403, r)
+s, r = call("GET", "/admin/pulse", token=MT)
+check("moderators only see their own queues", s == 200 and set(r["attention"]) == {"open_reports", "ai_disputes", "open_appeals"} and "signups" not in r, r)
+s, r = call("PATCH", f"/admin/users/{mona}", {"role": "admin"}, MT)
+check("moderators can't make themselves admins", s == 403, r)
+
+pid, rid = reported(UT, "Words to remove")
+s, r = call("POST", f"/admin/reports/{rid}/resolve", {"action": "ban"}, MT)
+check("moderators can't ban", s == 403 and call("GET", f"/posts/{pid}", token=VT)[0] == 200, r)
+s, r = call("POST", f"/admin/reports/{rid}/resolve", {"action": "remove", "note": "for the team", "message": "Please keep it kind"}, MT)
+d = decided(UT)
+check("people are told what was removed and why", s == 200 and len(d) == 1 and d[0]["kind"] == "removal" and d[0]["reason"] == "hate" and "Words to remove" in d[0]["excerpt"] and d[0]["message"] == "Please keep it kind", d)
+check("without naming the moderator or the team's note", "mona" not in json.dumps(d) and "for the team" not in json.dumps(d) and mona not in json.dumps(d), d)
+check("the app knows there's something new", call("GET", "/me", token=UT)[1]["new_decisions"] == 1)
+call("POST", "/me/decisions/seen", token=UT)
+check("until it's read", call("GET", "/me", token=UT)[1]["new_decisions"] == 0)
+s, r = call("POST", f"/me/decisions/{d[0]['id']}/appeal", {"text": "I only quoted a song"}, VT)
+check("nobody can appeal for someone else", s == 409, r)
+s, r = call("POST", f"/me/decisions/{d[0]['id']}/appeal", {"text": "no"}, UT)
+check("an appeal needs a reason", s == 400, r)
+s, r = call("POST", f"/me/decisions/{d[0]['id']}/appeal", {"text": "I only quoted a song"}, UT)
+s2, r2 = call("POST", f"/me/decisions/{d[0]['id']}/appeal", {"text": "And once more"}, UT)
+check("appeal once", s == 200 and s2 == 409, (r, r2))
+s, r = call("GET", "/admin/appeals", token=UT)
+check("others can't read appeals", s == 403, r)
+mine = next(x for x in call("GET", "/admin/appeals", token=MT)[1] if x["username"] == f"umar_{RUN}")
+check("the team sees the appeal", mine["appeal"] == "I only quoted a song" and mine["restorable"] and mine["decided_by"] == f"mona_{RUN}", mine)
+s, r = call("POST", f"/admin/appeals/{mine['id']}", {"outcome": "reversed", "answer": "Sorry about that"}, MT)
+check("a granted appeal puts the post back", s == 200 and call("GET", f"/posts/{pid}", token=VT)[0] == 200, r)
+d = decided(UT)[0]
+check("and says so", d["outcome"] == "reversed" and d["answer"] == "Sorry about that" and d["reversed_at"] and not d["can_appeal"] and not d["seen"], d)
+s, r = call("POST", f"/admin/appeals/{mine['id']}", {"outcome": "upheld"}, ADMIN)
+check("an appeal is answered once", s == 409, r)
+
+# A comment with its replies comes back too, and the count with it.
+s, c = call("POST", f"/posts/{pid}/comments", {"body": "Rude words"}, VT)
+call("POST", f"/posts/{pid}/comments", {"body": "A reply", "parent_id": c["id"]}, UT)
+call("POST", "/reports", {"target_type": "comment", "target_id": c["id"], "reason": "harassment"}, UT)
+rid = next(x["id"] for x in call("GET", "/admin/reports", token=MT)[1] if x["target_id"] == c["id"])
+s, r = call("POST", f"/admin/reports/{rid}/resolve", {"action": "warn"}, MT)
+d = decided(VT)
+check("a warning removes the comment", s == 200 and d[0]["kind"] == "warning" and d[0]["target_type"] == "comment" and call("GET", f"/posts/{pid}", token=UT)[1]["comment_count"] == 0, d)
+call("POST", f"/me/decisions/{d[0]['id']}/appeal", {"text": "We were joking around"}, VT)
+s, r = call("POST", f"/admin/appeals/{d[0]['id']}", {"outcome": "reversed"}, MT)
+check("comments come back with their replies", s == 200 and call("GET", f"/posts/{pid}", token=UT)[1]["comment_count"] == 2, r)
+
+# A post its author had already deleted isn't put back.
+own, rid = reported(UT, "Deleted by me")
+call("DELETE", f"/posts/{own}", token=UT)
+s, r = call("POST", f"/admin/reports/{rid}/resolve", {"action": "warn"}, MT)
+d = decided(UT)[0]
+call("POST", f"/me/decisions/{d['id']}/appeal", {"text": "I deleted it myself"}, UT)
+call("POST", f"/admin/appeals/{d['id']}", {"outcome": "reversed"}, MT)
+check("an appeal never brings back what someone deleted themselves", d["kind"] == "warning" and call("GET", f"/posts/{own}", token=VT)[0] == 404)
+
+# Suspended: reading works, reaching others doesn't.
+bad_post, rid = reported(VT, "Suspend me")
+for days in (0, 31, None):
+    s, r = call("POST", f"/admin/reports/{rid}/resolve", {"action": "suspend", "days": days}, MT)
+    check(f"a suspension can't last {days} days", s == 400, r)
+s, r = call("POST", f"/admin/reports/{rid}/resolve", {"action": "suspend", "days": 3, "reason": "harassment"}, MT)
+check("suspend someone", s == 200 and call("GET", "/me", token=VT)[1]["suspended_until"] and decided(VT)[0]["reason"] == "harassment", r)
+check("they can read", call("GET", "/feed", token=VT)[0] in (200, 404) and call("GET", f"/posts/{pid}", token=VT)[0] == 200)
+for method, path, body in (
+    ("POST", "/posts", {"kind": "text", "caption": "still here", "media_ids": []}), ("POST", f"/posts/{pid}/comments", {"body": "hi"}),
+    ("POST", f"/users/umar_{RUN}/follow", None), ("POST", "/conversations", {"usernames": [f"umar_{RUN}"]}), ("PATCH", "/me", {"bio": "nasty"}),
+    ("POST", f"/posts/{pid}/like", None),
+):
+    s, r = call(method, path, body, VT)
+    check(f"but not {method} {path.split('/')[1]}", s == 403 and "suspended until" in r["error"], r)
+s, r = call("PATCH", "/me", {"is_private": True}, VT)
+check("their settings still work", s == 200, r)
+s, r = call("POST", "/auth/login", {"identifier": f"vito_{RUN}", "password": "password123"})
+check("they can sign in", s == 200, r)
+s, r = call("PATCH", f"/admin/users/{vito}", {"role": "moderator"}, ADMIN)
+check("nobody joins the team while suspended", s == 400, r)
+s, r = call("GET", "/admin/users?status=suspended", token=ADMIN)
+check("find suspended accounts", vito in [x["id"] for x in r] and umar not in [x["id"] for x in r])
+s, r = call("POST", f"/admin/users/{vito}/decide", {"action": "lift"}, MT)
+check("end a suspension early", s == 200 and call("GET", "/me", token=VT)[1]["suspended_until"] is None and call("POST", f"/posts/{pid}/like", token=VT)[0] == 200, r)
+s, r = call("POST", f"/admin/users/{vito}/decide", {"action": "suspend", "days": 7}, MT)
+s, r = call("POST", f"/admin/users/{mona}/decide", {"action": "warn"}, ADMIN)
+check("the team can't be warned or suspended", s == 400, r)
+s, r = call("POST", f"/admin/users/{my_id}/decide", {"action": "suspend", "days": 1}, MT)
+check("a moderator can't suspend an admin", s == 400, r)
+
+# Banned people can still read why, and appeal.
+gone, rid = reported(WT, "Ban me", UT)
+s, r = call("POST", f"/admin/reports/{rid}/resolve", {"action": "ban", "message": "Third time"}, ADMIN)
+s, r = call("POST", "/auth/login", {"identifier": f"walt_{RUN}", "password": "wrong-password"})
+check("a wrong password says nothing about the ban", "appeal" not in r, r)
+s, r = call("POST", "/auth/login", {"identifier": f"walt_{RUN}", "password": "password123"})
+key = r.get("appeal", "")
+check("the right one gives a key to appeal with", s == 403 and key, r)
+s, r = call("GET", f"/appeals/{key}")
+check("which shows the decision", s == 200 and r["kind"] == "ban" and r["message"] == "Third time" and r["can_appeal"], r)
+s, r2 = call("GET", f"/appeals/{('B' if key[0] == 'A' else 'A') + key[1:]}")
+check("a changed key opens nothing", s == 404, r2)
+s, r2 = call("POST", f"/appeals/{key}", {"text": "Please give me another chance"})
+check("appeal a ban without signing in", s == 200, r2)
+s, r2 = call("POST", f"/admin/appeals/{r['id']}", {"outcome": "reversed"}, MT)
+waiting = [x["id"] for x in call("GET", "/admin/appeals", token=ADMIN)[1]]
+check("only admins decide about bans, and it stays waiting", s == 403 and r["id"] in waiting, r2)
+s, r2 = call("POST", f"/admin/appeals/{r['id']}", {"outcome": "reversed"}, ADMIN)
+s2, r = call("POST", "/auth/login", {"identifier": f"walt_{RUN}", "password": "password123"})
+check("a granted appeal lifts the ban and puts the post back", s == 200 and s2 == 200 and call("GET", f"/posts/{gone}", token=UT)[0] == 200, r2)
+
+# What was said before a reported message.
+chat = call("POST", "/conversations", {"usernames": [f"umar_{RUN}"]}, MT)[1]["id"]
+said = [call("POST", f"/conversations/{chat}/messages", {"kind": "text", "body": f"line {i}"}, UT if i % 2 else MT)[1]["id"] for i in range(8)]
+other = call("POST", "/conversations", {"usernames": [f"mona_{RUN}"]}, r["token"])[1]["id"]
+private = call("POST", f"/conversations/{other}/messages", {"kind": "text", "body": "not in this chat"}, r["token"])[1]["id"]
+around = [{"id": i} for i in [said[3], private, said[4], said[7]]]
+s, r = call("POST", "/reports", {"target_type": "message", "target_id": said[5], "reason": "harassment", "context": around}, MT)
+row = next(x for x in call("GET", "/admin/reports?type=message", token=ADMIN)[1] if x["target_id"] == said[5])
+check("a report can bring the messages before it, and only those", [m["body"] for m in row["context"]] == ["line 3", "line 4"] and row["context"][0]["from"] == f"umar_{RUN}", row["context"])
 
 # ---------------------------------------------------------------- drafts and pinned posts
 s, draft = call("POST", "/posts", {"kind": "text", "caption": f"Secret plan @{bob} #draft{RUN}", "draft": True}, A)

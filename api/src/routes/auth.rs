@@ -20,7 +20,7 @@ use crate::{
     mailer::{self, Purpose},
     models::{AuthResponse, Me, ME_COLUMNS},
     ratelimit,
-    routes::second_step,
+    routes::{decisions, second_step},
     sign_in_alerts,
     state::AppState,
     validate,
@@ -120,9 +120,10 @@ async fn respond_with(
         .fetch_one(&s.db)
         .await?;
     if banned {
-        return Err(AppError::Forbidden(
-            "This account has been suspended".into(),
-        ));
+        return Err(match decisions::ban_key(s, id).await? {
+            Some(key) => AppError::Banned(key),
+            None => AppError::Forbidden("This account was banned".into()),
+        });
     }
     if is_new {
         crate::routes::site::auto_follow_new(s, id).await?;

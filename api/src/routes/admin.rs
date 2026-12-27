@@ -11,10 +11,10 @@ use uuid::Uuid;
 
 use crate::{
     ads::AdView,
-    auth::{AdminUser, AuthUser},
+    auth::{AdminUser, AuthUser, ModUser},
     error::{AppError, AppResult},
     hub, media_links, ratelimit,
-    routes::{comments::remove_comment, human, messages},
+    routes::{comments::remove_comment, decisions, human, messages},
     sealed_proof,
     state::AppState,
 };
@@ -35,6 +35,10 @@ const REASONS: &[&str] = &[
 /// Accounts or reports one bulk action can cover.
 const MAX_BULK: usize = 100;
 const REPORTS_PAGE: i64 = 30;
+/// The longest suspension, in days.
+const MAX_SUSPENSION: i64 = 30;
+/// Messages a report can bring along from just before the reported one.
+const MAX_CONTEXT: usize = 5;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -43,6 +47,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/users", get(users))
         .route("/admin/users/bulk", post(bulk_users))
         .route("/admin/users/{id}", patch(update_user))
+        .route("/admin/users/{id}/decide", post(decide_user))
         .route("/admin/reports", get(reports))
         .route("/admin/reports/bulk", post(bulk_reports))
         .route("/admin/reports/{id}/resolve", post(resolve))
@@ -68,6 +73,16 @@ struct NewReport {
     /// prove it with.
     #[serde(default)]
     shared_text: String,
+    /// Messages just before the reported one, if the reporter chose to include them.
+    #[serde(default)]
+    context: Vec<Around>,
+}
+
+#[derive(Deserialize)]
+struct Around {
+    id: Uuid,
+    /// Its key, if it's encrypted.
+    message_key: Option<String>,
 }
 
 /// What a report shows of an encrypted message, and how far it can be trusted.
@@ -126,6 +141,61 @@ async fn evidence_for(s: &AppState, b: &NewReport) -> AppResult<Evidence> {
     )
 }
 
+/// The messages a reporter included, oldest first, as moderators see them: [{from, at, kind,
+/// body}]. Encrypted ones only count when their key opens them, so everything here is genuine.
+/// Files stay out: only that there was one.
+async fn context_for(s: &AppState, b: &NewReport, reporter: Uuid) -> AppResult<Option<Value>> {
+    if b.target_type != "message" || b.context.is_empty() {
+        return Ok(None);
+    }
+    let ids: Vec<Uuid> = b.context.iter().take(MAX_CONTEXT).map(|c| c.id).collect();
+    type Stored = (
+        Uuid,
+        Uuid,
+        String,
+        DateTime<Utc>,
+        String,
+        String,
+        bool,
+        Option<String>,
+        Option<String>,
+    );
+    let rows: Vec<Stored> = sqlx::query_as(
+        "SELECT m.id, m.conversation_id, u.username::text, m.created_at, m.kind, m.body, m.encrypted, m.sealed_nonce, m.sealed_body \
+         FROM messages m JOIN messages t ON t.id = $1 AND t.conversation_id = m.conversation_id AND m.created_at <= t.created_at AND m.id <> t.id \
+         JOIN conversation_members me ON me.conversation_id = m.conversation_id AND me.user_id = $3 \
+         JOIN users u ON u.id = m.sender_id \
+         WHERE m.id = ANY($2) AND m.deleted_at IS NULL AND m.kind NOT IN ('system', 'call') ORDER BY m.created_at, m.id",
+    )
+    .bind(b.target_id)
+    .bind(&ids)
+    .bind(reporter)
+    .fetch_all(&s.db)
+    .await?;
+    let list: Vec<Value> = rows
+        .into_iter()
+        .filter_map(
+            |(id, chat, from, at, kind, body, encrypted, nonce, sealed)| {
+                let body = if encrypted {
+                    let key = b
+                        .context
+                        .iter()
+                        .find(|c| c.id == id)?
+                        .message_key
+                        .as_ref()?;
+                    let inner = sealed_proof::open(&nonce?, &sealed?, key, chat, &kind)?;
+                    inner["body"].as_str().unwrap_or("").to_string()
+                } else {
+                    body
+                };
+                let body: String = body.chars().take(2000).collect();
+                Some(json!({ "from": from, "at": at, "kind": kind, "body": body }))
+            },
+        )
+        .collect();
+    Ok((!list.is_empty()).then(|| json!(list)))
+}
+
 async fn report(
     State(s): State<AppState>,
     user: AuthUser,
@@ -164,16 +234,19 @@ async fn report(
         crate::routes::posts::owned_media(&s, user.id, &[media]).await?;
     }
     let evidence = evidence_for(&s, &b).await?;
+    let context = context_for(&s, &b, user.id).await?;
     let owner = owner_of(&s, &b.target_type, b.target_id).await?;
     // Reporting the same thing again adds what was missing the first time.
     sqlx::query(
-        "INSERT INTO reports (id, reporter_id, target_type, target_id, reason, details, media_id, evidence, proof, sealed_url, owner_id) \
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) \
+        "INSERT INTO reports (id, reporter_id, target_type, target_id, reason, details, media_id, evidence, proof, sealed_url, owner_id, context) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) \
          ON CONFLICT (reporter_id, target_type, target_id) WHERE status = 'open' DO UPDATE SET \
            details = CASE WHEN reports.details = '' THEN EXCLUDED.details ELSE reports.details END, \
            media_id = COALESCE(reports.media_id, EXCLUDED.media_id), \
-           evidence = EXCLUDED.evidence, proof = EXCLUDED.proof, sealed_url = EXCLUDED.sealed_url \
-         WHERE reports.proof IS DISTINCT FROM 'verified'",
+           evidence = CASE WHEN reports.proof = 'verified' THEN reports.evidence ELSE EXCLUDED.evidence END, \
+           sealed_url = CASE WHEN reports.proof = 'verified' THEN reports.sealed_url ELSE EXCLUDED.sealed_url END, \
+           proof = CASE WHEN reports.proof = 'verified' THEN reports.proof ELSE EXCLUDED.proof END, \
+           context = COALESCE(reports.context, EXCLUDED.context)",
     )
     .bind(Uuid::now_v7())
     .bind(user.id)
@@ -186,6 +259,7 @@ async fn report(
     .bind(evidence.proof)
     .bind(&evidence.sealed_url)
     .bind(owner)
+    .bind(&context)
     .execute(&s.db)
     .await?;
     Ok(Json(json!({ "reported": true })))
@@ -286,6 +360,7 @@ struct AdminUserRow {
     badges: Vec<String>,
     email_verified: bool,
     google_linked: bool,
+    suspended_until: Option<DateTime<Utc>>,
 }
 
 #[derive(Deserialize)]
@@ -293,7 +368,7 @@ struct UserQuery {
     #[serde(default)]
     q: String,
     status: Option<String>,
-    /// "admin" lists admins only.
+    /// "admin", "moderator" or "user".
     role: Option<String>,
     /// "yes" or "no": only accounts whose email is (or isn't) verified.
     verified: Option<String>,
@@ -320,10 +395,10 @@ async fn users(
            (SELECT count(*) FROM reports r WHERE r.target_type = 'user' AND r.target_id = u.id) AS report_count, \
            (SELECT max(last_seen) FROM sessions se WHERE se.user_id = u.id) AS last_seen, \
            (u.vouched_at IS NOT NULL) AS vouched, user_badges(u) AS badges, (u.email_verified_at IS NOT NULL) AS email_verified, \
-           (u.google_sub IS NOT NULL) AS google_linked \
+           (u.google_sub IS NOT NULL) AS google_linked, CASE WHEN u.suspended_until > now() THEN u.suspended_until END AS suspended_until \
          FROM users u \
          WHERE (u.username::text ILIKE $1 OR u.display_name ILIKE $1 OR COALESCE(u.email::text, '') ILIKE $1 OR COALESCE(u.phone, '') ILIKE $1) \
-           AND ($2::text IS NULL OR u.status = $2) \
+           AND ($2::text IS NULL OR CASE WHEN $2 = 'suspended' THEN u.suspended_until > now() ELSE u.status = $2 END) \
            AND ($4::text IS NULL OR u.role = $4) \
            AND ($5::bool IS NULL OR (u.email IS NOT NULL AND (u.email_verified_at IS NOT NULL) = $5)) \
          ORDER BY u.created_at DESC LIMIT 50 OFFSET $3",
@@ -331,7 +406,7 @@ async fn users(
     .bind(like)
     .bind(q.status.filter(|s| !s.is_empty()))
     .bind(q.offset.max(0))
-    .bind(q.role.filter(|r| r == "admin" || r == "user"))
+    .bind(q.role.filter(|r| matches!(r.as_str(), "admin" | "moderator" | "user")))
     .bind(match q.verified.as_deref() {
         Some("yes") => Some(true),
         Some("no") => Some(false),
@@ -366,7 +441,16 @@ async fn update_user(
         if banned && b.role.as_deref() == Some("user") {
             set_role(&s, admin.id, id, "user", &b.note).await?;
         }
-        set_banned(&s, admin.id, id, banned, &b.note).await?;
+        if banned {
+            let ruling = Ruling {
+                action: "ban".into(),
+                note: b.note.clone(),
+                ..Default::default()
+            };
+            rule_on_account(&s, &admin, id, &ruling).await?;
+        } else {
+            unban(&s, admin.id, id, &b.note).await?;
+        }
         if banned && b.role.as_deref() == Some("user") {
             return Ok(Json(json!({ "ok": true })));
         }
@@ -391,61 +475,181 @@ async fn target_account(s: &AppState, admin: Uuid, id: Uuid) -> AppResult<(Strin
         .ok_or_else(|| AppError::NotFound("No such user".into()))
 }
 
-/// Whether this admin may ban the account. One admin can't lock out another in a single click:
-/// their role goes first, which is logged.
-async fn check_ban(s: &AppState, admin: Uuid, id: Uuid) -> AppResult<()> {
-    let (role, _) = target_account(s, admin, id).await?;
-    if role == "admin" {
-        return Err(AppError::BadRequest(
-            "Remove their admin role before banning them".into(),
+/// What a moderator wants done, with what the person gets to read about it.
+#[derive(Deserialize, Default)]
+pub struct Ruling {
+    action: String,
+    /// For the audit log. Only the team sees it.
+    #[serde(default)]
+    note: String,
+    /// The rule that was broken, one of REASONS.
+    reason: Option<String>,
+    /// Added to what the person is told.
+    #[serde(default)]
+    message: String,
+    /// How long a suspension lasts.
+    days: Option<i64>,
+}
+
+impl Ruling {
+    fn check(&mut self) -> AppResult<()> {
+        if self
+            .reason
+            .as_ref()
+            .is_some_and(|r| !REASONS.contains(&r.as_str()))
+        {
+            return Err(AppError::BadRequest("Pick a reason".into()));
+        }
+        if self.action == "suspend" && !self.days.is_some_and(|d| (1..=MAX_SUSPENSION).contains(&d))
+        {
+            return Err(AppError::BadRequest(format!(
+                "A suspension lasts 1 to {MAX_SUSPENSION} days"
+            )));
+        }
+        self.note = self.note.trim().chars().take(500).collect();
+        Ok(())
+    }
+}
+
+/// Whether this person may warn, suspend or ban the account. Nobody can lock out someone on the
+/// team in a single click: their role goes first, which only admins can do and which is logged.
+async fn check_power(s: &AppState, actor: &AuthUser, id: Uuid, action: &str) -> AppResult<()> {
+    if action == "ban" && actor.role != "admin" {
+        return Err(AppError::Forbidden(
+            "Only admins can ban. You can suspend them instead".into(),
         ));
+    }
+    let (role, status) = target_account(s, actor.id, id).await?;
+    if role != "user" {
+        return Err(AppError::BadRequest(
+            "They're on the team. An admin has to remove their role first".into(),
+        ));
+    }
+    if status == "banned" && action != "ban" {
+        return Err(AppError::BadRequest("They're banned already".into()));
     }
     Ok(())
 }
 
-async fn set_banned(
-    s: &AppState,
-    admin: Uuid,
-    id: Uuid,
-    banned: bool,
-    note: &str,
-) -> AppResult<()> {
-    let (_, now) = target_account(s, admin, id).await?;
-    if banned {
-        check_ban(s, admin, id).await?;
+/// Bans someone. Returns false when they were banned already. Call `check_power` first.
+async fn ban(s: &AppState, admin: Uuid, id: Uuid, note: &str) -> AppResult<bool> {
+    let n = sqlx::query(
+        "UPDATE users SET status = 'banned', updated_at = now() WHERE id = $1 AND status <> 'banned'",
+    )
+    .bind(id)
+    .execute(&s.db)
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Ok(false);
     }
-    let status = if banned { "banned" } else { "active" };
-    if now == status {
+    sqlx::query("UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL")
+        .bind(id)
+        .execute(&s.db)
+        .await?;
+    hub::close(s, id, hub::Ended::All).await;
+    human::discount_flags(s, id).await?;
+    audit(s, admin, "ban_user", "user", id, note).await?;
+    Ok(true)
+}
+
+pub async fn unban(s: &AppState, admin: Uuid, id: Uuid, note: &str) -> AppResult<()> {
+    target_account(s, admin, id).await?;
+    let n = sqlx::query(
+        "UPDATE users SET status = 'active', updated_at = now() WHERE id = $1 AND status = 'banned'",
+    )
+    .bind(id)
+    .execute(&s.db)
+    .await?
+    .rows_affected();
+    if n > 0 {
+        decisions::ban_lifted(s, id).await?;
+        audit(s, admin, "unban_user", "user", id, note).await?;
+    }
+    Ok(())
+}
+
+/// Warns, suspends or bans someone without a report, or ends their suspension.
+async fn rule_on_account(s: &AppState, actor: &AuthUser, id: Uuid, r: &Ruling) -> AppResult<()> {
+    if r.action == "lift" {
+        target_account(s, actor.id, id).await?;
+        if !decisions::lift_suspension(s, id).await? {
+            return Err(AppError::BadRequest("They aren't suspended".into()));
+        }
+        return audit(s, actor.id, "lift_suspension", "user", id, &r.note).await;
+    }
+    check_power(s, actor, id, &r.action).await?;
+    let kind = match r.action.as_str() {
+        "warn" => "warning",
+        "suspend" => "suspension",
+        "ban" => "ban",
+        _ => {
+            return Err(AppError::BadRequest(
+                "Action is warn, suspend, lift or ban".into(),
+            ))
+        }
+    };
+    if kind == "ban" && !ban(s, actor.id, id, &r.note).await? {
         return Ok(());
     }
-    sqlx::query("UPDATE users SET status = $2, updated_at = now() WHERE id = $1")
-        .bind(id)
-        .bind(status)
-        .execute(&s.db)
-        .await?;
-    if banned {
-        sqlx::query(
-            "UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+    decisions::record(
+        s,
+        decisions::New {
+            user: id,
+            kind,
+            reason: r.reason.as_deref().unwrap_or("other"),
+            message: &r.message,
+            target: None,
+            was_live: false,
+            days: r.days.filter(|_| kind == "suspension"),
+            by: actor.id,
+        },
+    )
+    .await?;
+    if kind != "ban" {
+        audit(
+            s,
+            actor.id,
+            &format!("{}_user", r.action),
+            "user",
+            id,
+            &r.note,
         )
-        .bind(id)
-        .execute(&s.db)
         .await?;
-        hub::close(s, id, hub::Ended::All).await;
-        human::discount_flags(s, id).await?;
     }
-    let action = if banned { "ban_user" } else { "unban_user" };
-    audit(s, admin, action, "user", id, note).await
+    Ok(())
+}
+
+async fn decide_user(
+    State(s): State<AppState>,
+    ModUser(actor): ModUser,
+    Path(id): Path<Uuid>,
+    Json(mut b): Json<Ruling>,
+) -> AppResult<Json<Value>> {
+    b.check()?;
+    rule_on_account(&s, &actor, id, &b).await?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 async fn set_role(s: &AppState, admin: Uuid, id: Uuid, role: &str, note: &str) -> AppResult<()> {
-    if role != "user" && role != "admin" {
-        return Err(AppError::BadRequest("Role is user or admin".into()));
+    if !matches!(role, "user" | "moderator" | "admin") {
+        return Err(AppError::BadRequest(
+            "Role is user, moderator or admin".into(),
+        ));
     }
     let (_, status) = target_account(s, admin, id).await?;
-    if role == "admin" && status != "active" {
-        return Err(AppError::BadRequest(
-            "Unban them before making them an admin".into(),
-        ));
+    if role != "user" {
+        let suspended: bool = sqlx::query_scalar(
+            "SELECT COALESCE(suspended_until > now(), false) FROM users WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(&s.db)
+        .await?;
+        if status != "active" || suspended {
+            return Err(AppError::BadRequest(
+                "Lift their ban or suspension before adding them to the team".into(),
+            ));
+        }
     }
     sqlx::query("UPDATE users SET role = $2, updated_at = now() WHERE id = $1")
         .bind(id)
@@ -458,14 +662,13 @@ async fn set_role(s: &AppState, admin: Uuid, id: Uuid, role: &str, note: &str) -
 #[derive(Deserialize)]
 struct Bulk {
     ids: Vec<Uuid>,
-    action: String,
-    #[serde(default)]
-    note: String,
+    #[serde(flatten)]
+    ruling: Ruling,
 }
 
 impl Bulk {
     fn check(&mut self, actions: &[&str]) -> AppResult<()> {
-        if !actions.contains(&self.action.as_str()) {
+        if !actions.contains(&self.ruling.action.as_str()) {
             return Err(AppError::BadRequest(format!(
                 "Action is one of: {}",
                 actions.join(", ")
@@ -478,8 +681,7 @@ impl Bulk {
                 "Pick between 1 and {MAX_BULK}"
             )));
         }
-        self.note = self.note.trim().chars().take(500).collect();
-        Ok(())
+        self.ruling.check()
     }
 }
 
@@ -522,12 +724,15 @@ async fn bulk_users(
     b.check(&["ban", "unban", "logout"])?;
     let mut out = Outcome::default();
     for id in &b.ids {
-        let res = match b.action.as_str() {
+        let res = match b.ruling.action.as_str() {
             "logout" => match target_account(&s, admin.id, *id).await {
-                Ok(_) => sign_out(&s, admin.id, *id, &b.note).await.map(|_| ()),
+                Ok(_) => sign_out(&s, admin.id, *id, &b.ruling.note)
+                    .await
+                    .map(|_| ()),
                 Err(e) => Err(e),
             },
-            action => set_banned(&s, admin.id, *id, action == "ban", &b.note).await,
+            "unban" => unban(&s, admin.id, *id, &b.ruling.note).await,
+            _ => rule_on_account(&s, &admin, *id, &b.ruling).await,
         };
         out.add(*id, res);
     }
@@ -577,14 +782,16 @@ struct ReportRow {
     /// What an encrypted message says, and how far that can be trusted (see migration 0100).
     evidence: Option<Value>,
     proof: Option<String>,
+    /// Messages the reporter included from just before it: [{from, at, kind, body}].
+    context: Option<Value>,
     /// The genuine encrypted file of a verified message. Its key is in `evidence`.
     evidence_file: Option<Value>,
     /// A copy of an encrypted attachment that the reporter uploaded, and its type.
     evidence_url: Option<String>,
     evidence_type: Option<String>,
     target_owner: Option<String>,
-    /// About the owner: {id, avatar_url, created_at, status, role, actioned}, where `actioned`
-    /// counts the other things of theirs that moderators already acted on.
+    /// About the owner: {id, avatar_url, created_at, status, suspended_until, role, actioned, warned},
+    /// where `actioned` counts the other things of theirs that moderators already acted on.
     owner: Option<Value>,
     resolved_at: Option<DateTime<Utc>>,
     resolved_by: Option<String>,
@@ -608,7 +815,7 @@ struct ReportQuery {
 
 async fn reports(
     State(s): State<AppState>,
-    _a: AdminUser,
+    _m: ModUser,
     Query(q): Query<ReportQuery>,
 ) -> AppResult<Json<Vec<ReportRow>>> {
     let order = match q.sort.as_str() {
@@ -649,9 +856,13 @@ async fn reports(
              WHEN COALESCE(p.status, c.status) = 'active' THEN 'live' \
              WHEN COALESCE(p.id, c.id) IS NOT NULL THEN 'removed' END AS target_state, \
            c.post_id, e.evidence, e.proof, \
+           (SELECT y.context FROM reports y WHERE y.target_type = g.target_type AND y.target_id = g.target_id AND y.status = r.status \
+              AND y.resolved_at IS NOT DISTINCT FROM g.resolved_at AND y.context IS NOT NULL ORDER BY y.created_at DESC LIMIT 1) AS context, \
            (SELECT jsonb_build_object('url', f.url) FROM sealed_files f WHERE f.url = e.sealed_url LIMIT 1) AS evidence_file, \
            copy.url AS evidence_url, copy.media_type AS evidence_type, o.username::text AS target_owner, \
            CASE WHEN o.id IS NOT NULL THEN jsonb_build_object('id', o.id, 'avatar_url', o.avatar_url, 'created_at', o.created_at, 'status', o.status, 'role', o.role, \
+             'suspended_until', CASE WHEN o.suspended_until > now() THEN o.suspended_until END, \
+             'warned', (SELECT count(*) FROM decisions w WHERE w.user_id = o.id AND w.kind IN ('warning', 'suspension') AND w.reversed_at IS NULL), \
              'actioned', (SELECT count(DISTINCT z.target_id) FROM reports z WHERE z.owner_id = o.id AND z.status = 'actioned' AND z.target_id <> r.target_id)) END AS owner, \
            r.resolved_at, (SELECT username::text FROM users WHERE id = r.resolved_by) AS resolved_by, r.note \
          FROM g \
@@ -676,15 +887,6 @@ async fn reports(
     .fetch_all(&s.db)
     .await?;
     Ok(Json(rows))
-}
-
-#[derive(Deserialize)]
-struct Resolve {
-    /// "dismiss", "remove" (take the content down), "ban" (remove and ban its owner), or
-    /// "reopen" a settled report. Reopening doesn't put content back or lift a ban.
-    action: String,
-    #[serde(default)]
-    note: String,
 }
 
 async fn owner_of(s: &AppState, target_type: &str, id: Uuid) -> AppResult<Option<Uuid>> {
@@ -734,37 +936,34 @@ async fn take_down(s: &AppState, target_type: &str, id: Uuid) -> AppResult<()> {
 
 async fn resolve(
     State(s): State<AppState>,
-    AdminUser(admin): AdminUser,
+    ModUser(actor): ModUser,
     Path(id): Path<Uuid>,
-    Json(b): Json<Resolve>,
+    Json(mut b): Json<Ruling>,
 ) -> AppResult<Json<Value>> {
-    let status = settle(&s, admin.id, id, &b.action, &b.note).await?;
+    b.check()?;
+    let status = settle(&s, &actor, id, &b).await?;
     Ok(Json(json!({ "status": status })))
 }
 
 /// Does the same to several reports.
 async fn bulk_reports(
     State(s): State<AppState>,
-    AdminUser(admin): AdminUser,
+    ModUser(actor): ModUser,
     Json(mut b): Json<Bulk>,
 ) -> AppResult<Json<Value>> {
-    b.check(&["dismiss", "remove", "ban", "reopen"])?;
+    b.check(&["dismiss", "remove", "warn", "suspend", "ban", "reopen"])?;
     let mut out = Outcome::default();
     for id in &b.ids {
-        let res = settle(&s, admin.id, *id, &b.action, &b.note).await;
+        let res = settle(&s, &actor, *id, &b.ruling).await;
         out.add(*id, res.map(|_| ()));
     }
     Ok(out.answer())
 }
 
 /// Acts on what a report is about, and settles every open report about the same thing.
-async fn settle(
-    s: &AppState,
-    admin: Uuid,
-    id: Uuid,
-    action: &str,
-    note: &str,
-) -> AppResult<&'static str> {
+/// "remove" takes the content down. "warn", "suspend" and "ban" do that too, and act on its
+/// owner. "reopen" puts settled reports back in the queue, without undoing what was done.
+async fn settle(s: &AppState, actor: &AuthUser, id: Uuid, r: &Ruling) -> AppResult<&'static str> {
     type Found = (String, Uuid, String, Option<DateTime<Utc>>, Option<Uuid>);
     let (target_type, target_id, now, resolved_at, owner): Found = sqlx::query_as(
         "SELECT target_type, target_id, status, resolved_at, owner_id FROM reports WHERE id = $1",
@@ -773,10 +972,18 @@ async fn settle(
     .fetch_optional(&s.db)
     .await?
     .ok_or_else(|| AppError::NotFound("That report is gone".into()))?;
-    let note: String = note.trim().chars().take(500).collect();
+    let action = r.action.as_str();
     if action == "reopen" {
         reopen(s, &target_type, target_id, resolved_at).await?;
-        audit(s, admin, "report_reopen", &target_type, target_id, &note).await?;
+        audit(
+            s,
+            actor.id,
+            "report_reopen",
+            &target_type,
+            target_id,
+            &r.note,
+        )
+        .await?;
         return Ok("open");
     }
     if now != "open" {
@@ -788,41 +995,94 @@ async fn settle(
         "dismiss" => "dismissed",
         "remove" if target_type == "user" => {
             return Err(AppError::BadRequest(
-                "An account can't be removed. Ban it or dismiss the report".into(),
+                "An account can't be removed. Warn, suspend or ban it, or dismiss the report"
+                    .into(),
             ))
         }
-        "remove" => {
-            take_down(s, &target_type, target_id).await?;
-            "actioned"
-        }
-        "ban" => {
-            // Checked first, so nothing is taken down when the ban isn't allowed.
-            if let Some(owner) = owner {
-                check_ban(s, admin, owner).await?;
+        "remove" | "warn" | "suspend" | "ban" => {
+            // Checked first, so nothing is taken down when the rest isn't allowed.
+            match owner {
+                Some(owner) if action != "remove" => check_power(s, actor, owner, action).await?,
+                None if action == "warn" || action == "suspend" => {
+                    return Err(AppError::BadRequest("That account is gone".into()))
+                }
+                _ => {}
             }
+            let was_live = is_live(s, &target_type, target_id).await?;
             take_down(s, &target_type, target_id).await?;
             if let Some(owner) = owner {
-                set_banned(s, admin, owner, true, &note).await?;
+                let kind = match action {
+                    "warn" => Some("warning"),
+                    "suspend" => Some("suspension"),
+                    "ban" if ban(s, actor.id, owner, &r.note).await? => Some("ban"),
+                    // Nothing changed for them if it was gone already.
+                    _ => was_live.then_some("removal"),
+                };
+                let reason = match &r.reason {
+                    Some(x) => x.clone(),
+                    None => usual_reason(s, &target_type, target_id).await?,
+                };
+                if let Some(kind) = kind {
+                    decisions::record(
+                        s,
+                        decisions::New {
+                            user: owner,
+                            kind,
+                            reason: &reason,
+                            message: &r.message,
+                            target: (target_type != "user").then_some((&target_type, target_id)),
+                            was_live,
+                            days: r.days.filter(|_| kind == "suspension"),
+                            by: actor.id,
+                        },
+                    )
+                    .await?;
+                }
             }
             "actioned"
         }
         _ => {
             return Err(AppError::BadRequest(
-                "Action is dismiss, remove, ban or reopen".into(),
+                "Action is dismiss, remove, warn, suspend, ban or reopen".into(),
             ))
         }
     };
     sqlx::query("UPDATE reports SET status = $3, resolved_by = $2, resolved_at = now(), note = $5 WHERE target_type = $4 AND target_id = $1 AND status = 'open'")
         .bind(target_id)
-        .bind(admin)
+        .bind(actor.id)
         .bind(status)
         .bind(&target_type)
-        .bind(&note)
+        .bind(&r.note)
         .execute(&s.db)
         .await?;
     let action = format!("report_{action}");
-    audit(s, admin, &action, &target_type, target_id, &note).await?;
+    audit(s, actor.id, &action, &target_type, target_id, &r.note).await?;
     Ok(status)
+}
+
+/// Whether people can still see this. Always false for accounts, which aren't taken down.
+async fn is_live(s: &AppState, target_type: &str, id: Uuid) -> AppResult<bool> {
+    let sql = match target_type {
+        "post" => "SELECT EXISTS (SELECT 1 FROM posts WHERE id = $1 AND status = 'active')",
+        "comment" => "SELECT EXISTS (SELECT 1 FROM comments WHERE id = $1 AND status = 'active')",
+        "story" => "SELECT EXISTS (SELECT 1 FROM stories WHERE id = $1 AND status = 'active')",
+        "message" => "SELECT EXISTS (SELECT 1 FROM messages WHERE id = $1 AND deleted_at IS NULL)",
+        _ => return Ok(false),
+    };
+    Ok(sqlx::query_scalar(sql).bind(id).fetch_one(&s.db).await?)
+}
+
+/// What most people reported it for.
+async fn usual_reason(s: &AppState, target_type: &str, id: Uuid) -> AppResult<String> {
+    Ok(sqlx::query_scalar(
+        "SELECT reason FROM reports WHERE target_type = $1 AND target_id = $2 AND status = 'open' \
+         GROUP BY reason ORDER BY count(*) DESC, max(created_at) DESC LIMIT 1",
+    )
+    .bind(target_type)
+    .bind(id)
+    .fetch_optional(&s.db)
+    .await?
+    .unwrap_or_else(|| "other".into()))
 }
 
 /// Puts reports that were settled together back in the queue, except from people who have
@@ -858,11 +1118,17 @@ struct Note {
 
 async fn remove_post(
     State(s): State<AppState>,
-    AdminUser(admin): AdminUser,
+    ModUser(admin): ModUser,
     Path(id): Path<Uuid>,
     Json(b): Json<Note>,
 ) -> AppResult<Json<Value>> {
+    let was_live = is_live(&s, "post", id).await?;
     take_down(&s, "post", id).await?;
+    if let (true, Some(author)) = (was_live, owner_of(&s, "post", id).await?) {
+        if author != admin.id {
+            decisions::record(&s, decisions::removal(author, "post", id, admin.id)).await?;
+        }
+    }
     audit(&s, admin.id, "remove_post", "post", id, &b.note).await?;
     Ok(Json(json!({ "ok": true })))
 }

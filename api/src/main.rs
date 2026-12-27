@@ -204,6 +204,7 @@ fn app(state: AppState, config: &Config) -> Router {
         .merge(routes::admin::router())
         .merge(routes::admin_tools::router())
         .merge(routes::admin_security::router())
+        .merge(routes::decisions::router())
         .merge(routes::samples::router())
         .merge(routes::site::router())
         .merge(routes::stickers::router())
