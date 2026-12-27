@@ -273,9 +273,9 @@ async fn refresh(s: &AppState, row: &mut Row) -> AppResult<f32> {
 }
 
 async fn load(s: &AppState, owner: Uuid, id: Uuid) -> AppResult<Row> {
-    sqlx::query_as::<_, Row>(&format!(
+    sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS}, status, job_id, error FROM media WHERE id = $1 AND owner_id = $2"
-    ))
+    )))
     .bind(id)
     .bind(owner)
     .fetch_optional(&s.db)
@@ -557,9 +557,9 @@ async fn media_status(
 
 /// Loads uploads by id, checking the user owns each one and that it is ready. Keeps the given order.
 pub async fn owned_media(s: &AppState, owner: Uuid, ids: &[Uuid]) -> AppResult<Vec<MediaView>> {
-    let mut rows = sqlx::query_as::<_, Row>(&format!(
+    let mut rows = sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS}, status, job_id, error FROM media WHERE owner_id = $1 AND id = ANY($2)"
-    ))
+    )))
     .bind(owner)
     .bind(ids)
     .fetch_all(&s.db)

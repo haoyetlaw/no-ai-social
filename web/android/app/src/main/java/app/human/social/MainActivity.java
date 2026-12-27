@@ -2,6 +2,7 @@ package app.human.social;
 
 import android.graphics.Color;
 import android.os.Bundle;
+import android.webkit.CookieManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
@@ -67,5 +68,12 @@ public class MainActivity extends BridgeActivity {
     public void onStop() {
         onScreen = false;
         super.onStop();
+    }
+
+    /** The sign-in is a cookie. Android saves cookies now and then; make sure it has before the app is closed. */
+    @Override
+    public void onPause() {
+        super.onPause();
+        CookieManager.getInstance().flush();
     }
 }

@@ -46,3 +46,6 @@ button, a, [role="button"], [role="tab"] { -webkit-tap-highlight-color: transpar
 @media (hover: none) {
   .act.small { min-width: 36px; min-height: 36px; justify-content: center; }
 }
+
+/* The note about links that ran out */
+.stale-links { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 60; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 24px); padding: 10px 12px 10px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); box-shadow: var(--lift-shadow); font-size: 14px; }

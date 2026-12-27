@@ -4,7 +4,7 @@ use uuid::Uuid;
 use crate::{
     error::AppResult,
     hub::{self, Ended},
-    routes::human::refresh_badge,
+    routes::human::{self, refresh_badge},
     state::AppState,
 };
 
@@ -53,6 +53,11 @@ async fn delete_some(s: &AppState, ids: &[Uuid]) -> AppResult<u64> {
     .bind(ids)
     .fetch_all(&mut *tx)
     .await?;
+    let flagged: Vec<Uuid> =
+        sqlx::query_scalar("SELECT DISTINCT post_id FROM ai_flags WHERE user_id = ANY($1)")
+            .bind(ids)
+            .fetch_all(&mut *tx)
+            .await?;
     // Copies of emails we sent them hold their address and name.
     sqlx::query(
         "DELETE FROM email_outbox WHERE user_id = ANY($1) \
@@ -96,6 +101,7 @@ async fn delete_some(s: &AppState, ids: &[Uuid]) -> AppResult<u64> {
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    human::refresh_disputes(s, &flagged).await?;
     for id in vouched_for {
         refresh_badge(s, id).await?;
     }

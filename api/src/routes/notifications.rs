@@ -229,7 +229,7 @@ async fn list(
     let kinds: Option<Vec<String>> =
         filter_kinds(filter).map(|k| k.iter().map(|x| x.to_string()).collect());
     let unread_only = filter == "unread";
-    let rows: Vec<Row> = sqlx::query_as(&format!(
+    let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT n.id AS notification_id, n.kind, n.created_at, n.read_at, \
                 p.id AS post_id, p.kind AS post_kind, left(p.caption, 120) AS post_caption, \
                 (SELECT coalesce(m.thumb_url, m.url) FROM post_media pm JOIN media m ON m.id = pm.media_id \
@@ -248,7 +248,7 @@ async fn list(
            AND (n.post_id IS NULL OR p.id IS NOT NULL) \
            AND (n.comment_id IS NULL OR c.id IS NOT NULL) \
          ORDER BY n.created_at DESC, n.id DESC LIMIT $4"
-    ))
+    )))
     .bind(user.id)
     .bind(at)
     .bind(id)

@@ -113,6 +113,7 @@ pub struct PostView {
     pub ai_status: String,
     /// The creator's answer to a dispute.
     pub ai_response: String,
+    /// Flags that count: see routes/human.rs.
     pub ai_flag_count: i64,
     /// The viewer flagged this post.
     pub ai_flagged: bool,
@@ -254,7 +255,7 @@ async fn hydrate_level(
            p.comments_disabled, p.created_at, p.status, p.pinned_at IS NOT NULL AS pinned, p.hidden_from_home, \
            u.id AS a_id, u.username::text AS a_username, u.display_name AS a_display_name, \
            u.avatar_url AS a_avatar_url, u.is_private AS a_is_private, (u.vouched_at IS NOT NULL) AS a_vouched, user_badges(u) AS a_badges, \
-           p.ai_status, p.ai_response, (SELECT count(*) FROM ai_flags f WHERE f.post_id = p.id) AS ai_flag_count, p.comment_cooldown, u.hide_like_counts AS hide_likes, \
+           p.ai_status, p.ai_response, (SELECT count(*) FROM ai_flags f WHERE f.post_id = p.id AND f.counted) AS ai_flag_count, p.comment_cooldown, u.hide_like_counts AS hide_likes, \
            p.typed_live, p.writing->'summary' AS writing_summary, p.prompt_day, dp.text AS prompt_text, p.quote_of, \
            (SELECT count(*) FROM posts q WHERE q.quote_of = p.id AND q.status = 'active') AS quote_count \
          FROM posts p JOIN users u ON u.id = p.author_id LEFT JOIN daily_prompts dp ON dp.day = p.prompt_day \

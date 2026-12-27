@@ -11,7 +11,7 @@ use futures::StreamExt;
 use tokio::sync::{mpsc, RwLock};
 use uuid::Uuid;
 
-use crate::{guard, state::AppState};
+use crate::{guard, media_links::Lasts, state::AppState};
 
 /// Events waiting for one connection. A phone that stopped reading is cut off when its queue
 /// is full, instead of piling up memory here; the app reconnects and loads what it missed.
@@ -123,6 +123,8 @@ pub async fn publish(s: &AppState, users: &[Uuid], event: &serde_json::Value) {
     if users.is_empty() {
         return;
     }
+    let mut event = event.clone();
+    s.links.sign_json(&mut event, Lasts::Day);
     let payload = event.to_string();
     let mut r = s.redis.clone();
     let mut pipe = redis::pipe();

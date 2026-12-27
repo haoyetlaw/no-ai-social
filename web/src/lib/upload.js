@@ -1,4 +1,4 @@
-import { ApiError, api, getToken } from "./api";
+import { ApiError, WEB_HEADERS, api, hasSession } from "./api";
 import { keepUploading } from "./phone";
 
 /** What the server accepts. Checked here first so nobody waits for an upload that will be refused. */
@@ -142,8 +142,7 @@ function send(file, capture, signal, onBytes, sealed) {
     const xhr = new XMLHttpRequest();
     // Videos answer after a few seconds at most, then the app follows the conversion itself.
     xhr.open("POST", sealed ? "/api/media/sealed" : kindOf(file) === "video" ? "/api/media?wait=3" : "/api/media");
-    const token = getToken();
-    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    for (const [k, v] of Object.entries(WEB_HEADERS)) xhr.setRequestHeader(k, v);
     xhr.upload.onprogress = (e) => e.lengthComputable && onBytes(e.loaded, e.total);
     xhr.onload = () => {
       let data = {};
@@ -153,7 +152,7 @@ function send(file, capture, signal, onBytes, sealed) {
         /* not JSON (a proxy error page) */
       }
       if (xhr.status >= 200 && xhr.status < 300) return resolve(data);
-      if (xhr.status === 401 && getToken()) window.dispatchEvent(new Event("session-expired"));
+      if (xhr.status === 401 && hasSession()) window.dispatchEvent(new Event("session-expired"));
       const message = data.error || (xhr.status === 413 ? "That file is too large" : xhr.status === 429 ? "Too many uploads. Wait a moment and try again" : "Upload failed");
       reject(new ApiError(message, xhr.status));
     };

@@ -1,5 +1,5 @@
 use argon2::{
-    password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
+    password_hash::{phc::PasswordHash, PasswordHasher, PasswordVerifier},
     Argon2,
 };
 use axum::{extract::FromRequestParts, http::request::Parts};
@@ -8,9 +8,9 @@ use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation}
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{error::AppError, state::AppState};
+use crate::{error::AppError, state::AppState, web_session};
 
-const TOKEN_DAYS: i64 = 30;
+pub const TOKEN_DAYS: i64 = 30;
 
 #[derive(Serialize, Deserialize)]
 struct Claims {
@@ -84,9 +84,8 @@ pub async fn verify_nothing(password: &str) {
 }
 
 fn hash_now(password: &str) -> Result<String, AppError> {
-    let salt = SaltString::generate(&mut OsRng);
     Argon2::default()
-        .hash_password(password.as_bytes(), &salt)
+        .hash_password(password.as_bytes())
         .map(|h| h.to_string())
         .map_err(|e| AppError::Internal(anyhow::anyhow!("hash: {e}")))
 }
@@ -195,8 +194,18 @@ pub async fn user_from_token(state: &AppState, token: &str) -> Result<AuthUser, 
     }
 }
 
+/// The token itself, from the Authorization header.
+pub struct BearerToken(pub String);
+
+impl<S: Send + Sync> FromRequestParts<S> for BearerToken {
+    type Rejection = AppError;
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        bearer(parts).map(BearerToken).ok_or(AppError::Unauthorized)
+    }
+}
+
 async fn user_from_parts(parts: &Parts, state: &AppState) -> Result<Option<AuthUser>, AppError> {
-    match bearer(parts) {
+    match bearer(parts).or_else(|| web_session::token(parts)) {
         None => Ok(None),
         Some(token) => user_from_token(state, &token).await.map(Some),
     }
@@ -242,5 +251,29 @@ impl FromRequestParts<AppState> for AdminUser {
             return Err(AppError::Forbidden("Admins only".into()));
         }
         Ok(AdminUser(u))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn passwords_round_trip_with_a_new_salt_each_time() {
+        let (a, b) = (
+            hash_now("password123").unwrap(),
+            hash_now("password123").unwrap(),
+        );
+        assert_ne!(a, b);
+        assert!(verify_now("password123", &a));
+        assert!(!verify_now("password124", &a));
+    }
+
+    /// Made by argon2 0.5: people who signed up before the update must still get in.
+    #[test]
+    fn older_password_hashes_still_work() {
+        let old = "$argon2id$v=19$m=19456,t=2,p=1$4p2cGCZ5xT84NYp0pjFv8Q$Wu9VuypKms9naXKOPMtJ/JD1+f3gbBIoTEzPRe/rTLg";
+        assert!(verify_now("password123", old));
+        assert!(!verify_now("password124", old));
     }
 }

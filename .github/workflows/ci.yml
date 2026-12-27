@@ -19,7 +19,7 @@ jobs:
       run:
         working-directory: api
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -37,8 +37,8 @@ jobs:
       run:
         working-directory: worker
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -56,8 +56,8 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -83,13 +83,13 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
@@ -123,7 +123,7 @@ jobs:
           mkdir -p ../out
           cp android/app/build/outputs/apk/release/app-release.apk "../out/Human-1.0.${{ github.run_number }}.apk"
           cp android/app/build/outputs/apk/release/app-release.apk ../out/Human.apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Human-android-1.0.${{ github.run_number }}
           path: out/Human-1.0.${{ github.run_number }}.apk
@@ -150,7 +150,7 @@ jobs:
       DEV_MODE: "true"
       ADMIN_EMAILS: admin@test.com
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker compose up -d --build --wait --wait-timeout 600
       - run: pip install websockets
       - run: python scripts/smoke_test.py http://localhost:8080
@@ -172,8 +172,8 @@ jobs:
       DEV_MODE: "true"
       ADMIN_EMAILS: admin@test.com
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -186,7 +186,7 @@ jobs:
       - run: npm run e2e
         working-directory: web
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: browser-test-report
           path: web/e2e-report
@@ -211,7 +211,7 @@ jobs:
       DEV_MODE: "true"
       SDK_IMAGE: system-images;${{ matrix.image }};google_apis;x86_64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
         with:
           name: Human-android-1.0.${{ github.run_number }}
@@ -245,7 +245,7 @@ jobs:
       - if: failure()
         run: tail -50 emulator.log; docker compose logs --tail 50
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.image == 'android-36' && 'android-screenshots' || format('android-screenshots-{0}', matrix.image) }}
           path: android-screenshots
