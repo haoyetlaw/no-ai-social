@@ -77,7 +77,7 @@ export function SecondStepHost() {
 function QrCode({ text }) {
   const [rows, setRows] = useState(null);
   useEffect(() => {
-    import("uqr").then(({ encode }) => setRows(encode(text, { ecc: "M", border: 2 }).data)).catch(() => {});
+    import("qr").then(({ encodeQR }) => setRows(encodeQR(text, "raw", { ecc: "medium", border: 2 }))).catch(() => {});
   }, [text]);
   if (!rows) return <div className="qr" aria-hidden="true" />;
   const path = rows.flatMap((row, y) => row.map((on, x) => (on ? `M${x} ${y}h1v1h-1z` : ""))).join("");
