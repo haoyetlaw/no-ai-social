@@ -74,7 +74,7 @@ def push(**data):
 
 
 def posts():
-    return api("GET", f"/users/{ME}/posts", token=token).get("items", [])
+    return [i["post"] for i in api("GET", f"/users/{ME}/posts", token=token).get("items", []) if i.get("post")]
 
 
 def server_field():
