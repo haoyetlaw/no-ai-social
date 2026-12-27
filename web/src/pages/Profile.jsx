@@ -22,12 +22,14 @@ import { Grid } from "./Explore";
 import { ask, tell } from "../components/Dialogs";
 import { MeetModal, MetLine, MetList } from "../components/Meet";
 import { signedIn } from "../lib/join";
+import { SeriesTab } from "../components/Series";
 import { tr, trn } from "../lib/tr";
 import { GridSkeleton, ProfileSkeleton, RowsSkeleton } from "../components/Skeleton";
 
 // What people come for stays in view; the rest is one tap away under More.
 const REPOSTS = ["reposts", tr("Reposts")];
-const EXTRA = [["tagged", tr("Tagged")], ["credited", tr("Credited")], ["commented", tr("Commented")]];
+const SERIES = ["series", tr("Series")];
+const EXTRA = [SERIES, ["tagged", tr("Tagged")], ["credited", tr("Credited")], ["commented", tr("Commented")]];
 const TABS = [["posts", tr("Posts")], ["reels", tr("Shorts")], REPOSTS];
 const YOUR_TABS = [["posts", tr("Posts")], ["reels", tr("Shorts")], ["saved", tr("Saved")]];
 const YOUR_EXTRA = [["drafts", tr("Drafts")], REPOSTS, ...EXTRA];
@@ -54,8 +56,16 @@ function Drafts() {
     api("/me/drafts").then(setList).catch(() => setList([]));
   }, []);
   if (!list) return <GridSkeleton count={6} />;
-  if (!list.length) return <div className="empty"><div className="strong">{tr("No drafts")}</div><div className="muted">{tr("Choose \"Save draft\" when you create a post to finish it later.")}</div></div>;
-  return <Grid posts={list} />;
+  if (!list.length) return <div className="empty"><div className="strong">{tr("No drafts")}</div><div className="muted">{tr("Save a post as a draft to finish it later, or pick a time for it to go out by itself.")}</div></div>;
+  const scheduled = list.filter((p) => p.publish_at);
+  const rest = list.filter((p) => !p.publish_at);
+  return (
+    <>
+      {scheduled.length > 0 && <><h2 className="drafts-head">{tr("Scheduled")}</h2><Grid posts={scheduled} /></>}
+      {scheduled.length > 0 && rest.length > 0 && <h2 className="drafts-head">{tr("Drafts")}</h2>}
+      <Grid posts={rest} />
+    </>
+  );
 }
 
 const create = () => window.dispatchEvent(new CustomEvent("create-post", { detail: "photo" }));
@@ -202,6 +212,7 @@ export default function Profile() {
             {p.is_me ? (
               <>
                 <Link className="btn" to="/settings">{tr("Edit profile")}</Link>
+                <Link className="btn" to="/me/numbers"><Icon name="poll" size={16} /> {tr("Your numbers")}</Link>
                 <button className="btn" onClick={() => setMeeting(true)}><Icon name="handshake" size={16} /> {tr("Met someone")}</button>
               </>
             ) : (
@@ -282,7 +293,7 @@ export default function Profile() {
               items={extra.map(([k, label]) => k !== tab && { label, onClick: () => setTab(k) })}
             />
           </div>
-          {tab === "drafts" ? <Drafts /> : <Tab key={`${p.username}-${tab}`} username={p.username} tab={tab} me={p.is_me ? p : null} />}
+          {tab === "drafts" ? <Drafts /> : tab === "series" ? <SeriesTab key={p.username} username={p.username} mine={p.is_me} /> : <Tab key={`${p.username}-${tab}`} username={p.username} tab={tab} me={p.is_me ? p : null} />}
         </>
       ) : p.blocked ? (
         <div className="empty">

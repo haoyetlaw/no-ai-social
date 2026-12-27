@@ -19,6 +19,7 @@ export default {
       [
         "The device and browser you sign in with, your internet (IP) address and when you were last active.",
         "Your settings, which stories you've seen, and which ads were shown to you.",
+        "How many people see each post, so its author can know. We keep the number, not who they were. To count nobody twice, we use a scrambled mark that can't be read back, and delete it after three days.",
         "What people search for in Help, without who searched.",
       ],
       "Your phone writes places and camera details into photos and videos. We remove them before anyone else sees the file."],

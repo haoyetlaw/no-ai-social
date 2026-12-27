@@ -1,23 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import { useOnScreen } from "../lib/hooks";
 import { byKeyboard, glide, playsItself } from "../lib/a11y";
-import { duration } from "../lib/format";
+import { duration, whenText } from "../lib/format";
 import { tr } from "../lib/tr";
 import RichText from "./RichText";
 import { useSubtitles } from "../lib/subtitles";
 import Icon from "./Icon";
 import { SubtitlesButton, SubtitleText } from "./Subtitles";
+import { usePlayed } from "../lib/views";
 import { AltBadge } from "./HumanSignals";
 import VideoPlayer from "./VideoPlayer";
 
 /** Plays when on screen, pauses when not. Tap toggles sound. Waits for Play when videos shouldn't start by themselves. */
-export function AutoVideo({ media, postId, index, className, loop = true, controls = false, onEnded }) {
+export function AutoVideo({ media, postId, index, className, loop = true, controls = false, onEnded, counted }) {
   const ref = useRef(null);
   const [muted, setMuted] = useState(true);
   const [stopped, setStopped] = useState(() => !playsItself());
   const held = useRef(stopped);
   const [seen, setSeen] = useState(false);
   const line = useSubtitles(ref, { postId, index, media, ready: seen });
+  const played = usePlayed(counted && postId);
   const toggle = () => {
     held.current = !stopped;
     setStopped(!stopped);
@@ -47,6 +49,7 @@ export function AutoVideo({ media, postId, index, className, loop = true, contro
         preload="metadata"
         controls={controls}
         onEnded={onEnded}
+        onTimeUpdate={(e) => played(e.currentTarget)}
         onClick={() => (stopped ? toggle() : setMuted(!muted))}
         aria-label={media.alt || tr("Video")}
       />
@@ -66,8 +69,8 @@ export function AutoVideo({ media, postId, index, className, loop = true, contro
   );
 }
 
-function Item({ m, postId, index }) {
-  if (m.media_type === "video") return <AutoVideo media={m} postId={postId} index={index} />;
+function Item({ m, postId, index, counted }) {
+  if (m.media_type === "video") return <AutoVideo media={m} postId={postId} index={index} counted={counted} />;
   return <img src={m.url} alt={m.alt || tr("Photo without a description")} loading="lazy" draggable={false} />;
 }
 
@@ -117,7 +120,7 @@ export default function PostMedia({ post, onDoubleTap, playerProps }) {
       >
         <div className="pm-track" ref={track} onScroll={media.length > 1 ? onScroll : undefined} tabIndex={media.length > 1 ? 0 : undefined} onKeyDown={media.length > 1 ? onKey : undefined} role={media.length > 1 ? "group" : undefined} aria-label={media.length > 1 ? tr("Photo {i} of {n}", { i: i + 1, n: media.length }) : undefined}>
           {media.map((m, k) => (
-            <div className="slide" key={m.id}><Item m={m} postId={post.id} index={k} /><AltBadge m={m} /></div>
+            <div className="slide" key={m.id}><Item m={m} postId={post.id} index={k} counted={post.kind === "reel" && !post.draft} /><AltBadge m={m} /></div>
           ))}
         </div>
         {media.length > 1 && (
@@ -152,7 +155,7 @@ export function Thumb({ post }) {
       ) : (
         icon && <span className="thumb-icon"><Icon name={icon} size={20} stroke={2} /></span>
       )}
-      {post.draft && <span className="thumb-draft">{tr("Draft")}</span>}
+      {post.draft && <span className="thumb-draft">{post.publish_at ? whenText(post.publish_at) : tr("Draft")}</span>}
       {len && <span className="thumb-len">{len}</span>}
       <div className="thumb-hover">{!post.likes_hidden && <span><Icon name="heartFill" size={20} /> {post.like_count}</span>}<span><Icon name="comment" size={20} /> {post.comment_count}</span></div>
     </div>

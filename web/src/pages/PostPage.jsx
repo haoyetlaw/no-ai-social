@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api } from "../lib/api";
-import { count, timeAgo } from "../lib/format";
+import { count, timeAgo, whenText } from "../lib/format";
 import { useAuth } from "../lib/auth";
 import { useGoBack, useTitle } from "../lib/nav";
 import { locale, tr, trn } from "../lib/tr";
@@ -22,17 +22,36 @@ import UserRow from "../components/UserRow";
 import Icon from "../components/Icon";
 import MoreBelow from "../components/MoreBelow";
 import { VideoCard } from "./Explore";
+import { ScheduleModal } from "../components/Schedule";
+import { SeriesLine, SeriesParts, useSeries } from "../components/Series";
+import { useSeen } from "../lib/views";
 import { Poll, PromptLine, QuoteEmbed, QuotesLink, TypedStamp } from "../components/HumanSignals";
 import { PostSkeleton } from "../components/Skeleton";
 
-function DraftBar({ p, onPublished }) {
+/** How long to wait before looking again once a scheduled post is due: they go out every few seconds. */
+const DUE_AGAIN = 6000;
+
+function DraftBar({ p, onPublished: onChanged }) {
   const [busy, setBusy] = useState(false);
+  const [timing, setTiming] = useState(false);
+  // Still here when it goes out: show the published post.
+  const changed = useRef(onChanged);
+  changed.current = onChanged;
+  useEffect(() => {
+    if (!p.publish_at) return;
+    let timer = 0;
+    const wait = (ms) => (timer = setTimeout(look, ms));
+    const look = () => api(`/posts/${p.id}`).then((now) => (now.draft && now.publish_at ? wait(DUE_AGAIN) : changed.current(now)), () => {});
+    const left = new Date(p.publish_at) - Date.now();
+    if (left < 86400000) wait(Math.max(0, left) + DUE_AGAIN);
+    return () => clearTimeout(timer);
+  }, [p.id, p.publish_at]);
   const [error, setError] = useState("");
   const publish = async () => {
     setBusy(true);
     setError("");
     try {
-      onPublished(await api(`/posts/${p.id}/publish`, { method: "POST" }));
+      onChanged(await api(`/posts/${p.id}/publish`, { method: "POST" }));
     } catch (e) {
       setError(e.message);
     } finally {
@@ -41,13 +60,17 @@ function DraftBar({ p, onPublished }) {
   };
   return (
     <div className="draft-bar">
-      <Icon name="lock" size={18} />
+      <Icon name={p.publish_at ? "clock" : "lock"} size={18} />
       <div className="grow">
-        <div className="strong small">{tr("Draft")}</div>
-        <div className="muted tiny">{tr("Only you can see this. Publish it to share it with your followers.")}</div>
+        <div className="strong small">{p.publish_at ? tr("Scheduled for {when}", { when: whenText(p.publish_at) }) : tr("Draft")}</div>
+        <div className="muted tiny">{p.publish_at ? tr("It goes out by itself. Until then only you can see it.") : tr("Only you can see this. Publish it to share it with your followers.")}</div>
         {error && <div role="alert" className="error tiny">{error}</div>}
       </div>
-      <button className="btn primary small" onClick={publish} disabled={busy}>{busy ? tr("Publishing…") : tr("Publish")}</button>
+      <div className="row gap">
+        <button className="btn small" onClick={() => setTiming(true)} disabled={busy}>{p.publish_at ? tr("Change") : tr("Schedule|verb")}</button>
+        <button className="btn primary small" onClick={publish} disabled={busy}>{busy ? tr("Publishing…") : p.publish_at ? tr("Publish now") : tr("Publish")}</button>
+      </div>
+      {timing && <ScheduleModal p={p} onClose={() => setTiming(false)} onSaved={onChanged} />}
     </div>
   );
 }
@@ -67,8 +90,9 @@ function Detail({ post }) {
   const a = usePostActions(post);
   const { p } = a;
   const [likers, setLikers] = useState(null);
+  const seen = useSeen(p.id, !p.draft);
   return (
-    <div className={p.kind === "text" ? "post-detail text" : "post-detail"}>
+    <div ref={seen} className={p.kind === "text" ? "post-detail text" : "post-detail"}>
       <div className="detail-media"><PostMedia post={p} onDoubleTap={a.likeOnly} /><ShotStamp p={p} /><TypedStamp p={p} /></div>
       <div className="detail-side">
         <PostHeader p={p} onDeleted={leave} onChanged={a.setP} />
@@ -119,12 +143,13 @@ function useUpNext(exclude) {
   return list;
 }
 
-function UpNext({ list }) {
-  if (!list?.length) return null;
+function UpNext({ list, series }) {
+  if (!list?.length && !series) return null;
   return (
     <aside className="up-next">
-      <div className="section-label">{tr("Up next")}</div>
-      {list.map((p) => <VideoCard key={p.id} p={p} from={{ type: "explore", kind: "videos" }} />)}
+      <SeriesParts s={series} />
+      {list?.length > 0 && <div className="section-label">{tr("Up next")}</div>}
+      {list?.map((p) => <VideoCard key={p.id} p={p} from={{ type: "explore", kind: "videos" }} />)}
     </aside>
   );
 }
@@ -158,6 +183,7 @@ function Watch({ post }) {
   const [more, setMore] = useState(false);
   const [theater, setTheater] = useState(() => localStorage.getItem("human:theater") === "1");
   const list = useUpNext(p.id);
+  const series = useSeries(p.id);
   const setT = (on) => {
     setTheater(on);
     try { localStorage.setItem("human:theater", on ? "1" : "0"); } catch { /* private mode */ }
@@ -166,10 +192,11 @@ function Watch({ post }) {
   return (
     <div className={theater ? "watch theater" : "watch"}>
       <div className="watch-player">
-        <PostMedia post={p} playerProps={{ theater, onTheater: setT, next: list?.[0] }} />
+        <PostMedia post={p} playerProps={{ theater, onTheater: setT, next: series === undefined ? undefined : series?.next || list?.[0] }} />
       </div>
       <div className="watch-main">
         <h1 className="watch-title">{p.title}</h1>
+        <SeriesLine s={series} />
         <div className="watch-bar">
           <Channel p={p} />
           <div className="watch-actions">
@@ -199,7 +226,7 @@ function Watch({ post }) {
           </div>
         )}
       </div>
-      <UpNext list={list} />
+      <UpNext list={list} series={series} />
     </div>
   );
 }
@@ -212,13 +239,14 @@ function TextDetail({ post }) {
   const { p } = a;
   const [likers, setLikers] = useState(null);
   const when = new Date(p.created_at);
+  const seen = useSeen(p.id, !p.draft);
   return (
     <div className="tp-detail">
       <div className="tp-detail-top">
         <button className="icon-btn" onClick={goBack} aria-label={tr("Back")}><Icon name="back" size={22} /></button>
         <b>{tr("Post")}</b>
       </div>
-      <article className="tp-focus">
+      <article ref={seen} className="tp-focus">
         <div className="tp-focus-head">
           <Link to={`/${p.author.username}`} aria-hidden="true" tabIndex={-1}><Avatar user={p.author} size={46} /></Link>
           <div className="grow">

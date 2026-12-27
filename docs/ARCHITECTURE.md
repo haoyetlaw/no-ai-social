@@ -71,6 +71,11 @@ age: `(likes + 2·comments + 3·reposts + 2·shares + 1) / (hours + 2)^1.5`.
 were served and where the next ad goes. The first ad lands at a random position from 3 to 6;
 each next one 20 to 50 items later. `ads::plan` is a pure function with tests covering both rules.
 
+**View counts.** The app gathers which posts were on screen and sends them together every few seconds. For each
+post and day, Redis counts different people with a HyperLogLog, which can't list them; what goes in is a keyed
+hash, and it's deleted after three days. Every 10 seconds the counts that changed are copied to `post_views` in
+one query, so scrolling never writes to Postgres. Home and Explore don't read them.
+
 **Chat delivery.** Each API instance keeps its own WebSockets and subscribes to Redis. Sending
 a message publishes to `user:<id>` for each member, so it reaches people connected to any
 instance. Browsers open the socket with a one-time, 60-second ticket instead of the login token,

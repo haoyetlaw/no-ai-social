@@ -42,7 +42,7 @@ INSERT INTO help_articles (id, slug, title, summary, body, category, is_faq, pos
  'posting', false, 31),
 (gen_random_uuid(), 'your-numbers', 'How do I see how my posts are doing?',
  'Your numbers shows views, likes, comments and new followers. Only you can see it.',
- E'Open your profile and select **Your numbers**. For one post, open its **More options** menu and select **See its numbers**.\n\n## What counts as a view\n- Someone who is logged in had the post on their screen for a second, or played the video for a few.\n- The same person counts once a day for each post. You don''t count.\n- **Watched to the end** is the share of people who saw a video and reached its end.\n\nDays start at midnight UTC, and new views take about a minute to show.\n\n## Who can see it\nOnly you. We count people without keeping a list of them, so nobody can see who viewed a post. That includes you and us.',
+ E'Open your profile and select **Your numbers**. For one post, open its **More options** menu and select **See its numbers**.\n\n## What counts as a view\n- Someone who is logged in had the post on their screen for a second, or played the video for a few.\n- The same person counts once a day for each post. You don''t count.\n- **Watched to the end** is the share of people who saw a video and reached its end.\n\nDays start at midnight UTC, and new views take about a minute to show.\n\n## Who can see it\nOnly you. We count people without keeping a list of them, so there is nothing that could show you who viewed a post.',
  'posting', false, 32),
 (gen_random_uuid(), 'video-series', 'How do I put my videos in a series?',
  'Group long videos that belong together, in the order to watch them.',
