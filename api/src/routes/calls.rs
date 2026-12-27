@@ -1,4 +1,4 @@
-//! One-to-one voice and video calls over WebRTC.
+//! One-to-one voice and video calls over WebRTC. Groups have their own: see `group_calls`.
 //!
 //! The API only rings, relays signaling and hands out TURN logins. Audio and video go
 //! straight between the two browsers when they can reach each other, or through the TURN
@@ -32,11 +32,11 @@ use crate::{
 };
 
 /// How long a call rings before it counts as missed.
-const RING_SECS: u64 = 45;
+pub const RING_SECS: u64 = 45;
 /// TURN logins last this long; a call that outlasts it keeps its relay.
 const TURN_TTL_SECS: u64 = 12 * 3600;
 /// Largest signaling payload (an SDP offer is a few KB).
-const MAX_SIGNAL: usize = 32_000;
+pub const MAX_SIGNAL: usize = 32_000;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -149,7 +149,7 @@ fn people(c: &CallRow) -> Vec<Uuid> {
 }
 
 /// A browser tab's own id: letters, digits and dashes, up to 64.
-fn valid_client(c: &str) -> bool {
+pub fn valid_client(c: &str) -> bool {
     !c.is_empty() && c.len() <= 64 && c.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-')
 }
 
@@ -182,7 +182,7 @@ async fn start(
     }
     if is_group || members.len() != 2 {
         return Err(AppError::BadRequest(
-            "Calls work in one-to-one chats for now".into(),
+            "This is a group: start a group call instead".into(),
         ));
     }
     let callee = members
@@ -198,21 +198,12 @@ async fn start(
         return Err(AppError::Forbidden("You can't call this account".into()));
     }
     close_stale(&s).await?;
-    let in_call = |who: Uuid| {
-        let s = s.clone();
-        async move {
-            sqlx::query_scalar::<_, bool>(
-                "SELECT EXISTS (SELECT 1 FROM calls WHERE status IN ('ringing', 'active') AND (caller_id = $1 OR callee_id = $1))",
-            )
-            .bind(who)
-            .fetch_one(&s.db)
-            .await
-        }
-    };
-    if in_call(user.id).await? {
+    let mut db = s.db.acquire().await?;
+    if in_call(&mut db, user.id, None).await? {
         return Err(AppError::Conflict("You're already in a call".into()));
     }
-    let busy = in_call(callee).await?;
+    let busy = in_call(&mut db, callee, None).await?;
+    drop(db);
     let id = Uuid::now_v7();
     let row = sqlx::query_as::<_, CallRow>(&format!(
         "INSERT INTO calls (id, conversation_id, caller_id, callee_id, kind, status, caller_client, ended_at) \
@@ -256,10 +247,28 @@ async fn start(
     Ok(Json(v))
 }
 
+/// Whether someone is on the phone, one-to-one or in a group. `except` is a group call that
+/// doesn't count, for joining it again.
+pub async fn in_call(
+    db: &mut sqlx::PgConnection,
+    who: Uuid,
+    except: Option<Uuid>,
+) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM calls WHERE status IN ('ringing', 'active') AND (caller_id = $1 OR callee_id = $1)) \
+             OR EXISTS (SELECT 1 FROM group_call_people WHERE user_id = $1 AND state = 'joined' \
+                        AND alive_at > now() - interval '90 seconds' AND call_id IS DISTINCT FROM $2)",
+    )
+    .bind(who)
+    .bind(except)
+    .fetch_one(db)
+    .await?)
+}
+
 /// Calls the app never closed (a crashed tab, a lost connection) end after a while, so
 /// nobody is stuck with "You're already in a call". Apps check in every 30 seconds; calls
 /// from older apps never do and get the long limit.
-async fn close_stale(s: &AppState) -> AppResult<()> {
+pub async fn close_stale(s: &AppState) -> AppResult<()> {
     sqlx::query(
         "UPDATE calls SET status = CASE status WHEN 'ringing' THEN 'missed' ELSE 'ended' END, ended_at = now() \
          WHERE (status = 'ringing' AND created_at < now() - interval '2 minutes') \

@@ -26,9 +26,14 @@ import MessageHits, { ChatSearch } from "../components/MessageSearch";
 import { openFile, uploadSealed } from "../lib/sealedFiles";
 import { SealedCell, SealedPhoto, SealedVideo, SealedVoice } from "../components/SealedMedia";
 import { startCall, useCall } from "../lib/calls";
+import { checkChat, joinGroupCall, useGroupCall } from "../lib/groupCalls";
+import { GroupCallBanner } from "../components/GroupCallScreen";
 
 const others = (c, me) => c.members.filter((m) => m.id !== me.id);
 const chatTitle = (c, me) => c.title || others(c, me).map((m) => m.username).join(", ") || "Just you";
+
+const two = (n) => String(n).padStart(2, "0");
+const callLength = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`);
 
 /** "Missed video call", "Voice call · 3:12" from a call log message. */
 export function callText(m, me) {
@@ -40,11 +45,13 @@ export function callText(m, me) {
   }
   const what = c.kind === "video" ? "video call" : "voice call";
   const mine = m.sender?.id === me.id;
+  if (c.group) {
+    if (c.status === "missed") return `Nobody joined · group ${what}`;
+    return `Group ${what} · ${c.people} people · ${callLength(c.seconds || 0)}`;
+  }
   if (c.status === "missed") return mine ? `No answer · ${what}` : `Missed ${what}`;
   if (c.status === "declined") return mine ? `Declined ${what}` : `You declined a ${what}`;
-  const secs = c.seconds || 0;
-  const len = secs >= 3600 ? `${Math.floor(secs / 3600)}:${String(Math.floor((secs % 3600) / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}` : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
-  return `${what[0].toUpperCase()}${what.slice(1)} · ${len}`;
+  return `${what[0].toUpperCase()}${what.slice(1)} · ${callLength(c.seconds || 0)}`;
 }
 
 function preview(m, me) {
@@ -79,6 +86,7 @@ const FILTERS = [
 
 function ConvRow({ c, me, on, typing, onPrefs }) {
   const unread = c.unread_count > 0;
+  const onCall = useGroupCall((s) => !!s.chats[c.id] && !s.chats[c.id].ended_at);
   const other = !c.is_group && others(c, me)[0];
   return (
     <div className={`conv-row${on ? " on" : ""}${unread ? " unread" : ""}`}>
@@ -96,6 +104,7 @@ function ConvRow({ c, me, on, typing, onPrefs }) {
               <span className="conv-preview ellipsis">{preview(c.last_message, me) || "Say hello"}</span>
             )}
             <span className="conv-marks">
+              {onCall && <Icon name="phone" size={14} filled label="Call going on" />}
               {c.muted && <Icon name="bellOff" size={14} />}
               {c.pinned && <Icon name="pinFill" size={13} />}
               {unread && <span className={c.muted ? "unread-pill quiet" : "unread-pill"}>{c.unread_count > 9 ? "9+" : c.unread_count}</span>}
@@ -475,6 +484,18 @@ function CallLog({ m, me, onCall }) {
   }
   const mine = m.sender?.id === me.id;
   const missed = c.status === "missed" || c.status === "declined";
+  if (c.group) {
+    // Nobody was called in person, so it's a line of the chat and not one person's message.
+    return (
+      <div className="call-log group">
+        <span className="call-log-icon"><Icon name={c.kind === "video" ? "videoCam" : "phone"} size={18} /></span>
+        <span className="grow">
+          <span className="strong small">{callText(m, me)}</span>
+          <span className="tiny muted">{mine ? "You" : m.sender?.username} started it · {new Date(m.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+        </span>
+      </div>
+    );
+  }
   const icon = missed && !mine ? "phoneMissed" : mine ? "phoneOut" : "phoneIn";
   return (
     <div className={`call-log${mine ? " mine" : ""}${missed ? " missed" : ""}`}>
@@ -608,7 +629,7 @@ function E2eeNote({ conv, keys }) {
   if (keys.end_to_end) {
     return (
       <p className="e2ee-note on">
-        <Icon name="e2ee" size={14} /> <span>{conv.is_group ? "Messages, photos and voice notes" : "Messages, photos, voice notes and calls"} are end-to-end encrypted. Only people in this chat can open them.{waiting && ` ${waiting} can't read along until they open the app.`}</span>
+        <Icon name="e2ee" size={14} /> <span>Messages, photos, voice notes and calls are end-to-end encrypted. Only people in this chat can open them.{waiting && ` ${waiting} can't read along until they open the app.`}</span>
       </p>
     );
   }
@@ -708,9 +729,23 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       }),
     [conv.id, memberIds]
   );
+  const groupCall = useGroupCall((s) => s.chats[conv.id]);
+  const inGroupCall = useGroupCall((s) => s.phase === "joining" || s.phase === "in");
+  const liveCall = conv.is_group && groupCall && !groupCall.ended_at ? groupCall : null;
+  const canCall = !inGroupCall && (callState.phase === "idle" || callState.phase === "ended");
+  useEffect(() => {
+    if (conv.is_group) checkChat(conv.id);
+  }, [conv.id, conv.is_group]);
   const call = async (kind) => {
     try {
-      await startCall(me, conv, kind);
+      if (!conv.is_group) return await startCall(me, conv, kind);
+      if (!liveCall && conv.members.length <= 12) {
+        const n = conv.members.length - 1;
+        const ok = await ask(`Start a ${kind === "video" ? "video" : "voice"} call?`, { body: `This rings ${n === 1 ? "1 person" : `${n} people`} in ${chatTitle(conv, me)}.`, confirm: "Call" });
+        if (!ok) return;
+      }
+      const note = await joinGroupCall(me, conv, liveCall?.kind || kind, { camera: kind === "video" });
+      if (note) toast(note);
     } catch (e) {
       toast(e.message);
     }
@@ -1027,14 +1062,13 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
             </span>
           </span>
         </button>
-        {!conv.is_group && other && (
-          <>
-            <button type="button" className="icon-btn" onClick={() => call("audio")} disabled={callState.phase !== "idle" && callState.phase !== "ended"} aria-label={`Voice call ${other.username}`} title="Voice call"><Icon name="phone" /></button>
-            <button type="button" className="icon-btn" onClick={() => call("video")} disabled={callState.phase !== "idle" && callState.phase !== "ended"} aria-label={`Video call ${other.username}`} title="Video call"><Icon name="videoCam" /></button>
-          </>
-        )}
+        {other && !liveCall && ["audio", "video"].map((kind) => {
+          const label = kind === "video" ? "Video call" : "Voice call";
+          return <button key={kind} type="button" className="icon-btn" onClick={() => call(kind)} disabled={!canCall} aria-label={`${label} ${conv.is_group ? "the group" : other.username}`} title={label}><Icon name={kind === "video" ? "videoCam" : "phone"} /></button>;
+        })}
         <button className="icon-btn" onClick={() => setInfo(true)} aria-label="Chat details" title="Details"><Icon name="info" /></button>
       </div>
+      {liveCall && <GroupCallBanner call={liveCall} me={me} canJoin={canCall} onJoin={call} />}
       <div
         className={dragging ? "thread-body dragging" : "thread-body"}
         ref={scroller}
@@ -1068,7 +1102,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
               footer={m === lastMine && receipt ? <div className="receipt tiny muted">{receipt}</div> : null}
               replySource={m.reply_to ? byId.get(m.reply_to.id) : undefined}
               e2eeChat={!!keys?.end_to_end}
-              onCall={!conv.is_group && callState.phase === "idle" ? call : undefined}
+              onCall={!conv.is_group && canCall ? call : undefined}
               onUnsend={unsend}
               onReport={setReporting}
               onReply={startReply}

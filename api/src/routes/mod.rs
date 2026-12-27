@@ -9,6 +9,7 @@ pub mod comments;
 pub mod credits;
 pub mod e2ee;
 pub mod gifs;
+pub mod group_calls;
 pub mod help;
 pub mod human;
 pub mod key_backup;

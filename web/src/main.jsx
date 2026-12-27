@@ -17,6 +17,7 @@ import "./human.css";
 import "./polish.css";
 import "./formats.css";
 import "./chat.css";
+import "./group-call.css";
 import "./explore.css";
 import "./account.css";
 import "./editor.css";

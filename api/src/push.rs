@@ -326,6 +326,36 @@ pub fn call(s: &AppState, conversation: Uuid, caller: Uuid, callee: Uuid, video:
     });
 }
 
+/// Rings phones for a group call: the group's name, and who started it.
+pub fn group_call(s: &AppState, conversation: Uuid, caller: Uuid, to: Vec<Uuid>, video: bool) {
+    if fcm().is_none() {
+        return;
+    }
+    let s = s.clone();
+    tokio::spawn(async move {
+        let Ok(Some((name, title))) = sqlx::query_as::<_, (String, Option<String>)>(
+            "SELECT u.username::text, c.title FROM users u, conversations c WHERE u.id = $1 AND c.id = $2",
+        )
+        .bind(caller)
+        .bind(conversation)
+        .fetch_optional(&s.db)
+        .await
+        else {
+            return;
+        };
+        let what = if video { "video" } else { "voice" };
+        send_to_users(
+            &s,
+            &to,
+            &title.unwrap_or_else(|| "Group call".into()),
+            &format!("@{name} started a {what} call"),
+            &format!("/messages/{conversation}"),
+            &format!("call-{conversation}"),
+        )
+        .await;
+    });
+}
+
 async fn send_to_users(
     s: &AppState,
     users: &[Uuid],

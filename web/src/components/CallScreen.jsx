@@ -4,7 +4,7 @@ import Icon from "./Icon";
 import { useAuth } from "../lib/auth";
 import { accept, decline, flipCamera, hangUp, toggleCam, toggleMic, useCall } from "../lib/calls";
 
-function Media({ stream, version, muted, mirror, className, audioOnly }) {
+export function Media({ stream, version, muted, mirror, className, audioOnly }) {
   const ref = useRef(null);
   useEffect(() => {
     const el = ref.current;
@@ -15,14 +15,14 @@ function Media({ stream, version, muted, mirror, className, audioOnly }) {
   return <video ref={ref} autoPlay playsInline muted={muted} className={`${className}${mirror ? " mirror" : ""}`} />;
 }
 
-const clock = (ms) => {
+export const clock = (ms) => {
   const s = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(s / 3600);
   const mm = String(Math.floor((s % 3600) / 60)).padStart(h ? 2 : 1, "0");
   return `${h ? `${h}:` : ""}${mm}:${String(s % 60).padStart(2, "0")}`;
 };
 
-function useTick(on) {
+export function useTick(on) {
   const [, setN] = useState(0);
   useEffect(() => {
     if (!on) return;

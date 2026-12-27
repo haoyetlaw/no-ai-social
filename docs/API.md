@@ -111,7 +111,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | GET | `/conversations/{id}/media` | Photos, videos and GIFs sent in the chat, newest first (up to 60) |
 | DELETE | `/messages/{id}` | Unsend your own message |
 | POST | `/ws/ticket` | One-time ticket, valid 60 seconds |
-| GET | `/ws?ticket=` | WebSocket. Events (`type`): `hello`, `message`, `unsend`, `read`, `typing`, `reaction`, `call`, `key_backup` (your backup was started, replaced or turned off) |
+| GET | `/ws?ticket=` | WebSocket. Events (`type`): `hello`, `message`, `unsend`, `read`, `typing`, `reaction`, `call`, `group_call`, `key_backup` (your backup was started, replaced or turned off) |
 
 ## End-to-end encryption
 
@@ -157,12 +157,36 @@ TURN logins; audio and video go between the browsers, or through the TURN server
 | POST | `/calls/{id}/accept` | `{client_id}`, the person being called. Other tabs stop ringing |
 | POST | `/calls/{id}/decline`, `/calls/{id}/end` | Decline (callee) or hang up (either side). Unanswered calls end as missed after 45 seconds |
 | POST | `/calls/{id}/alive` | Each side checks in every 30 seconds. An active call nobody checks in on for 90 seconds is over |
-| POST | `/calls/{id}/signal` | `{client_id, data}` relayed to the other side's tab. The web app sends `{kind: sealed, sender_device, envelopes}` for offers and answers (sealed like messages), `{kind: ice, candidate}` and `{kind: media, mic, cam}` |
+| POST | `/calls/{id}/signal` | `{client_id, data}` relayed to the other side's tab. The web app sends `{kind: sealed, sender_device, envelopes, sealed}` for offers and answers (sealed like messages, for the other person's devices only), `{kind: ice, candidate}` and `{kind: media, mic, cam}` |
 
 Live events have `type: "call"` and `event`: `ring` (with `call`), `accepted` (with `call`),
 `signal` (`call_id`, `to_client`, `data`) and `ended` (`call_id`, `status`: ended, missed or
 declined, `seconds`). Each finished call adds a `kind: "call"` message to the chat whose
 `body` is JSON `{kind, status, seconds}`.
+
+### Group calls
+
+One call at a time per group, for up to 6 people. Everyone connects to everyone else directly.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/conversations/{id}/group-call` | `{call}`, null when nobody is calling |
+| POST | `/conversations/{id}/group-call` | `{kind: audio or video, client_id, mic?, cam?}` joins the call, or starts one of that `kind`. From a second device it moves you there. 409 when it's full or you're in another call |
+| GET | `/group-calls/active` | `{calls}` ringing for you or that you're in |
+| POST | `/group-calls/{id}/decline` | Stops the ringing on your devices. You can still join |
+| POST | `/group-calls/{id}/leave` | `{client_id}`. The call ends with the last person |
+| POST | `/group-calls/{id}/alive` | `{client_id}` every 30 seconds; after 90 without, you've left. `{in_call: false}` means join again |
+| POST | `/group-calls/{id}/state` | `{client_id, mic, cam}` |
+| POST | `/group-calls/{id}/signal` | `{client_id, to, data}` relayed to the tab `to`, if you're both in the call |
+
+A call is `{id, conversation_id, title, kind, rev, started_by, created_at, ended_at, people: [{user,
+client_id, seq, mic, cam}], ringing: [user], max_people}`. Every change sends the whole call to the
+group as `{type: "group_call", event: "update", call}`; ignore one with a lower `rev` than you have.
+Of two people, the one with the higher `seq` makes the offer. Other events are `signal` (`from`,
+`from_client`, `to_client`, `data`) and `removed` (you're no longer in the group). Starting a call
+rings groups of up to 12 people for 45 seconds, except people who muted the group, are in another call
+or have a block with the starter. When it's over, the chat gets a `kind: "call"` message with
+`{kind, group: true, people, status: ended or missed, seconds}`.
 
 ## Notifications
 
