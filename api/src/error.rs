@@ -19,6 +19,9 @@ pub enum AppError {
     Conflict(String),
     #[error("{0}")]
     TooManyRequests(String),
+    /// Something this server depends on isn't answering right now. Trying again may work.
+    #[error("{0}")]
+    Unavailable(String),
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
@@ -32,6 +35,7 @@ impl IntoResponse for AppError {
             AppError::NotFound(_) => StatusCode::NOT_FOUND,
             AppError::Conflict(_) => StatusCode::CONFLICT,
             AppError::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
+            AppError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
             AppError::Internal(e) => {
                 tracing::error!("internal error: {e:?}");
                 StatusCode::INTERNAL_SERVER_ERROR
@@ -45,9 +49,20 @@ impl IntoResponse for AppError {
     }
 }
 
+const BUSY: &str = "The site is very busy. Try again in a moment";
+
 impl From<sqlx::Error> for AppError {
     fn from(e: sqlx::Error) -> Self {
+        if matches!(e, sqlx::Error::PoolTimedOut) {
+            tracing::error!("no free database connection");
+            return AppError::Unavailable(BUSY.into());
+        }
         if let sqlx::Error::Database(db) = &e {
+            // Cancelled by the statement timeout.
+            if db.code().as_deref() == Some("57014") {
+                tracing::error!("database query took too long: {e}");
+                return AppError::Unavailable(BUSY.into());
+            }
             if db.code().as_deref() == Some("23505") {
                 let c = db.constraint().unwrap_or("");
                 let what = if c.contains("username") {
@@ -74,7 +89,14 @@ impl From<redis::RedisError> for AppError {
 
 impl From<reqwest::Error> for AppError {
     fn from(e: reqwest::Error) -> Self {
-        AppError::Internal(e.into())
+        // Addresses can hold API keys, so they stay out of the log.
+        let e = e.without_url();
+        if e.is_builder() {
+            // Only a file's type can make a request impossible to build.
+            return AppError::BadRequest("We can't read that kind of file".into());
+        }
+        tracing::error!("a service didn't answer: {e:?}");
+        AppError::Unavailable("That isn't working right now. Try again in a moment".into())
     }
 }
 

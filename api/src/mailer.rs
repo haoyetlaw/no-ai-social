@@ -211,11 +211,7 @@ pub async fn send(
     link: &str,
 ) -> AppResult<Option<String>> {
     let id = Uuid::now_v7();
-    let name = if name.trim().is_empty() {
-        "there"
-    } else {
-        name.trim()
-    };
+    let name = greeting(name);
     sqlx::query(
         "INSERT INTO email_outbox (id, user_id, to_email, kind, subject, body) VALUES ($1, $2, $3, $4, $5, $6)",
     )
@@ -254,6 +250,27 @@ pub async fn send(
         }
     });
     Ok(None)
+}
+
+/// The name after "Hi". Anyone can type any name next to someone else's address, so a name
+/// that could carry a link, an address or a sentence isn't repeated in an email from us.
+fn greeting(name: &str) -> &str {
+    let name = name.trim();
+    let looks_like_a_name = !name.is_empty()
+        && name.chars().count() <= 40
+        && name.split_whitespace().count() <= 5
+        && !name.contains("://")
+        && !name.contains(['@', '/', '\\', ':', '<', '>', '!', '?', '$'])
+        && !name.contains(|c: char| c.is_control() || c.is_ascii_digit())
+        // "J. R. Smith" is fine, "win.example" is a link in most mail apps.
+        && !name
+            .split_whitespace()
+            .any(|w| w.trim_end_matches('.').contains('.'));
+    if looks_like_a_name {
+        name
+    } else {
+        "there"
+    }
 }
 
 async fn mark(s: &AppState, id: Uuid, status: &str, error: &str) {
@@ -350,6 +367,30 @@ mod tests {
         assert_eq!(token_hash(&a).len(), 64);
         assert_ne!(token_hash(&a), a);
         assert_eq!(token_hash(&a), token_hash(&format!(" {a} ")));
+    }
+
+    #[test]
+    fn greetings_repeat_only_names() {
+        for ok in [
+            "Ana",
+            "J. R. Smith",
+            "José María O'Neil",
+            "李小龍",
+            "Anne-Marie",
+        ] {
+            assert_eq!(greeting(ok), ok);
+        }
+        for bad in [
+            "",
+            "Claim it at win.example",
+            "https://evil.example",
+            "me@evil.example",
+            "You won $500!",
+            "your account closes today unless you call",
+            "Ana\nsecond line",
+        ] {
+            assert_eq!(greeting(bad), "there", "{bad}");
+        }
     }
 
     #[test]
