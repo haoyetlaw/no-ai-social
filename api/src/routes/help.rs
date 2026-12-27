@@ -146,9 +146,9 @@ const ARTICLE_COLUMNS: &str =
     "id, slug, title, summary, body, category, is_faq, position, published, updated_at";
 
 async fn article(State(s): State<AppState>, Path(slug): Path<String>) -> AppResult<Json<Value>> {
-    let a = sqlx::query_as::<_, Article>(&format!(
+    let a = sqlx::query_as::<_, Article>(sqlx::AssertSqlSafe(format!(
         "UPDATE help_articles SET views = views + 1 WHERE slug = $1 AND published RETURNING {ARTICLE_COLUMNS}"
-    ))
+    )))
     .bind(&slug)
     .fetch_optional(&s.db)
     .await?
@@ -189,9 +189,9 @@ async fn feedback(
     } else {
         "helpful_no"
     };
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE help_articles SET {col} = {col} + 1 WHERE slug = $1 AND published"
-    ))
+    )))
     .bind(&slug)
     .execute(&s.db)
     .await?;
@@ -214,9 +214,9 @@ async fn admin_list(
     State(s): State<AppState>,
     _a: AdminUser,
 ) -> AppResult<Json<Vec<AdminArticle>>> {
-    let rows = sqlx::query_as::<_, AdminArticle>(&format!(
+    let rows = sqlx::query_as::<_, AdminArticle>(sqlx::AssertSqlSafe(format!(
         "SELECT {ARTICLE_COLUMNS}, views, helpful_yes, helpful_no FROM help_articles ORDER BY position, title"
-    ))
+    )))
     .fetch_all(&s.db)
     .await?;
     Ok(Json(rows))
@@ -317,11 +317,11 @@ async fn create(
         ));
     }
     let id = Uuid::now_v7();
-    let row = sqlx::query_as::<_, Article>(&format!(
+    let row = sqlx::query_as::<_, Article>(sqlx::AssertSqlSafe(format!(
         "INSERT INTO help_articles (id, slug, title, summary, body, category, is_faq, position, published) \
          VALUES ($1,$2,$3,$4,$5,$6,$7, coalesce($8, (SELECT coalesce(max(position), 0) + 1 FROM help_articles)), $9) \
          RETURNING {ARTICLE_COLUMNS}"
-    ))
+    )))
     .bind(id)
     .bind(&slug)
     .bind(title)
@@ -350,13 +350,13 @@ async fn update(
     Json(e): Json<Edit>,
 ) -> AppResult<Json<Article>> {
     check(&e)?;
-    let row = sqlx::query_as::<_, Article>(&format!(
+    let row = sqlx::query_as::<_, Article>(sqlx::AssertSqlSafe(format!(
         "UPDATE help_articles SET slug = coalesce($2, slug), title = coalesce($3, title), \
                 summary = coalesce($4, summary), body = coalesce($5, body), category = coalesce($6, category), \
                 is_faq = coalesce($7, is_faq), position = coalesce($8, position), \
                 published = coalesce($9, published), updated_at = now() \
          WHERE id = $1 RETURNING {ARTICLE_COLUMNS}"
-    ))
+    )))
     .bind(id)
     .bind(&e.slug)
     .bind(e.title.as_deref().map(str::trim))
