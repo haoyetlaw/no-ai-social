@@ -181,13 +181,23 @@ export default function Settings() {
               </div>
             ))
           )}
-          <Link className="settings-admin settings-help" to="/help">{tr("Help and support")} →</Link>
-          <Link className="settings-admin" to="/support/decisions">{tr("Account status")} →</Link>
-          {isTeam(user) && <Link className="settings-admin" to="/admin">{tr("Admin dashboard")} →</Link>}
-          <p className="small muted settings-legal"><Link to="/privacy">{tr("Privacy policy")}</Link> · <Link to="/terms">{tr("Terms of use")}</Link></p>
-          <div className="settings-nav-foot">
-            <button className="link danger-text" onClick={() => logOut()}>{tr("Log out")}</button>
-          </div>
+          {!q.trim() && (
+            <div className="settings-group">
+              <div className="settings-group-title">{tr("Help")}</div>
+              {[["/help", tr("Help and support"), "help"], ["/support/decisions", tr("Account status"), "shield"], isTeam(user) && ["/admin", tr("Admin dashboard"), "admin"]].filter(Boolean).map(([to, label, icon]) => (
+                <Link key={to} to={to}>
+                  <Icon name={icon} size={18} />
+                  <span className="grow">{label}</span>
+                  <Icon name="forward" size={16} className="settings-chevron" />
+                </Link>
+              ))}
+              <button className="log-out" onClick={() => logOut()}>
+                <Icon name="logout" size={18} />
+                <span className="grow">{tr("Log out")}</span>
+              </button>
+            </div>
+          )}
+          <p className="small muted settings-legal"><Link to="/privacy">{tr("Privacy policy")}</Link><Link to="/terms">{tr("Terms of use")}</Link></p>
         </nav>
         <section className="settings-panel" key={section}>
           <button className="settings-back" onClick={() => setParams({}, { replace: false })}>

@@ -30,7 +30,6 @@ export default function AuthPage({ mode }) {
           <li>{tr("A feed in plain time order, with no algorithm deciding what you see")}</li>
           <li>{tr("It ends. When you've seen everything new, it tells you and lets you go.")}</li>
         </ul>
-        <span className="hero-note">{tr("made by hand, for humans")}</span>
       </section>
       <section className="auth-panel">
         <div className="auth-card glass-card">
@@ -57,8 +56,12 @@ export default function AuthPage({ mode }) {
             <>{tr("New to Human? <a>Create an account</a>", { a: (c) => <Link to="/signup">{c}</Link> })}</>
           )}
         </p>
-        <p className="auth-switch small">
-          <Link to="/">{tr("Look around first")}</Link> · <Link to="/help">{tr("Help")}</Link> · <Link to="/support/new?category=login">{tr("Trouble signing in?")}</Link> · <Link to="/privacy">{tr("Privacy")}</Link> · <Link to="/terms">{tr("Terms")}</Link>
+        <p className="auth-links small">
+          <Link to="/">{tr("Look around first")}</Link>
+          <Link to="/support/new?category=login">{tr("Trouble signing in?")}</Link>
+          <Link to="/help">{tr("Help")}</Link>
+          <Link to="/privacy">{tr("Privacy")}</Link>
+          <Link to="/terms">{tr("Terms")}</Link>
         </p>
         <LanguagePicker />
       </section>

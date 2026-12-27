@@ -210,13 +210,14 @@ export default function Profile() {
           <div className="row gap">
             <h1 className="username"><span className="username-text" title={p.username}>{p.username}</span><HumanBadge user={p} size={20} /></h1>
             {p.is_me ? (
-              <>
+              <div className="profile-actions">
                 <Link className="btn" to="/settings">{tr("Edit profile")}</Link>
                 <Link className="btn" to="/me/numbers"><Icon name="poll" size={16} /> {tr("Your numbers")}</Link>
                 <button className="btn" onClick={() => setMeeting(true)}><Icon name="handshake" size={16} /> {tr("Met someone")}</button>
-              </>
+              </div>
             ) : (
               <>
+                <div className="profile-actions">
                 {p.blocked ? (
                   <button className="btn primary" onClick={() => setBlock(false)} disabled={busy}>{tr("Unblock")}</button>
                 ) : (
@@ -237,6 +238,7 @@ export default function Profile() {
                     <button className="btn" onClick={message}>{tr("Message")}</button>
                   </>
                 )}
+                </div>
                 {user && <Menu
                   items={[
                     !p.blocked && !p.met_by_me && { label: tr("We met in person…"), onClick: () => setMeeting(true) },
@@ -264,7 +266,7 @@ export default function Profile() {
             <button className="btn link" onClick={() => p.can_view && setList("followers")}>{trn(p.followers_count, "<b>{n}</b> follower", "<b>{n}</b> followers", { b: (c) => <b>{c}</b> })}</button>
             <button className="btn link" onClick={() => p.can_view && setList("following")}>{tr("<a>{following_count}</a> following", { following_count: count(p.following_count), a: (c) => <b>{c}</b> })}</button>
           </div>
-          <div>
+          <div className="profile-about">
             {p.display_name && <div className="strong">{p.display_name}{p.pronouns && <span className="pronouns"> {p.pronouns}</span>}</div>}
             {p.bio && <p className="bio">{p.bio}</p>}
             {p.website && (
