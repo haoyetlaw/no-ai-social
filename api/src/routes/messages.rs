@@ -252,12 +252,16 @@ async fn to_views(
     {
         vec![]
     } else {
+        // The same rule as for watching it: a reply isn't a way to keep someone's photo after
+        // its 24 hours, or after they blocked you or went private.
         sqlx::query_as(
             "SELECT st.id, m.url, m.thumb_url, m.media_type, u.username::text, st.expires_at < now() \
              FROM stories st JOIN media m ON m.id = st.media_id JOIN users u ON u.id = st.author_id \
-             WHERE st.id = ANY($1) AND st.status = 'active'",
+             WHERE st.id = ANY($1) AND st.status = 'active' AND (st.author_id = $2 OR (can_see($2, st.author_id) \
+               AND (st.expires_at > now() OR EXISTS (SELECT 1 FROM highlight_items h WHERE h.story_id = st.id))))",
         )
         .bind(&story_ids)
+        .bind(viewer)
         .fetch_all(&s.db)
         .await?
     };

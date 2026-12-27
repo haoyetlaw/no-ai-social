@@ -16,7 +16,7 @@ use crate::{
     auth::{AdminUser, ModUser},
     error::{AppError, AppResult},
     routes::{
-        admin::{audit, sign_out},
+        admin::{audit, not_about_self, sign_out},
         decisions, site,
     },
     state::AppState,
@@ -367,13 +367,31 @@ async fn restore_post(
     ModUser(admin): ModUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
-    let n = sqlx::query("UPDATE posts SET status = 'active', removed_by = NULL WHERE id = $1 AND status = 'removed'")
-        .bind(id)
-        .execute(&s.db)
-        .await?
-        .rows_affected();
+    let gone = || AppError::NotFound("That post isn't removed".into());
+    let (author, by_author): (Uuid, bool) = sqlx::query_as(
+        "SELECT author_id, removed_by IS NOT DISTINCT FROM author_id FROM posts WHERE id = $1 AND status = 'removed'",
+    )
+    .bind(id)
+    .fetch_optional(&s.db)
+    .await?
+    .ok_or_else(gone)?;
+    // It could even be a draft nobody has ever seen.
+    if by_author {
+        return Err(AppError::Forbidden(
+            "Its author deleted this post, so it stays deleted".into(),
+        ));
+    }
+    not_about_self(&admin, Some(author))?;
+    let n = sqlx::query(
+        "UPDATE posts SET status = 'active', removed_from = NULL, removed_by = NULL, removed_at = NULL \
+         WHERE id = $1 AND status = 'removed' AND removed_by IS DISTINCT FROM author_id",
+    )
+    .bind(id)
+    .execute(&s.db)
+    .await?
+    .rows_affected();
     if n == 0 {
-        return Err(AppError::NotFound("That post isn't removed".into()));
+        return Err(gone());
     }
     decisions::put_back(&s, "post", id).await?;
     audit(&s, admin.id, "restore_post", "post", id, "").await?;

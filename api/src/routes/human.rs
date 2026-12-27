@@ -17,7 +17,10 @@ use crate::{
     error::{AppError, AppResult},
     models::{UserSummary, SUMMARY_COLUMNS},
     ratelimit,
-    routes::decisions,
+    routes::{
+        admin::{left_out, not_about_self},
+        decisions,
+    },
     state::AppState,
 };
 
@@ -370,11 +373,12 @@ async fn disputes(
     ModUser(admin): ModUser,
 ) -> AppResult<Json<Vec<Dispute>>> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT p.id FROM posts p WHERE p.status = 'active' AND (p.ai_status = 'disputed' OR (p.ai_status = 'none' \
-           AND p.id IN (SELECT post_id FROM ai_flags GROUP BY post_id HAVING count(*) >= $1))) \
+        "SELECT p.id FROM posts p WHERE p.status = 'active' AND ($2::uuid IS NULL OR p.author_id <> $2) \
+           AND (p.ai_status = 'disputed' OR (p.ai_status = 'none' AND p.id IN (SELECT post_id FROM ai_flags GROUP BY post_id HAVING count(*) >= $1))) \
          ORDER BY p.ai_status = 'disputed' DESC, p.created_at LIMIT 100",
     )
     .bind(FLAGS_TO_DISPUTE)
+    .bind(left_out(&admin))
     .fetch_all(&s.db)
     .await?;
     let posts = content::hydrate(&s, Some(admin.id), &ids).await?;
@@ -406,6 +410,11 @@ async fn verdict(
     Path(id): Path<Uuid>,
     Json(b): Json<VerdictBody>,
 ) -> AppResult<Json<Value>> {
+    let author: Option<Uuid> = sqlx::query_scalar("SELECT author_id FROM posts WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&s.db)
+        .await?;
+    not_about_self(&admin, author)?;
     let sql = match b.verdict.as_str() {
         "human" => "UPDATE posts SET ai_status = 'cleared' WHERE id = $1 AND status = 'active' RETURNING author_id",
         "ai" => "UPDATE posts SET status = 'removed', updated_at = now() WHERE id = $1 AND status = 'active' RETURNING author_id",

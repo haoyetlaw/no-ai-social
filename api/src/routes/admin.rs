@@ -511,6 +511,23 @@ impl Ruling {
     }
 }
 
+/// Moderators don't decide about themselves: not on reports about them, nor on their own posts or
+/// appeals. Admins can, because a site may have only one.
+pub fn not_about_self(actor: &AuthUser, about: Option<Uuid>) -> AppResult<()> {
+    if about == Some(actor.id) && actor.role != "admin" {
+        return Err(AppError::Forbidden(
+            "This is about you, so someone else on the team has to decide".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Whose things to leave out of the lists someone on the team works through: a moderator's own,
+/// which would also show them who reported them.
+pub fn left_out(actor: &AuthUser) -> Option<Uuid> {
+    (actor.role != "admin").then_some(actor.id)
+}
+
 /// Whether this person may warn, suspend or ban the account. Nobody can lock out someone on the
 /// team in a single click: their role goes first, which only admins can do and which is logged.
 async fn check_power(s: &AppState, actor: &AuthUser, id: Uuid, action: &str) -> AppResult<()> {
@@ -816,7 +833,7 @@ struct ReportQuery {
 
 async fn reports(
     State(s): State<AppState>,
-    _m: ModUser,
+    ModUser(actor): ModUser,
     Query(q): Query<ReportQuery>,
 ) -> AppResult<Json<Vec<ReportRow>>> {
     let order = match q.sort.as_str() {
@@ -830,6 +847,7 @@ async fn reports(
            SELECT row_number() OVER (ORDER BY {order}) AS place, x.* FROM ( \
              SELECT target_type, target_id, resolved_at, count(*) AS n, max(created_at) AS latest, min(created_at) AS first_at \
              FROM reports WHERE status = COALESCE($1, 'open') AND ($2 = '' OR target_type = $2) \
+               AND ($5::uuid IS NULL OR owner_id IS DISTINCT FROM $5) \
              GROUP BY target_type, target_id, resolved_at HAVING $3 = '' OR bool_or(reason = $3)) x \
            ORDER BY {order} LIMIT {REPORTS_PAGE} OFFSET $4) \
          SELECT r.id, r.target_type, r.target_id, r.reason, r.details, r.status, r.created_at, g.first_at, \
@@ -885,6 +903,7 @@ async fn reports(
     .bind(&q.kind)
     .bind(&q.reason)
     .bind(q.offset.max(0))
+    .bind(left_out(&actor))
     .fetch_all(&s.db)
     .await?;
     Ok(Json(rows))
@@ -908,10 +927,15 @@ async fn owner_of(s: &AppState, target_type: &str, id: Uuid) -> AppResult<Option
 async fn take_down(s: &AppState, target_type: &str, id: Uuid) -> AppResult<()> {
     match target_type {
         "post" => {
-            sqlx::query("UPDATE posts SET status = 'removed', removed_by = NULL WHERE id = $1")
-                .bind(id)
-                .execute(&s.db)
-                .await?;
+            // One its author had deleted already stays marked as theirs (see `restore_post`), but
+            // they can't undo that any more.
+            sqlx::query(
+                "UPDATE posts SET status = 'removed', removed_from = NULL, \
+                   removed_by = CASE WHEN status = 'removed' THEN removed_by END WHERE id = $1 AND status <> 'draft'",
+            )
+            .bind(id)
+            .execute(&s.db)
+            .await?;
         }
         "comment" => {
             if let Some(pid) =
@@ -973,6 +997,7 @@ async fn settle(s: &AppState, actor: &AuthUser, id: Uuid, r: &Ruling) -> AppResu
     .fetch_optional(&s.db)
     .await?
     .ok_or_else(|| AppError::NotFound("That report is gone".into()))?;
+    not_about_self(actor, owner)?;
     let action = r.action.as_str();
     if action == "reopen" {
         reopen(s, &target_type, target_id, resolved_at).await?;

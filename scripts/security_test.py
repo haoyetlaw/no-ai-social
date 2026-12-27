@@ -203,11 +203,35 @@ s, r = call("POST", f"/stories/{story['id']}/reply", {"body": "nice"}, B)
 check("someone you already talk to can still reply", s == 200, r)
 call("PATCH", "/me", {"dm_policy": "everyone"}, A)
 
+
+def story_seen_by(token):
+    """The story as the chat about it shows it."""
+    return next(m["story"] for m in call("GET", f"/conversations/{dm['id']}/messages", token=token)[1]["items"] if m.get("story"))
+
+
+check("a reply shows the story to both", story_seen_by(A).get("url") and story_seen_by(B).get("url"), story_seen_by(B))
+call("DELETE", f"/users/{alice}/follow", token=B)
+call("PATCH", "/me", {"is_private": True}, A)
+r = story_seen_by(B)
+check("but not to someone who may no longer see it", r.get("unavailable") and "url" not in r and "thumb_url" not in r, r)
+check("its author still sees which one it was", story_seen_by(A).get("url"), story_seen_by(A))
+call("PATCH", "/me", {"is_private": False}, A)
+follow(B, alice)
+
 s, group = call("POST", "/conversations", {"usernames": [bob, dave], "title": "Trip"}, A)
 s, r = call("DELETE", f"/conversations/{group['id']}/members/{carol}", token=A)
 check("only members can be removed from a group", s == 404, r)
 s, r = call("GET", f"/conversations/{group['id']}/messages", token=A)
 check("and nothing is announced", not any("removed" in m["body"] for m in r["items"]), r)
+s, r = call("POST", f"/conversations/{group['id']}/group-call", {"kind": "audio", "client_id": f"tab-a-{RUN}"}, A)
+check("start a group call", s == 200, r)
+s, taken = call("POST", f"/conversations/{group['id']}/group-call", {"kind": "audio", "client_id": f"tab-a-{RUN}"}, B)
+check("nobody can join it under another member's tab and get their signals", s == 409, taken)
+s, r2 = call("POST", f"/conversations/{group['id']}/group-call", {"kind": "audio", "client_id": f"tab-b-{RUN}"}, B)
+s2, r3 = call("POST", f"/conversations/{group['id']}/group-call", {"kind": "audio", "client_id": f"tab-a-{RUN}"}, A)
+check("joining under your own works, also twice", s == 200 and s2 == 200, (r2, r3))
+for tok, tab in ((A, "a"), (B, "b")):
+    call("POST", f"/group-calls/{r['id']}/leave", {"client_id": f"tab-{tab}-{RUN}"}, tok)
 s, r = call("POST", f"/posts/{public['id']}/share", {"method": "dm", "conversation_ids": [str(uuid.uuid4()) for _ in range(51)]}, A)
 check("a post can't be sent to unlimited chats", s == 400, r)
 
@@ -420,6 +444,64 @@ check("a banned member's flag stops counting", r["ai_status"] == "none" and r["a
 call("POST", f"/admin/posts/{work['id']}/ai-verdict", {"verdict": "human"}, ADMIN)
 s, r = call("DELETE", f"/posts/{work['id']}/ai-flag", token=new[1][1])
 check("a flag a moderator overruled stays on record", s == 400, r)
+
+# ---------------------------------------------------------------- moderators and their own things
+mod, MOD = signup("smod")
+mod_id = call("GET", "/me", token=MOD)[1]["id"]
+call("PATCH", f"/admin/users/{mod_id}", {"role": "moderator"}, ADMIN)
+
+
+def queue(path, token):
+    return call("GET", f"/admin/{path}", token=token)[1]
+
+
+theirs = post(MOD, f"Something a moderator wrote {RUN}")
+before = queue("pulse", MOD)["attention"]
+s, r = call("POST", "/reports", {"target_type": "post", "target_id": theirs["id"], "reason": "hate", "details": "From me"}, C)
+rid = next(x["id"] for x in queue("reports", ADMIN) if x["target_id"] == theirs["id"])
+check("a moderator doesn't see reports about themselves, or who made them", not any(x["target_id"] == theirs["id"] for x in queue("reports", MOD)))
+check("nor in the number of open ones", queue("pulse", MOD)["attention"] == before, before)
+s, r = call("POST", f"/admin/reports/{rid}/resolve", {"action": "dismiss"}, MOD)
+check("and can't dismiss them", s == 403, r)
+s, r = call("POST", "/admin/reports/bulk", {"ids": [rid], "action": "dismiss"}, MOD)
+check("not in bulk either", r["done"] == [] and len(r["failed"]) == 1, r)
+for _, tok in new[1:]:
+    call("POST", f"/posts/{theirs['id']}/ai-flag", {"reason": "text"}, tok)
+s, r = call("POST", f"/posts/{theirs['id']}/ai-flag", {"reason": "text"}, C)
+check("a moderator doesn't see that their post was flagged", any(x["post"]["id"] == theirs["id"] for x in queue("ai-disputes", ADMIN)) and not any(x["post"]["id"] == theirs["id"] for x in queue("ai-disputes", MOD)), r)
+s, r = call("POST", f"/admin/posts/{theirs['id']}/ai-verdict", {"verdict": "human"}, MOD)
+check("and can't clear it", s == 403, r)
+s, r = call("POST", f"/admin/reports/{rid}/resolve", {"action": "remove"}, ADMIN)
+check("an admin can act on it", s == 200, r)
+s, r = call("POST", f"/admin/posts/{theirs['id']}/restore", token=MOD)
+check("a moderator can't put their own post back", s == 403, r)
+s, d = call("GET", "/me/decisions", token=MOD)
+call("POST", f"/me/decisions/{d[0]['id']}/appeal", {"text": "I disagree with this"}, MOD)
+check("a moderator doesn't see their own appeal in the queue", any(x["id"] == d[0]["id"] for x in queue("appeals", ADMIN)) and not any(x["id"] == d[0]["id"] for x in queue("appeals", MOD)))
+s, r = call("POST", f"/admin/appeals/{d[0]['id']}", {"outcome": "reversed"}, MOD)
+check("and can't grant it", s == 403, r)
+s, r = call("POST", f"/admin/appeals/{d[0]['id']}", {"outcome": "reversed"}, ADMIN)
+check("someone else can", s == 200 and call("GET", f"/posts/{theirs['id']}", token=C)[0] == 200, r)
+
+# What someone deleted themselves stays deleted, also after a moderator looked at it.
+regret = post(E, f"Better not {RUN}")
+call("POST", "/reports", {"target_type": "post", "target_id": regret["id"], "reason": "spam"}, C)
+call("DELETE", f"/posts/{regret['id']}", token=E)
+s, r = call("POST", f"/admin/posts/{regret['id']}/restore", token=MOD)
+check("the team can't put back a post its author deleted", s == 403, r)
+rid = next(x["id"] for x in queue("reports", MOD) if x["target_id"] == regret["id"])
+call("POST", f"/admin/reports/{rid}/resolve", {"action": "remove"}, MOD)
+s, r = call("POST", f"/admin/posts/{regret['id']}/restore", token=MOD)
+s2, r2 = call("POST", f"/posts/{regret['id']}/restore", token=E)
+check("not after acting on a report either, and its author can't undo it then", s == 403 and s2 == 404, (r, r2))
+s, draft = call("POST", "/posts", {"kind": "text", "caption": f"Half a thought {RUN}", "draft": True}, E)
+call("DELETE", f"/posts/{draft['id']}", token=E)
+s, r = call("POST", f"/admin/posts/{draft['id']}/restore", token=ADMIN)
+check("a deleted draft is never published by the team", s == 403 and call("GET", f"/posts/{draft['id']}")[0] == 404, r)
+oops = post(E, f"Fine after all {RUN}")
+call("POST", f"/admin/posts/{oops['id']}/remove", {}, MOD)
+s, r = call("POST", f"/admin/posts/{oops['id']}/restore", token=MOD)
+check("what the team removed, it can put back", s == 200 and call("GET", f"/posts/{oops['id']}")[0] == 200, r)
 
 
 # ---------------------------------------------------------------- the web app's cookie

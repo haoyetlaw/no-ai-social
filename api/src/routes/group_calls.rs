@@ -462,6 +462,18 @@ async fn join(
             id
         }
     };
+    // Signals go to whoever has the tab's id, and everyone in the call can see those.
+    let taken: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM group_call_people WHERE call_id = $1 AND client_id = $2 AND state = 'joined' AND user_id <> $3)",
+    )
+    .bind(id)
+    .bind(&b.client_id)
+    .bind(user.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if taken {
+        return Err(AppError::Conflict("Reload the page and join again".into()));
+    }
     sqlx::query(
         "INSERT INTO group_call_people (call_id, user_id, state, client_id, seq, mic, cam, joined_at, alive_at) \
          VALUES ($1, $2, 'joined', $3, nextval('group_call_seq'), $4, $5, now(), now()) \

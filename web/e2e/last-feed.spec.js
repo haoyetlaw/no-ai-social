@@ -94,3 +94,27 @@ test("a session ended elsewhere leaves nothing behind", async ({ visit }) => {
   await expect(page.getByRole("dialog"), "nobody asked to join").toHaveCount(0);
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain(words);
 });
+
+test("logging out forgets searches and watched videos, also on pages not opened since", async ({ visit }) => {
+  const ida = await signUp("ida");
+  const words = unique("private search");
+  const page = await visit(ida);
+  await page.goto(`/search?q=${encodeURIComponent(words)}`);
+  const kept = () => page.evaluate(() => JSON.stringify({ ...localStorage }));
+  await expect.poll(kept).toContain(words);
+  await page.evaluate(() => {
+    localStorage.setItem("human:resume:some-video", "42");
+    localStorage.setItem("hidden-suggestions", '["someone"]');
+    localStorage.setItem("human:theater", "1");
+  });
+  // A fresh start, so the code of the search page isn't there.
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "Log out", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Log in" }).first()).toBeVisible();
+  const left = await kept();
+  expect(left).not.toContain(words);
+  expect(left).not.toContain("some-video");
+  expect(left).not.toContain("someone");
+  // How the app looks on this device isn't about anyone.
+  expect(left).toContain("human:theater");
+});

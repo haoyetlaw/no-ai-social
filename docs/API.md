@@ -121,7 +121,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | GET | `/users/{username}/stories` | |
 | POST | `/stories/{id}/view` · GET `/stories/{id}/viewers` · DELETE `/stories/{id}` | |
 | GET | `/me/stories/archive` | All your past stories |
-| POST | `/stories/{id}/reply` | `{body}` or `{reaction}` (one of ❤️ 😂 😮 😢 🔥 👏 😍 🙌); arrives in your chat with the author, with the story attached |
+| POST | `/stories/{id}/reply` | `{body}` or `{reaction}` (one of ❤️ 😂 😮 😢 🔥 👏 😍 🙌); arrives in your chat with the author, with the story attached: `story` on the message, `{id, expired: true, unavailable: true}` once you can't watch it any more |
 | POST | `/highlights` | `{title, story_ids}`; at most 150 stories |
 | GET / PATCH / DELETE | `/highlights/{id}` | PATCH `{title?, add?, remove?, cover_url?}` |
 | GET | `/users/{username}/highlights` | |
@@ -205,7 +205,7 @@ One call at a time per group, for up to 6 people. Everyone connects to everyone 
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/conversations/{id}/group-call` | `{call}`, null when nobody is calling |
-| POST | `/conversations/{id}/group-call` | `{kind: audio or video, client_id, mic?, cam?}` joins the call, or starts one of that `kind`. From a second device it moves you there. 409 when it's full or you're in another call |
+| POST | `/conversations/{id}/group-call` | `{kind: audio or video, client_id, mic?, cam?}` joins the call, or starts one of that `kind`. From a second device it moves you there. 409 when it's full, you're in another call or someone else in it has that `client_id` |
 | GET | `/group-calls/active` | `{calls}` ringing for you or that you're in |
 | POST | `/group-calls/{id}/decline` | Stops the ringing on your devices. You can still join |
 | POST | `/group-calls/{id}/leave` | `{client_id}`. The call ends with the last person |
@@ -247,7 +247,7 @@ A live `{"type": "notification"}` event arrives on the WebSocket when a new one 
 | --- | --- | --- |
 | POST | `/ads/{id}/impression`, `/ads/{id}/click` | Both count once per session |
 | POST | `/reports` | `{target_type: post/comment/story/user/message, target_id, reason, details?, message_key?, shared_text?, media_id?, context?}`. `context`: up to 5 messages from just before a reported one, `[{id, message_key?}]`. For encrypted messages, `message_key` is that one message's own key (base64), which lets the server prove what it says. `shared_text` and `media_id` (an uploaded readable copy) are for when there is no key |
-| | Who | Moderators (`role: moderator`) can use reports, appeals, posts, AI disputes, `decide` and their part of `/admin/pulse`. Everything else under `/admin` is for admins |
+| | Who | Moderators (`role: moderator`) can use reports, appeals, posts, AI disputes, `decide` and their part of `/admin/pulse`. Everything else under `/admin` is for admins. What's about a moderator themselves isn't in their lists or counts, and deciding it answers 403 |
 | GET | `/admin/stats` | Totals and 14-day sign-up and post series |
 | GET / PATCH | `/admin/users`, `/admin/users/{id}` | PATCH `{status?: active/banned, role?: user/moderator/admin, note?}`; GET supports `?q=&status=active/suspended/banned&role=&offset=` |
 | POST | `/admin/users/{id}/decide` | `{action: warn/suspend/lift/ban, days?, reason?, message?, note?}`. `days` is 1 to 30 for a suspension. The person reads `reason` and `message`; `note` is for the audit log. Moderators can do all but `ban` |
@@ -260,7 +260,7 @@ A live `{"type": "notification"}` event arrives on the WebSocket when a new one 
 | POST | `/me/decisions/{id}/appeal` | `{text}`, once for each decision, within 180 days |
 | GET / POST | `/appeals/{key}` | The same for someone who is banned. Logging in with the right password answers 403 with `{appeal: key}` |
 | POST | `/admin/reports/bulk` | The same actions for up to 100 `ids`. Answers like `/admin/users/bulk` |
-| POST | `/admin/posts/{id}/remove`, `/admin/posts/{id}/restore` | |
+| POST | `/admin/posts/{id}/remove`, `/admin/posts/{id}/restore` | `restore` answers 403 for a post its author deleted |
 | GET | `/admin/overview` | Posts by kind, sign-in methods, today's engagement, top creators, test-account count |
 | GET | `/admin/users/{id}/detail` | Everything about one account: counts, sessions, recent posts, admin history |
 | POST | `/admin/users/{id}/clear-birthday` | For a mistyped birthday or country: unlocks the account and asks again |
