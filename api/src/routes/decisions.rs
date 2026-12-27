@@ -351,7 +351,7 @@ struct AppealRow {
 
 async fn appeals(
     State(s): State<AppState>,
-    _m: ModUser,
+    ModUser(actor): ModUser,
     Query(q): Query<AppealQuery>,
 ) -> AppResult<Json<Vec<AppealRow>>> {
     let answered = q.status == "answered";
@@ -374,10 +374,12 @@ async fn appeals(
          FROM decisions d JOIN users u ON u.id = d.user_id \
          LEFT JOIN users by ON by.id = d.decided_by LEFT JOIN users an ON an.id = d.answered_by \
          WHERE d.appealed_at IS NOT NULL AND (d.outcome IS NOT NULL) = $1 \
+           AND ($3::uuid IS NULL OR d.user_id <> $3) \
          ORDER BY {order}, d.id LIMIT {PAGE} OFFSET $2"
     )))
     .bind(answered)
     .bind(q.offset.max(0))
+    .bind(admin::left_out(&actor))
     .fetch_all(&s.db)
     .await?;
     Ok(Json(rows))
@@ -418,6 +420,7 @@ async fn answer(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AppError::Conflict("Another moderator already answered this appeal".into()))?;
+    admin::not_about_self(&actor, Some(user))?;
     if kind == "ban" && actor.role != "admin" {
         return Err(AppError::Forbidden(
             "Only admins decide appeals against a ban".into(),

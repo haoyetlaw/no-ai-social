@@ -4,6 +4,7 @@
  */
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { api } from "./api";
+import { onForget } from "./cache";
 import { level as LEVEL } from "./android-level.json";
 import { isApple, isInstalled } from "./device";
 import { live } from "./live";
@@ -208,6 +209,14 @@ export async function clearNotificationsFor(path) {
     // They can still be swiped away.
   }
 }
+
+// They name people and chats, and a reply typed in one is sent by whoever is logged in by then. So
+// none stays behind when the person they're for logs out.
+onForget(async () => {
+  if (!isNative) return;
+  const { PushNotifications } = await import("@capacitor/push-notifications");
+  await PushNotifications.removeAllDeliveredNotifications().catch(() => {});
+});
 
 /* ---------- saving files ---------- */
 

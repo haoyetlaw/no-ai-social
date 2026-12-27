@@ -169,8 +169,14 @@ test.describe("with a service worker", () => {
     await expect.poll(async () => (await shown()).length).toBe(2);
     await page.getByRole("banner").getByRole("link", { name: /Notifications/ }).tap();
     await expect.poll(async () => (await shown()).map((n) => n[2])).toEqual(["chat-1"]);
-    // Chrome won't sign up for real pushes in the private windows tests run in.
-    const refused = problems.findIndex((p) => p.includes("incognito"));
-    if (refused >= 0) problems.splice(refused, 1);
+    // Logging out takes the rest: they say who writes to the person who was here.
+    await page.goto("/settings");
+    await expect.poll(async () => (await shown()).length).toBe(1);
+    await page.getByRole("button", { name: "Log out", exact: true }).tap();
+    await expect(page.getByRole("link", { name: "Log in" }).first()).toBeVisible();
+    await expect.poll(shown).toEqual([]);
+    // Chrome won't sign up for real pushes in the private windows tests run in, and says so on each page.
+    const others = problems.filter((p) => !p.includes("Push API in incognito"));
+    problems.splice(0, problems.length, ...others);
   });
 });

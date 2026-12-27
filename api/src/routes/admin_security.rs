@@ -16,7 +16,7 @@ use crate::{
     error::{AppError, AppResult},
     lang,
     mailer::{self, Purpose},
-    routes::admin::audit,
+    routes::admin::{audit, left_out},
     state::AppState,
 };
 
@@ -33,11 +33,12 @@ pub fn router() -> Router<AppState> {
 /// This week against last week, plus the queues an admin should look at.
 async fn pulse(State(s): State<AppState>, ModUser(user): ModUser) -> AppResult<Json<Value>> {
     let (reports, disputes, appeals, bans): (i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(DISTINCT target_id) FROM reports WHERE status = 'open'), \
-                (SELECT count(*) FROM posts WHERE ai_status = 'disputed' AND status = 'active'), \
-                (SELECT count(*) FROM decisions WHERE appealed_at IS NOT NULL AND outcome IS NULL), \
+        "SELECT (SELECT count(DISTINCT target_id) FROM reports WHERE status = 'open' AND ($1::uuid IS NULL OR owner_id IS DISTINCT FROM $1)), \
+                (SELECT count(*) FROM posts WHERE ai_status = 'disputed' AND status = 'active' AND ($1::uuid IS NULL OR author_id <> $1)), \
+                (SELECT count(*) FROM decisions WHERE appealed_at IS NOT NULL AND outcome IS NULL AND ($1::uuid IS NULL OR user_id <> $1)), \
                 (SELECT count(*) FROM decisions WHERE appealed_at IS NOT NULL AND outcome IS NULL AND kind = 'ban')",
     )
+    .bind(left_out(&user))
     .fetch_one(&s.db)
     .await?;
     if user.role != "admin" {

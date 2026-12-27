@@ -1,4 +1,4 @@
-// What the app keeps in memory between pages: the lists you've scrolled through (so going back
+// What the app keeps between pages: the lists you've scrolled through (so going back
 // shows them as you left them) and who you follow. Everything here belongs to the person who is
 // logged in, so it's emptied when that changes.
 
@@ -71,9 +71,21 @@ const forgetters = new Set();
 /** Runs `fn` whenever someone logs in or out, for things kept in memory elsewhere. */
 export const onForget = (fn) => forgetters.add(fn);
 
+/**
+ * What pages keep on this device about the person using it: what they searched for, whose
+ * suggestions they hid and how far they got in videos. Listed here because most pages load only
+ * once they're opened, so they may not be there to clean up after themselves.
+ */
+const PERSONAL = /^(recent_searches|hidden-suggestions|human:resume:.*)$/;
+
+function forgetPersonal() {
+  for (const key of Object.keys(localStorage)) if (PERSONAL.test(key)) localStorage.removeItem(key);
+}
+
 /** Forget everything: someone logged in or out. */
 export function forgetEverything() {
   kept.clear();
   followCache.clear();
+  forgetPersonal();
   forgetters.forEach((fn) => fn());
 }

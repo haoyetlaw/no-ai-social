@@ -3,6 +3,7 @@
  * Human is on the Home Screen. public/sw.js shows them. The Android app has its own (native.js).
  */
 import { api } from "./api";
+import { onForget } from "./cache";
 import { serviceWorker } from "./device";
 
 let on = false;
@@ -61,6 +62,12 @@ export async function clearSeen(path) {
   const shown = (await (await serviceWorker())?.getNotifications?.().catch(() => [])) || [];
   shown.filter((n) => about(n.tag)).forEach((n) => n.close());
 }
+
+// Notifications name people and chats, so they go when the person they're for logs out.
+onForget(async () => {
+  const shown = (await (await serviceWorker())?.getNotifications?.().catch(() => [])) || [];
+  shown.forEach((n) => n.close());
+});
 
 /** The number on the app's icon. */
 export const setBadge = (n) => void (n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.())?.catch(() => {});

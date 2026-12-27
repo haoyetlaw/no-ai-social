@@ -192,6 +192,14 @@ def main():
     original = fetch_audio(token, clip["id"])
     check("the file plays back", original[0] == 200 and len(original[2]) > 500, original[:2])
 
+    # The key in a banned person's link opens the decision for good.
+    key = f"appealkey{RUN}"
+    for path in (f"/support/appeal?key={key}", f"/api/appeals/{key}"):
+        sh("curl", "-sk", "-o", "/dev/null", f"https://localhost{path}")
+    sh("curl", "-sk", "-o", "/dev/null", f"https://localhost/about?seen={RUN}")
+    log = compose("logs", "web").stdout
+    check("links to appeal a ban stay out of the log", f"seen={RUN}" in log and key not in log, [line for line in log.splitlines() if key in line])
+
     # A stand-in for Backblaze or R2.
     sh("docker", "rm", "-f", "human-offsite-test", ok=False)
     network = json.loads(compose("config", "--format", "json").stdout)["networks"]["default"]["name"]

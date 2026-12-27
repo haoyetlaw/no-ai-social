@@ -183,6 +183,13 @@ try {
   // ---- search
   for (let i = 0; i < 420; i++) await call("POST", `/conversations/${dm.id}/messages`, { kind: "text", body: `filler ${i}` }, i % 3 ? ann.token : bo.token);
   await annNew.waitForTimeout(4000); // let the per-address limit refill
+  // The live connection stays away until a message has been missed.
+  let connect;
+  const away = new Promise((done) => (connect = done));
+  await annNew.route("**/api/ws/ticket", async (route) => {
+    await away;
+    await route.continue();
+  });
   await annNew.goto(`${BASE}/messages`);
   const box = annNew.getByPlaceholder("Search chats and messages");
   await box.fill("CAFE mill");
@@ -196,8 +203,13 @@ try {
   check("opening it shows it in the chat", (await bubble(annNew, "filler 419").count()) === 0);
   await shot(annNew, "opened-at-message");
   await call("POST", `/conversations/${dm.id}/messages`, { kind: "text", body: "sent while reading back" }, bo.token);
-  await annNew.locator(".jump-latest", { hasText: "1 new" }).waitFor();
+  connect();
+  await annNew.locator(".jump-latest", { hasText: /^1 new$/ }).waitFor();
+  check("a message missed without a connection is counted when it returns", true);
   check("a new message doesn't cut into the old part", (await bubble(annNew, "sent while reading back").count()) === 0);
+  await call("POST", `/conversations/${dm.id}/messages`, { kind: "text", body: "and one more" }, bo.token);
+  await annNew.locator(".jump-latest", { hasText: /^2 new$/ }).waitFor();
+  check("and so is one that arrives live, once each", true);
   for (let i = 0; i < 40 && !(await bubble(annNew, "sent while reading back").count()); i++) {
     await annNew.locator(".thread-body").evaluate((el) => (el.scrollTop = el.scrollHeight));
     await annNew.waitForTimeout(150);

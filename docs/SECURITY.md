@@ -12,9 +12,36 @@ worker and the Docker setup.
 | SQL injection | Every query uses bound parameters. The few built with `format!` only insert fixed table names chosen in code. |
 | XSS | React escapes all text; no `dangerouslySetInnerHTML`. Links in profiles and chats only become `http(s)` links. nginx sends a strict Content-Security-Policy, `X-Frame-Options: DENY` and `nosniff`. |
 | Uploads | The worker decodes and re-encodes every photo, video and audio clip (with a decompression-bomb limit), so files are never served as uploaded. `/media` is read-only, sandboxed and `nosniff`. |
-| Access control | Admin routes all require the admin role, checked on every request from the database. Private accounts, blocks and chats are enforced in SQL. |
+| Access control | Admin routes all require the admin role, or moderator for reports, appeals and posts, checked on every request from the database. Moderators can't decide about themselves. Private accounts, blocks and chats are enforced in SQL. |
 | Rate limits | Redis limits on sign-up, login, codes, posts, comments, likes, messages, uploads, reports and more, plus nginx limits per address. |
 | Secrets | Nothing secret is in the code. The API and worker refuse to start outside test mode with sample or weak secrets, and in test mode on a public https address. Internal ports listen on 127.0.0.1 only. |
+
+## Fixed on 27 December 2026, second round
+
+Everything added since the round below: invite links, group calls, device approval, encrypted chats and
+their backup, web and phone notifications, uploads in pieces, subtitles, appeals and suspensions, the
+moderator role, the second sign-in step, what the app keeps on the device and what the API keeps in
+memory for everyone. `scripts/security_test.py` and the browser tests cover these fixes.
+
+1. **Moderators could decide about themselves.** They saw reports about their own posts, with who
+   reported them, and could dismiss those, clear their own AI flags, put back a post of theirs another
+   moderator had removed and answer their own appeal. Now those are left out of their lists and
+   counts, and the API refuses. Admins still can, because a site may have only one.
+2. **The team could publish what someone had deleted.** Putting a post back also worked on posts their
+   author had deleted, even on drafts nobody had ever seen. Those stay deleted now, also when an old
+   report about them is settled.
+3. **Photos from stories outlived the story.** Replying to a story gave a fresh link to its photo or
+   video for as long as the chat existed: after its 24 hours, and after its author went private or
+   removed the follower. Now the chat follows the same rules as the story itself. The author still
+   sees it, and so do people who can see it in a highlight.
+4. **Two people could share a tab in a group call.** Everyone in a call sees each other's tab ids, and
+   joining under someone else's sent you the messages that set up their call. Taken ids are refused.
+5. **Keys of appeal links in the log.** The link a banned person gets to read and appeal the decision
+   works without signing in, and nginx wrote it in its log. It's kept out now, and the page sends no
+   referrer.
+6. **Logging out left things behind on a shared device:** recent searches, hidden suggestions, which
+   videos were watched, and notifications with names and messages. On Android, a reply typed in one
+   of those was sent as whoever had logged in since. All of it goes when you log out.
 
 ## Fixed on 27 December 2026
 
@@ -134,8 +161,10 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
 
 - Home's last ten posts and your own profile are kept in the browser for half a day, so the app opens
   with them at once. A post you're still making is kept with its photos and videos for up to two days.
-- Logging out deletes both, and so does finding out that the session was ended elsewhere. Until the
-  app has asked the server, or while it has no connection, the last feed can still be seen.
+- Recent searches, suggestions you hid and how far you got in videos are kept until you log out.
+- Logging out deletes all of these, with the notifications still showing, and so does finding out
+  that the session was ended elsewhere. Until the app has asked the server, or while it has no
+  connection, the last feed can still be seen.
 
 ## End-to-end encrypted messages
 
