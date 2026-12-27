@@ -48,6 +48,7 @@ pub fn router() -> Router<AppState> {
         .route("/calls/{id}/decline", post(decline))
         .route("/calls/{id}/end", post(end))
         .route("/calls/{id}/signal", post(signal))
+        .route("/calls/{id}/alive", post(alive))
 }
 
 /// A TURN login in the format coturn's `use-auth-secret` expects:
@@ -255,12 +256,15 @@ async fn start(
     Ok(Json(v))
 }
 
-/// Calls the app never closed (a crashed tab, a lost connection) end after a while.
+/// Calls the app never closed (a crashed tab, a lost connection) end after a while, so
+/// nobody is stuck with "You're already in a call". Apps check in every 30 seconds; calls
+/// from older apps never do and get the long limit.
 async fn close_stale(s: &AppState) -> AppResult<()> {
     sqlx::query(
         "UPDATE calls SET status = CASE status WHEN 'ringing' THEN 'missed' ELSE 'ended' END, ended_at = now() \
          WHERE (status = 'ringing' AND created_at < now() - interval '2 minutes') \
-            OR (status = 'active' AND answered_at < now() - interval '12 hours')",
+            OR (status = 'active' AND (alive_at < now() - interval '90 seconds' \
+                OR answered_at < now() - interval '12 hours'))",
     )
     .execute(&s.db)
     .await?;
@@ -327,6 +331,24 @@ async fn accept(
     )
     .await;
     Ok(Json(v))
+}
+
+/// A side of the call saying it's still there.
+async fn alive(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    let ok = sqlx::query(
+        "UPDATE calls SET alive_at = now() WHERE id = $1 AND status = 'active' AND (caller_id = $2 OR callee_id = $2)",
+    )
+    .bind(id)
+    .bind(user.id)
+    .execute(&s.db)
+    .await?
+    .rows_affected()
+        == 1;
+    Ok(Json(json!({ "active": ok })))
 }
 
 async fn decline(

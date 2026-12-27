@@ -52,6 +52,8 @@ struct NewReport {
     reason: String,
     #[serde(default)]
     details: String,
+    /// A readable copy of an encrypted photo, video or voice message, uploaded by the reporter.
+    media_id: Option<Uuid>,
 }
 
 async fn report(
@@ -88,8 +90,11 @@ async fn report(
         return Err(AppError::NotFound("That doesn't exist anymore".into()));
     }
     let details: String = b.details.trim().chars().take(1000).collect();
+    if let Some(media) = b.media_id {
+        crate::routes::posts::owned_media(&s, user.id, &[media]).await?;
+    }
     sqlx::query(
-        "INSERT INTO reports (id, reporter_id, target_type, target_id, reason, details) VALUES ($1,$2,$3,$4,$5,$6) \
+        "INSERT INTO reports (id, reporter_id, target_type, target_id, reason, details, media_id) VALUES ($1,$2,$3,$4,$5,$6,$7) \
          ON CONFLICT (reporter_id, target_type, target_id) WHERE status = 'open' DO NOTHING",
     )
     .bind(Uuid::now_v7())
@@ -98,6 +103,7 @@ async fn report(
     .bind(b.target_id)
     .bind(&b.reason)
     .bind(&details)
+    .bind(b.media_id)
     .execute(&s.db)
     .await?;
     Ok(Json(json!({ "reported": true })))
@@ -356,6 +362,9 @@ struct ReportRow {
     /// A short description of what was reported.
     preview: Option<String>,
     preview_url: Option<String>,
+    /// What the reporter shared of an encrypted attachment, and its type.
+    evidence_url: Option<String>,
+    evidence_type: Option<String>,
     target_owner: Option<String>,
 }
 
@@ -379,13 +388,15 @@ async fn reports(
              WHEN 'comment' THEN (SELECT left(body, 200) FROM comments WHERE id = r.target_id) \
              WHEN 'story' THEN (SELECT left(caption, 200) FROM stories WHERE id = r.target_id) \
              WHEN 'user' THEN (SELECT username::text || ' · ' || left(bio, 150) FROM users WHERE id = r.target_id) \
-             WHEN 'message' THEN (SELECT CASE WHEN encrypted THEN '[End-to-end encrypted: only text the reporter shared is in the details]' ELSE left(body, 200) END FROM messages WHERE id = r.target_id) END AS preview, \
+             WHEN 'message' THEN (SELECT CASE WHEN encrypted THEN '[End-to-end encrypted: only what the reporter shared is shown]' ELSE left(body, 200) END FROM messages WHERE id = r.target_id) END AS preview, \
            CASE r.target_type \
              WHEN 'post' THEN (SELECT COALESCE(m.thumb_url, m.url) FROM post_media pm JOIN media m ON m.id = pm.media_id WHERE pm.post_id = r.target_id ORDER BY pm.position LIMIT 1) \
              WHEN 'story' THEN (SELECT COALESCE(m.thumb_url, m.url) FROM stories st JOIN media m ON m.id = st.media_id WHERE st.id = r.target_id) \
              WHEN 'comment' THEN (SELECT attachment_url FROM comments WHERE id = r.target_id) \
-             WHEN 'message' THEN (SELECT attachment_url FROM messages WHERE id = r.target_id) \
+             WHEN 'message' THEN (SELECT attachment_url FROM messages WHERE id = r.target_id AND NOT encrypted) \
              WHEN 'user' THEN (SELECT avatar_url FROM users WHERE id = r.target_id) END AS preview_url, \
+           (SELECT url FROM media WHERE id = r.media_id) AS evidence_url, \
+           (SELECT media_type FROM media WHERE id = r.media_id) AS evidence_type, \
            CASE r.target_type \
              WHEN 'post' THEN (SELECT u.username::text FROM posts x JOIN users u ON u.id = x.author_id WHERE x.id = r.target_id) \
              WHEN 'comment' THEN (SELECT u.username::text FROM comments x JOIN users u ON u.id = x.author_id WHERE x.id = r.target_id) \
@@ -461,6 +472,7 @@ async fn take_down(s: &AppState, target_type: &str, id: Uuid) -> AppResult<()> {
                 .bind(id)
                 .execute(&s.db)
                 .await?;
+            crate::routes::sealed::forget(s, id).await?;
         }
         _ => {}
     }

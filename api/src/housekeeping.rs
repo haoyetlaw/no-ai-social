@@ -28,6 +28,7 @@ async fn run(s: &AppState) {
         ("uploads", unused_uploads(s).await),
         ("help searches", old_help_searches(s).await),
         ("files", files(s).await),
+        ("encrypted files", routes::sealed::sweep(s).await),
     ] {
         match res {
             Ok(n) => done.push(format!("{what}: {n}")),
@@ -61,6 +62,7 @@ async fn unused_uploads(s: &AppState) -> AppResult<u64> {
          AND NOT EXISTS (SELECT 1 FROM comments WHERE media_id = m.id) \
          AND NOT EXISTS (SELECT 1 FROM messages WHERE media_id = m.id) \
          AND NOT EXISTS (SELECT 1 FROM support_messages WHERE media_id = m.id) \
+         AND NOT EXISTS (SELECT 1 FROM reports WHERE media_id = m.id) \
          AND NOT EXISTS (SELECT 1 FROM stickers WHERE media_id = m.id) \
          AND NOT EXISTS (SELECT 1 FROM ads WHERE media_url IN (m.url, m.thumb_url)) \
          AND NOT EXISTS (SELECT 1 FROM highlights WHERE cover_url IN (m.url, m.thumb_url))",

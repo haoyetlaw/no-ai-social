@@ -110,3 +110,8 @@ def delete_uploads(urls: list[str]) -> int:
 def get_file(key: str, path: str) -> None:
     """Downloads a stored file to disk in parts."""
     _client.download_file(BUCKET, key, path)
+
+
+def delete(key: str) -> None:
+    """Deletes a stored file. Deleting one that is already gone is fine."""
+    _client.delete_object(Bucket=BUCKET, Key=key)

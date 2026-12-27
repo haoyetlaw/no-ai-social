@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { useDebounced } from "../lib/hooks";
 import { useAuth } from "../lib/auth";
+import { sendMessage } from "../lib/chat";
 import { isNative, shareOut } from "../lib/native";
 import Avatar from "./Avatar";
 import Icon from "./Icon";
@@ -90,7 +91,9 @@ export default function ShareModal({ post, onClose, onShared, onQuote }) {
     try {
       const usernames = picked.filter((x) => x.key.startsWith("@")).map((x) => x.key.slice(1));
       const conversation_ids = picked.filter((x) => !x.key.startsWith("@")).map((x) => x.key);
-      const r = await api(`/posts/${post.id}/share`, { method: "POST", body: { method: "dm", usernames, conversation_ids, note } });
+      const r = await api(`/posts/${post.id}/share`, { method: "POST", body: { method: "dm", usernames, conversation_ids } });
+      // The note goes separately, so it's encrypted in chats that are.
+      if (note.trim()) for (const id of r.conversation_ids) await sendMessage(me, id, { kind: "text", body: note });
       onShared?.(r.share_count);
       setSent(true);
       setTimeout(onClose, 900);

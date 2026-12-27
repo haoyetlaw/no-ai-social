@@ -92,7 +92,7 @@ export default function CallScreen() {
         </div>
       )}
       {video && c.localStream && live && (
-        <Media stream={c.localStream} version={c.localVersion} muted mirror className={c.cam ? "call-self" : "call-self off"} />
+        <Media stream={c.localStream} version={c.localVersion} muted mirror={c.facing !== "environment"} className={c.cam ? "call-self" : "call-self off"} />
       )}
       {c.phase === "connected" && (
         <div className="call-seal" title={sealed ? "The call's encryption keys were sealed with both of your devices' keys, so the server can't listen in." : "Audio and video are encrypted between your devices by WebRTC. The keys weren't sealed end to end, so this relies on the server being honest."}>

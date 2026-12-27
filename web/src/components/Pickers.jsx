@@ -70,7 +70,8 @@ export function StickerPicker({ onPick, onClose }) {
  * stop to listen back first, or throw it away. Calls onDone(media) after upload.
  * onActive(true/false) lets the composer hide other buttons while recording.
  */
-export function VoiceRecorder({ onDone, onCancel, onActive, maxMs = 300000 }) {
+/** `send(file, { ms, peaks })`: sends the recording another way, such as encrypted, instead of uploading it for onDone. */
+export function VoiceRecorder({ onDone, onCancel, onActive, send, maxMs = 300000 }) {
   const [state, setState] = useState("idle"); // idle | recording | review | uploading
   const [ms, setMs] = useState(0);
   const [error, setError] = useState("");
@@ -82,21 +83,24 @@ export function VoiceRecorder({ onDone, onCancel, onActive, maxMs = 300000 }) {
   const raf = useRef(null);
   const after = useRef("review"); // what to do when recording stops: send | review | cancel
   const levels = useRef([]);
+  const length = useRef(0); // ms recorded so far
 
   const stopAll = () => {
     clearInterval(timer.current);
     cancelAnimationFrame(raf.current);
     rec.current?.stream.getTracks().forEach((t) => t.stop());
-    rec.current?.ctx?.close?.();
+    if (rec.current?.ctx && rec.current.ctx.state !== "closed") rec.current.ctx.close();
   };
   useEffect(() => () => stopAll(), []);
   useEffect(() => { onActive?.(state !== "idle"); }, [state, onActive]);
 
-  const upload = async (file) => {
+  const upload = async (r) => {
     setState("uploading");
+    setError("");
     try {
-      const media = await uploadMedia(file);
-      onDone(media);
+      if (send) await send(r.file, { ms: length.current, peaks: r.peaks });
+      else onDone(await uploadMedia(r.file));
+      URL.revokeObjectURL(r.url);
       setReview(null);
       setState("idle");
     } catch (e) {
@@ -109,7 +113,8 @@ export function VoiceRecorder({ onDone, onCancel, onActive, maxMs = 300000 }) {
     setError("");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const type = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg"].find((t) => MediaRecorder.isTypeSupported?.(t)) || "";
+      // AAC in MP4 plays in every browser, which matters when the server can't convert it.
+      const type = ["audio/mp4;codecs=mp4a.40.2", "audio/webm;codecs=opus", "audio/mp4", "audio/ogg"].find((t) => MediaRecorder.isTypeSupported?.(t)) || "";
       const r = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
       // live level meter for the waveform
       const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -149,11 +154,11 @@ export function VoiceRecorder({ onDone, onCancel, onActive, maxMs = 300000 }) {
           const b = Math.max(a + 1, Math.floor(((i + 1) * all.length) / 36));
           return Math.max(0.08, ...all.slice(a, b));
         });
-        if (what === "send") upload(file);
-        else {
-          setReview({ url: URL.createObjectURL(blob), file, peaks });
-          setState("review");
-        }
+        // Kept while it uploads too, so a failed send can be tried again.
+        const recorded = { url: URL.createObjectURL(blob), file, peaks: peaks.map((p) => Math.round(p * 100) / 100) };
+        setReview(recorded);
+        if (what === "send") upload(recorded);
+        else setState("review");
       };
       rec.current = r;
       after.current = "review";
@@ -163,6 +168,7 @@ export function VoiceRecorder({ onDone, onCancel, onActive, maxMs = 300000 }) {
       setMs(0);
       timer.current = setInterval(() => {
         const el = Date.now() - t0;
+        length.current = el;
         setMs(el);
         if (el >= maxMs) r.stop();
       }, 200);
@@ -204,7 +210,7 @@ export function VoiceRecorder({ onDone, onCancel, onActive, maxMs = 300000 }) {
         </>
       )}
       {(state === "review" || state === "uploading") && review && <ReviewPlayer review={review} ms={ms} />}
-      <button type="button" className="send-round" disabled={state === "uploading"} onClick={() => (state === "recording" ? finish("send") : upload(review.file))} aria-label="Send voice message">
+      <button type="button" className="send-round" disabled={state === "uploading"} onClick={() => (state === "recording" ? finish("send") : upload(review))} aria-label="Send voice message">
         {state === "uploading" ? <span className="spinner" /> : <Icon name="send" size={18} />}
       </button>
       {error && <span className="error small">{error}</span>}
