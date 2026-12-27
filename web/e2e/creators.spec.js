@@ -115,19 +115,16 @@ test("a series plays in order and its author can change it", async ({ visit }) =
   const visitor = await visit();
   await visitor.goto(`/p/${frame.id}`);
   await expect(visitor.locator(".series-line")).toContainText("Part 1 of 3");
-  await accessible(visitor, ".series-box");
-  const player = visitor.locator(".watch-player video").first();
-  // Safari can stay on the last frame without ending when it's sent there before the video is ready.
-  await expect.poll(() => player.evaluate((v) => v.readyState)).toBeGreaterThanOrEqual(3);
-  await player.evaluate(async (v) => {
+  // Two seconds long. It plays by itself where the browser allows that.
+  await visitor.locator(".watch-player video").first().evaluate((v) => {
+    if (!v.paused || v.ended) return;
     v.muted = true;
-    await new Promise((done) => {
-      v.addEventListener("seeked", done, { once: true });
-      v.currentTime = v.duration - 0.6;
-    });
-    await v.play();
+    // The app may be starting it at the same moment, which calls this one off.
+    return v.play().catch(() => {});
   });
   await expect(visitor.locator(".vp-next-card")).toContainText("The sail");
+  await visitor.locator(".vp-next-actions").getByRole("button", { name: "Cancel" }).click();
+  await accessible(visitor, ".series-box");
   await visitor.locator(".series-line a").click();
   await expect(visitor.getByRole("heading", { name: "Building a kite" })).toBeVisible();
   await expect(visitor.getByRole("button", { name: "Options for The tail" })).toHaveCount(0);
