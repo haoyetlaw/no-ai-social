@@ -40,7 +40,7 @@ The app doesn't contain its own copy of the website. It loads the pages from you
    set to **Private** in Windows (Settings > Network & internet > Wi-Fi > your network).
 
 **From anywhere** (mobile data, other Wi-Fi): Human needs a public https address. Follow
-[Operations](OPERATIONS.md) to put HTTPS in front of port 8080, or try it quickly with a
+the [launch guide](LAUNCH.md), or try it quickly with a
 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/):
 `cloudflared tunnel --url http://localhost:8080` prints an `https://….trycloudflare.com` address
 to type in the app. With https, the in-app live camera, voice clips and calls work too

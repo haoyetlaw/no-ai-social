@@ -1,6 +1,7 @@
 mod accounts;
 mod ads;
 mod auth;
+mod backups;
 mod config;
 mod content;
 mod error;
@@ -63,6 +64,10 @@ async fn main() -> anyhow::Result<()> {
         return healthcheck();
     }
     let config = Config::from_env();
+    // `api check` says what's wrong with the settings, without starting the server.
+    if std::env::args().nth(1).as_deref() == Some("check") {
+        return check_settings(&config).await;
+    }
     // `api second-step-off <username>` lets an admin back in who lost their authenticator app.
     if std::env::args().nth(1).as_deref() == Some("second-step-off") {
         let username = std::env::args()
@@ -246,6 +251,21 @@ fn app(state: AppState, config: &Config) -> Router {
         }))
         .layer(SetRequestIdLayer::new(request_id, MakeRequestUuid))
         .with_state(state)
+}
+
+async fn check_settings(config: &Config) -> anyhow::Result<()> {
+    for w in config.warnings() {
+        println!("warning: {w}");
+    }
+    config.check()?;
+    if let Some(smtp) = &config.smtp {
+        match mailer::test_connection(smtp).await {
+            Ok(()) => println!("ok: the email provider accepted the login"),
+            Err(e) => anyhow::bail!("the email provider ({}) said no: {e}", smtp.host),
+        }
+    }
+    println!("ok: the settings are safe to start with");
+    Ok(())
 }
 
 fn healthcheck() -> anyhow::Result<()> {

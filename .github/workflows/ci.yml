@@ -142,6 +142,19 @@ jobs:
             --title "Android app 1.0.${{ github.run_number }}" \
             --notes "Open this page on your Android phone and tap **Human.apk** to install or update. Built from ${GITHUB_SHA::7}. Setup help: docs/ANDROID.md"
 
+  # Sets up a public server as docs/LAUNCH.md says, deletes everything and restores the backup.
+  production:
+    name: Server setup and backups
+    runs-on: ubuntu-latest
+    needs: [api, worker, web]
+    steps:
+      - uses: actions/checkout@v4
+      # As root, like on a server: the backups can only be read by root.
+      - run: sudo env DOMAIN=localhost ADMIN_EMAILS=admin@test.com TURN_EXTERNAL_IP=127.0.0.1 scripts/setup-server.sh --yes
+      - run: sudo python3 scripts/production_test.py --delete-everything
+      - if: failure()
+        run: sudo docker compose logs --tail 100
+
   e2e:
     name: End-to-end (Docker)
     runs-on: ubuntu-latest

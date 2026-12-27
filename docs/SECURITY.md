@@ -14,7 +14,7 @@ worker and the Docker setup.
 | Uploads | The worker decodes and re-encodes every photo, video and audio clip (with a decompression-bomb limit), so files are never served as uploaded. `/media` is read-only, sandboxed and `nosniff`. |
 | Access control | Admin routes all require the admin role, checked on every request from the database. Private accounts, blocks and chats are enforced in SQL. |
 | Rate limits | Redis limits on sign-up, login, codes, posts, comments, likes, messages, uploads, reports and more, plus nginx limits per address. |
-| Secrets | Nothing secret is in the code. The API refuses to start outside test mode with the default `JWT_SECRET`. Internal ports listen on 127.0.0.1 only. |
+| Secrets | Nothing secret is in the code. The API and worker refuse to start outside test mode with sample or weak secrets, and in test mode on a public https address. Internal ports listen on 127.0.0.1 only. |
 
 ## Fixed on 27 December 2026
 
@@ -110,19 +110,15 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
 
 ## Still to do before launch
 
-- Set `DEV_MODE=false`, a random `JWT_SECRET`, a strong `POSTGRES_PASSWORD`, `PUBLIC_URL` with https,
-  and turn on `Strict-Transport-Security` in `web/nginx.conf` (see OPERATIONS.md).
-- Change the storage keys in `storage/s3.json` and the worker's `S3_ACCESS_KEY`/`S3_SECRET_KEY`.
-- `docker-compose.yml` defaults `DEV_MODE` to `true` when `.env` doesn't set it, for easy local
-  starts. On a server, always set it in `.env`.
-- Behind an HTTPS proxy, set `TRUSTED_PROXIES` (see OPERATIONS.md).
+- Set the server up with [the launch guide](LAUNCH.md). It makes the secrets, turns on https and backups,
+  and closes test mode; the API refuses to start with unsafe settings.
+- Write a privacy policy and terms of use. The app has no pages for them yet.
 - Serving files from a CDN (`PUBLIC_MEDIA_URL`) skips the expiring links. Use the CDN's own signed
   addresses, or leave `PUBLIC_MEDIA_URL` alone while there are private accounts.
 - Posts people delete, messages they unsend and content the team removes are hidden, not erased, so
   reports can still be reviewed. Decide how long to keep them and purge them after that.
 - Every admin should turn on the second sign-in step (Settings > Sign-in details).
 - Real SMS for phone sign-in still needs a provider.
-- Set `TURN_SECRET` and `TURN_EXTERNAL_IP` (see OPERATIONS.md, "Set up calls").
 
 ## End-to-end encrypted messages
 
