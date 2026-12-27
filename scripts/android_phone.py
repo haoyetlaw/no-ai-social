@@ -41,7 +41,7 @@ def shot(name):
 def fail(name, detail=""):
     shot("FAILED")
     print("FAIL ", name, detail)
-    print("On screen:", [label(n) for n in nodes() if label(n)][:60])
+    print("On screen:", [" | ".join(dict.fromkeys(labels(n))) for n in nodes() if labels(n)][:60])
     print(adb("logcat", "-d", "-s", "Capacitor", "Capacitor/Console", "AndroidRuntime:E", "ActivityTaskManager", "DEBUG")[-6000:])
     sys.exit(1)
 
@@ -68,6 +68,11 @@ def label(n):
     return n.get("text") or n.get("content-desc") or n.get("hint") or ""
 
 
+def labels(n):
+    """Newer web views give an icon link's address as its text, and its real name beside it."""
+    return [n.get(k) for k in ("text", "content-desc", "hint") if n.get(k)]
+
+
 def find(pattern, cls=None):
     seen = nodes()
     # A busy emulator complains that one of Android's own apps is slow. Only ours matters.
@@ -78,7 +83,7 @@ def find(pattern, cls=None):
             sh(f"input tap {at[0]} {at[1]}")
         return None
     for n in seen:
-        if re.search(pattern, label(n)) and (cls is None or n.get("class", "").endswith(cls)):
+        if any(re.search(pattern, x) for x in labels(n)) and (cls is None or n.get("class", "").endswith(cls)):
             x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", n.get("bounds")))
             if x2 > x1 and y2 > y1:
                 return (x1 + x2) // 2, (y1 + y2) // 2

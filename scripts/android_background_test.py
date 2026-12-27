@@ -99,7 +99,8 @@ def tap_in_notification(button):
 
 
 def share(args):
-    out = sh(f"am start -W {args} -n {APP}/.MainActivity")
+    # Not as root: Android never lets root pass on access to a file.
+    out = sh(f"su shell am start -W {args} -n {APP}/.MainActivity")
     if "Error" in out or "Exception" in out:
         fail("share to the app", out)
 
@@ -162,7 +163,7 @@ wait("Username or email")
 type_into(fields()[0], ME)
 type_into(fields()[1], "password123")
 sh("input keyevent KEYCODE_ENTER")
-check("signing in with a password", wait("^Settings$", secs=60))
+check("signing in with a password", wait("(?i)^settings$", secs=60))
 
 # ---------------------------------------------------------------- sharing from other apps
 share(r"-a android.intent.action.SEND -t text/plain --es android.intent.extra.SUBJECT Slow-bread --es android.intent.extra.TEXT 'https://example.com/bread'")
@@ -197,7 +198,7 @@ tap("^Close$")
 tap("^Discard$")
 
 # ---------------------------------------------------------------- staying connected without Firebase
-tap("^Settings$")
+tap("(?i)^settings$")
 tap("^Notifications$", cls="Button")
 tap("Stay connected in the background", cls="CheckBox")
 if wait("(?i)always run|battery", secs=15) and front() != APP:
@@ -241,7 +242,7 @@ check("declining tells the caller", until(lambda: status(call_id) == "declined",
 
 # ---------------------------------------------------------------- a call while the app is closed
 start()
-wait("^Settings$|Stay connected")
+wait("(?i)^settings$|^Stay connected")
 sh(f"am stack list > /dev/null; am kill {APP}")
 sh("input keyevent KEYCODE_HOME")
 for pid in sh(f"pidof {APP}").split():

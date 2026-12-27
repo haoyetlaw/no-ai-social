@@ -50,7 +50,7 @@ while time.time() < end and front() != APP:
         tap("Go back to the app")
     time.sleep(1)
 check("the browser hands back to the app", front() == APP, front())
-check("the app is signed in", wait(r"^Settings$", secs=60))
+check("the app is signed in", wait(r"(?i)^settings$", secs=60))
 
 # ---------------------------------------------------------------- the app survives
 start()
@@ -62,7 +62,7 @@ for line in pids:
         sh(f"kill -9 {line.split()[0]}")
 time.sleep(4)
 check("losing the page's process doesn't close the app", front() == APP and sh(f"pidof {APP}") == before, f"{front()} {before} {sh(f'pidof {APP}')}")
-check("and it is still signed in", wait(r"^Settings$", secs=60) and not find(r"^Log in$"))
+check("and it is still signed in", wait(r"(?i)^settings$", secs=60) and not find(r"^Log in$"))
 
 sh("cmd uimode night yes")
 time.sleep(3)
@@ -70,7 +70,7 @@ shot("dark-mode")
 sh("cmd uimode night no")
 
 # ---------------------------------------------------------------- downloads and settings
-tap(r"^Settings$")
+tap(r"(?i)^settings$")
 tap(r"^Notifications$", cls="Button")
 check("notification settings are about this phone", wait("Notifications on this phone"))
 sh("input keyevent KEYCODE_BACK")
@@ -88,7 +88,7 @@ time.sleep(3)
 start()
 check("without a connection it says so", wait("Can.t reach Human", secs=60))
 sh("cmd connectivity airplane-mode disable")
-check("it comes back by itself", wait(r"^Settings$", secs=90))
+check("it comes back by itself", wait(r"(?i)^settings$", secs=90))
 
 # ---------------------------------------------------------------- back button
 for _ in range(6):
@@ -98,6 +98,6 @@ for _ in range(6):
     time.sleep(2)
 check("back leaves the app from the first page", front() != APP, front())
 start()
-check("and it opens again where it was", wait(r"^Settings$", secs=60))
+check("and it opens again where it was", wait(r"(?i)^settings$", secs=60))
 
 finish()
