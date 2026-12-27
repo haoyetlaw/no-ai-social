@@ -663,7 +663,8 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
 /** One line on what's end-to-end encrypted in this chat. */
 function E2eeNote({ conv, keys }) {
   if (!keys) return null;
-  const waiting = namesOf(conv, withoutKeys(keys));
+  const without = withoutKeys(keys);
+  const waiting = namesOf(conv, without);
   if (keys.end_to_end) {
     return (
       <p className="e2ee-note on">
@@ -671,7 +672,7 @@ function E2eeNote({ conv, keys }) {
       </p>
     );
   }
-  return <p className="e2ee-note"><Icon name="unlocked" size={14} /> <span>{tr("Not end-to-end encrypted yet: {name} hasn't opened an up-to-date app.", { name: waiting || tr("someone here") })}</span></p>;
+  return <p className="e2ee-note"><Icon name="unlocked" size={14} /> <span>{trn(Math.max(1, without.length), "Not end-to-end encrypted yet: {name} hasn't opened an up-to-date app.", "Not end-to-end encrypted yet: {name} haven't opened an up-to-date app.", { name: waiting || tr("someone here") })}</span></p>;
 }
 
 /** "@ann, @bo and 2 others" from user ids. */

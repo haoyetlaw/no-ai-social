@@ -45,8 +45,9 @@ main:focus, main:focus-visible { outline: none; box-shadow: none; }
 :root[data-contrast="more"] :is(.conv-search, .panel-search, .share-search) { box-shadow: 0 0 0 1px var(--line); }
 :root[data-contrast="more"] :is(.segmented .on, .segmented button[aria-selected="true"], .ptab.active) { box-shadow: 0 0 0 1.5px var(--text); }
 :root[data-contrast="more"] :is(.caption, .tp-text, .comment, .pre) a { text-decoration: underline; }
-/* the ruled paper behind the sign-in page and the Words door would be drawn right through the text */
-:root[data-contrast="more"] .auth-screen::before, :root[data-contrast="more"] .door-words { background-image: none; }
+/* what is chosen gets an edge as well as a colour */
+:root[data-contrast="more"] :is(.chip.on, .settings-nav button.on, .cr-mode.on, .btn.on, .info-action.on, .tab.active) { box-shadow: inset 0 0 0 1.5px currentColor; }
+:root[data-contrast="more"] :is(.poll-choice, .menu-list, .modal, .creator) { border-color: var(--text); }
 
 /* Less motion, when chosen here and not on the device */
 :root[data-motion="less"] *, :root[data-motion="less"] *::before, :root[data-motion="less"] *::after {

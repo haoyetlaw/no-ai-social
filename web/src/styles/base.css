@@ -25,6 +25,8 @@ select {
 }
 label { display: block; font-weight: 600; font-size: 13px; color: var(--text-2); }
 label input, label textarea { margin-top: 6px; font-weight: 400; font-size: 15px; }
+/* A search box is a label with an icon beside the field, not above it. */
+:is(.conv-search, .help-search, .panel-search, .share-search) input { margin-top: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important;

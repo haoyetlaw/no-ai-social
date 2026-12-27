@@ -34,7 +34,7 @@ const MODES = [
   { key: "photo", label: tr("Post"), icon: "image", hint: tr("Photos and short clips, up to 10") },
   { key: "video", label: tr("Video"), icon: "play", hint: tr("Long-form, up to 1 hour") },
   { key: "reel", label: tr("Short"), icon: "reels", hint: tr("Vertical video, up to 3 minutes") },
-  { key: "text", label: tr("Words"), icon: "comment", hint: tr("Just what you have to say") },
+  { key: "text", label: tr("Words"), icon: "pen", hint: tr("Just what you have to say") },
   { key: "story", label: tr("Story"), icon: "plus", hint: tr("Gone after 24 hours") },
 ];
 
@@ -707,7 +707,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
             <div className="cr-words-tools">
               <TypingMeter stats={writing.stats(caption)} text={caption} />
               <span className="grow" />
-              <svg className={left < 0 ? "ring over" : left < 100 ? "ring warn" : "ring"} viewBox="0 0 24 24" width="26" height="26" role="img" aria-label={tr("{left} characters left", { left })}>
+              <svg className={left < 0 ? "char-ring over" : left < 100 ? "char-ring warn" : "char-ring"} viewBox="0 0 24 24" width="26" height="26" role="img" aria-label={tr("{left} characters left", { left })}>
                 <circle cx="12" cy="12" r="10" />
                 <circle cx="12" cy="12" r="10" className="fill" style={{ strokeDasharray: `${pct * 62.8} 62.8` }} />
               </svg>

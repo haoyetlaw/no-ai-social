@@ -19,7 +19,7 @@
 .ring .avatar-fallback { display: flex; }
 .ring .plus { position: absolute; right: 0; bottom: 0; border-radius: 50%; width: 22px; height: 22px; display: grid; place-items: center; border: 2px solid var(--bg); }
 .story-add-small {
-  margin: 22px 0 0 -20px; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--bg); cursor: pointer; flex-shrink: 0;
+  margin: 44px 0 0 -42px; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--bg); cursor: pointer; flex-shrink: 0;
   z-index: 1; display: grid; place-items: center; padding: 0;
 }
 .tray-empty { align-self: center; }
@@ -64,7 +64,7 @@
 .hl span:last-child { max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hl-ring {
   width: 74px; height: 74px; border-radius: 50%; padding: 3px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); display: grid;
-  place-items: center; overflow: hidden; color: var(--text-2);
+  place-items: center; grid-template: 100% / 100%; overflow: hidden; color: var(--text-2);
 }
 .hl-ring img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .hl-ring.small { width: 44px; height: 44px; }
@@ -113,10 +113,10 @@
 .story-ref img { width: 96px; height: 160px; object-fit: cover; border-radius: 14px; border: 3px solid var(--fill-strong); }
 .story-ref img.expired { opacity: .45; }
 .story-ref-gone { padding: 10px 12px; border-radius: 12px; background: var(--fill); }
-.ring circle { fill: none; stroke: var(--line); stroke-width: 2.5; }
-.ring .fill { stroke: var(--ink); transform: rotate(-90deg); transform-origin: center; transition: stroke-dasharray .15s; }
-.ring.warn .fill { stroke: #c98a12; }
-.ring.over .fill { stroke: var(--accent); }
+.char-ring circle { fill: none; stroke: var(--line); stroke-width: 2.5; }
+.char-ring .fill { stroke: var(--ink); transform: rotate(-90deg); transform-origin: center; transition: stroke-dasharray .15s; }
+.char-ring.warn .fill { stroke: #c98a12; }
+.char-ring.over .fill { stroke: var(--accent); }
 .story-bubble:hover .ring:not(.none) { animation: none; transform: scale(1.04); }
 .story-backdrop {
   position: absolute; inset: -60px; background-size: cover; background-position: center; filter: blur(60px) brightness(.35) saturate(0);
