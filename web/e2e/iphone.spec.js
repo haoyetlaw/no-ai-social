@@ -5,7 +5,7 @@ import { expect, signUp, test } from "./support.js";
 // an iPhone's screen and name in Chrome. Neither has a real iPhone's keyboard, status bar or push
 // service, so those are played here.
 const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices["iPhone 15"];
-test.use({ contextOptions: { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } });
+test.use({ contextOptions: { serviceWorkers: "allow", viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } });
 
 /** Before the page starts: opened from the Home Screen. */
 const fromHomeScreen = (page) => page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }));

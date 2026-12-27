@@ -29,6 +29,9 @@ export default defineConfig({
   reporter: process.env.CI ? [["list"], ["github"], ["html", { outputFolder: "e2e-report", open: "never" }]] : "list",
   use: {
     baseURL: process.env.E2E_BASE_URL || "http://localhost:8080",
+    // Safari's engine lets requests past page.route() once a page has a service worker.
+    // The tests about public/sw.js (iphone.spec.js) turn it on again.
+    serviceWorkers: "block",
     trace: "on-first-retry",
     screenshot: "only-on-failure",
   },

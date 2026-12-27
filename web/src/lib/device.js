@@ -57,9 +57,21 @@ let started = null;
 function startServiceWorker() {
   if (!isWeb || !("serviceWorker" in navigator) || import.meta.env.DEV) return;
   started = navigator.serviceWorker.register("/sw.js").then(
-    () => navigator.serviceWorker.ready,
+    running,
     () => null // a private window, or a site without https: everything else still works
   );
+}
+
+/** Waits until it runs. `navigator.serviceWorker.ready` would wait forever if it couldn't be set up. */
+function running(registration) {
+  const worker = registration?.installing || registration?.waiting;
+  if (registration?.active || !worker) return registration?.active ? registration : null;
+  return new Promise((resolve) => {
+    worker.addEventListener("statechange", () => {
+      if (worker.state === "activated") resolve(registration);
+      if (worker.state === "redundant") resolve(null);
+    });
+  });
 }
 
 /** The running service worker (public/sw.js), or null where there is none. */
