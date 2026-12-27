@@ -34,7 +34,8 @@ export default defineConfig({
   },
   projects: [
     { name: "desktop", testIgnore: /phone\.spec/, use: { ...devices["Desktop Chrome"], ...chrome, viewport } },
-    { name: "phone", testMatch: /phone\.spec/, use: { ...devices["Pixel 7"], ...chrome } },
+    // The whole Chrome: the smaller one that tests get by default refuses every notification.
+    { name: "phone", testMatch: /phone\.spec/, use: { ...devices["Pixel 7"], ...chrome, channel: "chromium" } },
     { name: "firefox", testIgnore: /phone\.spec/, use: { ...devices["Desktop Firefox"], viewport } },
     { name: "safari", testIgnore: /phone\.spec/, use: { ...devices["Desktop Safari"], viewport } },
     { name: "iphone", testMatch: /phone\.spec/, use: { ...devices["iPhone 15"] } },
