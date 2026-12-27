@@ -243,6 +243,7 @@ tap(r"^Notifications$", cls="Button")
 check("notification settings are about this phone", wait("Notifications on this phone"))
 sh("input keyevent KEYCODE_BACK")
 check("back returns to the list of settings", wait("Download or delete") and front() == APP)
+sh("rm -f /sdcard/Download/human-*")  # from an earlier run on the same phone
 tap(r"^Download or delete$", cls="Button")
 tap(r"^Download$", cls="Button")
 check("your data downloads", wait("Saved to your phone"))
