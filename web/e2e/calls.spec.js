@@ -60,7 +60,7 @@ test("someone suspended during a group call is out of it at once, and told so", 
 
   const { id } = await noor.call("GET", "/me");
   await (await admin()).call("POST", `/admin/users/${id}/decide`, { action: "suspend", days: 3, reason: "spam" });
-  await expect(his.getByText("You can't be in calls right now")).toBeVisible();
+  await expect(his.getByRole("dialog").getByText("You can't be in calls right now")).toBeVisible();
   await expect.poll(() => his.evaluate(() => window.liveTracks())).toBe(0);
   const { call } = await mira.call("GET", `/conversations/${chat.id}/group-call`);
   expect(call.people.map((p) => p.user.username)).toEqual([mira.username]);
