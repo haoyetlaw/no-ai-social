@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { keep as remember, keptFresh, keptRaw } from "./cache";
 
 /**
@@ -88,6 +88,18 @@ export function useOnScreen(onVisible, { rootMargin = "600px", once = false } = 
     if (ref.current.getBoundingClientRect().top < window.innerHeight + (parseInt(rootMargin, 10) || 0)) cb.current();
   });
   return ref;
+}
+
+/** True while a CSS media query matches, such as "(min-width: 900px)". */
+export function useMedia(query) {
+  return useSyncExternalStore(
+    useCallback((changed) => {
+      const m = window.matchMedia(query);
+      m.addEventListener("change", changed);
+      return () => m.removeEventListener("change", changed);
+    }, [query]),
+    () => window.matchMedia(query).matches
+  );
 }
 
 export function useDebounced(value, ms = 250) {

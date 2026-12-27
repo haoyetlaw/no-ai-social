@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { BirthdayField, birthdayProblem, LegalNote, NOTHING_YET } from "../components/Birthday";
 import Brand from "../components/Brand";
-import { PasswordField, passwordProblem, UsernameField, usernameProblem } from "../components/SignupFields";
+import { PasswordField, passwordProblem, suggestUsername, UsernameField, usernameProblem } from "../components/SignupFields";
 import { useAuth } from "../lib/auth";
 import { isNative, startGoogleSignIn } from "../lib/native";
 import { ForgotPassword } from "./EmailPages";
@@ -111,7 +111,12 @@ function EmailSignup() {
   const [f, setF] = useState({ email: "", display_name: "", username: "", password: "" });
   const [born, setBorn] = useState(NOTHING_YET);
   const [missing, setMissing] = useState("");
+  const [ownName, setOwnName] = useState(false); // they typed a username themselves
   const put = (k) => (v) => setF((now) => ({ ...now, [k]: v }));
+  const setName = (e) => {
+    const display_name = e.target.value;
+    setF((now) => ({ ...now, display_name, ...(ownName ? {} : { username: suggestUsername(display_name) }) }));
+  };
   const set = (k) => (e) => put(k)(e.target.value);
   return (
     <form
@@ -125,8 +130,8 @@ function EmailSignup() {
       }}
     >
       <input aria-label="Email" placeholder="Email" type="email" value={f.email} onChange={set("email")} autoComplete="email" />
-      <input aria-label="Full name" placeholder="Full name" value={f.display_name} onChange={set("display_name")} autoComplete="name" />
-      <UsernameField value={f.username} onChange={put("username")} />
+      <input aria-label="Full name" placeholder="Full name" value={f.display_name} onChange={setName} autoComplete="name" />
+      <UsernameField value={f.username} onChange={(v) => { setOwnName(!!v); put("username")(v); }} />
       <PasswordField fresh placeholder="Password" value={f.password} onChange={put("password")} about={[f.username, f.email.split("@")[0]]} />
       <BirthdayField value={born} onChange={setBorn} />
       <button className="btn primary" disabled={busy}>Sign up</button>
@@ -143,6 +148,7 @@ function PhoneAuth() {
   const [devCode, setDevCode] = useState("");
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [ownName, setOwnName] = useState(false);
 
   const sendCode = () =>
     run(async () => {
@@ -186,8 +192,8 @@ function PhoneAuth() {
       {step === "profile" && (
         <>
           <p className="muted">New here? Pick a username to finish signing up.</p>
-          <input aria-label="Full name" placeholder="Full name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-          <UsernameField value={username} onChange={setUsername} />
+          <input aria-label="Full name" placeholder="Full name" value={displayName} onChange={(e) => { setDisplayName(e.target.value); if (!ownName) setUsername(suggestUsername(e.target.value)); }} />
+          <UsernameField value={username} onChange={(v) => { setOwnName(!!v); setUsername(v); }} />
           <button className="btn primary" disabled={busy || !!usernameProblem(username)}>Create account</button>
         </>
       )}

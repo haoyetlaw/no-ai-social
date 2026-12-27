@@ -9,23 +9,30 @@ import Icon from "./Icon";
 import { toast } from "./PostCard";
 import { signedIn } from "../lib/join";
 
-/** A search result for a person: who they are, how you're connected, and Follow / Message. */
-export default function PersonRow({ user: u }) {
+/**
+ * A search result for a person: who they are, how you're connected, and Follow / Message.
+ * `compact` leaves out Message. `onStatus` hears about follows and unfollows.
+ */
+export default function PersonRow({ user: u, compact, onStatus }) {
   const { user: me } = useAuth();
   const navigate = useNavigate();
   const [status, setStatus] = useState(u.follow_status || "none");
   const [busy, setBusy] = useState(false);
   const isMe = me?.id === u.id;
+  const settle = (s) => {
+    setStatus(s);
+    onStatus?.(s);
+  };
   const follow = async () => {
     if (!signedIn(`follow ${u.username}`)) return;
     setBusy(true);
     try {
       if (status === "none") {
         const r = await api(`/users/${u.username}/follow`, { method: "POST" });
-        setStatus(r.follow_status || (u.is_private ? "pending" : "accepted"));
+        settle(r.follow_status || (u.is_private ? "pending" : "accepted"));
       } else {
         await api(`/users/${u.username}/follow`, { method: "DELETE" });
-        setStatus("none");
+        settle("none");
       }
     } catch (e) {
       toast(e.message);
@@ -67,7 +74,7 @@ export default function PersonRow({ user: u }) {
           <button className={status === "none" ? "btn primary small" : "btn small"} disabled={busy} onClick={follow}>
             {status === "accepted" ? "Following" : status === "pending" ? "Requested" : u.follows_you ? "Follow back" : "Follow"}
           </button>
-          <button className="btn small icon-only" onClick={message} aria-label={`Message ${u.username}`} title="Message"><Icon name="messages" size={16} /></button>
+          {!compact && <button className="btn small icon-only" onClick={message} aria-label={`Message ${u.username}`} title="Message"><Icon name="messages" size={16} /></button>}
         </span>
       )}
     </div>

@@ -28,6 +28,9 @@ function expired(status, path, method) {
   else if (method !== "GET") window.dispatchEvent(new CustomEvent("account-needed"));
 }
 
+// Follow buttons are all over the app. Home listens for this, to show who you just followed.
+const FOLLOW = /^\/users\/[^/]+\/follow$/;
+
 export async function api(path, { method = "GET", body, form, signal, headers: extra } = {}) {
   const headers = { ...WEB_HEADERS, ...extra };
   const signedIn = hasSession();
@@ -72,6 +75,7 @@ export async function api(path, { method = "GET", body, form, signal, headers: e
     const message = res.status === 401 && !signedIn ? "Log in to do that" : data.error || (res.status === 429 ? "That was a lot at once. Try again in a moment" : "Something went wrong");
     throw new ApiError(message, res.status);
   }
+  if (method === "POST" && data.follow_status === "accepted" && FOLLOW.test(path)) window.dispatchEvent(new Event("followed"));
   return data;
 }
 

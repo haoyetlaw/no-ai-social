@@ -79,8 +79,9 @@ test("the message box stays on screen under the banners", async ({ visit }) => {
   const [ada, bob] = await Promise.all([signUp("ada"), signUp("bob")]);
   const chat = await ada.call("POST", "/conversations", { usernames: [bob.username] });
   const page = await visit(ada);
+  await page.route("**/api/site", (route) => route.fulfill({ json: { announcement: "Back in ten minutes" } }));
   await page.goto(`/messages/${chat.id}`);
-  await expect(page.locator(".verify-bar")).toBeVisible();
+  await expect(page.locator(".announce-bar")).toBeVisible();
   await expect(page.locator(".composer-input")).toBeInViewport({ ratio: 1 });
 });
 

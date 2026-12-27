@@ -46,3 +46,4 @@
 
 /* long names and words */
 .username { font-size: 24px; margin: 0; font-weight: 600; display: flex; align-items: center; min-width: 0; }
+.empty .first-post { margin-top: 14px; flex-wrap: wrap; justify-content: center; }

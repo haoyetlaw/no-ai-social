@@ -322,6 +322,11 @@ while time.time() < end and front() != APP:
     try_tap("Go back to the app")
     time.sleep(1)
 check("the browser hands back to the app", front() == APP, front())
+# A new person starts with two welcome steps.
+check("a new person is welcomed", wait("^Welcome, ", secs=60))
+tap("^Skip for now$", kind="button")
+check("and offered people to follow", wait("^Follow a few people$"))
+tap("^(Skip for now|Look around)$", kind="button")
 check("the app is signed in", wait(r"^Settings$", secs=60))
 
 # ---------------------------------------------------------------- the app survives

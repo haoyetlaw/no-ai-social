@@ -37,7 +37,7 @@ function GuestLayout() {
     { to: "/", label: "Home", icon: "home", end: true, cls: "nav-home" },
     { to: "/search", label: "Search", icon: "search", desktopOnly: true },
     { to: "/explore", label: "Explore", icon: "explore", cls: "nav-explore" },
-    { to: "/reels", label: "Reels", icon: "reels", cls: "nav-reels" },
+    { to: "/reels", label: "Shorts", icon: "reels", cls: "nav-reels" },
   ];
   const remember = () => rememberReturnPath(location.pathname + location.search);
   return (
@@ -61,7 +61,7 @@ function GuestLayout() {
           </NavLink>
         ))}
         <NavLink to="/login" className="nav-item nav-profile" aria-label="Log in" onClick={remember}>
-          <span className="nav-icon"><Icon name="tag" /></span>
+          <span className="nav-icon"><Icon name="user" /></span>
           <span className="nav-label">Log in</span>
         </NavLink>
         <span className="grow hide-mobile" />
@@ -115,6 +115,13 @@ function MemberLayout({ user }) {
   }, [shared]);
   const [unread, setUnread] = useState(0);
   const [alerts, setAlerts] = useState(0);
+
+  // Lets a page open the Create window: window.dispatchEvent(new CustomEvent("create-post", { detail: "photo" })).
+  useEffect(() => {
+    const open = (e) => setCreating(e.detail || true);
+    window.addEventListener("create-post", open);
+    return () => window.removeEventListener("create-post", open);
+  }, []);
 
   const loadUnread = useCallback(
     () => conversations().then((cs) => setUnread(cs.filter((c) => c.unread_count > 0 && !c.muted).length)).catch(() => {}),
@@ -171,7 +178,7 @@ function MemberLayout({ user }) {
     { to: "/", label: "Home", icon: "home", end: true, cls: "nav-home" },
     { to: "/search", label: "Search", icon: "search", desktopOnly: true },
     { to: "/explore", label: "Explore", icon: "explore", cls: "nav-explore" },
-    { to: "/reels", label: "Reels", icon: "reels", cls: "nav-reels" },
+    { to: "/reels", label: "Shorts", icon: "reels", cls: "nav-reels" },
     { to: "/messages", label: "Messages", icon: "messages", badge: unread, cls: "nav-messages" },
     { to: "/activity", label: "Notifications", icon: "heart", badge: alerts, desktopOnly: true },
   ];
@@ -262,12 +269,12 @@ function MemberLayout({ user }) {
         <Announcement />
         <UpdateNotice />
         <DecisionBanner />
-        <VerifyBanner />
+        {location.pathname === "/" && <VerifyBanner />}
         <div key={location.pathname.split("/")[1]} className="page-enter">
           <Outlet />
         </div>
       </main>
-      {creating && <CreateWindow onClose={() => setCreating(false)} />}
+      {creating && <CreateWindow initialType={creating === true ? undefined : creating} onClose={() => setCreating(false)} />}
       {posting && <CreateWindow initialType={posting.files.length ? "photo" : "text"} shared={posting} onClose={() => setPosting(null)} />}
       <CalmTime />
       <CallScreen />

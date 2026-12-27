@@ -286,11 +286,11 @@ s, r = call("POST", f"/conversations/{dm['id']}/calls", {"kind": "hologram", "cl
 check("only voice or video", s == 400, r)
 
 
-async def live(ws_token):
+async def live(ws_token, client=""):
     import websockets
 
     s, t = call("POST", "/ws/ticket", token=ws_token)
-    ws = await websockets.connect(BASE.replace("http", "ws", 1) + f"/api/ws?ticket={t['ticket']}")
+    ws = await websockets.connect(BASE.replace("http", "ws", 1) + f"/api/ws?ticket={t['ticket']}&client={client}")
     await asyncio.wait_for(ws.recv(), 5)
     return ws
 
@@ -595,6 +595,28 @@ async def group_calls():
     g2 = both[0][1]["id"]
     for n, t in (("g-a", A), ("g-b", B)):
         call("POST", f"/group-calls/{g2}/leave", {"client_id": n}, t)
+
+    # Tabs that go away without a word.
+    if wb:
+        for n, t in (("g-a", A), ("g-b", B), ("g-c", C)):
+            s, g4 = call("POST", path, tab(n), t)
+        wa, wb2, wc, wc2 = await live(A, "g-a"), await live(B, "g-b"), await live(C, "g-c"), await live(C, "g-c")
+        for w in (wa, wb2, wc):
+            await w.close()
+        await asyncio.sleep(1)
+        call("POST", f"/group-calls/{g4['id']}/alive", {"client_id": "g-b"}, B)
+        while True:
+            ev = json.loads(await asyncio.wait_for(wc2.recv(), 10))
+            if ev.get("event") == "still_there":
+                break
+        check("a tab whose connection dropped is asked if it's still there", ev["to_client"] == "g-c", ev)
+        call("POST", f"/group-calls/{g4['id']}/alive", {"client_id": "g-c"}, C)
+        await asyncio.sleep(6)
+        s, r = call("GET", path, token=B)
+        check("a silent one is out of the call, and those who answered stay", sorted(ids(r["call"])) == sorted([bob, carol]), r)
+        await wc2.close()
+        for n, t in (("g-b", B), ("g-c", C)):
+            call("POST", f"/group-calls/{g4['id']}/leave", {"client_id": n}, t)
 
     # Who doesn't get rung.
     call("PUT", f"/conversations/{grp['id']}/prefs", {"muted": True}, C)

@@ -68,7 +68,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | DELETE | `/users/{username}/follower` | Remove someone who follows you |
 | GET | `/users/{username}/followers`, `/following` | |
 | GET | `/search/users?q=` | |
-| GET | `/me/suggestions` | People followed by people you follow (with `mutual_count`, `followed_by`), then popular public accounts |
+| GET | `/me/suggestions` | People followed by people you follow (with `mutual_count`, `followed_by`), then popular public accounts that have posted. `?tags=film,music` puts people who post with those tags first (`tag_matches`) |
 
 ## Posts and feeds
 
@@ -85,6 +85,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | GET | `/posts/{id}/likes` | |
 | POST | `/posts/{id}/share` | `{method: "dm" or "link", usernames?, conversation_ids?, note?}` |
 | GET | `/feed` | People you follow, plus reposts, with ads mixed in (`type: "post"` or `"ad"`). Logged out: the newest posts from public accounts, no reposts or ads |
+| GET | `/feed/new?since=` | `{ "count": n }`: posts and reposts by others since a feed page's `as_of`, up to 50. Takes `type` like `/feed` |
 | GET | `/reels`, `/explore` | Ranked; reels also carry ads. `/feed` and `/explore` take `?type=all/videos/shorts/photos/words` |
 | GET | `/search/posts?q=&type=&offset=` | Full-text search over titles and captions |
 | GET | `/users/{username}/posts?tab=` | `posts`, `reels`, `reposts`, `tagged`, `commented` |
@@ -199,7 +200,7 @@ One call at a time per group, for up to 6 people. Everyone connects to everyone 
 | GET | `/group-calls/active` | `{calls}` ringing for you or that you're in |
 | POST | `/group-calls/{id}/decline` | Stops the ringing on your devices. You can still join |
 | POST | `/group-calls/{id}/leave` | `{client_id}`. The call ends with the last person |
-| POST | `/group-calls/{id}/alive` | `{client_id}` every 30 seconds; after 90 without, you've left. `{in_call: false}` means join again |
+| POST | `/group-calls/{id}/alive` | `{client_id}` every 30 seconds; after 90 without, you've left. Also when the live connection drops, and to answer a `still_there` event: a tab whose connection dropped and that says nothing for 8 seconds has left. `{in_call: false}` means join again |
 | POST | `/group-calls/{id}/state` | `{client_id, mic, cam}` |
 | POST | `/group-calls/{id}/signal` | `{client_id, to, data}` relayed to the tab `to`, if you're both in the call |
 

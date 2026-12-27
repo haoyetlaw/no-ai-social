@@ -83,6 +83,9 @@ function Section({ title, hint, children, open: initial = false }) {
   );
 }
 
+/** Nothing to drag from or paste with on a phone. */
+const TOUCH = window.matchMedia("(pointer: coarse)").matches;
+
 /**
  * Create: Instagram-style for photos and shorts, YouTube-style for long videos,
  * and a Threads/X-style composer for words.
@@ -455,7 +458,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
         {type === "video" ? "Drag a video file here. Up to 1 hour and 1 GB. Your video stays private until you publish."
           : type === "reel" ? "A vertical video, up to 3 minutes."
           : type === "story" ? "A photo or video that disappears after 24 hours."
-          : "Drag photos and videos here, or paste one. Two or more become a carousel."}
+          : `${TOUCH ? "Pick one, or several to make a carousel." : "Drag photos and videos here, or paste one. Two or more become a carousel."}`}
       </p>
       <div className="row gap center">
         {!prompt && <button className="btn primary" onClick={() => input.current.click()}>Select from your device</button>}
