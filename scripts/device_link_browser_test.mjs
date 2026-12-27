@@ -47,6 +47,7 @@ async function browserOf(who, options = {}) {
       next.src = url;
       await next.decode();
       img = next;
+      await new Promise((r) => setTimeout(r, 200)); // until it's drawn
     };
     setInterval(() => {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -161,8 +162,9 @@ try {
   await button(other, "Use your other device").click();
   const code3 = await photo(other);
   await phone.locator(".link-prompt").waitFor();
-  await button(phone, "Scan code").click();
+  // Before the camera opens, or it reads the earlier code that's still in front of it.
   await phone.see(code3);
+  await button(phone, "Scan code").click();
   await button(phone, "Don't approve").click();
   await other.getByText("That code has expired").waitFor();
   check("saying no ends it on the other side too", true);
