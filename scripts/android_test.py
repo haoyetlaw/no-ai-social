@@ -235,7 +235,10 @@ def press(page, i):
         places.append(page.js(where))
     x, y = places[-1]
     page.call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": x, "y": y}])
-    page.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+    try:
+        page.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+    except OSError:
+        pass  # The tap worked and took us elsewhere, so there's no page left to answer.
 
 
 def try_tap(pattern, kind=None):

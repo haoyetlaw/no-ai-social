@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from android_phone import APP, adb, check, fail, fields, find, finish, front, hide_keyboard, prepare, press, section, sh, shot, start, tap, tap_red, type_into, wait
+from android_phone import APP, adb, check, fail, fields, find, finish, front, hide_keyboard, prepare, press, section, sh, shot, start, tap, tap_red_in_notifications, type_into, wait
 
 BASE = "http://localhost:8080"
 RUN = uuid.uuid4().hex[:6]
@@ -265,10 +265,7 @@ def hang_up_from_notification():
     check("answering from the notification connects it", until(lambda: status(call_id) == "active", 30), status(call_id))
     check("and shows the call in a notification", until(lambda: service("Call") and "|7002|" in sh("cmd notification list"), 10))
     sh("input keyevent KEYCODE_HOME")
-    sh("cmd statusbar expand-notifications")
-    time.sleep(2)
-    shot("hang-up")
-    tap_red()
+    tap_red_in_notifications()
     sh("cmd statusbar collapse")
     check("hanging up from the notification ends it", until(lambda: status(call_id) == "ended", 20), status(call_id))
     check("and lets go of the microphone", until(lambda: not service("Call"), 15))
