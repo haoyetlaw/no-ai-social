@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# First-time setup on a public server: asks three questions, makes up the secrets, saves
+# First-time setup on a public server: asks five questions, makes up the secrets, saves
 # everything in .env and starts the site. Safe to run again: it never changes an existing .env.
 #
 # To skip the questions: DOMAIN=human.example ADMIN_EMAILS=you@example.com TURN_EXTERNAL_IP=1.2.3.4 \
-#   scripts/setup-server.sh --yes
+#   OPERATOR_NAME="Your name" CONTACT_EMAIL=hello@human.example scripts/setup-server.sh --yes
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -42,11 +42,20 @@ else
     [[ "$ADMIN_EMAILS" =~ ^[^[:space:]\"\'\$]+@[^[:space:]\"\'\$]+$ ]] || stop "\"$ADMIN_EMAILS\" doesn't look like an email."
     ask TURN_EXTERNAL_IP "This server's public IPv4 address (your host's page shows it)" "$here"
     [[ "$TURN_EXTERNAL_IP" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || stop "\"$TURN_EXTERNAL_IP\" isn't an IPv4 address."
+    echo
+    echo "The privacy policy has to say who runs the site. Everyone can see the next two answers."
+    ask OPERATOR_NAME "Your name or your company's" ""
+    ask CONTACT_EMAIL "An email people can write to" ""
+    # Only what's safe between quotes in .env and in the sed below.
+    OPERATOR_NAME=$(printf %s "$OPERATOR_NAME" | tr -d '"$`|\\\n')
+    [[ -z "$CONTACT_EMAIL" || "$CONTACT_EMAIL" =~ ^[^[:space:]\"\'\$]+@[^[:space:]\"\'\$]+$ ]] || stop "\"$CONTACT_EMAIL\" doesn't look like an email."
 
     umask 077
     random() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
     sed -e "s|^DOMAIN=.*|DOMAIN=$DOMAIN|" \
         -e "s|^ADMIN_EMAILS=.*|ADMIN_EMAILS=${ADMIN_EMAILS//[|&\\]/}|" \
+        -e "s|^OPERATOR_NAME=.*|OPERATOR_NAME=\"${OPERATOR_NAME//&/\\&}\"|" \
+        -e "s|^CONTACT_EMAIL=.*|CONTACT_EMAIL=${CONTACT_EMAIL//[|&\\]/}|" \
         -e "s|^TURN_EXTERNAL_IP=.*|TURN_EXTERNAL_IP=$TURN_EXTERNAL_IP|" \
         -e "s|^MAIL_FROM=.*|MAIL_FROM=\"Human <no-reply@$DOMAIN>\"|" \
         -e "s|^JWT_SECRET=.*|JWT_SECRET=$(random 32)|" \

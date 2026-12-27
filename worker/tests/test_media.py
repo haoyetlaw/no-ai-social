@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import subprocess
 
@@ -82,6 +83,21 @@ def test_voice_note_is_converted_to_m4a(tmp_path):
     assert out.media_type == "audio" and out.content_type == "audio/mp4"
     assert 2500 <= out.duration_ms <= 3500
     assert out.key.endswith(".m4a")
+
+
+def test_location_and_device_are_removed(tmp_path):
+    where = ["-metadata", "location=+03.1390+101.6869/", "-metadata", "title=Home", "-metadata:s", "handler_name=My phone"]
+    video = ["-f", "lavfi", "-i", "testsrc=duration=1:size=320x240:rate=10"]
+    sound = ["-f", "lavfi", "-i", "sine=duration=1"]
+    clip = _ffmpeg(tmp_path, [*video, *sound, *where], "gps.mp4")
+    assert "+03.1390" in json.dumps(media.probe(clip))  # the test file really has a place in it
+    filmed = media.process_file(clip, "video/mp4", "gps.mp4")
+    voice = media.process_file(_ffmpeg(tmp_path, [*sound, *where], "gps.m4a"), "audio/mp4", "gps.m4a")
+    for out in (filmed, voice):
+        saved = tmp_path / "public"
+        saved.write_bytes(out.data)
+        found = json.dumps(media.probe(str(saved)))
+        assert not any(secret in found for secret in ("+03.1390", "Home", "My phone")), found
 
 
 def test_unknown_type_is_refused(tmp_path):

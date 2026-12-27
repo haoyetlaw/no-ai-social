@@ -187,6 +187,11 @@ async fn user_detail(
     let Some(u) = u else {
         return Err(AppError::NotFound("That account is gone".into()));
     };
+    let (birth_date, country): (Option<chrono::NaiveDate>, Option<String>) =
+        sqlx::query_as("SELECT birth_date, country FROM users WHERE id = $1")
+            .bind(id)
+            .fetch_one(&s.db)
+            .await?;
     let email_verified: bool =
         sqlx::query_scalar("SELECT email_verified_at IS NOT NULL FROM users WHERE id = $1")
             .bind(id)
@@ -251,6 +256,8 @@ async fn user_detail(
         "posts": counts.0, "comments": counts.1, "followers": counts.2, "following": counts.3,
         "open_reports": counts.4,
         "email_verified": email_verified,
+        "birth_date": birth_date,
+        "country": country,
         "emails": emails.into_iter().map(|(k, st, at)| json!({ "kind": k, "status": st, "created_at": at })).collect::<Vec<_>>(),
         "sessions": sessions.into_iter().map(|(sid, ua, ip, c, l)| json!({
             "id": sid, "user_agent": ua, "ip": ip, "created_at": c, "last_seen": l
