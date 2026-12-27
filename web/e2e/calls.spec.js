@@ -42,8 +42,8 @@ test("logging out during a call hangs up and lets go of the microphone", async (
 
 test("a session that ends elsewhere lets go of the microphone too", async ({ visit }) => {
   const { mira, hers } = await talking(visit);
+  // The app hears of it over its live connection and signs out by itself.
   await mira.call("POST", "/auth/logout-all");
-  await nav(hers, "Settings");
   await expect.poll(() => hers.evaluate(() => window.liveTracks())).toBe(0);
 });
 
