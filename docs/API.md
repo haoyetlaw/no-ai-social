@@ -22,7 +22,7 @@ commenting, following, messaging, posting) answers 401 without a token.
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/auth/config` | Which sign-in methods are on, Google client id, dev mode |
-| POST | `/auth/register` | `{email, password, username, display_name}` |
+| POST | `/auth/register` | `{email, password, username, display_name, birth_date, country, guardian_ok?}`: `birth_date` (`YYYY-MM-DD`) and `country` (two letters, such as `MY`) are required outside test mode; under 13, or the higher age some countries set, gets a 403, and under 18 needs `guardian_ok: true` |
 | GET | `/usernames/{name}` | Can this username be picked? `{available, reason?, suggestion?}`. For checking while someone types; at most 200 per address every 10 minutes |
 | POST | `/auth/login` | `{identifier, password}` where identifier is email or username |
 | POST | `/auth/phone/start` | `{phone}`; sends a code (in dev mode the code is returned as `dev_code`) |
@@ -59,7 +59,8 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | POST | `/me/second-step/confirm` | `{code}` from the app. Turns the second step on, signs out your other devices and returns `{recovery_codes}`, shown once |
 | POST | `/me/second-step/off`, `/me/second-step/recovery` | `{code}`. Turns it off, or replaces the recovery codes |
 | POST | `/me/delete` | `{confirm: your username, password?}`. Can't be undone |
-| GET | `/site` | Public: `{announcement, signups_open}` |
+| GET | `/site` | Public: `{announcement, signups_open, operator_name, contact_email}` |
+| POST | `/me/birthday` | `{birth_date, country, guardian_ok?}`, once, when `/me` says `needs_birthday`. Being too young locks the account (403); under 13 it is deleted after 30 days |
 | POST / DELETE | `/me/avatar` | Multipart `file` |
 | GET | `/me/follow-requests` | POST `/me/follow-requests/{username}/accept` or `/decline` |
 | GET | `/users/{username}` | Profile with counts and follow state |
@@ -250,6 +251,7 @@ A live `{"type": "notification"}` event arrives on the WebSocket when a new one 
 | POST | `/admin/posts/{id}/remove`, `/admin/posts/{id}/restore` | |
 | GET | `/admin/overview` | Posts by kind, sign-in methods, today's engagement, top creators, test-account count |
 | GET | `/admin/users/{id}/detail` | Everything about one account: counts, sessions, recent posts, admin history |
+| POST | `/admin/users/{id}/clear-birthday` | For a mistyped birthday or country: unlocks the account and asks again |
 | POST | `/admin/users/{id}/logout`, `/admin/users/{id}/delete` | Sign out everywhere; delete (not admins) |
 | GET | `/admin/posts?q=&kind=&status=&reported=&offset=` | Content browser |
 | GET / PATCH | `/admin/site` | `{announcement?, signups_open?}` |

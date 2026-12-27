@@ -7,6 +7,8 @@ test("sign up, log out and log back in", async ({ page }) => {
   await page.getByLabel("Full name").fill("Nina Fox");
   await page.getByLabel("Username", { exact: true }).fill(username);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Birthday").fill("1995-04-12");
+  await page.getByLabel("Country").selectOption("MY");
   await page.getByRole("button", { name: "Sign up" }).click();
   // The welcome steps, skipped.
   await expect(page.getByRole("heading", { name: "Welcome, Nina Fox" })).toBeVisible();
@@ -35,6 +37,8 @@ test("sign-up and log-in mistakes are explained", async ({ page }) => {
   await page.getByLabel("Full name").fill("Someone");
   await page.getByLabel("Username", { exact: true }).fill(taken.username);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Birthday").fill("1995-04-12");
+  await page.getByLabel("Country").selectOption("MY");
   await page.getByRole("button", { name: "Sign up" }).click();
   await expect(page.getByRole("alert")).toContainText(/taken|already/i);
 
@@ -139,6 +143,68 @@ test("deleting an account takes it and its posts away", async ({ visit }) => {
   await expect(page.getByRole("heading", { name: "This post isn't here" })).toBeVisible();
   await page.goto(`/${gus.username}`);
   await expect(page.getByRole("heading", { name: "That account doesn't exist" })).toBeVisible();
+});
+
+test("sign-up keeps out under-13s and asks under-18s for a parent", async ({ page }) => {
+  const year = new Date().getFullYear();
+  const username = unique("teen");
+  await page.goto("/signup");
+  await page.getByLabel("Email", { exact: true }).fill(`${username}@test.com`);
+  await page.getByLabel("Full name").fill("Teen");
+  await page.getByLabel("Username", { exact: true }).fill(username);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  const send = page.getByRole("button", { name: "Sign up" });
+  const guardian = page.getByLabel(/My parent or guardian/);
+
+  await page.getByLabel("Country").selectOption("AU");
+  await page.getByLabel("Birthday").fill(`${year - 9}-01-01`);
+  await guardian.check();
+  await send.click();
+  await expect(page.getByRole("alert")).toContainText("at least 16 to use Human in your country");
+  await page.getByLabel("Country").selectOption("MY");
+  await send.click();
+  await expect(page.getByRole("alert")).toContainText("at least 13");
+
+  await page.getByLabel("Birthday").fill(`${year - 15}-01-01`);
+  await expect(guardian).not.toBeChecked();
+  await send.click();
+  await expect(page.getByRole("alert")).toContainText("parent or guardian");
+  await guardian.check();
+  await send.click();
+  await expect(page.getByRole("heading", { name: "Welcome, Teen" })).toBeVisible();
+});
+
+test("an account without a birthday is asked for it first", async ({ visit }) => {
+  const ana = await signUp("ana");
+  const theirs = await visit(ana);
+  // Test servers don't ask, so answer as a real one would until the birthday is saved.
+  let saved = false;
+  await theirs.route("**/api/me", async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, json: { ...(await r.json()), needs_birthday: !saved } });
+  });
+  await theirs.route("**/api/me/birthday", async (route) => {
+    saved = true;
+    await route.continue();
+  });
+  await theirs.goto("/");
+  await expect(theirs.getByRole("heading", { name: "When were you born?" })).toBeVisible();
+  await theirs.getByRole("link", { name: "privacy policy" }).click();
+  await expect(theirs.getByRole("heading", { name: "Privacy policy" })).toBeVisible();
+  await theirs.goto("/");
+  await theirs.getByLabel("Birthday").fill("1990-02-03");
+  await theirs.getByLabel("Country").selectOption("Malaysia");
+  await theirs.getByRole("button", { name: "Continue" }).click();
+  await expect(theirs.getByRole("button", { name: "Add to your story" })).toBeVisible();
+});
+
+test("visitors can read the terms and the privacy policy in both languages", async ({ page }) => {
+  await page.goto("/terms");
+  await expect(page.getByRole("heading", { name: "Terms of use" })).toBeVisible();
+  await page.getByRole("article").getByRole("link", { name: "privacy policy" }).click();
+  await page.getByRole("link", { name: "Baca dalam Bahasa Malaysia" }).click();
+  await expect(page.getByRole("heading", { name: "Dasar privasi" })).toBeVisible();
+  await expect(page).toHaveTitle("Dasar privasi · Human");
 });
 
 test("parts of the app that can't be fetched say so, and work on the next try", async ({ visit }) => {

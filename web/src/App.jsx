@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-
 import { useAuth } from "./lib/auth";
 import { lazyPage } from "./lib/lazyPage";
 import Layout from "./components/Layout";
+import { BirthdayGate } from "./components/Birthday";
 import AuthPage from "./pages/AuthPage";
 import Explore from "./pages/Explore";
 import Home from "./pages/Home";
@@ -38,6 +39,9 @@ const GuestTicketPage = oneOf(support, "GuestTicketPage");
 const NewTicket = oneOf(support, "NewTicket");
 const SupportList = oneOf(support, "SupportList");
 const TicketPage = oneOf(support, "TicketPage");
+const legal = () => import("./pages/Legal");
+const PrivacyPage = oneOf(legal, "PrivacyPage");
+const TermsPage = oneOf(legal, "TermsPage");
 
 export default function App() {
   return (
@@ -63,6 +67,7 @@ function BannedSignIn() {
 
 function Pages() {
   const { user, loading } = useAuth();
+  const { pathname } = useLocation();
   if (loading) return <SplashSkeleton />;
 
   if (!user) {
@@ -85,7 +90,9 @@ function Pages() {
           <Route path="reels" element={<Reels />} />
           <Route path="p/:id" element={<PostPage />} />
           <Route path="tags/:tag" element={<TagPage />} />
-          <Route path="help" element={<HelpHome />} />
+          <Route path="terms" element={<TermsPage />} />
+        <Route path="privacy" element={<PrivacyPage />} />
+        <Route path="help" element={<HelpHome />} />
           <Route path="help/:slug" element={<HelpArticle />} />
           <Route path="support/new" element={<NewTicket />} />
           <Route path="support/appeal" element={<AppealPage />} />
@@ -96,6 +103,9 @@ function Pages() {
       </Routes>
     );
   }
+
+  // The terms and the privacy policy stay readable while deciding.
+  if (user.needs_birthday && !["/terms", "/privacy"].includes(pathname)) return <BirthdayGate />;
 
   return (
     <Routes>
@@ -120,6 +130,8 @@ function Pages() {
         <Route path="prompt/:day" element={FEATURES.dailyPrompt ? <Prompt /> : <Navigate to="/" replace />} />
         <Route path="settings" element={<Settings />} />
         <Route path="link-device" element={<LinkDevicePage />} />
+        <Route path="terms" element={<TermsPage />} />
+        <Route path="privacy" element={<PrivacyPage />} />
         <Route path="help" element={<HelpHome />} />
         <Route path="help/:slug" element={<HelpArticle />} />
         <Route path="support" element={<SupportList />} />

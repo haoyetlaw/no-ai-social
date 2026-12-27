@@ -204,6 +204,7 @@ function ContactCard() {
         {user && <Link className="btn small" to="/support">Your tickets</Link>}
         <Link className="btn primary small" to="/support/new">Contact support</Link>
       </div>
+      <p className="muted small help-legal"><Link to="/privacy">Privacy policy</Link> · <Link to="/terms">Terms of use</Link></p>
     </section>
   );
 }

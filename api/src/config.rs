@@ -35,6 +35,10 @@ pub struct Config {
     pub turn_urls: Vec<String>,
     /// STUN addresses for finding your public address. Defaults like TURN_URLS.
     pub stun_urls: Vec<String>,
+    /// The person or company running the site, and where to write to them. Shown to everyone in
+    /// the terms and the privacy policy.
+    pub operator_name: String,
+    pub contact_email: String,
 }
 
 #[derive(Clone)]
@@ -126,6 +130,8 @@ impl Config {
                 .filter(|s| !s.trim().is_empty()),
             turn_urls: list(&get("TURN_URLS", "")),
             stun_urls: list(&get("STUN_URLS", "")),
+            operator_name: get("OPERATOR_NAME", "").trim().to_string(),
+            contact_email: get("CONTACT_EMAIL", "").trim().to_string(),
         };
         let host = host_of(&c.public_url);
         if c.turn_urls.is_empty() {
@@ -279,6 +285,9 @@ impl Config {
                 self.mail_from
             ));
         }
+        if self.operator_name.is_empty() || self.contact_email.is_empty() {
+            w.push("OPERATOR_NAME or CONTACT_EMAIL is empty: the privacy policy has to say who runs the site and how to reach them.".into());
+        }
         if self.turn_secret.is_none() {
             w.push("TURN_SECRET is empty: calls only connect when both people can reach each other directly, which fails on many mobile and office networks.".into());
         }
@@ -315,6 +324,8 @@ mod tests {
             turn_secret: Some("t".repeat(40)),
             turn_urls: vec!["turn:human.example:3478".into()],
             stun_urls: vec!["stun:human.example:3478".into()],
+            operator_name: "Human Example".into(),
+            contact_email: "hello@human.example".into(),
         }
     }
 
