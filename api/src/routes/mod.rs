@@ -8,6 +8,7 @@ pub mod badges;
 pub mod calls;
 pub mod comments;
 pub mod credits;
+pub mod device_links;
 pub mod e2ee;
 pub mod gifs;
 pub mod group_calls;

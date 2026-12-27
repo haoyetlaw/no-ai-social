@@ -26,6 +26,7 @@
     "emoji-picker-react": "^5.1.5",
     "libsodium-wrappers": "^0.8.4",
     "lucide-react": "^1.91.0",
+    "qr": "^0.7.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-router-dom": "^7.0.0"

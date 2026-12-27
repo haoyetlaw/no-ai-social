@@ -14,6 +14,7 @@ import { rememberReturnPath } from "../lib/join";
 import CallScreen from "./CallScreen";
 import { startCalls } from "../lib/calls";
 import GroupCallScreen from "./GroupCallScreen";
+import { LinkPrompt } from "./LinkDevice";
 import { startGroupCalls } from "../lib/groupCalls";
 import { myDevice } from "../lib/e2ee";
 
@@ -227,6 +228,7 @@ function MemberLayout({ user }) {
       <CalmTime />
       <CallScreen />
       <GroupCallScreen />
+      <LinkPrompt user={user} />
     </div>
   );
 }

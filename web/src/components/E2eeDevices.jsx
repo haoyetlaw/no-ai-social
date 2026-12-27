@@ -35,7 +35,7 @@ export default function E2eeDevices() {
       <BackupCard />
       <h3 className="settings-sub" id="set-keys"><Icon name="e2ee" size={18} /> Encryption keys</h3>
       <p className="muted small">
-        Each browser or app you use for chats has its own key. It only leaves the device locked inside your message backup, if you turn that on. Remove any you don't recognise; your contacts will see that your safety number changed.
+        Each browser or app you use for chats has its own key. It only leaves the device locked: inside your message backup, or for a new device you approve. Remove any you don't recognise; your contacts will see that your safety number changed.
       </p>
       <div className="card list-card">
         {!list && <p className="muted">Loading…</p>}
