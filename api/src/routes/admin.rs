@@ -232,7 +232,8 @@ async fn stats(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Value
         q("SELECT count(*) FROM stories WHERE status = 'active' AND expires_at > now()").await?;
     let messages_24h =
         q("SELECT count(*) FROM messages WHERE created_at > now() - interval '1 day'").await?;
-    let open_reports = q("SELECT count(DISTINCT target_id) FROM reports WHERE status = 'open'").await?;
+    let open_reports =
+        q("SELECT count(DISTINCT target_id) FROM reports WHERE status = 'open'").await?;
     let ad_impressions = q("SELECT COALESCE(sum(impressions), 0)::bigint FROM ads").await?;
     let ad_clicks = q("SELECT COALESCE(sum(clicks), 0)::bigint FROM ads").await?;
     let signups: Vec<(String, i64)> = sqlx::query_as(
