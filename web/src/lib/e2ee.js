@@ -132,13 +132,14 @@ export function myDevice(user) {
 export async function resetDevice(user) {
   await forget(`device:${user.id}`);
   deviceP = null;
-  keyCache.clear();
+  forgetAllKeys();
 }
 
 /* ---------- Everyone's keys in a chat ---------- */
 
 const keyCache = new Map(); // conversation id -> { at, data }
 const KEY_TTL = 5 * 60_000;
+const keyRequests = new Map(); // conversation id -> { answer, joinFresh }
 
 /**
  * Keys of everyone in a chat: { end_to_end, members: [{user_id, devices, past_devices}] }.
@@ -147,14 +148,33 @@ const KEY_TTL = 5 * 60_000;
 export async function chatKeys(convId, { fresh = false } = {}) {
   const hit = keyCache.get(convId);
   if (!fresh && hit && Date.now() - hit.at < KEY_TTL) return hit.data;
-  const data = await api(`/conversations/${convId}/keys`);
-  keyCache.set(convId, { at: Date.now(), data });
-  return data;
+  // Opening a chat needs the keys once per message, all at the same moment: ask once for all of
+  // them. A fresh list can only be shared with callers from this same moment, as one that was
+  // asked for earlier may already be out of date.
+  const waiting = keyRequests.get(convId);
+  if (waiting && (!fresh || waiting.joinFresh)) return waiting.answer;
+  const mine = { joinFresh: true };
+  mine.answer = api(`/conversations/${convId}/keys`)
+    .then((data) => {
+      // Not if the keys changed (or were asked for again) while we waited.
+      if (keyRequests.get(convId) === mine) keyCache.set(convId, { at: Date.now(), data });
+      return data;
+    })
+    .finally(() => keyRequests.get(convId) === mine && keyRequests.delete(convId));
+  keyRequests.set(convId, mine);
+  setTimeout(() => (mine.joinFresh = false));
+  return mine.answer;
 }
 
-export const forgetChatKeys = (convId) => keyCache.delete(convId);
+export const forgetChatKeys = (convId) => {
+  keyCache.delete(convId);
+  keyRequests.delete(convId);
+};
 /** Someone added or removed a device: every cached key list may be stale. */
-export const forgetAllKeys = () => keyCache.clear();
+export const forgetAllKeys = () => {
+  keyCache.clear();
+  keyRequests.clear();
+};
 
 /** Whether a key really belongs to that person, according to the keys we were given. */
 function knownKey(keys, userId, publicKey) {

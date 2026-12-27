@@ -103,8 +103,10 @@ function MemberLayout({ user }) {
     live.start();
     loadUnread();
     loadAlerts();
+    let soon = null;
     const off = live.on((ev) => {
-      if (ev.type === "message" || ev.type === "read") loadUnread();
+      // A busy chat sends many events at once: count again once for all of them.
+      if (ev.type === "message" || ev.type === "read") soon ||= setTimeout(() => { soon = null; loadUnread(); }, 250);
       if (ev.type === "notification") {
         loadAlerts();
         showDeviceNotification(ev, (to) => navigate.current(to));
@@ -114,6 +116,7 @@ function MemberLayout({ user }) {
     window.addEventListener("notifications-read", cleared);
     return () => {
       off();
+      clearTimeout(soon);
       window.removeEventListener("notifications-read", cleared);
       live.stop();
     };

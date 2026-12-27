@@ -101,7 +101,7 @@ img { filter: none; }
 .icon { flex: none; }
 
 /* in-app dialogs */
-.dialog-backdrop { position: fixed; inset: 0; z-index: 300; background: rgba(0, 0, 0, .45); display: grid; place-items: center; padding: 20px; animation: fade-in .15s ease; }
+.dialog-backdrop { position: fixed; inset: 0; z-index: 1060; background: rgba(0, 0, 0, .45); display: grid; place-items: center; padding: 20px; animation: fade-in .15s ease; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 .dialog { width: min(400px, 100%); background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 24px; box-shadow: 0 24px 60px rgba(0, 0, 0, .25); animation: dialog-in .2s cubic-bezier(.2, .9, .3, 1.2); }
 @keyframes dialog-in { from { transform: scale(.94); opacity: 0; } to { transform: none; opacity: 1; } }

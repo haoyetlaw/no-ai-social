@@ -27,17 +27,25 @@ export async function api(path, { method = "GET", body, form, signal } = {}) {
     headers["Content-Type"] = "application/json";
     payload = JSON.stringify(body);
   }
-  let res;
-  try {
-    res = await fetch(`/api${path}`, { method, headers, body: payload, signal });
-  } catch (e) {
-    if (e.name === "AbortError") throw e;
-    throw new ApiError("Can't reach the server. Check your connection", 0);
+  let res, data;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      res = await fetch(`/api${path}`, { method, headers, body: payload, signal });
+    } catch (e) {
+      if (e.name === "AbortError") throw e;
+      throw new ApiError("Can't reach the server. Check your connection", 0);
+    }
+    data = await res.json().catch(() => ({}));
+    // The web server turned it away for coming in a burst (the API's own limits explain
+    // themselves). That passes within a second or two, so reading again is worth the wait.
+    const burst = res.status === 429 && !data.error;
+    if (!burst || method !== "GET" || attempt === 3) break;
+    await new Promise((r) => setTimeout(r, attempt * 800 + Math.random() * 400));
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
   }
-  const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     expired(res.status, path, method);
-    const message = res.status === 401 && !token ? "Log in to do that" : data.error || "Something went wrong";
+    const message = res.status === 401 && !token ? "Log in to do that" : data.error || (res.status === 429 ? "That was a lot at once. Try again in a moment" : "Something went wrong");
     throw new ApiError(message, res.status);
   }
   return data;
