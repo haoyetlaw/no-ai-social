@@ -12,11 +12,11 @@ import time
 import uuid
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from . import images, jobs, media, sample_content, samples, storage
+from . import images, jobs, media, pieces, sample_content, samples, storage
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("worker")
@@ -188,6 +188,94 @@ async def store_sealed(file: UploadFile = File(...)):
     finally:
         with suppress(OSError):
             os.remove(tmp)
+
+
+MAX_PIECE_BYTES = 16 * 1024 * 1024
+
+
+@app.post("/pieces/{upload}/{n}")
+async def keep_piece(upload: uuid.UUID, n: int, size: int, request: Request):
+    """Keeps piece number `n` (from 0) of a file that is sent in pieces. The body is the piece."""
+    if not 0 < size <= MAX_PIECE_BYTES or n < 0:
+        raise HTTPException(400, "That piece is too big")
+    fd, tmp = tempfile.mkstemp(prefix="piece-")
+    got = 0
+    try:
+        with os.fdopen(fd, "wb") as out:
+            async for chunk in request.stream():
+                got += len(chunk)
+                if got > size:
+                    raise HTTPException(400, "That piece is too big")
+                out.write(chunk)
+        try:
+            await run_in_threadpool(pieces.keep, upload.hex, n, tmp, size)
+        except pieces.WrongSize as e:
+            raise HTTPException(400, "The upload was cut off. Try again") from e
+        return {"ok": True}
+    finally:
+        with suppress(OSError):
+            os.remove(tmp)
+
+
+class JoinRequest(BaseModel):
+    count: int = Field(gt=0, le=1000)
+    size: int = Field(gt=0, le=media.MAX_VIDEO_BYTES)
+    content_type: str = ""
+    filename: str = ""
+    sealed: bool = False
+
+
+@app.post("/pieces/{upload}")
+def join_pieces(upload: uuid.UUID, req: JoinRequest):
+    """Makes the pieces into the file they came from, then treats it like any other upload.
+
+    Answers like /media/process, or like /media/sealed for an encrypted file. If storage fails
+    halfway the pieces are still there, and this can be asked again.
+    """
+    kind = None
+    if not req.sealed:
+        try:
+            kind = media.kind_of(req.content_type, req.filename)
+        except media.BadMedia as e:
+            raise HTTPException(400, str(e)) from e
+    fd, tmp = tempfile.mkstemp(prefix="upload-")
+    os.close(fd)
+
+    def clean() -> None:
+        with suppress(OSError):
+            os.remove(tmp)
+
+    def join() -> None:
+        if pieces.join(upload.hex, req.count, tmp) != req.size:
+            raise media.BadMedia("Part of the file went missing. Upload it again")
+
+    if kind == "video":
+
+        def convert(progress) -> dict:
+            join()
+            pieces.forget(upload.hex, req.count)
+            return _convert_upload(tmp, req.content_type, req.filename, req.size, progress)
+
+        return {"job": jobs.start(convert, clean)}
+    try:
+        join()
+        if req.sealed:
+            stored = {"url": storage.put_file(f"sealed/{uuid.uuid4().hex}.bin", tmp, "application/octet-stream")}
+        else:
+            stored = _convert_and_store(tmp, req.content_type, req.filename, req.size)
+        pieces.forget(upload.hex, req.count)
+        return stored
+    except media.BadMedia as e:
+        raise HTTPException(400, str(e)) from e
+    finally:
+        clean()
+
+
+@app.delete("/pieces/{upload}")
+def forget_pieces(upload: uuid.UUID, count: int):
+    """Deletes the pieces of an upload that was cancelled or left behind."""
+    pieces.forget(upload.hex, min(count, 1000))
+    return {"ok": True}
 
 
 class DeleteRequest(BaseModel):

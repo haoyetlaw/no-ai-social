@@ -130,6 +130,13 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
   email so sign-in alerts can reach them.
 - Real SMS for phone sign-in still needs a provider.
 
+## What stays on the device
+
+- Home's last ten posts and your own profile are kept in the browser for half a day, so the app opens
+  with them at once. A post you're still making is kept with its photos and videos for up to two days.
+- Logging out deletes both, and so does finding out that the session was ended elsewhere. Until the
+  app has asked the server, or while it has no connection, the last feed can still be seen.
+
 ## End-to-end encrypted messages
 
 **What is end-to-end encrypted**

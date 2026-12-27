@@ -27,7 +27,7 @@ use crate::{
 
 /// Long-form videos: up to an hour and 1 GB, plus room for the form around the file.
 pub const MAX_MEDIA_BYTES: usize = 1100 * 1024 * 1024;
-const MAX_FILE_BYTES: u64 = 1024 * 1024 * 1024;
+pub const MAX_FILE_BYTES: u64 = 1024 * 1024 * 1024;
 /// How long an upload waits for a video to convert before answering "processing".
 /// Short clips (voice notes, most phone videos) are done well within it.
 const WAIT_FOR_VIDEO: Duration = Duration::from_secs(20);
@@ -86,7 +86,7 @@ struct Job {
     error: String,
 }
 
-fn worker_error(body: Option<Value>, fallback: &str) -> AppError {
+pub fn worker_error(body: Option<Value>, fallback: &str) -> AppError {
     let detail = body.and_then(|v| v["detail"].as_str().map(String::from));
     AppError::BadRequest(detail.unwrap_or_else(|| fallback.into()))
 }
@@ -293,7 +293,7 @@ fn view(row: Row, progress: f32) -> UploadView {
 }
 
 #[derive(Deserialize)]
-struct UploadQuery {
+pub struct UploadQuery {
     /// Seconds to wait for a video to convert before answering "processing" (0 to 20, default 20).
     wait: Option<u64>,
 }
@@ -330,6 +330,18 @@ async fn upload_media(
     }
     let (body, size) =
         answer.ok_or_else(|| AppError::BadRequest("Choose a file to upload".into()))?;
+    let id = save(&s, user.id, body, size, captured_live).await?;
+    Ok(Json(settle(&s, user.id, id, &q).await?))
+}
+
+/// Notes down what the worker made of a file (or the job that is converting it) as an upload.
+pub async fn save(
+    s: &AppState,
+    owner: Uuid,
+    body: Value,
+    size: u64,
+    captured_live: bool,
+) -> AppResult<Uuid> {
     let id = Uuid::now_v7();
 
     let Some(job) = body["job"].as_str().map(String::from) else {
@@ -344,7 +356,7 @@ async fn upload_media(
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
         )
         .bind(id)
-        .bind(user.id)
+        .bind(owner)
         .bind(&p.media_type)
         .bind(&p.url)
         .bind(&p.thumb_url)
@@ -355,7 +367,7 @@ async fn upload_media(
         .bind(size as i64)
         .execute(&s.db)
         .await?;
-        return Ok(Json(view(load(&s, user.id, id).await?, 1.0)));
+        return Ok(id);
     };
 
     if captured_live {
@@ -366,26 +378,31 @@ async fn upload_media(
          VALUES ($1, $2, 'video', '', 'processing', $3, $4)",
     )
     .bind(id)
-    .bind(user.id)
+    .bind(owner)
     .bind(&job)
     .bind(size as i64)
     .execute(&s.db)
     .await?;
+    Ok(id)
+}
+
+/// The upload as it is after a short wait for its conversion.
+pub async fn settle(s: &AppState, owner: Uuid, id: Uuid, q: &UploadQuery) -> AppResult<UploadView> {
     // Most clips convert in seconds; wait a little so they come back ready.
     let wait = q.wait.map_or(WAIT_FOR_VIDEO, |w| {
         Duration::from_secs(w).min(WAIT_FOR_VIDEO)
     });
     let started = tokio::time::Instant::now();
-    let mut row = load(&s, user.id, id).await?;
+    let mut row = load(s, owner, id).await?;
     let mut progress = 0.0;
     while row.status == "processing" && started.elapsed() < wait {
         tokio::time::sleep(Duration::from_millis(400)).await;
-        progress = refresh(&s, &mut row).await?;
+        progress = refresh(s, &mut row).await?;
     }
     if row.status == "failed" {
         return Err(AppError::BadRequest(row.error));
     }
-    Ok(Json(view(row, progress)))
+    Ok(view(row, progress))
 }
 
 /// A crop, as shares (0 to 1) of the picture as it's shown.

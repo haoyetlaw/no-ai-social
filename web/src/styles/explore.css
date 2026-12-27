@@ -87,6 +87,11 @@
 }
 .shelf-btn.prev { left: -14px; }
 .shelf-btn.next { right: -14px; }
+@media (max-width: 760px) {
+  /* The page has less room beside it here, and these would make it slide sideways. */
+  .shelf-btn.prev { left: -10px; }
+  .shelf-btn.next { right: -10px; }
+}
 .shelf-wrap:hover .shelf-btn { opacity: 1; }
 @media (hover: none) {
   .icon-btn.shelf-btn { display: none; }

@@ -6,15 +6,16 @@ import { allowPlain, chatKeys, forgetChatKeys, noteEncrypted, rememberSent, seal
 /**
  * Whether new messages in this chat get encrypted. If the chat was encrypted before and now
  * can't be, the person decides; it never goes back to plain text by itself.
+ * unattended: nobody is there to ask, so the answer is no.
  */
-export async function shouldEncrypt(me, convId, opts) {
+export async function shouldEncrypt(me, convId, { unattended, ...opts } = {}) {
   const keys = await chatKeys(convId, opts);
   if (keys.end_to_end) {
     noteEncrypted(me.id, convId);
     return true;
   }
   if (!wasEncrypted(me.id, convId)) return false;
-  const ok = await ask("Send without encryption?", {
+  const ok = !unattended && await ask("Send without encryption?", {
     body: "This chat was end-to-end encrypted, but someone in it no longer has an encryption key. Without one, our server can read what you send.",
     confirm: "Send anyway",
     danger: true,
@@ -34,8 +35,9 @@ function split(msg) {
  * Sends a message. msg: { kind, body?, reply_to?, gif_url?, sticker? (a sticker object),
  * file? (from uploadSealed), media_id? (a normal upload) }.
  * `to` sends it somewhere else than the chat itself, such as as a story reply.
+ * unattended: sends nothing that would need a question first.
  */
-export async function sendMessage(me, convId, msg, { to } = {}) {
+export async function sendMessage(me, convId, msg, { to, unattended } = {}) {
   const path = `/conversations/${convId}/messages`;
   const plain = () => {
     if (msg.file) throw new Error("This chat isn't encrypted anymore. Attach the file again");
@@ -43,7 +45,7 @@ export async function sendMessage(me, convId, msg, { to } = {}) {
     return to ? to.plain() : api(path, { method: "POST", body: sticker ? { ...rest, sticker_id: sticker.id } : rest });
   };
   for (let attempt = 1; ; attempt++) {
-    if (!(await shouldEncrypt(me, convId, { fresh: attempt > 1 }))) return plain();
+    if (!(await shouldEncrypt(me, convId, { fresh: attempt > 1, unattended }))) return plain();
     if (msg.media_id) throw new Error("This chat is encrypted now. Attach the file again");
     const parts = split(msg);
     const sealed = await sealMessage(me, convId, parts);

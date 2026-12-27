@@ -55,8 +55,9 @@ export async function startNative({ navigate, onSignIn, onSignInError }) {
   PushNotifications.addListener("registration", async ({ value }) => {
     localStorage.setItem(PUSH_TOKEN, value);
     // Newer apps show a ringing screen for calls. Older ones need an ordinary notification.
-    const rings = (await appLevel()) >= 2;
-    api("/push/devices", { method: "POST", body: { token: value, platform: "android", rings } }).catch(() => {});
+    // The same goes for messages that can be answered from the notification.
+    const level = await appLevel();
+    api("/push/devices", { method: "POST", body: { token: value, platform: "android", rings: level >= 2, replies: level >= 3 } }).catch(() => {});
   });
 
   HumanApp.addListener("signIn", async ({ code, verifier }) => {

@@ -16,6 +16,7 @@ import { PromptCard, usePrompt } from "../components/HumanSignals";
 import { useAuth } from "../lib/auth";
 import LoadError from "../components/LoadError";
 import { FeedSkeleton } from "../components/Skeleton";
+import { carryOn, keepFeed, lastFeed } from "../lib/lastFeed";
 import { lastVisit, sawHome, stillHere } from "../lib/visit";
 
 const FRESH_DAYS = 3;
@@ -112,9 +113,19 @@ function MemberHome() {
   const [older, setOlder] = useState(false);
   const [type, setType] = useState(() => sessionStorage.getItem("home:type") || "all");
   const [cutoff] = useState(() => Date.now() - FRESH_DAYS * 86400000);
+  // The last visit's posts, to look at until the new ones are here.
+  const [early] = useState(() => (type === "all" ? lastFeed(user) : null));
+  const settle = (shown, list) => {
+    if (window.scrollY < 300) return null;
+    // Already reading: nothing moves. What's new waits behind the button.
+    const on = carryOn(shown, list);
+    if (!on || on.fresh) setWaiting("Show new posts");
+    return on?.items;
+  };
   const feed = usePaged(async (cursor) => {
     const r = await api(`/feed?type=${type}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
     if (!cursor) {
+      if (type === "all") keepFeed(user, r.items);
       loadedAt = r.as_of;
       checkedAt = Date.now();
       followedSince = false;
@@ -125,7 +136,7 @@ function MemberHome() {
       }
     }
     return { items: r.items, next: r.next_cursor };
-  }, [type], { keep: `home:${type}` });
+  }, [type], { keep: `home:${type}`, early, settle });
   useScrollMemory(`home:${type}`, feed.items.length > 0);
   // Tapping Home while already at the top of Home checks for new posts.
   const { reload } = feed;
@@ -209,6 +220,7 @@ function MemberHome() {
       <StoryTray onCreate={() => setCreating("story")} />
       <PromptCard prompt={prompt} onAnswer={setAnswering} />
       <TypeChips value={type} onChange={(t) => { setType(t); setOlder(false); sessionStorage.setItem("home:type", t); }} />
+      {feed.old && feed.error && <LoadError message={`This is from your last visit. ${feed.error}`} onRetry={feed.retry} />}
       {few && <Suggested title="People to follow" />}
       {few && user && (
         <div className="card invite-card">
@@ -224,9 +236,9 @@ function MemberHome() {
           {k === 3 && few === false && !wide && <Suggested />}
         </Fragment>
       ))}
-      {paused && <CaughtUp count={freshCount} onOlder={() => setOlder(true)} />}
-      {feed.loading && !paused && <FeedSkeleton count={feed.items.length ? 1 : 3} />}
-      {feed.error && <LoadError message={feed.error} onRetry={feed.retry} />}
+      {paused && !feed.old && <CaughtUp count={freshCount} onOlder={() => setOlder(true)} />}
+      {feed.loading && (!paused || feed.old) && <FeedSkeleton count={feed.items.length ? 1 : 3} />}
+      {feed.error && !feed.old && <LoadError message={feed.error} onRetry={feed.retry} />}
       {!feed.loading && !feed.error && feed.items.length === 0 && (
         <div className="card center stack">
           <h2>Your feed is empty</h2>

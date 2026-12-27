@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// 100 MB of video, plus the encryption's own few bytes per chunk.
-const MAX_SEALED_BYTES: u64 = 101 * 1024 * 1024;
+pub const MAX_SEALED_BYTES: u64 = 101 * 1024 * 1024;
 
 pub fn router() -> Router<AppState> {
     Router::new().route(
@@ -46,22 +46,26 @@ async fn upload(
             continue;
         }
         let (body, size) = stream_to_worker(&s, field, "/media/sealed", MAX_SEALED_BYTES).await?;
-        let url = body["url"]
-            .as_str()
-            .ok_or_else(|| AppError::Internal(anyhow::anyhow!("worker gave no url")))?;
-        let id = Uuid::now_v7();
-        sqlx::query(
-            "INSERT INTO sealed_files (id, owner_id, url, size_bytes) VALUES ($1, $2, $3, $4)",
-        )
+        let (id, url) = save(&s, user.id, &body, size).await?;
+        return Ok(Json(json!({ "id": id, "url": url })));
+    }
+    Err(AppError::BadRequest("Choose a file to upload".into()))
+}
+
+/// Notes down an encrypted file the worker has stored. Returns its id and address.
+pub async fn save(s: &AppState, owner: Uuid, body: &Value, size: u64) -> AppResult<(Uuid, String)> {
+    let url = body["url"]
+        .as_str()
+        .ok_or_else(|| AppError::Internal(anyhow::anyhow!("worker gave no url")))?;
+    let id = Uuid::now_v7();
+    sqlx::query("INSERT INTO sealed_files (id, owner_id, url, size_bytes) VALUES ($1, $2, $3, $4)")
         .bind(id)
-        .bind(user.id)
+        .bind(owner)
         .bind(url)
         .bind(size as i64)
         .execute(&s.db)
         .await?;
-        return Ok(Json(json!({ "id": id, "url": url })));
-    }
-    Err(AppError::BadRequest("Choose a file to upload".into()))
+    Ok((id, url.to_string()))
 }
 
 /// Deletes files from storage, then their rows. If storage is down the rows stay without a

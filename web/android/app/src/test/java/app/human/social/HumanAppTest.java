@@ -7,6 +7,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.util.Map;
+import java.util.Set;
 import org.junit.Test;
 
 public class HumanAppTest {
@@ -73,5 +74,29 @@ public class HumanAppTest {
         assertEquals("Video call", ring.kind());
         assertEquals("", ring.decline());
         assertNull(RingMessagingService.ringFrom(Map.of("type", "call")));
+    }
+
+    @Test
+    public void messagesNeedAPlainChatId() {
+        String id = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+        assertEquals(new Chats.Chat(id, "@ana", "Sent you a message"), RingMessagingService.chatFrom(Map.of("conversation", id, "title", "@ana", "body", "Sent you a message")));
+        for (String bad : new String[] { "", "../../settings", id + "/x", id.substring(1) }) {
+            assertNull(bad, RingMessagingService.chatFrom(Map.of("conversation", bad)));
+        }
+        assertNull(RingMessagingService.chatFrom(Map.of()));
+    }
+
+    @Test
+    public void callsAreHeardWherePeopleExpect() {
+        CallSound.Out ear = CallSound.Out.EARPIECE, speaker = CallSound.Out.SPEAKER, wired = CallSound.Out.WIRED, bluetooth = CallSound.Out.BLUETOOTH;
+        assertEquals(ear, CallSound.choose(Set.of(ear, speaker), null, false));
+        assertEquals(speaker, CallSound.choose(Set.of(ear, speaker), null, true));
+        assertEquals(speaker, CallSound.choose(Set.of(ear, speaker), speaker, false));
+        assertEquals(wired, CallSound.choose(Set.of(wired, speaker), null, true));
+        assertEquals(bluetooth, CallSound.choose(Set.of(bluetooth, ear, speaker), null, false));
+        // A tablet has no earpiece, and a picked headset can be gone.
+        assertEquals(speaker, CallSound.choose(Set.of(speaker), null, false));
+        assertEquals(ear, CallSound.choose(Set.of(ear, speaker), bluetooth, false));
+        assertNull(CallSound.Out.of("somewhere"));
     }
 }

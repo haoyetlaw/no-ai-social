@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from android_phone import APP, adb, check, fail, fields, find, finish, front, hide_keyboard, prepare, press, section, sh, shot, start, tap, tap_red_in_notifications, type_into, wait
+from android_phone import APP, adb, check, fail, fields, find, finish, front, hide_keyboard, labels, nodes, prepare, press, section, sh, shot, start, tap, tap_red_in_notifications, type_into, wait
 
 BASE = "http://localhost:8080"
 RUN = uuid.uuid4().hex[:6]
@@ -215,6 +215,22 @@ def upload_in_background():
     tap("^Discard$")
 
 
+# ---------------------------------------------------------------- a post that survives the app closing
+@section
+def unfinished_post():
+    before = len(posts())
+    share_file(os.path.join(HERE, "..", "web", "e2e", "fixtures", "photo.jpg"), "image/jpeg", "images")
+    check("another photo opens a new post", wait("New post", secs=60))
+    time.sleep(8)
+    for pid in sh(f"pidof {APP}").split():
+        sh(f"kill -9 {pid}")
+    time.sleep(3)
+    start()
+    check("a post the phone closed is offered again", wait("You have an unfinished post", secs=60))
+    tap("^Carry on$")
+    check("and it can still be posted", press("^Share$", lambda: len(posts()) > before, cls="Button", last=True))
+
+
 # ---------------------------------------------------------------- staying connected without Firebase
 @section
 def stay_connected():
@@ -245,6 +261,14 @@ def call_on_locked_phone():
     note = until(lambda: service("Call"), 20)
     check("the call may use the microphone in the background", note and front() == APP, front())
     shot("in-call")
+    if wait("^Speaker$", secs=10):
+        loud = lambda: any("Speaker" in labels(n) and n.get("checked") == "true" for n in nodes())  # noqa: E731
+        check("a voice call starts at the ear", not loud())
+        check("the speaker can be turned on", press("^Speaker$", loud))
+        shot("speaker-on")
+        check("and off again", press("^Speaker$", lambda: not loud()))
+    else:
+        print("      (nothing to choose between: this virtual phone has only a speaker)")
     sh("input keyevent KEYCODE_HOME")
     time.sleep(5)
     check("and goes on when the app leaves the screen", service("Call") and status(call_id) == "active", status(call_id))
@@ -306,6 +330,35 @@ def call_while_closed():
     tap_in_notification("^Answer$")
     check("answering opens the app and connects", until(lambda: status(call_id) == "active", 60), status(call_id))
     api("POST", f"/calls/{call_id}/end", token=friend)
+
+
+# ---------------------------------------------------------------- answering a message from its notification
+@section
+def reply_from_notification():
+    for pid in sh(f"pidof {APP}").split():
+        sh(f"kill -9 {pid}")
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(3)
+    push(type="message", conversation=chat, title=f"@{FRIEND}", body="Sent you a message")
+    check("a push about a message shows while the app is closed", until(lambda: f"chat-{chat}" in notifications(), 30))
+    sh("cmd statusbar expand-notifications")
+    time.sleep(2)
+    if not find("(?i)^reply$"):
+        # Folded up: a notification only has its buttons when it's open.
+        tap("^Sent you a message$")
+    tap("(?i)^reply$")
+    time.sleep(2)
+    sh("input text On%smy%sway")
+    time.sleep(1)
+    shot("typed-reply")
+    tap("(?i)^send$")
+
+    def last():
+        return api("GET", f"/conversations/{chat}/messages", token=friend).get("items", [{}])[0]
+
+    check("the reply is sent without opening the app", until(lambda: last().get("body") == "On my way" or last().get("encrypted"), 90), last())
+    check("and the notification goes away", until(lambda: f"chat-{chat}" not in sh("cmd notification list"), 20))
+    check("with nothing left running", until(lambda: "ReplyService" not in sh(f"dumpsys activity services {APP}"), 20))
 
 
 finish()

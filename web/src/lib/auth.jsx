@@ -2,12 +2,14 @@ import { createContext, startTransition, useCallback, useContext, useEffect, use
 import { sayGoodbye } from "./goodbye";
 import { api, hasSession, moveOldSession, setSession } from "./api";
 import { forgetEverything } from "./cache";
+import { keepMe, lastMe } from "./lastFeed";
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(hasSession);
+  // Whoever was here last, until the server says who it is, so the app opens without waiting.
+  const [user, setUser] = useState(lastMe);
+  const [loading, setLoading] = useState(() => hasSession() && !user);
   // True from creating an account until the welcome steps (pages/Welcome) are done or skipped.
   const [justJoined, setJustJoined] = useState(false);
 
@@ -17,10 +19,18 @@ export function AuthProvider({ children }) {
       await moveOldSession();
       setUser(await api("/me"));
     } catch (e) {
-      if (e.status === 401 || e.status === 403) setSession(false);
-      setUser(null);
+      const out = e.status === 401 || e.status === 403;
+      if (out) {
+        forgetEverything();
+        setSession(false);
+      }
+      // Without a connection, the app stays as it was left.
+      setUser((u) => (out ? null : u));
     }
   }, []);
+  useEffect(() => {
+    if (user) keepMe(user);
+  }, [user]);
 
   useEffect(() => {
     refresh().finally(() => setLoading(false));

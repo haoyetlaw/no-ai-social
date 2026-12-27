@@ -46,3 +46,15 @@
 .group-call-banner .btn { flex: none; }
 .group-call-dot { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: #30a46c; color: #fff; }
 .call-log.group { align-self: center; margin: 10px auto; }
+
+/* where a call is heard (Android) */
+.call-sound { position: relative; }
+.call-sound-menu {
+  position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translateX(-50%); min-width: 190px; padding: 6px;
+  display: grid; background: #2a2724; color: #fff; border-radius: 14px; box-shadow: 0 8px 30px rgba(0, 0, 0, .4);
+}
+.call-sound-menu button {
+  display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 12px; border: none; border-radius: 10px;
+  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.call-sound-menu button[aria-checked="true"], .call-sound-menu button:hover { background: rgba(255, 255, 255, .12); }
