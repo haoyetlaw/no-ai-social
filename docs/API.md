@@ -199,7 +199,7 @@ One call at a time per group, for up to 6 people. Everyone connects to everyone 
 | GET | `/group-calls/active` | `{calls}` ringing for you or that you're in |
 | POST | `/group-calls/{id}/decline` | Stops the ringing on your devices. You can still join |
 | POST | `/group-calls/{id}/leave` | `{client_id}`. The call ends with the last person |
-| POST | `/group-calls/{id}/alive` | `{client_id}` every 30 seconds; after 90 without, you've left. `{in_call: false}` means join again |
+| POST | `/group-calls/{id}/alive` | `{client_id}` every 30 seconds; after 90 without, you've left. Also when the live connection drops, and to answer a `still_there` event: a tab whose connection dropped and that says nothing for 8 seconds has left. `{in_call: false}` means join again |
 | POST | `/group-calls/{id}/state` | `{client_id, mic, cam}` |
 | POST | `/group-calls/{id}/signal` | `{client_id, to, data}` relayed to the tab `to`, if you're both in the call |
 

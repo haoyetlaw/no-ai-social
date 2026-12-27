@@ -10,8 +10,8 @@
  */
 import { useSyncExternalStore } from "react";
 import { api } from "./api";
-import { clientId, getMedia, lastWords, loadIceServers, onAnyCall, registerLine, startTone, stopTone, switchCamera, unwrapDescription, wrapDescription } from "./callMedia";
-import { live } from "./live";
+import { getMedia, lastWords, loadIceServers, onAnyCall, registerLine, startTone, stopTone, switchCamera, unwrapDescription, wrapDescription } from "./callMedia";
+import { clientId, live } from "./live";
 
 const RING_TIMEOUT = 45_000;
 /** A call that was answered but never connects ends after this long. */
