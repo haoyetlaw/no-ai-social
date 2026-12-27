@@ -185,7 +185,8 @@ def main():
     r = sh("scripts/backup.sh")
     check("a backup is made and test-restored", "restores fine: 1 accounts" in r.stdout, r.stdout + r.stderr)
     names = compose(*rclone, "lsf", "-R", "o:offsite").stdout
-    check("the off-site copy hides even the file names", names.strip() and "dump" not in names and "m4a" not in names, names)
+    # Encrypted names are only letters and digits; every real one has a dot (.dump, .m4a).
+    check("the off-site copy hides even the file names", names.strip() and "." not in names, names)
     dump = sorted(p.name for p in (ROOT / "backups/db").glob("*.dump"))[-1]
 
     # Life goes on after the backup: a new account, and the file goes away.
