@@ -283,6 +283,7 @@ export default function PostPage() {
   if (post.kind === "reel" && !post.draft) return <ShortsFeed key={post.id} first={post} />;
   return (
     <div className={post.kind === "video" ? "page wide-page" : post.kind === "text" ? "page narrow-page" : "page"}>
+      {post.kind !== "video" && <h1 className="sr-only">Post by {post.author.display_name || post.author.username}</h1>}
       {post.kind === "video" ? <Watch key={post.id} post={post} /> : post.kind === "text" ? <TextDetail key={post.id} post={post} /> : <Detail key={post.id} post={post} />}
       {!post.draft && <MoreBelow key={`more-${post.id}`} from={from} exclude={post.id} />}
     </div>
