@@ -41,7 +41,7 @@ def fail(name, detail=""):
     shot("FAILED")
     print("FAIL ", name, detail)
     print("On screen:", [label(n) for n in nodes() if label(n)][:60])
-    print(adb("logcat", "-d", "-s", "Capacitor", "Capacitor/Console", "chromium", "AndroidRuntime:E", "ActivityTaskManager", "DEBUG")[-6000:])
+    print(adb("logcat", "-d", "-s", "Capacitor", "Capacitor/Console", "AndroidRuntime:E", "ActivityTaskManager", "DEBUG")[-6000:])
     sys.exit(1)
 
 
@@ -103,9 +103,10 @@ def tap(pattern, cls=None, secs=45):
 
 
 def fields():
+    """The text boxes on the page, top to bottom, without Chrome's address bar."""
     out = []
     for n in nodes():
-        if n.get("class", "").endswith("EditText"):
+        if n.get("class", "").endswith("EditText") and not n.get("resource-id", "").endswith("url_bar"):
             x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", n.get("bounds")))
             out.append(((x1 + x2) // 2, (y1 + y2) // 2))
     return out
@@ -162,8 +163,8 @@ tap(r"^Log in$")
 tap(r"^Google$")
 tap(r"^Continue with Google$")
 check("Google sign-in opens the browser", wait("Sign in to the Human app", secs=90) and front() == "com.android.chrome", front())
-type_into(fields()[-2], f"phone{RUN}@gmail.com")
-# The keyboard moved the page, so look again. (The first field is Chrome's address bar.)
+type_into(fields()[0], f"phone{RUN}@gmail.com")
+# The keyboard may have moved the page, so look again.
 type_into(fields()[-1], "Phone Person")
 sh("input keyevent KEYCODE_ENTER")
 end = time.time() + 40

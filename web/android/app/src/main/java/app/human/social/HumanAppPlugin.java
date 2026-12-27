@@ -14,6 +14,7 @@ import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
+import android.webkit.WebView;
 import androidx.activity.result.ActivityResult;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -23,6 +24,7 @@ import com.getcapacitor.Logger;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.WebViewListener;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.ByteArrayOutputStream;
@@ -352,6 +354,15 @@ public class HumanAppPlugin extends Plugin {
         String url = savedUrl(getContext());
         call.resolve();
         if (url != null) {
+            // Otherwise the back button would lead to the "can't reach" screen again.
+            getBridge().addWebViewListener(new WebViewListener() {
+                @Override
+                public void onPageLoaded(WebView webView) {
+                    if (webView.getUrl() == null || !webView.getUrl().startsWith(url)) return;
+                    webView.clearHistory();
+                    webView.post(() -> getBridge().removeWebViewListener(this));
+                }
+            });
             getActivity().runOnUiThread(() -> getBridge().getWebView().loadUrl(url));
         }
     }
