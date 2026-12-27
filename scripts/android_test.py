@@ -178,14 +178,15 @@ check("the app is signed in", wait(r"^Settings$", secs=60))
 # ---------------------------------------------------------------- the app survives
 start()
 time.sleep(3)
-pids = sh("ps -A -o PID,NAME | grep webview | grep sandboxed").split("\n")
+# More than once, because this depends on timing.
 before = sh(f"pidof {APP}")
-for line in pids:
-    if line.strip():
-        sh(f"kill -9 {line.split()[0]}")
-time.sleep(4)
-check("losing the page's process doesn't close the app", front() == APP and sh(f"pidof {APP}") == before, f"{front()} {before} {sh(f'pidof {APP}')}")
-check("and it is still signed in", wait(r"^Settings$", secs=60) and not find(r"^Log in$"))
+for i in range(1, 5):
+    pids = [line.split()[0] for line in sh("ps -A -o PID,NAME | grep webview | grep sandboxed").split("\n") if line.strip()]
+    for pid in pids:
+        sh(f"kill -9 {pid}")
+    time.sleep(4)
+    check(f"losing the page's process doesn't close the app ({i})", pids and front() == APP and sh(f"pidof {APP}") == before, f"{pids} {front()} {before} {sh(f'pidof {APP}')}")
+    check(f"it opens again, still signed in ({i})", wait(r"^Settings$", secs=60) and not find(r"^Log in$"))
 
 sh("cmd uimode night yes")
 time.sleep(3)

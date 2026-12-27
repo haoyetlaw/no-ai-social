@@ -287,8 +287,7 @@ public class HumanAppPlugin extends Plugin {
     }
 
     /** Starts the app again from scratch so Capacitor picks up the new address. */
-    private void restart() {
-        Activity activity = getActivity();
+    static void restart(Activity activity) {
         Intent intent = new Intent(activity, MainActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         activity.runOnUiThread(() -> {
@@ -316,14 +315,14 @@ public class HumanAppPlugin extends Plugin {
         }
         prefs().edit().putString(KEY, origin).commit();
         call.resolve();
-        restart();
+        restart(getActivity());
     }
 
     @PluginMethod
     public void clear(PluginCall call) {
         prefs().edit().remove(KEY).commit();
         call.resolve();
-        restart();
+        restart(getActivity());
     }
 
     /**
