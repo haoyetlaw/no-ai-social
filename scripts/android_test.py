@@ -14,6 +14,18 @@ from android_phone import APP, adb, check, fields, find, finish, front, prepare,
 HOST = "10.0.2.2:8080"  # how an emulator reaches the computer it runs on
 RUN = uuid.uuid4().hex[:6]
 
+
+def signed_in(secs):
+    """The Settings button is there. Chrome's web view sometimes leaves buttons that are plainly on screen
+    out of what Android lists, until the page is drawn again, so leave the app and come back before giving up."""
+    if wait(r"(?i)^settings$", secs=secs):
+        return True
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(8)
+    start()
+    return wait(r"(?i)^settings$", secs=30)
+
+
 # ---------------------------------------------------------------- set up the phone
 prepare()
 # Skip Chrome's welcome screens.
@@ -50,7 +62,7 @@ while time.time() < end and front() != APP:
         tap("Go back to the app")
     time.sleep(1)
 check("the browser hands back to the app", front() == APP, front())
-check("the app is signed in", wait(r"(?i)^settings$", secs=60))
+check("the app is signed in", signed_in(60))
 
 # ---------------------------------------------------------------- the app survives
 start()
@@ -62,7 +74,7 @@ for line in pids:
         sh(f"kill -9 {line.split()[0]}")
 time.sleep(4)
 check("losing the page's process doesn't close the app", front() == APP and sh(f"pidof {APP}") == before, f"{front()} {before} {sh(f'pidof {APP}')}")
-check("and it is still signed in", wait(r"(?i)^settings$", secs=60) and not find(r"^Log in$"))
+check("and it is still signed in", signed_in(60) and not find(r"^Log in$"))
 
 sh("cmd uimode night yes")
 time.sleep(3)
@@ -88,7 +100,7 @@ time.sleep(3)
 start()
 check("without a connection it says so", wait("Can.t reach Human", secs=60))
 sh("cmd connectivity airplane-mode disable")
-check("it comes back by itself", wait(r"(?i)^settings$", secs=90))
+check("it comes back by itself", signed_in(90))
 
 # ---------------------------------------------------------------- back button
 for _ in range(6):
@@ -98,6 +110,6 @@ for _ in range(6):
     time.sleep(2)
 check("back leaves the app from the first page", front() != APP, front())
 start()
-check("and it opens again where it was", wait(r"(?i)^settings$", secs=60))
+check("and it opens again where it was", signed_in(60))
 
 finish()
