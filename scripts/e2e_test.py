@@ -354,6 +354,26 @@ check("the bell can be turned off again", len(post_news()) == 2, post_news())
 s, _ = call("POST", "/email/unsubscribe?token=" + "0" * 32 + "." + "0" * 64)
 check("a made-up link can't turn off someone's email summary", s == 400, s)
 
+# ---------------------------------------------------------------- invite links
+s, inv = call("GET", "/me/invite", token=W)
+check("everyone has one invite link", s == 200 and inv["url"].endswith("/invite/" + inv["code"]) and call("GET", "/me/invite", token=W)[1]["code"] == inv["code"], inv)
+call("PATCH", "/me", {"is_private": True}, W)
+s, r = call("GET", f"/invites/{inv['code']}")
+check("the link says who it's from", s == 200 and r["from"]["username"] == watcher and "email" not in r["from"], r)
+friend = f"friend_{RUN}"
+F = signup(friend)
+s, r = call("POST", f"/invites/{inv['code']}", token=F)
+p = call("GET", f"/users/{watcher}", token=F)[1]
+check("joining with a link follows both ways, even a private account", r["connected"] and p["follow_status"] == "accepted" and p["follows_you"], (r, p))
+check("the sender sees how many joined", call("GET", "/me/invite", token=W)[1]["joined"] == 1)
+s, own = call("GET", "/me/invite", token=C)
+s, r = call("POST", f"/invites/{own['code']}", token=F)
+check("a second invite connects nobody", s == 200 and not r["connected"] and call("GET", f"/users/{carol}", token=F)[1]["follow_status"] == "none", r)
+s, r = call("POST", f"/invites/{own['code']}", token=C)
+check("your own link does nothing", s == 200 and not r["connected"], r)
+s, r = call("POST", "/me/invite", token=W)
+check("a new link ends the old one", r["code"] != inv["code"] and call("GET", f"/invites/{inv['code']}")[0] == 404, r)
+
 # ---------------------------------------------------------------- profile tabs
 tab = lambda t, tok=A, u=alice: [p["id"] for p in items(call("GET", f"/users/{u}/posts?tab={t}", token=tok)[1])]
 check("posts tab excludes reels", tab("posts") == [carousel["id"], photo["id"], text_post["id"]])

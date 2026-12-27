@@ -90,3 +90,5 @@
 .welcome-people .person-row { padding: 12px 8px; }
 .welcome-people .btn.primary.small { min-height: 0; font-size: var(--fs-sm); }
 .welcome-people > p { padding: 24px 12px; }
+.welcome-friend { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--fill); overflow-wrap: anywhere; }
+.welcome-friend .avatar { flex: none; }

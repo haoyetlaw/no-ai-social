@@ -15,6 +15,7 @@ pub mod gifs;
 pub mod group_calls;
 pub mod help;
 pub mod human;
+pub mod invites;
 pub mod key_backup;
 pub mod media;
 pub mod meet;

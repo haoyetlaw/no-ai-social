@@ -213,6 +213,7 @@ fn app(state: AppState, config: &Config) -> Router {
         .merge(routes::prompts::router())
         .merge(routes::polls::router())
         .merge(routes::meet::router())
+        .merge(routes::invites::router())
         .merge(routes::support::router())
         .merge(routes::help::router())
         .merge(ads::router())

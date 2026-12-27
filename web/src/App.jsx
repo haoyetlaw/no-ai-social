@@ -26,6 +26,7 @@ const Settings = lazyPage(() => import("./pages/Settings"));
 const TagPage = lazyPage(() => import("./pages/TagPage"));
 const Prompt = lazyPage(() => import("./pages/Prompt"));
 const Welcome = lazyPage(() => import("./pages/Welcome"));
+const Invite = lazyPage(() => import("./pages/Invite"));
 const AppSignIn = lazyPage(() => import("./pages/AppSignIn"));
 const oneOf = (load, name) => lazyPage(() => load().then((m) => ({ default: m[name] })));
 const help = () => import("./pages/Help");
@@ -62,6 +63,7 @@ function Pages() {
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/unsubscribe" element={<UnsubscribePage />} />
+        <Route path="/invite/:code" element={<Invite />} />
         {["/activity", "/messages/*", "/settings", "/link-device", "/prompt/*", "/admin", "/support", "/support/:id", "/welcome"].map((path) => (
           <Route key={path} path={path} element={<LoginFirst />} />
         ))}
@@ -93,6 +95,7 @@ function Pages() {
       <Route path="/verify-email" element={<VerifyEmailPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/unsubscribe" element={<UnsubscribePage />} />
+      <Route path="/invite/:code" element={<Invite />} />
       <Route element={<Layout />}>
         <Route index element={<Home />} />
         <Route path="search" element={<Search />} />

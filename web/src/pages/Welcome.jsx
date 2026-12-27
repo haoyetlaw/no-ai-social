@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { redeemInvite } from "../lib/invite";
 import { takeReturnPath } from "../lib/join";
 import Avatar from "../components/Avatar";
 import AvatarEditor from "../components/AvatarEditor";
@@ -29,6 +30,10 @@ export default function Welcome() {
   const { settledIn } = useAuth();
   const navigate = useNavigate();
   const [step, setStep] = useState(0);
+  const [friend, setFriend] = useState(null);
+  useEffect(() => {
+    redeemInvite().then((f) => f && setFriend(f));
+  }, []);
   const title = useRef(null);
   const go = (n) => {
     setStep(n);
@@ -50,8 +55,14 @@ export default function Welcome() {
           <Brand size={34} />
           <span className="muted small">Step {step + 1} of 2</span>
         </div>
+        {friend && (
+          <p className="welcome-friend" role="status">
+            <Avatar user={friend} size={32} />
+            <span>You and <b>{friend.display_name || friend.username}</b> now follow each other.</span>
+          </p>
+        )}
         <div className="auth-card glass-card fade-in" key={step}>
-          <Step titleRef={title} onNext={step === 0 ? () => go(1) : finish} onBack={() => go(0)} />
+          <Step titleRef={title} onNext={step === 0 ? () => go(1) : finish} onBack={() => go(0)} hasFriend={!!friend} />
         </div>
       </section>
     </main>
@@ -117,7 +128,7 @@ function ProfileStep({ titleRef, onNext }) {
   );
 }
 
-function PeopleStep({ titleRef, onNext, onBack }) {
+function PeopleStep({ titleRef, onNext, onBack, hasFriend }) {
   const [liked, setLiked] = useState([]);
   const [list, setList] = useState(null);
   const [followed, setFollowed] = useState([]);
@@ -152,8 +163,8 @@ function PeopleStep({ titleRef, onNext, onBack }) {
         {people?.length === 0 && <p className="muted center small">You're one of the first here, so there's nobody to suggest yet. Explore shows new people as they post.</p>}
         {people?.map((u) => <PersonRow key={u.id} user={u} compact onStatus={(s) => onStatus(u, s)} />)}
       </div>
-      <button type="button" className={followed.length ? "btn primary" : "btn"} onClick={onNext}>
-        {followed.length ? "Go to your feed" : people?.length === 0 ? "Look around" : "Skip for now"}
+      <button type="button" className={followed.length || hasFriend ? "btn primary" : "btn"} onClick={onNext}>
+        {followed.length || hasFriend ? "Go to your feed" : people?.length === 0 ? "Look around" : "Skip for now"}
       </button>
       <button type="button" className="btn link small" onClick={onBack}>Back</button>
     </div>
