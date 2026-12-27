@@ -6,7 +6,7 @@ import { useAuth } from "../lib/auth";
 import { live } from "../lib/live";
 import { showDeviceNotification } from "../lib/notifications";
 import Avatar from "./Avatar";
-import CreatePost from "./CreatePost";
+import CreateWindow from "./CreateWindow";
 import Icon from "./Icon";
 import Brand from "./Brand";
 import CalmTime from "./CalmTime";
@@ -100,7 +100,12 @@ function MemberLayout({ user }) {
   useEffect(() => {
     // Sets up this browser's encryption key in the background, so the first chat is quick.
     const t = setTimeout(() => myDevice(user), 1500);
-    return () => clearTimeout(t);
+    // So the first tap on Create opens it at once.
+    const c = setTimeout(CreateWindow.preload, 3000);
+    return () => {
+      clearTimeout(t);
+      clearTimeout(c);
+    };
   }, [user]);
   useEffect(() => {
     live.start();
@@ -224,7 +229,7 @@ function MemberLayout({ user }) {
           <Outlet />
         </div>
       </main>
-      {creating && <CreatePost onClose={() => setCreating(false)} />}
+      {creating && <CreateWindow onClose={() => setCreating(false)} />}
       <CalmTime />
       <CallScreen />
       <GroupCallScreen />

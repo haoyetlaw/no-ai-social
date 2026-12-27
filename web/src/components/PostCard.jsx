@@ -14,7 +14,7 @@ import Icon from "./Icon";
 import HumanBadge from "./HumanBadge";
 import { ProcessStrip, ShotStamp } from "./Provenance";
 import { AltEditor, Poll, PromptLine, QuoteEmbed, TypedStamp } from "./HumanSignals";
-import CreatePost from "./CreatePost";
+import CreateWindow from "./CreateWindow";
 import { resumeAt } from "./VideoPlayer";
 import { CooldownPicker, CreditRequest, CreditsLine } from "./Credits";
 import { ask, tell } from "./Dialogs";
@@ -134,7 +134,7 @@ export function ActionBar({ a, onComment, vertical, compact, pills }) {
       <div className={vertical ? "actions vertical" : compact ? "actions compact" : pills ? "actions pills" : "actions"} onClick={compact ? (e) => e.stopPropagation() : undefined}>
         {row}
       </div>
-      {quoting && <CreatePost initialType="text" quote={p} onClose={() => setQuoting(false)} />}
+      {quoting && <CreateWindow initialType="text" quote={p} onClose={() => setQuoting(false)} />}
       {sharing && <ShareModal post={p} onClose={() => setSharing(false)} onShared={(v) => a.setP({ ...a.p, share_count: v })} onQuote={canQuote ? () => signedIn("quote posts") && setQuoting(true) : undefined} />}
     </>
   );

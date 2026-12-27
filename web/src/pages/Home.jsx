@@ -4,7 +4,7 @@ import { insertAfter } from "../lib/cache";
 import { api } from "../lib/api";
 import { usePaged, useOnScreen, useScrollMemory } from "../lib/hooks";
 import AdCard from "../components/AdCard";
-import CreatePost from "../components/CreatePost";
+import CreateWindow from "../components/CreateWindow";
 import PostCard from "../components/PostCard";
 import { StoryTray } from "../components/Stories";
 import Suggested from "../components/Suggested";
@@ -138,8 +138,8 @@ function MemberHome() {
       )}
       {!paused && !feed.loading && !feed.hasMore && feed.items.length > 0 && (older ? <p className="muted center small">That's everything. You've reached the very first post.</p> : <CaughtUp count={freshCount} />)}
       <div ref={sentinel} />
-      {creating && <CreatePost initialType={creating} onClose={() => setCreating(null)} />}
-      {answering && <CreatePost initialType={answering} prompt={prompt} onClose={() => setAnswering(null)} />}
+      {creating && <CreateWindow initialType={creating} onClose={() => setCreating(null)} />}
+      {answering && <CreateWindow initialType={answering} prompt={prompt} onClose={() => setAnswering(null)} />}
     </div>
     <HomeRail />
     </div>

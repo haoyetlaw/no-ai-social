@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { plural } from "../lib/format";
 import { useOnScreen, usePaged } from "../lib/hooks";
-import CreatePost from "../components/CreatePost";
+import CreateWindow from "../components/CreateWindow";
 import Icon from "../components/Icon";
 import PostCard from "../components/PostCard";
 import { PromptCard, usePrompt } from "../components/HumanSignals";
@@ -66,7 +66,7 @@ export default function Prompt() {
         )}
         {answers.loading && <FeedSkeleton count={1} />}
         <div ref={sentinel} />
-        {creating && <CreatePost initialType={creating} prompt={today} onClose={() => setCreating(null)} />}
+        {creating && <CreateWindow initialType={creating} prompt={today} onClose={() => setCreating(null)} />}
       </div>
       <aside className="home-rail prompt-rail">
         <div className="rail-card">
