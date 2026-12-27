@@ -20,6 +20,7 @@ mod sealed_proof;
 mod sign_in_alerts;
 mod state;
 mod validate;
+mod web_push;
 mod web_session;
 mod worker;
 mod writing;
@@ -148,6 +149,7 @@ async fn main() -> anyhow::Result<()> {
     };
 
     push::init();
+    web_push::init(&state.db).await?;
     hub::spawn_listener(state.clone());
     housekeeping::spawn(AppState {
         db: maintenance,
@@ -201,6 +203,7 @@ fn app(state: AppState, config: &Config) -> Router {
         .merge(routes::calls::router())
         .merge(routes::group_calls::router())
         .merge(push::router())
+        .merge(web_push::router())
         .merge(routes::notifications::router())
         .merge(routes::gifs::router())
         .merge(routes::admin::router())

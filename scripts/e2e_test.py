@@ -1706,6 +1706,22 @@ check("the app trades its code for a session", s == 200 and done["token"] and do
 s, bad = call("POST", "/auth/app/finish", {"code": r["code"], "verifier": verifier})
 check("a code works once", s == 400, bad)
 
+# ---------------------------------------------------------------- push (browsers and iPhone)
+s, r = call("GET", "/push/web")
+check("the server has a key for web push", s == 200 and len(r["key"]) == 87, r)
+# Any valid public key does, so the server's own stands in for a browser's.
+web_push = {"endpoint": f"https://web.push.apple.com/test-{RUN}", "keys": {"p256dh": r["key"], "auth": "A" * 22}}
+s, r = call("POST", "/push/web", web_push, A)
+check("a browser signs up for push", s == 200 and r["ok"], r)
+s, r = call("DELETE", "/push/web", {"endpoint": web_push["endpoint"]}, A)
+check("a browser can be forgotten", s == 200, r)
+s, r = call("POST", "/push/web", {**web_push, "endpoint": "http://worker:8001/health"}, A)
+check("push addresses can't point at the server's own network", s == 400, r)
+s, r = call("POST", "/push/web", {**web_push, "keys": {"p256dh": "AAAA", "auth": "A" * 22}}, A)
+check("a broken push key is refused", s == 400, r)
+s, r = call("POST", "/push/web", web_push)
+check("signing up for push needs login", s == 401, r)
+
 # ---------------------------------------------------------------- push (Android app)
 s, r = call("GET", "/push/status")
 check("push is off without a Firebase account", s == 200 and r["enabled"] is False, r)

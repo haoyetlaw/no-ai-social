@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { duration as fmt } from "../lib/format";
+import { isApple } from "../lib/device";
 import Icon from "./Icon";
 
 /*
@@ -601,7 +602,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
           <button className="vp-btn vp-hide-sm" onClick={() => skip(10)} aria-label="Forward 10 seconds (l)" title="Forward 10 seconds (l)"><span className="vp-ten">+10</span></button>
           <div className="vp-volume">
             <button className="vp-btn" onClick={toggleMute} aria-label={muted ? "Unmute (m)" : "Mute (m)"} title={muted ? "Unmute (m)" : "Mute (m)"}><Icon name={volIcon} size={21} /></button>
-            <input
+            {!isApple && <input
               type="range"
               className="vp-vol-slider"
               min={0}
@@ -611,7 +612,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
               onChange={(e) => setVol(Number(e.target.value), true)}
               aria-label="Volume"
               style={{ "--v": `${(muted ? 0 : volume) * 100}%` }}
-            />
+            />}
           </div>
           <div className="vp-time"><span>{fmt(time * 1000)}</span><span className="vp-time-sep">/</span><span className="vp-time-dur">{fmt(dur * 1000)}</span></div>
           <span className="grow" />

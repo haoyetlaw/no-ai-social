@@ -1,3 +1,5 @@
+import { pushing, startPush, stopPush } from "./webPush";
+
 // What each kind of notification says, how the list groups them, and device notifications.
 
 export const TEXT = {
@@ -94,16 +96,19 @@ export async function setDevice(on) {
   if (!deviceSupported()) return "unsupported";
   if (on && Notification.permission !== "granted") await Notification.requestPermission();
   localStorage.setItem(DEVICE_KEY, on ? "on" : "off");
+  if (deviceState() === "on") await startPush();
+  else await stopPush();
   return deviceState();
 }
 
 /** Shows a live notification event from the server as a device notification, when wanted. */
 export function showDeviceNotification(ev, navigate) {
-  if (!ev.push || deviceState() !== "on" || !document.hidden) return;
+  // Where pushes work, the service worker shows it.
+  if (!ev.push || pushing() || deviceState() !== "on" || !document.hidden) return;
   const who = ev.actor?.display_name || ev.actor?.username || "Someone";
   const text = (TEXT[ev.kind] || "").replace(/:$/, ".");
   try {
-    const n = new Notification("Human", { body: `${who} ${text}`, tag: ev.id, icon: "/favicon.svg" });
+    const n = new Notification("Human", { body: `${who} ${text}`, tag: ev.id, icon: "/icons/icon-192.png" });
     n.onclick = () => {
       window.focus();
       navigate(ev.post_id ? `/p/${ev.post_id}` : ev.actor?.username ? `/${ev.actor.username}` : "/activity");

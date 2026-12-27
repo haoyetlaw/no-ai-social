@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import Avatar from "./Avatar";
 import { clock, Media, useTick } from "./CallScreen";
 import Icon from "./Icon";
+import { isHandheld, keepAwake } from "../lib/device";
 import { toast } from "./PostCard";
 import { useAuth } from "../lib/auth";
 import { declineGroupCall, flipGroupCamera, joinGroupCall, leaveGroupCall, toggleGroupCam, toggleGroupMic, useGroupCall } from "../lib/groupCalls";
@@ -83,6 +84,8 @@ export default function GroupCallScreen() {
   useEffect(() => {
     if (s.phase === "idle") setSmall(false);
   }, [s.phase]);
+  const talking = ["joining", "in"].includes(s.phase);
+  useEffect(() => (talking ? keepAwake() : undefined), [talking]);
   if (s.phase === "idle" || !s.call) return s.ring ? <Ring call={s.ring} me={me} /> : null;
 
   const { call } = s;
@@ -122,7 +125,7 @@ export default function GroupCallScreen() {
         <div className="call-controls">
           <button type="button" className={s.mic ? "call-btn" : "call-btn off"} onClick={toggleGroupMic} aria-pressed={!s.mic} aria-label={s.mic ? "Mute" : "Unmute"} title={s.mic ? "Mute" : "Unmute"}><Icon name={s.mic ? "mic" : "micOff"} /></button>
           <button type="button" className={s.cam ? "call-btn" : "call-btn off"} onClick={act(toggleGroupCam)} aria-pressed={!s.cam} aria-label={s.cam ? "Turn camera off" : "Turn camera on"} title={s.cam ? "Camera off" : "Camera on"}><Icon name={s.cam ? "videoCam" : "videoOff"} /></button>
-          {s.cam && /Android|iPhone|iPad/.test(navigator.userAgent) && <button type="button" className="call-btn" onClick={act(flipGroupCamera)} aria-label="Switch camera"><Icon name="flipCam" /></button>}
+          {s.cam && isHandheld && <button type="button" className="call-btn" onClick={act(flipGroupCamera)} aria-label="Switch camera"><Icon name="flipCam" /></button>}
           <button type="button" className="call-btn" onClick={() => setSmall(!small)} aria-label={small ? "Full screen" : "Shrink"} title={small ? "Full screen" : "Shrink"}><Icon name={small ? "expand" : "shrink"} /></button>
           <button type="button" className="call-btn end" onClick={() => leaveGroupCall()} aria-label="Leave call" title="Leave call"><Icon name="phoneOff" /></button>
         </div>

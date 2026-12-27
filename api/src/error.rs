@@ -78,6 +78,15 @@ impl From<sqlx::Error> for AppError {
                 tracing::error!("database query took too long: {e}");
                 return AppError::Unavailable(BUSY.into());
             }
+            // The account was deleted, or its session cleaned up, while this request was running.
+            let gone = ["user_id_fkey", "session_id_fkey"];
+            if db.code().as_deref() == Some("23503")
+                && db
+                    .constraint()
+                    .is_some_and(|c| gone.iter().any(|g| c.ends_with(g)))
+            {
+                return AppError::NotFound("That account no longer exists".into());
+            }
             if db.code().as_deref() == Some("23505") {
                 let c = db.constraint().unwrap_or("");
                 let what = if c.contains("username") {

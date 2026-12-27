@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import screens from "./src/lib/launch-screens.json" with { type: "json" };
 
 /**
  * Every icon comes in six weights and the app draws three of them (see Icon.jsx). Leaving the
@@ -21,9 +22,31 @@ function usedIconWeights() {
   };
 }
 
+/**
+ * What an iPhone or iPad shows while the app on its Home Screen starts. Safari only uses a picture
+ * that fits the screen exactly, so there's one for every size (web/assets/make-iphone-images.py).
+ */
+function launchScreens() {
+  const link = (look, [w, h, scale], turned) => ({
+    tag: "link",
+    injectTo: "head",
+    attrs: {
+      rel: "apple-touch-startup-image",
+      // Safari gives the width and height as if the device were upright, whichever way it's held.
+      media: `(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${scale}) and (orientation: ${turned ? "landscape" : "portrait"}) and (prefers-color-scheme: ${look})`,
+      href: `/launch/${look}-${turned ? `${h}x${w}` : `${w}x${h}`}@${scale}.png`,
+    },
+  });
+  return {
+    name: "launch-screens",
+    transformIndexHtml: () =>
+      ["light", "dark"].flatMap((look) => screens.flatMap((s) => (s[3] ? [link(look, s), link(look, s, true)] : [link(look, s)]))),
+  };
+}
+
 // In dev, forward API and media calls to the Docker stack.
 export default defineConfig({
-  plugins: [react(), usedIconWeights()],
+  plugins: [react(), usedIconWeights(), launchScreens()],
   build: {
     rollupOptions: {
       // reply.html sends what's typed in the Android app's notifications (src/reply.js).

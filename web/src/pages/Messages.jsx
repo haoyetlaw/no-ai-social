@@ -6,6 +6,7 @@ import { copyText } from "../lib/clipboard";
 import { duration, timeAgo } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
 import { useLongPress } from "../lib/useLongPress";
+import { firstFrame } from "../lib/device";
 import { live } from "../lib/live";
 import Avatar from "../components/Avatar";
 import Menu from "../components/Menu";
@@ -560,7 +561,7 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
     </button>
   ) : m.kind === "video" ? (
     <button type="button" className="media-open" onClick={() => setViewing("video")} aria-label="Play video">
-      <video src={m.attachment_url} className="msg-img" preload="metadata" muted playsInline />
+      <video src={firstFrame(m.attachment_url)} className="msg-img" preload="metadata" muted playsInline />
       <span className="media-play"><Icon name="play" size={22} /></span>
       {m.duration_ms ? <span className="media-len">{duration(m.duration_ms)}</span> : null}
     </button>
@@ -1230,7 +1231,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
         <div className="pending-tray" aria-label="Ready to send">
           {pending.map((p) => (
             <div key={p.key} className={p.error ? "pending-item failed" : "pending-item"}>
-              {p.kind === "video" ? <video src={p.preview} muted playsInline /> : <img src={p.preview} alt="" />}
+              {p.kind === "video" ? <video src={firstFrame(p.preview)} preload="metadata" muted playsInline /> : <img src={p.preview} alt="" />}
               {!done(p) && !p.error && (
                 <div className="pending-progress" title={describeUpload(p.u)}><span style={{ width: `${Math.round(barValue(p.u) * 100)}%` }} /></div>
               )}
@@ -1386,7 +1387,7 @@ function ChatInfo({ conv, keys, onClose, onChanged, onPrefs, onLeft, onSearch })
             <div className="shared-grid">
               {media.map((x) => x.message ? <SealedCell key={x.id} m={x.message} onOpen={setViewing} /> : (
                 <button key={x.id} type="button" className="shared-cell" onClick={() => setViewing(x)} aria-label={x.kind === "video" ? "Play video" : "Open photo"}>
-                  {x.kind === "video" ? <video src={x.url} muted playsInline preload="metadata" /> : <img src={x.url} alt="" loading="lazy" />}
+                  {x.kind === "video" ? <video src={firstFrame(x.url)} muted playsInline preload="metadata" /> : <img src={x.url} alt="" loading="lazy" />}
                   {x.kind === "video" && <span className="pending-kind"><Icon name="play" size={12} /></span>}
                 </button>
               ))}

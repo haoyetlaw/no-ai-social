@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import Avatar from "./Avatar";
 import Icon from "./Icon";
+import { isHandheld, keepAwake } from "../lib/device";
 import { useAuth } from "../lib/auth";
 import { accept, decline, flipCamera, hangUp, toggleCam, toggleMic, useCall } from "../lib/calls";
 
@@ -40,6 +41,9 @@ export default function CallScreen() {
   useEffect(() => {
     if (c.phase === "idle") setSmall(false);
   }, [c.phase]);
+  // A phone that locks itself ends the call.
+  const talking = !["idle", "incoming", "ended"].includes(c.phase);
+  useEffect(() => (talking ? keepAwake() : undefined), [talking]);
   if (c.phase === "idle" || !c.call) return null;
   const call = c.call;
   const video = call.kind === "video";
@@ -103,7 +107,7 @@ export default function CallScreen() {
         <div className="call-controls">
           <button type="button" className={c.mic ? "call-btn" : "call-btn off"} onClick={toggleMic} aria-pressed={!c.mic} aria-label={c.mic ? "Mute" : "Unmute"} title={c.mic ? "Mute" : "Unmute"}><Icon name={c.mic ? "mic" : "micOff"} /></button>
           {video && <button type="button" className={c.cam ? "call-btn" : "call-btn off"} onClick={toggleCam} aria-pressed={!c.cam} aria-label={c.cam ? "Turn camera off" : "Turn camera on"} title={c.cam ? "Camera off" : "Camera on"}><Icon name={c.cam ? "videoCam" : "videoOff"} /></button>}
-          {video && /Android|iPhone|iPad/.test(navigator.userAgent) && <button type="button" className="call-btn" onClick={flipCamera} aria-label="Switch camera"><Icon name="flipCam" /></button>}
+          {video && isHandheld && <button type="button" className="call-btn" onClick={flipCamera} aria-label="Switch camera"><Icon name="flipCam" /></button>}
           <button type="button" className="call-btn desktop-only" onClick={() => setSmall(!small)} aria-label={small ? "Full screen" : "Shrink"} title={small ? "Full screen" : "Shrink"}><Icon name={small ? "expand" : "shrink"} /></button>
           <button type="button" className="call-btn end" onClick={() => hangUp()} aria-label="End call" title="End call"><Icon name="phoneOff" /></button>
         </div>

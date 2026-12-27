@@ -13,6 +13,10 @@ import Icon from "./Icon";
 import { toast } from "../lib/toast";
 import Brand from "./Brand";
 import CalmTime from "./CalmTime";
+import { PhoneHint, PullToRefresh } from "./Phone";
+import { isInstalled } from "../lib/device";
+import { setBadge } from "../lib/webPush";
+import { useGoBack } from "../lib/nav";
 import { rememberReturnPath } from "../lib/join";
 import CallScreen from "./CallScreen";
 import UnfinishedPost from "./UnfinishedPost";
@@ -137,6 +141,7 @@ function MemberLayout({ user }) {
         .catch(() => {}),
     [setUser]
   );
+  useEffect(() => setBadge(unread + alerts), [unread, alerts]);
   useEffect(() => startCalls(user), [user]);
   useEffect(() => startGroupCalls(user), [user]);
   useEffect(() => {
@@ -200,6 +205,7 @@ function MemberLayout({ user }) {
   return (
     <div className="shell">
       <header className="topbar glass" aria-label="Top bar">
+        <BackButton />
         <Brand size={26} />
         <span className="grow" />
         <NavLink to="/activity" className="icon-btn plain topbar-alerts" aria-label={withNew("Notifications", alerts)}>
@@ -272,18 +278,30 @@ function MemberLayout({ user }) {
         <UnfinishedPost />
         <DecisionBanner />
         {location.pathname === "/" && <VerifyBanner />}
+        <PhoneHint />
         <div key={location.pathname.split("/")[1]} className="page-enter">
           <Outlet />
         </div>
       </main>
       {creating && <CreateWindow initialType={creating === true ? undefined : creating} onClose={() => setCreating(false)} />}
       {posting && <CreateWindow initialType={posting.files.length ? "photo" : "text"} shared={posting} onClose={() => setPosting(null)} />}
+      <PullToRefresh />
       <CalmTime />
       <CallScreen />
       <GroupCallScreen />
       <LinkPrompt user={user} />
     </div>
   );
+}
+
+/** Opened from the Home Screen there's no browser around the app, so pages need their own way back. */
+function BackButton() {
+  const { pathname } = useLocation();
+  const { user } = useAuth();
+  const back = useGoBack();
+  const tabs = ["/", "/explore", "/reels", `/${user.username}`];
+  if (!isInstalled || tabs.includes(pathname) || pathname.startsWith("/messages/")) return null;
+  return <button type="button" className="icon-btn plain topbar-back" onClick={back} aria-label="Back"><Icon name="back" /></button>;
 }
 
 /** The admin's site-wide announcement, if there is one. Dismissed per message. */

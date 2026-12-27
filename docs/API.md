@@ -508,6 +508,18 @@ Public, no sign-in: `GET /help` (sections, articles, FAQs), `GET /help/search?q=
 
 Admins: `GET, POST /admin/help`, `PATCH, DELETE /admin/help/{id}` and `GET /admin/help/insights` (top searches and searches that found nothing, last 30 days). Article bodies are plain text with `## ` headings, `- ` bullets, `**bold**` and `[links](/path)`.
 
+## Push notifications (browsers and iPhone)
+
+Standard Web Push, with nothing to set up: the server makes its signing key on the first start and keeps it in the database (`web_push_key`). On iPhones and iPads this only works once Human is on the Home Screen. The same events are pushed as to the Android app, encrypted for the one browser; message pushes say who wrote, never what.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/push/web` | `{key}`: the server's public key, for `pushManager.subscribe()`. No login needed. |
+| POST | `/push/web` | `{endpoint, keys: {p256dh, auth}}`, as in `PushSubscription.toJSON()`. Ties the browser to the current session; signing that session out stops its pushes. Only the push services of Apple, Google, Mozilla and Microsoft are accepted. |
+| DELETE | `/push/web` | `{endpoint}`. Forgets a browser. |
+
+The service worker gets `{title, body, url, tag}`.
+
 ## Push notifications (Android app)
 
 Sent through Firebase Cloud Messaging when the server has a service account (see [Android](ANDROID.md#turn-on-push-notifications)). Every saved notification, every chat message (except in chats the person muted) and every incoming call is pushed to the person's phones. Message pushes say who wrote, never what.

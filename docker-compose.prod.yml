@@ -22,6 +22,7 @@ services:
     cap_add: [NET_BIND_SERVICE]
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN in .env, such as human.example}
+      CADDY_OPTIONS: ${CADDY_OPTIONS:-}
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

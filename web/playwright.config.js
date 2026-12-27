@@ -29,12 +29,16 @@ export default defineConfig({
   reporter: process.env.CI ? [["list"], ["github"], ["html", { outputFolder: "e2e-report", open: "never" }]] : "list",
   use: {
     baseURL: process.env.E2E_BASE_URL || "http://localhost:8080",
+    // Safari's engine lets requests past page.route() once a page has a service worker.
+    // The tests about public/sw.js (iphone.spec.js) turn it on again.
+    serviceWorkers: "block",
     trace: "on-first-retry",
     screenshot: "only-on-failure",
   },
   projects: [
     { name: "desktop", testIgnore: /phone\.spec/, use: { ...devices["Desktop Chrome"], ...chrome, viewport } },
-    { name: "phone", testMatch: /phone\.spec/, use: { ...devices["Pixel 7"], ...chrome } },
+    // The whole Chrome: the smaller one that tests get by default refuses every notification.
+    { name: "phone", testMatch: /phone\.spec/, use: { ...devices["Pixel 7"], ...chrome, channel: "chromium" } },
     { name: "firefox", testIgnore: /phone\.spec/, use: { ...devices["Desktop Firefox"], viewport } },
     { name: "safari", testIgnore: /phone\.spec/, use: { ...devices["Desktop Safari"], viewport } },
     { name: "iphone", testMatch: /phone\.spec/, use: { ...devices["iPhone 15"] } },

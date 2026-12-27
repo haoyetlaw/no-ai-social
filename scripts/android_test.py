@@ -225,9 +225,15 @@ def wait(pattern, kind=None, secs=45):
 
 
 def press(page, i):
-    """Touches the middle of an element, as a finger would."""
-    x, y = page.js(f"""(() => {{ const e = window.__seen[{i}]; e.scrollIntoView({{ block: "center", behavior: "instant" }});
-        const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()""")
+    """Touches the middle of an element, as a finger would, once it stays in place: the keyboard moves the page."""
+    where = f"""(() => {{ const e = window.__seen[{i}]; e.scrollIntoView({{ block: "center", behavior: "instant" }});
+        const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()"""
+    places = [page.js(where)]
+    end = time.time() + 5
+    while time.time() < end and (len(places) < 4 or len({tuple(p) for p in places[-4:]}) > 1):
+        time.sleep(0.1)
+        places.append(page.js(where))
+    x, y = places[-1]
     page.call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": x, "y": y}])
     try:
         page.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
@@ -263,7 +269,9 @@ def type_into(number, text):
         if len(boxes) <= number:
             return None
         press(page, boxes[number])
-        time.sleep(1)
+        end = time.time() + 5
+        while time.time() < end and "mInputShown=true" not in sh("dumpsys input_method | grep mInputShown"):
+            time.sleep(0.2)
         page.js(f"window.__seen[{boxes[number]}].select()")
         page.call("Input.insertText", text=text)
         return page.js(f"window.__seen[{boxes[number]}].value")
