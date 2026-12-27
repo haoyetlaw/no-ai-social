@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { api } from "../lib/api";
+import { api, conversations } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { duration, timeAgo } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
@@ -132,7 +132,7 @@ export default function Messages() {
 
   const load = useCallback(
     () =>
-      api("/conversations")
+      conversations()
         .then(async (cs) => {
           await openMessages(me, cs.map((c) => c.last_message).filter(Boolean)).catch(() => {});
           setConvs(cs);

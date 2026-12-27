@@ -37,9 +37,10 @@ export async function api(path, { method = "GET", body, form, signal } = {}) {
     }
     data = await res.json().catch(() => ({}));
     // The web server turned it away for coming in a burst (the API's own limits explain
-    // themselves). That passes within a second or two, so reading again is worth the wait.
+    // themselves). It never reached the API, so asking again can't do anything twice, and the
+    // limit passes within a second or two.
     const burst = res.status === 429 && !data.error;
-    if (!burst || method !== "GET" || attempt === 3) break;
+    if (!burst || attempt === 3) break;
     await new Promise((r) => setTimeout(r, attempt * 800 + Math.random() * 400));
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
   }
@@ -49,4 +50,16 @@ export async function api(path, { method = "GET", body, form, signal } = {}) {
     throw new ApiError(message, res.status);
   }
   return data;
+}
+
+let list = null;
+/**
+ * Your chats. The unread badge and the Messages page both refresh on the same live event;
+ * calls from the same moment share one answer.
+ */
+export function conversations() {
+  if (list) return list;
+  list = api("/conversations");
+  setTimeout(() => (list = null), 30);
+  return list;
 }
