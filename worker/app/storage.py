@@ -25,6 +25,14 @@ _client = boto3.client(
 )
 
 
+def check_keys() -> None:
+    """Refuses the storage keys everyone can read on GitHub, except in test mode."""
+    if os.getenv("DEV_MODE", "true") == "true":
+        return
+    if os.getenv("S3_ACCESS_KEY", "localkey") == "localkey" or os.getenv("S3_SECRET_KEY", "localsecret") == "localsecret":
+        raise SystemExit("Set your own S3_ACCESS_KEY and S3_SECRET_KEY when DEV_MODE is off (openssl rand -hex 32)")
+
+
 def ensure_bucket(retries: int = 30) -> None:
     """Create the media bucket and let anyone read its files (they are public posts and photos)."""
     for attempt in range(retries):
@@ -115,3 +123,7 @@ def get_file(key: str, path: str) -> None:
 def delete(key: str) -> None:
     """Deletes a stored file. Deleting one that is already gone is fine."""
     _client.delete_object(Bucket=BUCKET, Key=key)
+
+
+if __name__ == "__main__":  # run before the server starts (see the Dockerfile)
+    check_keys()

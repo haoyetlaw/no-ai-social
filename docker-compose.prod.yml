@@ -1,0 +1,92 @@
+# Added on top of docker-compose.yml on a public server. The .env made by
+# scripts/setup-server.sh turns it on (COMPOSE_FILE), so plain `docker compose` commands
+# use both files. Anything missing from .env stops the start with a message.
+
+# Without a limit, logs slowly fill the disk.
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "5"
+
+services:
+  # Gets and renews the HTTPS certificate by itself, and passes visitors on to the web app.
+  # It uses the server's own network so it sees every visitor's real address, IPv6 included.
+  caddy:
+    <<: *logging
+    image: caddy:2-alpine
+    restart: unless-stopped
+    network_mode: host
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env, such as human.example}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "443"]
+      interval: 5s
+      retries: 12
+    depends_on:
+      web:
+        condition: service_healthy
+
+  web:
+    <<: *logging
+    # Only Caddy, on this same server, may reach it.
+    ports: !override
+      - "127.0.0.1:8080:8080"
+    environment:
+      # Caddy arrives through Docker's own private addresses.
+      TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+
+  api:
+    <<: *logging
+    ports: !reset []
+    environment:
+      DEV_MODE: "false"
+      PUBLIC_URL: https://${DOMAIN:?set DOMAIN in .env, such as human.example}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (openssl rand -hex 32)}
+      TURN_SECRET: ${TURN_SECRET:?set TURN_SECRET in .env (openssl rand -hex 32)}
+
+  worker:
+    <<: *logging
+    environment:
+      DEV_MODE: "false"
+
+  db:
+    <<: *logging
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (openssl rand -hex 24)}
+
+  redis:
+    <<: *logging
+    ports: !reset []
+
+  storage:
+    <<: *logging
+    ports: !reset []
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env (openssl rand -hex 16)}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env (openssl rand -hex 32)}
+
+  turn:
+    <<: *logging
+    environment:
+      # Only here to stop the start when it's missing; the command line passes it on.
+      TURN_EXTERNAL_IP: ${TURN_EXTERNAL_IP:?set TURN_EXTERNAL_IP in .env to the server's public IP address}
+
+  # Every night, and once shortly after the first start.
+  backup:
+    <<: *logging
+    profiles: !reset []
+    restart: unless-stopped
+    command: ["loop"]
+
+volumes:
+  caddy_data:
+  caddy_config:
