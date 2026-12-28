@@ -21,7 +21,6 @@ function append(before, page) {
 export function usePaged(fetchPage, deps, { keep, restore = true, early = null, settle } = {}) {
   const [saved] = useState(() => (restore ? keptFresh(keep) : null));
   const [items, setItems] = useState(() => saved?.items || early || []);
-  const [next, setNext] = useState(() => (saved ? saved.next : undefined));
   // Loading from the very first render, so "nothing here" never flashes before the list arrives.
   const [loading, setLoading] = useState(!saved);
   const [error, setError] = useState("");
@@ -46,7 +45,7 @@ export function usePaged(fetchPage, deps, { keep, restore = true, early = null, 
         const first = reset && showing.current && settled.current?.(showing.current, page.items, !!page.next);
         setItems((before) => (first || (reset ? page.items : append(before, page.items))));
         setOld(false);
-        setNext(page.next ?? null);
+        setPlace({ of: load, next: page.next ?? null });
       } catch (e) {
         if (my === gen.current) setError(e.message);
       } finally {
@@ -56,6 +55,10 @@ export function usePaged(fetchPage, deps, { keep, restore = true, early = null, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
     deps
   );
+  // Where the next page starts, and in which list: when `deps` change, the place in the last one
+  // no longer counts. Used even once more, its second page would arrive instead of the new first one.
+  const [place, setPlace] = useState(() => ({ of: load, next: saved ? saved.next : undefined }));
+  const next = place.of === load ? place.next : undefined;
 
   useEffect(() => {
     if (restored.current) {
@@ -67,7 +70,7 @@ export function usePaged(fetchPage, deps, { keep, restore = true, early = null, 
       setItems([]);
       setOld(false);
     }
-    setNext(undefined);
+    setPlace({ of: load, next: undefined });
     load(undefined, true);
   }, [load]);
 

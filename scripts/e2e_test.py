@@ -138,6 +138,10 @@ check("upload a voice clip", s == 200 and voice["media_type"] == "audio" and ".m
 s, r = upload(A, b"MZ\x90\x00 not media", "virus.exe", "application/octet-stream")
 check("non-media upload is refused", s == 400, r)
 check("photos come back ready", img1["status"] == "ready" and img1["progress"] == 1 and img1["variants"] == [], img1)
+s, big = upload(A, png((40, 90, 60), 1600, 1200), "big.png", "image/png")
+check("a big photo comes with a smaller one", s == 200 and [v["height"] for v in big["variants"]] == [600], big)
+with urllib.request.urlopen(MEDIA + big["variants"][0]["url"]) as f:
+    check("and that one is served", f.status == 200 and f.read(3) == b"\xff\xd8\xff")
 
 # ---------------------------------------------------------------- videos convert in the background
 def wait_for(token, media, until=60):
@@ -1460,6 +1464,10 @@ check("whole words come before parts of words", ids(r) == [whole["id"], partly["
 r = search("posts", laksa, T, "&sort=new")
 check("or the newest comes first", ids(r) == [partly["id"], whole["id"]], r)
 check("unknown orders are refused", call("GET", "/search/posts?q=a&sort=odd")[0] == 400 and call("GET", "/explore?sort=odd")[0] == 400)
+odd = [f"/search/{k}?q={q}" for k in ("users", "posts", "top", "tags", "series") for q in ("%00", "a%00b", "%27%5C")]
+odd += [f"{p}offset={n}" for p in ("/search/series?q=a&", "/explore?", "/explore?sort=new&") for n in (-1, 2**63 - 1)]
+answers = {p: call("GET", p, token=X)[0] for p in odd}
+check("odd characters and page numbers are harmless", set(answers.values()) == {200}, answers)
 for kind in ("posts", "top"):
     r = search(kind, laksa.replace("ks", "sk"), T)
     check(f"a misspelled word is put right ({kind})", r["corrected"] == laksa and whole["id"] in ids(r), r)
@@ -1641,6 +1649,10 @@ s, r = call("PATCH", "/me", {"call_policy": "everyone"}, TEEN)
 check("or call", s == 403, r)
 s, r = call("PATCH", "/me", {"is_private": False, "dm_policy": "none"}, TEEN)
 check("the rest is up to them", s == 200 and not r["is_private"] and r["dm_policy"] == "none", r)
+s, r = call("POST", "/me/birthday", {"birth_date": f"{YEAR - 16}-12-31", "country": "MY", "guardian_ok": True}, TEEN)
+check("a birthday is only given once", s == 400, r)
+s, r = call("GET", "/me", token=TEEN)
+check("and asking again leaves their settings alone", not r["is_private"] and r["dm_policy"] == "none", r)
 call("PATCH", "/me", {"dm_policy": "following"}, TEEN)
 s, r = call("GET", f"/users/{teen}", token=GROWN)
 check("a profile says nothing about age", s == 200 and not {"under_18", "birth_date", "country", "call_policy"} & set(r), r)
@@ -1682,6 +1694,10 @@ for who, tok in (("an under-18", TEEN), ("a visitor", None)):
     s, r = call("GET", f"/users/{grown}/posts", token=tok)
     ids = [p["id"] for p in items(r)] if r.get("items") and "type" in r["items"][0] else [p["id"] for p in r["items"]]
     check(f"{who} doesn't get it on the profile", open_post["id"] in ids and art["id"] not in ids, r)
+    s, r = call("GET", f"/users/{grown}", token=tok)
+    check(f"{who} doesn't get it counted there", r["posts_count"] == 1, r)
+s, r = call("GET", f"/users/{grown}", token=PAL)
+check("adults do", r["posts_count"] == 2, r)
 s, r = call("GET", "/feed", token=TEEN)
 check("nor in the feed of an under-18", open_post["id"] in json.dumps(r) and art["id"] not in json.dumps(r), r)
 s, r = call("POST", f"/posts/{art['id']}/like", token=TEEN)
@@ -1707,6 +1723,20 @@ call("POST", f"/me/decisions/{r[0]['id']}/appeal", {"text": "It's a drawing of a
 s, r2 = call("POST", f"/admin/appeals/{r[0]['id']}", {"outcome": "reversed"}, ADMIN)
 s, r = call("GET", f"/posts/{art['id']}", token=TEEN)
 check("winning the appeal shows it to everyone again", s == 200 and not r["adults_only"], r)
+
+s, own = call("POST", "/posts", {"kind": "text", "caption": f"Their own mark {RUN}", "media_ids": [], "adults_only": True}, GROWN)
+call("POST", "/reports", {"target_type": "post", "target_id": own["id"], "reason": "minor_safety"}, PAL)
+s, r = call("GET", "/admin/reports", token=ADMIN)
+report = next(x for x in r if x["target_id"] == own["id"])
+s, r = call("POST", f"/admin/reports/{report['id']}/resolve", {"action": "adults_only", "reason": "nudity"}, ADMIN)
+s, r = call("GET", "/me/decisions", token=GROWN)
+call("POST", f"/me/decisions/{r[0]['id']}/appeal", {"text": "I marked it myself."}, GROWN)
+s, r2 = call("POST", f"/admin/appeals/{r[0]['id']}", {"outcome": "reversed"}, ADMIN)
+check("an appeal is won", s == 200, r2)
+s, r = call("GET", f"/posts/{own['id']}", token=GROWN)
+check("a post its author marked for adults stays so", r["adults_only"] and not r["adults_only_by_team"], r)
+s, r = call("GET", f"/posts/{own['id']}", token=TEEN)
+check("and under-18s still don't get it", s == 404, r)
 
 # ---------------------------------------------------------------- admin tools
 s, r = call("GET", "/admin/overview", token=ADMIN)

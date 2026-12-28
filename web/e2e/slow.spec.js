@@ -152,6 +152,21 @@ test("chats that can't load say so, instead of that there are none", async ({ vi
   await expect(bubbles(page, "First")).toBeVisible();
 });
 
+test("a search that can't load says so, instead of that nothing matches", async ({ visit }) => {
+  const [ada, bob] = await Promise.all([signUp("ada"), signUp("bob")]);
+  const page = await visit(ada);
+  let cut = true;
+  await page.route("**/api/search/**", (route) => (cut ? route.abort("connectionreset") : route.continue()));
+  await page.goto(`/search?q=${bob.username}`);
+  const again = page.getByRole("button", { name: "Try again" });
+  await expect(again).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Nothing matches")).toHaveCount(0);
+  cut = false;
+  await again.click();
+  await expect(page.getByRole("main").getByText(bob.username).first()).toBeVisible();
+  await expect(again).toHaveCount(0);
+});
+
 test("when a part of the app doesn't arrive it tries again, then offers a button", async ({ page }) => {
   let cut = true;
   let asked = 0;

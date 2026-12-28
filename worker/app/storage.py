@@ -109,7 +109,9 @@ _UPLOAD_KEY = re.compile(r"^(images|videos|videos/covers|audio|avatars|stickers)
 def delete_uploads(urls: list[str]) -> int:
     """Deletes stored uploads by address and returns how many. Anything else is skipped."""
     keys = [k for k in map(key_of, urls) if _UPLOAD_KEY.match(k)]
-    for key in keys:
+    # Photos uploaded on 28 December 2026 have a smaller version that the API didn't note down.
+    small = [k.replace(".jpg", "_s.jpg") for k in keys if re.fullmatch(r"images/[0-9a-f]{32}\.jpg", k)]
+    for key in {*keys, *small}:
         # Deleting a file that is already gone is fine, so a retry is too.
         _client.delete_object(Bucket=BUCKET, Key=key)
     return len(keys)

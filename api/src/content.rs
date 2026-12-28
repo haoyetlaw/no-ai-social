@@ -259,6 +259,9 @@ pub fn not_muted(viewer: &str) -> String {
     format!("u.id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = {viewer})")
 }
 
+/// Nobody scrolls further than this. Adding a page to the biggest number there is would go wrong.
+pub const LAST_OFFSET: i64 = 1_000_000;
+
 /// SQL condition: the viewer is old enough for post `p`. Its author always is. (See migration 0250.)
 pub fn old_enough(viewer: &str) -> String {
     format!("(NOT p.adults_only OR p.author_id = {viewer} OR (SELECT sees_adult_posts({viewer})))")
