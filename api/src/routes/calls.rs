@@ -105,9 +105,10 @@ struct CallRow {
     callee_client: Option<String>,
     created_at: DateTime<Utc>,
     answered_at: Option<DateTime<Utc>>,
+    ended_at: Option<DateTime<Utc>>,
 }
 
-const CALL_COLS: &str = "id, conversation_id, caller_id, callee_id, kind, status, caller_client, callee_client, created_at, answered_at";
+const CALL_COLS: &str = "id, conversation_id, caller_id, callee_id, kind, status, caller_client, callee_client, created_at, answered_at, ended_at";
 
 #[derive(Serialize)]
 struct CallView {
@@ -210,25 +211,53 @@ async fn start(
     if blocked {
         return Err(AppError::Forbidden("You can't call this account".into()));
     }
+    close_stale(&s).await?;
+    let mut tx = s.db.begin().await?;
+    lock_people(&mut tx, &[user.id, callee]).await?;
+    // They called you a moment ago, before your app could ring: that's the same call, picked up.
+    if let Some(row) = sqlx::query_as::<_, CallRow>(sqlx::AssertSqlSafe(format!(
+        "UPDATE calls SET status = 'active', answered_at = now(), callee_client = $3 \
+         WHERE caller_id = $1 AND callee_id = $2 AND status = 'ringing' RETURNING {CALL_COLS}"
+    )))
+    .bind(callee)
+    .bind(user.id)
+    .bind(&b.client_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    {
+        tx.commit().await?;
+        return Ok(Json(picked_up(&s, row, user.id).await?));
+    }
     let can_answer: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND {CAN_TALK} AND {})",
         takes_calls_from("$2")
     )))
     .bind(callee)
     .bind(user.id)
-    .fetch_one(&s.db)
+    .fetch_one(&mut *tx)
     .await?;
     // The same words whatever the reason, so nobody learns about their settings or age.
     if !can_answer {
         return Err(AppError::Conflict("They can't take calls right now".into()));
     }
-    close_stale(&s).await?;
-    let mut db = s.db.acquire().await?;
-    if in_call(&mut db, user.id, None).await? {
+    // The app asks again when the answer to its first try got lost.
+    if let Some(row) = sqlx::query_as::<_, CallRow>(sqlx::AssertSqlSafe(format!(
+        "SELECT {CALL_COLS} FROM calls WHERE caller_id = $1 AND callee_id = $2 AND caller_client = $3 \
+         AND status IN ('ringing', 'active')"
+    )))
+    .bind(user.id)
+    .bind(callee)
+    .bind(&b.client_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    {
+        tx.commit().await?;
+        return Ok(Json(view(&s, row).await?));
+    }
+    if in_call(&mut tx, user.id, None).await? {
         return Err(AppError::Conflict("You're already in a call".into()));
     }
-    let busy = in_call(&mut db, callee, None).await?;
-    drop(db);
+    let busy = in_call(&mut tx, callee, None).await?;
     let id = Uuid::now_v7();
     let row = sqlx::query_as::<_, CallRow>(sqlx::AssertSqlSafe(format!(
         "INSERT INTO calls (id, conversation_id, caller_id, callee_id, kind, status, caller_client, ended_at) \
@@ -241,8 +270,9 @@ async fn start(
     .bind(&b.kind)
     .bind(if busy { "busy" } else { "ringing" })
     .bind(&b.client_id)
-    .fetch_one(&s.db)
+    .fetch_one(&mut *tx)
     .await?;
+    tx.commit().await?;
     if busy {
         messages::call_log(
             &s,
@@ -272,6 +302,16 @@ async fn start(
     Ok(Json(v))
 }
 
+/// Makes calls that start or are joined at the same moment go one after another when they have
+/// someone in common, so nobody ends up in two.
+pub async fn lock_people(db: &mut sqlx::PgConnection, who: &[Uuid]) -> AppResult<()> {
+    sqlx::query("SELECT 1 FROM users WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE")
+        .bind(who)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Whether someone is on the phone, one-to-one or in a group. `except` is a group call that
 /// doesn't count, for joining it again.
 pub async fn in_call(
@@ -290,18 +330,28 @@ pub async fn in_call(
     .await?)
 }
 
-/// Calls the app never closed (a crashed tab, a lost connection) end after a while, so
-/// nobody is stuck with "You're already in a call". Apps check in every 30 seconds; calls
-/// from older apps never do and get the long limit.
+/// Calls the app never closed (a crashed tab, a lost connection, a restart of the API while it
+/// rang) end after a while, so nobody is stuck with "You're already in a call" and a missed call
+/// still shows in the chat. Apps check in every 30 seconds; calls from older apps never do and
+/// get the long limit. Runs regularly, and safely on several instances at once.
 pub async fn close_stale(s: &AppState) -> AppResult<()> {
-    sqlx::query(
-        "UPDATE calls SET status = CASE status WHEN 'ringing' THEN 'missed' ELSE 'ended' END, ended_at = now() \
-         WHERE (status = 'ringing' AND created_at < now() - interval '2 minutes') \
+    let rows = sqlx::query_as::<_, CallRow>(sqlx::AssertSqlSafe(format!(
+        "UPDATE calls SET status = CASE status WHEN 'ringing' THEN 'missed' ELSE 'ended' END, \
+           ended_at = CASE status WHEN 'active' THEN coalesce(alive_at, now()) ELSE now() END \
+         WHERE (status = 'ringing' AND created_at < now() - interval '1 minute') \
             OR (status = 'active' AND (alive_at < now() - interval '90 seconds' \
-                OR answered_at < now() - interval '12 hours'))",
-    )
-    .execute(&s.db)
+                OR answered_at < now() - interval '12 hours')) RETURNING {CALL_COLS}"
+    )))
+    .fetch_all(&s.db)
     .await?;
+    for c in rows {
+        let reason = if c.answered_at.is_some() {
+            "lost"
+        } else {
+            "no_answer"
+        };
+        tell_over(s, c, None, reason).await?;
+    }
     Ok(())
 }
 
@@ -353,19 +403,37 @@ async fn accept(
     .bind(user.id)
     .bind(&b.client_id)
     .fetch_optional(&s.db)
-    .await?
-    .ok_or_else(|| AppError::Conflict("That call already ended or was answered".into()))?;
+    .await?;
+    if let Some(row) = row {
+        return Ok(Json(picked_up(&s, row, user.id).await?));
+    }
+    // The app asks again when the answer to its first try got lost.
+    match load(&s, id, user.id).await? {
+        c if c.status == "active"
+            && c.callee_id == Some(user.id)
+            && c.callee_client.as_ref() == Some(&b.client_id) =>
+        {
+            Ok(Json(view(&s, c).await?))
+        }
+        _ => Err(AppError::Conflict(
+            "That call already ended or was answered".into(),
+        )),
+    }
+}
+
+/// Tells both sides that `callee` answered. The caller starts the connection; the callee's other
+/// tabs stop ringing.
+async fn picked_up(s: &AppState, row: CallRow, callee: Uuid) -> AppResult<CallView> {
     let who = people(&row);
-    crate::push::stop_ringing(&s, id, user.id);
-    let v = view(&s, row).await?;
-    // The caller starts the connection; the callee's other tabs stop ringing.
+    crate::push::stop_ringing(s, row.id, callee);
+    let v = view(s, row).await?;
     hub::publish(
-        &s,
+        s,
         &who,
         &json!({ "type": "call", "event": "accepted", "call": v }),
     )
     .await;
-    Ok(Json(v))
+    Ok(v)
 }
 
 /// A side of the call saying it's still there.
@@ -450,16 +518,23 @@ async fn finish(
     .bind(by.is_some() && status != "declined")
     .fetch_optional(&s.db)
     .await?;
-    let Some(c) = row else { return Ok(()) };
+    match row {
+        Some(c) => tell_over(s, c, by, reason).await,
+        None => Ok(()),
+    }
+}
+
+/// Tells both sides that a call is over and logs it in the chat. `c` is the call as it was
+/// closed: whoever closes it in the database calls this, so it happens once.
+async fn tell_over(s: &AppState, c: CallRow, by: Option<Uuid>, reason: &str) -> AppResult<()> {
     let seconds = c
         .answered_at
-        .map(|a| (Utc::now() - a).num_seconds().max(0))
+        .map(|a| {
+            (c.ended_at.unwrap_or_else(Utc::now) - a)
+                .num_seconds()
+                .max(0)
+        })
         .unwrap_or(0);
-    let final_status = if c.answered_at.is_some() {
-        "ended"
-    } else {
-        ringing_status
-    };
     if let (None, Some(callee)) = (c.answered_at, c.callee_id) {
         crate::push::stop_ringing(s, c.id, callee);
     }
@@ -468,7 +543,7 @@ async fn finish(
         &people(&c),
         &json!({
             "type": "call", "event": "ended", "call_id": c.id, "conversation_id": c.conversation_id,
-            "status": final_status, "reason": reason, "by": by, "seconds": seconds,
+            "status": c.status, "reason": reason, "by": by, "seconds": seconds,
         }),
     )
     .await;
@@ -477,7 +552,7 @@ async fn finish(
             s,
             c.conversation_id,
             caller,
-            &json!({ "kind": c.kind, "status": final_status, "seconds": seconds, "call_id": c.id }),
+            &json!({ "kind": c.kind, "status": c.status, "seconds": seconds, "call_id": c.id }),
         )
         .await?;
     }

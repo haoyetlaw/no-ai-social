@@ -14,7 +14,7 @@ import { useSyncExternalStore } from "react";
 import { api } from "./api";
 import { onForget } from "./cache";
 import { onSignOut } from "./goodbye";
-import { getMedia, lastWords, loadIceServers, onAnyCall, registerLine, startTone, stopTone, switchCamera, unwrapDescription, wrapDescription } from "./callMedia";
+import { getCallMedia, getMedia, giveTracks, insist, lastWords, loadIceServers, onAnyCall, registerLine, startTone, stopTone, switchCamera, unwrapDescription, watchDevices, wrapDescription } from "./callMedia";
 import { forgetAllKeys } from "./e2ee";
 import { clientId, live } from "./live";
 import { tr } from "./tr";
@@ -121,17 +121,6 @@ function connect(person, servers) {
 
 const later = (l, job) => (l.queue = l.queue.then(() => links.get(l.seq) === l && job()).catch(() => {}));
 
-/** Gives a connection my microphone and camera. */
-function giveTracks(l) {
-  return Promise.all(
-    l.pc.getTransceivers().map((t) => {
-      const kind = t.receiver.track.kind;
-      if (t.direction !== "sendrecv") t.direction = "sendrecv";
-      return t.sender.replaceTrack(local?.getTracks().find((x) => x.kind === kind) || null);
-    })
-  );
-}
-
 const describe = async (l) => {
   const d = l.pc.localDescription;
   const { sealed, data } = await wrapDescription(me, state.call.conversation_id, l.user, { c: state.call.id, f: mine, t: l.seq, n: l.n, type: d.type, sdp: d.sdp });
@@ -144,7 +133,7 @@ function offer(l) {
   l.tried = Date.now();
   return later(l, async () => {
     l.n++;
-    await giveTracks(l);
+    await giveTracks(l.pc, local);
     await l.pc.setLocalDescription(await l.pc.createOffer({ iceRestart: l.n > 1 }));
     await describe(l);
   });
@@ -169,7 +158,7 @@ function receive(l, data) {
     l.ready = p.n;
     if (!l.leads) {
       l.n = p.n;
-      await giveTracks(l);
+      await giveTracks(l.pc, local);
       await l.pc.setLocalDescription();
       await describe(l);
     }
@@ -283,8 +272,9 @@ async function rejoin() {
   const kind = state.call.kind;
   [...links.values()].forEach(drop);
   try {
-    const call = await api(`/conversations/${conv}/group-call`, { method: "POST", body: { kind, client_id: clientId, mic: state.mic, cam: state.cam } });
-    if (now !== attempt) return;
+    const call = await insist(`/conversations/${conv}/group-call`, { kind, client_id: clientId, mic: state.mic, cam: state.cam }, () => now === attempt);
+    // Hung up meanwhile: the server just put us back in.
+    if (now !== attempt) return void (state.call?.id !== call?.id && insist(`/group-calls/${call.id}/leave`, { client_id: clientId }).catch(() => {}));
     set({ call });
     learn(call);
     apply(state.chats[conv]);
@@ -411,19 +401,11 @@ export async function joinGroupCall(user, conv, kind, { camera = kind === "video
   const over = () => now !== attempt;
   if (state.ring?.conversation_id === conv.id) stopRing();
   set({ phase: "joining", call: { conversation_id: conv.id, title: conv.title, kind, people: [], ringing: [] }, mic: true, cam: camera, note: "", peers: {}, facing: "user", since: null });
-  let note;
   try {
-    let stream;
-    try {
-      stream = await getMedia({ video: camera });
-    } catch (e) {
-      if (!camera || over()) throw e;
-      // No camera shouldn't keep anyone out.
-      stream = await getMedia({ video: false }).catch(() => Promise.reject(e));
-      note = tr("Joined without your camera, because it couldn't be started");
-    }
+    const { stream, note } = await getCallMedia(camera, over);
     if (over()) return void stream.getTracks().forEach((t) => t.stop());
     local = stream;
+    watch();
     set({ localStream: stream, cam: stream.getVideoTracks().length > 0 });
     const call = await api(`/conversations/${conv.id}/group-call`, { method: "POST", body: { kind, client_id: clientId, mic: state.mic, cam: state.cam } });
     if (over()) return void api(`/group-calls/${call.id}/leave`, { method: "POST", body: { client_id: clientId } }).catch(() => {});
@@ -454,14 +436,45 @@ export function leaveGroupCall(note) {
 
 const tellState = () => state.phase === "in" && api(`/group-calls/${state.call.id}/state`, { method: "POST", body: { client_id: clientId, mic: state.mic, cam: state.cam } }).catch(() => {});
 
-export function toggleGroupMic() {
+const giveAll = () => links.forEach((l) => later(l, () => giveTracks(l.pc, local)));
+
+/** Keeps going when a microphone or camera is unplugged. */
+function watch() {
+  const stream = local;
+  watchDevices(stream, {
+    mic: () => state.mic,
+    give: giveAll,
+    lost: (kind) => {
+      set({ [kind === "audio" ? "mic" : "cam"]: false, localVersion: (state.localVersion || 0) + 1 });
+      tellState();
+    },
+    isOver: () => local !== stream,
+  });
+}
+
+let switching = false;
+/** Mutes or unmutes. When the microphone was unplugged, unmuting looks for one. */
+export async function toggleGroupMic() {
+  if (switching) return;
   const on = !state.mic;
+  if (on && local && !local.getAudioTracks().length) {
+    switching = true;
+    const stream = local;
+    try {
+      const s = await getMedia({});
+      if (local !== stream || stream.getAudioTracks().length) return s.getTracks().forEach((t) => t.stop());
+      stream.addTrack(s.getAudioTracks()[0]);
+      watch();
+      giveAll();
+    } finally {
+      switching = false;
+    }
+  }
   local?.getAudioTracks().forEach((t) => (t.enabled = on));
   set({ mic: on });
   tellState();
 }
 
-let switching = false;
 /** Turns the camera itself on or off, not only the picture. Works in voice calls too. */
 export async function toggleGroupCam() {
   if (switching || !local) return;
@@ -474,9 +487,10 @@ export async function toggleGroupCam() {
       const s = await getMedia({ audio: false, video: true });
       if (local !== stream) return s.getTracks().forEach((t) => t.stop());
       stream.addTrack(s.getVideoTracks()[0]);
+      watch();
     }
     set({ cam: stream.getVideoTracks().length > 0, facing: "user", localVersion: (state.localVersion || 0) + 1 });
-    for (const l of links.values()) later(l, () => giveTracks(l));
+    giveAll();
     tune();
     tellState();
   } finally {
@@ -491,6 +505,7 @@ export async function flipGroupCamera() {
   try {
     const give = (track) => Promise.all([...links.values()].map((l) => l.pc.getTransceivers().find((t) => t.receiver.track.kind === "video")?.sender.replaceTrack(track)));
     const facing = await switchCamera(stream, { on: true, give, isOver: () => local !== stream });
+    if (local === stream) watch();
     if (local === stream) set({ facing: facing || state.facing, cam: stream.getVideoTracks().length > 0, localVersion: (state.localVersion || 0) + 1 });
   } finally {
     switching = false;

@@ -429,6 +429,7 @@ async fn join(
     .bind(conv)
     .fetch_optional(&mut *tx)
     .await?;
+    calls::lock_people(&mut tx, &[user.id]).await?;
     if calls::in_call(&mut tx, user.id, live).await? {
         return Err(AppError::Conflict("You're already in a call".into()));
     }
@@ -700,7 +701,8 @@ async fn signal(
 }
 
 /// Takes people out whose app went away without saying so (a crash, a dead battery), and stops
-/// rings that outlived a restart of the API. Safe to run on several instances at once.
+/// rings that outlived a restart of the API, in one-to-one calls too. Safe to run on several
+/// instances at once.
 pub fn spawn_sweeper(s: AppState) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(30));
@@ -708,6 +710,9 @@ pub fn spawn_sweeper(s: AppState) {
             tick.tick().await;
             if let Err(e) = sweep(&s).await {
                 tracing::warn!("tidying group calls failed: {e}");
+            }
+            if let Err(e) = calls::close_stale(&s).await {
+                tracing::warn!("tidying calls failed: {e}");
             }
         }
     });

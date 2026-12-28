@@ -453,6 +453,18 @@ async def calls():
     s, hist = call("GET", f"/conversations/{dm['id']}/messages", token=B)
     check("a call hung up before answering is missed", json.loads(hist["items"][0]["body"])["status"] == "missed", hist["items"][0])
 
+    # Calling someone who is calling you picks up, and asking twice (a lost answer) changes nothing.
+    s, c4 = call("POST", f"/conversations/{dm['id']}/calls", {"kind": "audio", "client_id": "tab-a"}, A)
+    s, r = call("POST", f"/conversations/{dm['id']}/calls", {"kind": "audio", "client_id": "tab-a"}, A)
+    check("starting a call twice from one tab is one call", r["id"] == c4["id"] and r["status"] == "ringing", r)
+    s, r = call("POST", f"/conversations/{dm['id']}/calls", {"kind": "video", "client_id": "tab-b"}, B)
+    check("calling back while it rings answers it", r["id"] == c4["id"] and r["status"] == "active" and r["kind"] == "audio" and r["callee_client"] == "tab-b", r)
+    s, r = call("POST", f"/calls/{c4['id']}/accept", {"client_id": "tab-b"}, B)
+    check("answering twice from one tab is fine", s == 200 and r["status"] == "active", r)
+    s, r = call("POST", f"/calls/{c4['id']}/accept", {"client_id": "tab-b2"}, B)
+    check("but not from another tab", s == 409, r)
+    call("POST", f"/calls/{c4['id']}/end", token=A)
+
     # Blocks stop calls.
     call("POST", f"/users/{alice}/block", token=B)
     s, r = call("POST", f"/conversations/{dm['id']}/calls", {"kind": "audio", "client_id": "tab-a"}, A)
