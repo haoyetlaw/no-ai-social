@@ -161,6 +161,28 @@ test("Enter that picks a word on a Chinese keyboard doesn't send the message", a
   await expect(box).toHaveValue("");
 });
 
+test("someone who opens the chat while yours was offline is encrypted with, and read", async ({ visit }) => {
+  const [ada, bob] = await Promise.all([signUp("ada"), signUp("bob")]);
+  const chat = await ada.call("POST", "/conversations", { usernames: [bob.username] });
+  const a = await visit(ada);
+  // Bob's new key is announced over a connection Ada's page doesn't have yet.
+  let down = true;
+  await a.route("**/api/ws/ticket", (route) => (down ? route.abort("connectionreset") : route.continue()));
+  await a.goto(`/messages/${chat.id}`);
+  await expect(a.getByText("Not end-to-end encrypted yet")).toBeVisible();
+  const b = await visit(bob);
+  await b.goto(`/messages/${chat.id}`);
+  await expect(b.locator(".e2ee-note.on")).toBeVisible();
+  // Sent before Ada's page heard of it.
+  await send(a, "Did you get in?");
+  await expect(bubble(b, "Did you get in?")).toBeVisible();
+  await expect(b.locator(".not-e2ee")).toHaveCount(0);
+  down = false;
+  await expect(a.locator(".e2ee-note.on")).toBeVisible({ timeout: 25_000 });
+  await send(b, "Just now");
+  await expect(bubble(a, "Just now")).toBeVisible();
+});
+
 /** Two people in a chat that is already encrypted: both have opened Messages. */
 async function encryptedChat(visit) {
   const [ada, bob] = await Promise.all([signUp("ada"), signUp("bob")]);
@@ -168,7 +190,7 @@ async function encryptedChat(visit) {
   const pages = [];
   for (const p of [ada, bob]) {
     const page = await visit(p);
-    const made = page.waitForResponse((r) => r.url().endsWith("/api/e2ee/devices") && r.request().method() === "POST");
+    const made = page.waitForResponse((r) => r.url().endsWith("/api/e2ee/devices") && r.request().method() === "POST" && r.ok());
     await page.goto("/messages");
     await made;
     pages.push(page);
@@ -194,7 +216,8 @@ test("a post shared into an encrypted chat is sealed, and opens for the other pe
   const { items } = await bob.call("GET", `/conversations/${chat.id}/messages`);
   expect(items.map((m) => [m.kind, m.encrypted])).toEqual([["text", true], ["post", true]]);
   expect(JSON.stringify(items)).not.toContain(post.id);
-  expect((await ada.call("GET", `/posts/${post.id}`)).share_count).toBe(1);
+  // Counted after the messages went out.
+  await expect.poll(async () => (await ada.call("GET", `/posts/${post.id}`)).share_count).toBe(1);
 
   // The sender's own copy opens after a reload too, and a deleted post is gone from the chat.
   await a.goto(`/messages/${chat.id}`);

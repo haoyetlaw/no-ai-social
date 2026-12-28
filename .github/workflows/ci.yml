@@ -196,6 +196,8 @@ jobs:
     env:
       DEV_MODE: "true"
       ADMIN_EMAILS: admin@test.com
+      # Docker's own addresses, so each person in the tests can have an address (web/e2e/support.js).
+      TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16
       # So the scripts outside web/ find Playwright.
       NODE_PATH: ${{ github.workspace }}/web/node_modules
     steps:

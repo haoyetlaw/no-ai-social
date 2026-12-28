@@ -505,6 +505,7 @@ export function startGroupCalls(user) {
   const off = live.on((ev) => {
     if (ev.type === "lost") return connectionLost();
     if (ev.type === "reconnected") {
+      forgetAllKeys(); // someone may have got a new device meanwhile
       connectionBack();
       return void catchUp();
     }

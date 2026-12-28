@@ -155,12 +155,32 @@ export const forgetChatKeys = (convId) => {
 export const forgetAllKeys = () => {
   keyCache.clear();
   asking.clear();
+  looks.clear();
 };
 
 /** Whether a key really belongs to that person, according to the keys we were given. */
 function knownKey(keys, userId, publicKey) {
   const m = keys.members.find((x) => x.user_id === userId);
   return !!m && [...m.devices, ...m.past_devices].some((d) => d.public_key === publicKey);
+}
+
+const looks = new Map(); // chat and key -> { at, job }, the last time we asked because of a key we didn't know
+
+/**
+ * Everyone's keys, asked for again when `publicKey` isn't among them: its owner may have got it
+ * a moment ago. Not again for every message of a sender whose key really isn't there.
+ */
+async function keysWith(convId, userId, publicKey) {
+  const keys = await chatKeys(convId);
+  if (knownKey(keys, userId, publicKey)) return keys;
+  const id = `${convId} ${publicKey}`;
+  let look = looks.get(id);
+  if (!look || Date.now() - look.at > 5000) {
+    look = { at: Date.now(), job: chatKeys(convId, { fresh: true }) };
+    looks.set(id, look);
+    look.job.catch(() => looks.get(id) === look && looks.delete(id));
+  }
+  return look.job;
 }
 
 /* ---------- Sealing and opening ---------- */
@@ -207,12 +227,7 @@ export async function open(user, convId, { senderId, senderKey, envelopes }) {
     env = key && envelopes.find((e) => e.device_id === key.id);
   }
   if (!env) throw fail("missing");
-  let keys = await chatKeys(convId);
-  if (!knownKey(keys, senderId, senderKey)) {
-    // Not again for every message of a sender whose key really isn't there.
-    keys = await chatKeys(convId, { maxAge: 5000 });
-    if (!knownKey(keys, senderId, senderKey)) throw fail("unknown_key");
-  }
+  if (!knownKey(await keysWith(convId, senderId, senderKey), senderId, senderKey)) throw fail("unknown_key");
   try {
     const plain = s.crypto_box_open_easy(dec(s, env.ciphertext), dec(s, env.nonce), dec(s, senderKey), key.privateKey);
     return JSON.parse(s.to_string(plain));

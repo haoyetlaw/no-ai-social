@@ -816,9 +816,10 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   useEffect(
     () =>
       live.on((ev) => {
-        if (ev.type === "keys") {
+        // While the connection was down, nobody told us about new keys.
+        if (ev.type === "keys" || ev.type === "reconnected") {
           forgetAllKeys();
-          if (memberIds.includes(ev.user_id)) setKeysVersion((v) => v + 1);
+          if (!ev.user_id || memberIds.includes(ev.user_id)) setKeysVersion((v) => v + 1);
         }
         // "added @bo", "left the group": the next message must be sealed for the new set.
         if (ev.type === "message" && ev.conversation_id === conv.id && ev.message.kind === "system") forgetChatKeys(conv.id);

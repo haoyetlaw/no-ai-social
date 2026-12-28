@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { count, timeAgo, whenText } from "../lib/format";
 import { useAuth } from "../lib/auth";
 import { useGoBack, useTitle } from "../lib/nav";
+import { retryable } from "../lib/sending";
 import { locale, tr, trn } from "../lib/tr";
 import NotFound from "./NotFound";
 import LoadError from "../components/LoadError";
@@ -313,7 +314,7 @@ export default function PostPage() {
   }, [id]);
   useEffect(load, [load]);
   useTitle(post && (post.title || `${post.author.display_name || post.author.username}${post.caption ? `: ${post.caption.slice(0, 60)}` : ""}`));
-  if (error && (error.status === 0 || error.status >= 500)) return <div className="page narrow"><LoadError message={error.message} onRetry={load} /></div>;
+  if (error && retryable(error)) return <div className="page narrow"><LoadError message={error.message} onRetry={load} /></div>;
   if (error) return <NotFound title={tr("This post isn't here")} text={error.status === 403 ? error.message : tr("The link may be broken, or the post may have been removed.")} />;
   if (!post) return <div className="page narrow"><PostSkeleton /></div>;
   if (post.kind === "reel" && !post.draft) return <ShortsFeed key={post.id} first={post} link={link} />;

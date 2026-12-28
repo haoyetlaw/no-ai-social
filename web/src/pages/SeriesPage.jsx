@@ -5,6 +5,7 @@ import { announce } from "../lib/a11y";
 import { useAuth } from "../lib/auth";
 import { nameOf } from "../lib/format";
 import { useTitle } from "../lib/nav";
+import { retryable } from "../lib/sending";
 import { toast } from "../lib/toast";
 import { tr, trn } from "../lib/tr";
 import Avatar from "../components/Avatar";
@@ -33,7 +34,7 @@ export default function SeriesPage() {
   }, [id]);
   useEffect(load, [load]);
   useTitle(got?.series.title);
-  if (error && (error.status === 0 || error.status >= 500)) return <div className="page narrow"><LoadError message={error.message} onRetry={load} /></div>;
+  if (error && retryable(error)) return <div className="page narrow"><LoadError message={error.message} onRetry={load} /></div>;
   if (error) return <NotFound title={tr("This series isn't here")} text={tr("The link may be broken, or the series may have been deleted.")} />;
   if (!got) return <div className="page narrow"><div className="page-loading" aria-busy="true" aria-label={tr("Loading")} /></div>;
 
