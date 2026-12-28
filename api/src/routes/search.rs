@@ -254,11 +254,7 @@ async fn posts(
     let mut meant = Meant::Typed;
     // A tab may be empty just because the posts that fit are of another kind.
     if ids.is_empty() && (kind == ANY_KIND || look.all(&term, ANY_KIND).await?.is_empty()) {
-        meant = look.guess(&term).await?;
-        ids = match &meant {
-            Meant::Corrected(right) => look.all(right, kind).await?,
-            _ => look.some(&term, kind).await?,
-        };
+        (ids, meant) = look.guess(&term, kind).await?;
     }
     let from = usize::try_from(q.offset).unwrap_or(0).min(ids.len());
     let to = (from + PAGE).min(ids.len());
@@ -290,15 +286,15 @@ async fn top_posts(
     let mut ids = look.each_kind(&term).await?;
     let mut meant = Meant::Typed;
     if ids.is_empty() {
-        meant = look.guess(&term).await?;
-        ids = match &meant {
-            Meant::Corrected(right) => look.each_kind(right).await?,
-            _ => {
-                let mut ids = look.some(&term, ANY_KIND).await?;
-                ids.truncate(PAGE);
-                ids
-            }
-        };
+        if let Some(right) = correct(&s, &term).await? {
+            ids = look.each_kind(&right).await?;
+            meant = Meant::Corrected(right);
+        }
+    }
+    if ids.is_empty() {
+        ids = look.some(&term, ANY_KIND).await?;
+        ids.truncate(PAGE);
+        meant = Meant::Some;
     }
     let posts = content::hydrate(&s, viewer, &ids).await?;
     Ok(Json(json!({
@@ -346,6 +342,27 @@ impl Look<'_> {
 
     /// The best few with all of the words, of each kind.
     async fn each_kind(&self, term: &str) -> AppResult<Vec<Uuid>> {
+        // What's common is found quickest kind by kind: the newest few posts of each already have
+        // enough. Anything else means reading the same posts for every kind, so that's done once
+        // for all of them.
+        let common = if !term.contains(char::is_whitespace) {
+            words::indexed(term)
+        } else if term.contains(no_spaces) {
+            false
+        } else {
+            let known = shared::words(self.s).await;
+            known.map_or(true, |k| k.share(&words::split(term)) > COMMON)
+        };
+        if !common {
+            let found = find(self.s, self.viewer, term, false, Kinds::Each, self.newest).await?;
+            let of = |kinds: &'static [&'static str]| {
+                let these = found.iter().filter(|(_, k)| kinds.contains(&k.as_str()));
+                these.take(FEW).map(|(id, _)| *id)
+            };
+            let (videos, shorts) = (of(&["video"]), of(&["reel"]));
+            let (photos, words) = (of(&["photo", "carousel"]), of(&["text"]));
+            return Ok(videos.chain(shorts).chain(photos).chain(words).collect());
+        }
         let of = |name: &'static str| async move { self.all(term, kind_filter(Some(name))?).await };
         let (a, b, c, d) = tokio::try_join!(of("videos"), of("shorts"), of("photos"), of("words"))?;
         Ok([a, b, c, d]
@@ -355,19 +372,26 @@ impl Look<'_> {
     }
 
     /// For when no post has all of the words.
-    async fn guess(&self, term: &str) -> AppResult<Meant> {
+    async fn guess(&self, term: &str, kind: &str) -> AppResult<(Vec<Uuid>, Meant)> {
         if let Some(right) = correct(self.s, term).await? {
-            if !self.all(&right, ANY_KIND).await?.is_empty() {
-                return Ok(Meant::Corrected(right));
+            let mut ids = self.all(&right, ANY_KIND).await?;
+            if !ids.is_empty() {
+                if kind != ANY_KIND {
+                    ids = self.all(&right, kind).await?;
+                }
+                return Ok((ids, Meant::Corrected(right)));
             }
         }
-        Ok(Meant::Some)
+        Ok((self.some(term, kind).await?, Meant::Some))
     }
 }
 
 /// One more of a kind than the first page has room for, so it knows there are more.
 const FEW: usize = 11;
 const ANY_KIND: &str = "TRUE";
+/// From this part of all posts on, looking through the newest beats reading everything that fits.
+/// With a million posts both take as long at about 1 in 40.
+const COMMON: f64 = 0.025;
 
 /// The posts that fit, best first (or newest first), up to `DEPTH`.
 async fn find_posts(
@@ -378,6 +402,26 @@ async fn find_posts(
     kind: &str,
     newest: bool,
 ) -> AppResult<Vec<Uuid>> {
+    let found = find(s, viewer, term, some, Kinds::Only(kind), newest).await?;
+    Ok(found.into_iter().map(|(id, _)| id).collect())
+}
+
+enum Kinds<'a> {
+    /// The ones that fit this SQL condition.
+    Only(&'a str),
+    /// All, with up to `DEPTH` of each.
+    Each,
+}
+
+/// The posts that fit and the kind of each.
+async fn find(
+    s: &AppState,
+    viewer: Option<Uuid>,
+    term: &str,
+    some: bool,
+    kinds: Kinds<'_>,
+    newest: bool,
+) -> AppResult<Vec<(Uuid, String)>> {
     let typed = words::split(term);
     let pieces = words::pieces(&typed);
     if some && pieces.len() < 2 {
@@ -456,17 +500,38 @@ async fn find_posts(
                - extract(epoch FROM now() - x.created_at)::float8 / 5184000 DESC, x.id DESC"
         )
     };
+    let columns = "p.id, p.kind, p.title, p.caption, p.like_count, p.comment_count, p.repost_count, p.created_at, p.author_id";
+    let of_kind = match kinds {
+        Kinds::Only(kind) => kind,
+        Kinds::Each => ANY_KIND,
+    };
+    let fits = format!(
+        "FROM {from} p WHERE p.status = 'active' AND {of_kind} AND {} AND {matches}",
+        content::old_enough("$1")
+    );
     // Ranks the newest matches: a common word is in more posts than anyone looks through.
-    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT x.id FROM (SELECT p.id, p.title, p.caption, p.like_count, p.comment_count, p.repost_count, p.created_at, p.author_id \
-           FROM {from} p WHERE p.status = 'active' AND {kind} AND {} AND {matches} \
-           ORDER BY p.created_at DESC, p.id DESC LIMIT {DEPTH}) x \
-         JOIN users u ON u.id = x.author_id WHERE {} AND {} \
-           AND ($2::text, $3::text, $4::text[], $5::text, $6::bigint, $7::text) IS NOT NULL \
+    let newest_fits = match kinds {
+        Kinds::Only(_) => {
+            format!("SELECT {columns} {fits} ORDER BY p.created_at DESC, p.id DESC LIMIT {DEPTH}")
+        }
+        Kinds::Each => format!(
+            "SELECT * FROM (SELECT {columns}, row_number() OVER ( \
+               PARTITION BY CASE p.kind WHEN 'carousel' THEN 'photo' ELSE p.kind END \
+               ORDER BY p.created_at DESC, p.id DESC) AS nth {fits}) k WHERE nth <= {DEPTH}"
+        ),
+    };
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT x.id, x.kind FROM ({newest_fits}) x {} \
+         WHERE ($2::text, $3::text, $4::text[], $5::text, $6::bigint, $7::text) IS NOT NULL \
          ORDER BY {order}",
-        content::old_enough("$1"),
-        content::visible_author("$1"),
-        content::not_muted("$1"),
+        content::each_author(
+            "x.author_id",
+            &format!(
+                "{} AND {}",
+                content::visible_author("$1"),
+                content::not_muted("$1")
+            )
+        ),
     )))
     // Planned for these very words: the best way to find a rare word is the worst for a common one.
     .persistent(false)

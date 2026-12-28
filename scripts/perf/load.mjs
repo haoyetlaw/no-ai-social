@@ -77,6 +77,17 @@ const words = ["morning", "coffee", "light", "garden", "kabe", "summer rain", "m
 const names = ["ana", "leo", "chen", "maya t", "hana_k", "victor", "rosa", "zoe", "ito", "okafor"];
 if (people.length < 100 || !chats.length) throw new Error("Fill the database with seed.py first");
 
+// What newer features need. Left out on a server from before they were there.
+const has = (table) => query(`SELECT to_regclass('${table}') IS NOT NULL AS yes`)[0].yes;
+const newer = has("post_views") && has("close_friends") && {
+  answered: query("SELECT parent_id AS id FROM comments WHERE parent_id IS NOT NULL LIMIT 2000").map((c) => c.id),
+  parts: query("SELECT post_id AS id FROM series_posts TABLESAMPLE BERNOULLI (5) LIMIT 2000").map((p) => p.id),
+  highlights: query("SELECT u.username::text AS name FROM (SELECT DISTINCT owner_id FROM highlights LIMIT 2000) h JOIN users u ON u.id = h.owner_id WHERE NOT u.is_private").map((u) => u.name),
+  // The people with the most posts have the most to add up.
+  creators: query("SELECT s.id AS sid, u.id FROM (SELECT author_id AS id FROM posts GROUP BY 1 ORDER BY count(*) DESC LIMIT 300) u JOIN sessions s ON s.user_id = u.id")
+    .map((p, i) => ({ ...p, token: token(p.sid, p.id), ip: `10.99.${i >> 8}.${i & 255}` })),
+};
+
 // ---------- what people do ----------
 
 const act = {
@@ -97,21 +108,30 @@ const act = {
   async scroll(p) {
     const r = await call(p, p.cursor ? "Home, next page" : "Home", `/feed?type=all${p.cursor ? `&cursor=${encodeURIComponent(p.cursor)}` : ""}`);
     p.cursor = r?.next_cursor;
+    if (newer) await act.views(p);
   },
+  /** The app says which posts were on the screen, a few at a time. */
+  views: (p) => call(p, "Posts seen", "/views", { method: "POST", body: { seen: Array.from({ length: 4 }, () => pick(posts)), finished: [] } }),
   async post(p) {
     const id = pick(posts);
-    await Promise.all([call(p, "One post", `/posts/${id}`), call(p, "Comments", `/posts/${id}/comments`)]);
+    await Promise.all([call(p, "One post", `/posts/${id}`), call(p, "Comments", `/posts/${id}/comments${newer ? "?sort=top" : ""}`)]);
   },
   like: (p) => call(p, "Like", `/posts/${pick(posts)}/like`, { method: "POST" }),
   comment: (p) => call(p, "Comment", `/posts/${pick(posts)}/comments`, { method: "POST", body: { body: "Lovely light in this one" } }),
   explore: (p) => call(p, "Explore", `/explore?type=all&offset=${pick([0, 0, 0, 24, 48])}`),
   shorts: (p) => call(p, "Shorts", `/reels?offset=${pick([0, 0, 10, 20, 30])}`),
   async search(p) {
+    if (newer) return act.searchAll(p);
     await Promise.all([
       call(p, "Search people", `/search/users?q=${encodeURIComponent(pick(names))}`),
       call(p, "Search posts", `/search/posts?q=${encodeURIComponent(pick(words))}`),
       call(p, "Search tags", `/search/tags?q=tag${Math.floor(Math.random() * 100)}`),
     ]);
+  },
+  /** Since search has a first page with a bit of everything. */
+  async searchAll(p) {
+    const q = encodeURIComponent(pick(Math.random() < 0.5 ? names : words));
+    await Promise.all([call(p, "Search people", `/search/users?q=${q}`), call(p, "Search, first page", `/search/top?q=${q}`), call(p, "Search tags", `/search/tags?q=${q}`), call(p, "Search series", `/search/series?q=${q}`)]);
   },
   async profile(p) {
     const u = Math.random() < 0.6 ? pick(popular) : pick(people).name;
@@ -180,7 +200,8 @@ async function each() {
     const id = pick(posts);
     const first = await call(p, "Home", "/feed?type=all");
     if (first?.next_cursor) await call(p, "Home, next page", `/feed?type=all&cursor=${encodeURIComponent(first.next_cursor)}`);
-    for (const [name, path] of [
+    const creator = newer && pick(newer.creators);
+    for (const [name, path, as] of [
       ["Me", "/me"], ["New posts count", `/feed/new?type=all&since=${encodeURIComponent(new Date(Date.now() - 36e5).toISOString())}`],
       ["Chat list", "/conversations"], ["Notification count", "/notifications/unread"], ["Notifications", "/notifications"],
       ["Notifications, one tab", "/notifications?filter=mentions"], ["Stories", "/stories/feed"], ["Trending tags", "/tags/trending"],
@@ -189,10 +210,17 @@ async function each() {
       ["Search, first page", `/search/top?q=${encodeURIComponent(words[i % words.length])}`], ["Search, misspelled", "/search/top?q=mornign%20cofee"], ["Search series", "/search/series?q=coffee"],
       ["Search tags", "/search/tags?q=tag1"], ["A tag's posts", `/tags/tag${1 + (i % 20)}/posts`], ["Profile", `/users/${u}`], ["Profile posts", `/users/${u}/posts`],
       ["Followers", `/users/${pick(popular.slice(0, 50))}/followers`], ["One post", `/posts/${id}`], ["Comments", `/posts/${id}/comments`], ["Saved", "/me/saved"],
-      ["Visitor's Home", "/feed?guest=1"],
-    ]) await call(name === "Visitor's Home" ? { token: "", ip: p.ip } : p, name, path);
+      ["Visitor's Home", "/feed?guest=1"], ...(newer && [
+        ["Explore, newest", "/explore?type=all&sort=new"], ["Comments, most liked", `/posts/${id}/comments?sort=top`], ["Comments, newest", `/posts/${id}/comments?sort=new`],
+        ["Answers", `/comments/${pick(newer.answered)}/replies`], ["Your posts' comments", "/me/comments", creator], ["Not answered yet", "/me/comments?filter=waiting", creator],
+        ["Hidden comments", "/me/comments?filter=hidden", creator], ["Your numbers", "/me/numbers?days=28", creator], ["Your numbers, 90 days", "/me/numbers?days=90", creator],
+        ["A video's series", `/posts/${pick(newer.parts)}/series`], ["Someone's series", `/users/${u}/series`], ["Highlights", `/users/${pick(newer.highlights)}/highlights`],
+        ["Close friends", "/me/close-friends"], ["Story archive", "/me/stories/archive", creator], ["Search messages", "/messages/searchable"],
+      ]) || [],
+    ]) await call(as || (name === "Visitor's Home" ? { token: "", ip: p.ip } : p), name, path);
     await act.like(p);
     await act.comment(p);
+    if (newer) await act.views(p);
     await act.chat();
     await sendMessage(...((c) => [byId.get(c.members.find((m) => byId.has(m))), c])(pick(chats)));
   }

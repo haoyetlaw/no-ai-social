@@ -268,6 +268,22 @@ impl Words {
         self.all.get(at).is_some_and(|(w, _)| w.starts_with(start))
     }
 
+    /// About which part of the texts has words that start with each of these, from 0 to 1. Words too
+    /// short to be counted here may be in all of them.
+    pub fn share(&self, starts: &[String]) -> f64 {
+        let texts = self.texts.max(1) as f64;
+        let counted = starts.iter().filter(|w| words::can_slip(w));
+        counted
+            .map(|start| {
+                let from = self.all.partition_point(|(w, _)| w < start);
+                let these = self.all[from..]
+                    .iter()
+                    .take_while(|(w, _)| w.starts_with(start.as_str()));
+                (these.map(|(_, n)| *n).sum::<i64>() as f64 / texts).min(1.0)
+            })
+            .product()
+    }
+
     /// The word that was probably meant.
     pub fn closest(&self, typed: &str) -> Option<&str> {
         words::closest(typed, self.all.iter().map(|(w, n)| (w.as_str(), *n)))
@@ -308,6 +324,24 @@ pub fn warm_up(s: AppState) {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn knows_how_common_words_are() {
+        let texts = [
+            "morning coffee",
+            "morning light",
+            "mornings",
+            "evening rain",
+        ]
+        .map(String::from);
+        let share = |typed: &[&str]| {
+            Words::new(&texts).share(&typed.iter().map(|w| w.to_string()).collect::<Vec<_>>())
+        };
+        assert_eq!(share(&["morning"]), 0.75);
+        assert_eq!(share(&["morning", "coffee"]), 0.75 * 0.25);
+        assert_eq!(share(&["zebra"]), 0.0);
+        assert_eq!(share(&["a"]), 1.0);
+    }
 
     #[test]
     fn small_answers_are_not_kept_and_slow_ones_not_forever() {

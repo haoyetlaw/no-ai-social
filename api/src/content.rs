@@ -254,6 +254,13 @@ pub fn visible_author(viewer: &str) -> String {
     )
 }
 
+/// SQL join: the author of each row, when they pass `conditions` on `u`. For lists that read a few
+/// rows in order and stop. With a plain join Postgres expects these conditions to leave out nearly
+/// everyone, and reads every account there is instead; OFFSET 0 makes it look up one at a time.
+pub fn each_author(id: &str, conditions: &str) -> String {
+    format!("CROSS JOIN LATERAL (SELECT u.follower_count FROM users u WHERE u.id = {id} AND {conditions} OFFSET 0) author")
+}
+
 /// SQL condition: the viewer hasn't muted `u`. For lists of things people didn't ask `u` for.
 pub fn not_muted(viewer: &str) -> String {
     format!("u.id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = {viewer})")

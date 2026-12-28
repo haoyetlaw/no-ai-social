@@ -1,6 +1,7 @@
 """Fills an EMPTY test database with a large, lifelike network, to measure speed on.
 
     DATABASE_URL=postgres://social:social@localhost:5432/social python scripts/perf/seed.py [people]
+    DATABASE_URL=... python scripts/perf/seed.py extras    # only the newer things, on a database filled by an older version
 
 Start the API once first, so the tables exist. With the default 100,000 people it makes about
 6 million follows, 1 million posts, 5 million likes, 4 million notifications, 3 million encrypted
@@ -17,7 +18,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 DB = os.environ.get("DATABASE_URL", "postgres://social:social@localhost:5432/social")
-N = int(sys.argv[1]) if len(sys.argv) > 1 else 100_000
+ONLY_EXTRAS = sys.argv[1:] == ["extras"]
+N = int(sys.argv[1]) if len(sys.argv) > 1 and not ONLY_EXTRAS else 100_000
 POSTS, LIKES, COMMENTS = N * 10, N * 50, N * 15
 NOTES, MESSAGES, GROUPS = N * 40, N * 30, N // 20
 
@@ -47,6 +49,56 @@ def together(jobs, quiet=False):
         list(pool.map(one, jobs.items()))
 
 
+def extras():
+    """What came with newer features: answers and likes on comments, series, views, close friends and highlights."""
+    n = int(psql("SELECT count(*) FROM users", True))
+    if psql("SELECT count(*) FROM (SELECT 1 FROM post_views LIMIT 1) x", True) != "0":
+        sys.exit("The newer things are already there.")
+    print("Newer things")
+    psql(
+        """
+DROP SCHEMA IF EXISTS perf CASCADE; CREATE SCHEMA perf;
+CREATE FUNCTION perf.uid(n bigint) RETURNS uuid LANGUAGE sql IMMUTABLE AS
+  $$ SELECT ('00000000-0000-7000-8000-' || lpad(to_hex(n), 12, '0'))::uuid $$;
+CREATE TABLE perf.top AS SELECT row_number() OVER (ORDER BY created_at, id) AS n, id, post_id, created_at FROM comments WHERE parent_id IS NULL;
+CREATE UNIQUE INDEX ON perf.top (n); ANALYZE perf.top;"""
+    )
+    top = int(psql("SELECT count(*) FROM perf.top", True))
+    together(
+        {
+            "answers": f"""
+CREATE TABLE perf.answer AS SELECT gen_random_uuid() AS id, t.post_id, uid(1 + floor(random() * {n})::int) AS author, t.id AS parent, t.created_at + random() * interval '2 days' AS at
+  FROM (SELECT 1 + floor({top} * random() ^ 3)::bigint AS n FROM generate_series(1, {n * 5})) x JOIN perf.top t USING (n);
+INSERT INTO comments (id, post_id, author_id, parent_id, body, created_at) SELECT id, post_id, author, parent, 'Thank you, that means a lot', least(at, now()) FROM perf.answer;
+UPDATE posts p SET comment_count = comment_count + a.n FROM (SELECT post_id, count(*) AS n FROM perf.answer GROUP BY 1) a WHERE a.post_id = p.id;
+INSERT INTO comment_likes (user_id, comment_id)
+  SELECT DISTINCT uid(1 + floor(random() * {n})::int), t.id FROM (SELECT 1 + floor({top} * random() ^ 3)::bigint AS n FROM generate_series(1, {n * 20})) x JOIN perf.top t USING (n);
+UPDATE comments c SET like_count = l.n FROM (SELECT comment_id, count(*) AS n FROM comment_likes GROUP BY 1) l WHERE l.comment_id = c.id;
+UPDATE comments SET hidden = 'words' WHERE parent_id IS NULL AND like_count = 0 AND random() < 0.01;""",
+            "series": """
+INSERT INTO series (id, author_id, title, description, updated_at)
+  SELECT gen_random_uuid(), author_id, (array_agg(title ORDER BY created_at DESC))[1], 'All the parts, in order', max(created_at) FROM posts WHERE kind = 'video' GROUP BY author_id HAVING count(*) > 2;
+INSERT INTO series_posts (post_id, series_id, position)
+  SELECT * FROM (SELECT p.id, s.id, row_number() OVER (PARTITION BY s.id ORDER BY p.created_at) AS n FROM series s JOIN posts p ON p.author_id = s.author_id AND p.kind = 'video') x WHERE n <= 200;""",
+            "views": """
+INSERT INTO post_views (post_id, day, views, finished)
+  SELECT p.id, d::date, 1 + (random() * 50)::int, (random() * 1)::int FROM posts p,
+    generate_series(greatest(p.created_at, now() - interval '100 days'), least(p.created_at + (3 + p.like_count % 30) * interval '1 day', now()), interval '1 day') d;""",
+            "close friends": f"""
+INSERT INTO close_friends (owner_id, friend_id)
+  SELECT followee_id, follower_id FROM follows WHERE status = 'accepted' AND random() < 0.05;
+UPDATE stories SET close_friends = true WHERE random() < 0.15;
+INSERT INTO highlights (id, owner_id, title) SELECT uid(author * 10 + k), uid(author), 'Highlight ' || k FROM generate_series(1, {n}, 2) author, generate_series(1, 5) k;
+INSERT INTO highlight_items (highlight_id, story_id) SELECT DISTINCT h.id, s.id FROM highlights h JOIN stories s ON s.author_id = h.owner_id WHERE random() < 0.4;""",
+        }
+    )
+    psql("DROP SCHEMA perf CASCADE")
+    psql("VACUUM (ANALYZE)")
+
+
+if ONLY_EXTRAS:
+    extras()
+    sys.exit()
 if psql("SELECT count(*) FROM (SELECT 1 FROM users LIMIT 1) x", True) != "0":
     sys.exit("This database already has accounts. Use an empty one.")
 
@@ -211,5 +263,5 @@ print("Indexes")
 defs = psql("SELECT indexname || '|' || indexdef FROM perf.indexes ORDER BY indexdef LIKE '%gin%' DESC, indexdef LIKE '%ON public.mess%' DESC", True)
 together(dict(line.split("|", 1) for line in defs.splitlines()), quiet=True)
 psql("DROP SCHEMA perf CASCADE")
-psql("VACUUM (ANALYZE)")
+extras()
 print(f"Ready in {time.time() - started:.0f} s: {psql('SELECT pg_size_pretty(pg_database_size(current_database()))', True)}")
