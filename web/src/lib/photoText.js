@@ -33,13 +33,13 @@ export const COLORS = [
   { value: "#2f9e6e", label: tr("Green") },
 ];
 
-export const newText = () => ({ id: `${Date.now()}-${Math.random()}`, text: "", x: 0.5, y: 0.5, size: 0.09, turn: 0, color: "#ffffff", look: "plain", font: "clean" });
+export const newText = (color = "#ffffff") => ({ id: `${Date.now()}-${Math.random()}`, text: "", x: 0.5, y: 0.5, size: 0.09, turn: 0, color, look: "plain", font: "clean" });
 
 /** The texts that say something. */
 export const written = (texts) => (texts || []).filter((t) => t.text.trim());
 
 /** Black or white, whichever reads best on a color. */
-function against(color) {
+export function against(color) {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
   return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? "#16130f" : "#ffffff";
 }

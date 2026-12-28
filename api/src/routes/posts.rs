@@ -136,7 +136,7 @@ struct CreatePost {
     quote_of: Option<Uuid>,
 }
 
-const MAX_ALT: usize = 500;
+pub const MAX_ALT: usize = 500;
 
 fn check_alt(alt: &[String], media: usize) -> AppResult<()> {
     if alt.len() > media {

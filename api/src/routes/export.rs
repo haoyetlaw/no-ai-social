@@ -50,7 +50,7 @@ async fn export(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Val
     .fetch_all(&s.db)
     .await?;
     let stories: Vec<Value> = sqlx::query_scalar(
-        "SELECT jsonb_build_object('id', st.id, 'caption', st.caption, 'created_at', st.created_at, 'expires_at', st.expires_at, \
+        "SELECT jsonb_build_object('id', st.id, 'caption', st.caption, 'description', st.alt, 'close_friends_only', st.close_friends, 'created_at', st.created_at, 'expires_at', st.expires_at, \
            'media', jsonb_build_object('kind', m.media_type, 'url', m.url), \
            'views', (SELECT count(*) FROM story_views v WHERE v.story_id = st.id), \
            'highlights', ARRAY(SELECT h.title FROM highlight_items i JOIN highlights h ON h.id = i.highlight_id WHERE i.story_id = st.id)) \
@@ -88,6 +88,12 @@ async fn export(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Val
     .bind(user.id)
     .fetch_all(&s.db)
     .await?;
+    let close_friends: Vec<String> = sqlx::query_scalar(
+        "SELECT u.username::text FROM close_friends c JOIN users u ON u.id = c.friend_id WHERE c.owner_id = $1 ORDER BY 1",
+    )
+    .bind(user.id)
+    .fetch_all(&s.db)
+    .await?;
     Ok(Json(json!({
         "exported_at": Utc::now(),
         "note": "Links to photos and videos in this file work for 7 days. Save the ones you want to keep.",
@@ -103,6 +109,7 @@ async fn export(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Val
         "chats": chats,
         "following": following,
         "followers": followers,
+        "close_friends": close_friends,
     })))
 }
 

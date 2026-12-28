@@ -1,0 +1,207 @@
+import { readFileSync } from "node:fs";
+import { call, CLIP, expect, PHOTO, signUp, test } from "./support.js";
+
+async function upload(person, path = PHOTO, type = "image/jpeg") {
+  const form = new FormData();
+  form.append("file", new Blob([readFileSync(path)], { type }), path.split("/").pop());
+  return call("POST", "/media", form, person.token);
+}
+const story = async (person, caption, more = {}) => (await person.call("POST", "/stories", { media_id: (await upload(person)).id, caption, ...more })).id;
+const idOf = async (person) => (await person.call("GET", "/me")).id;
+
+async function openCreate(page) {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Add to your story" }).first().click();
+  return page.getByRole("dialog", { name: "Create" });
+}
+async function pick(page, box, files) {
+  const chooser = page.waitForEvent("filechooser");
+  await box.getByRole("button", { name: "Select from your device" }).click();
+  await (await chooser).setFiles(files);
+}
+
+test("a story in words, on a background of your choice", async ({ visit }) => {
+  const [mia, noa] = await Promise.all([signUp("mia"), signUp("noa")]);
+  const page = await visit(mia);
+  const box = await openCreate(page);
+  await box.getByRole("button", { name: "Write something" }).click();
+  const editor = page.getByRole("dialog", { name: "Write a story" });
+  await expect(editor.getByRole("button", { name: "Done" })).toBeDisabled();
+  await editor.getByLabel("Your text").fill("Back in the studio");
+  // Dark words on a light background, without having to pick the color.
+  await editor.getByRole("button", { name: "Cream" }).click();
+  await expect(editor.getByRole("button", { name: "Cream" })).toHaveAttribute("aria-pressed", "true");
+  await expect(editor.getByRole("group", { name: "Color" }).getByRole("button", { name: "Black" })).toHaveAttribute("aria-pressed", "true");
+  await editor.getByRole("button", { name: "Done" }).click();
+  await box.getByRole("button", { name: "Edit", exact: false }).first().click();
+  await expect(editor.getByLabel("Text: Back in the studio")).toBeVisible();
+  await editor.getByRole("button", { name: "Cancel" }).click();
+  await box.getByRole("button", { name: "Share", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Your story", exact: true })).toBeVisible();
+  const [made] = await noa.call("GET", `/users/${mia.username}/stories`);
+  expect(made).toMatchObject({ media_type: "image", alt: "Back in the studio", close_friends: false });
+});
+
+test("several stories at once, each with its own caption", async ({ visit }) => {
+  const mia = await signUp("mia");
+  const page = await visit(mia);
+  const box = await openCreate(page);
+  await pick(page, box, [PHOTO, CLIP, PHOTO]);
+  const caption = box.getByLabel("Caption");
+  await caption.fill("First");
+  await box.getByRole("button", { name: "Next" }).click();
+  await expect(caption).toHaveValue("");
+  await caption.fill("Second");
+  await box.getByRole("button", { name: "Next" }).click();
+  await caption.fill("Third");
+  // The captions stay with their stories when the order changes.
+  await box.locator(".cr-thumb").nth(2).hover();
+  await box.getByRole("button", { name: "Move item 3 left" }).click();
+  await box.locator(".cr-thumb").nth(1).hover();
+  await box.getByRole("button", { name: "Move item 2 left" }).click();
+  await expect(caption).toHaveValue("Third");
+  await box.locator(".cr-thumb").nth(1).hover();
+  await box.getByRole("button", { name: "Remove item 2" }).click();
+  await box.getByRole("button", { name: "Share", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Your story", exact: true })).toBeVisible();
+  const made = await mia.call("GET", `/users/${mia.username}/stories`);
+  expect(made.map((s) => s.caption)).toEqual(["Third", "Second"]);
+});
+
+test("a story for close friends only shows for them", async ({ visit }) => {
+  const [mia, noa, ivo] = await Promise.all([signUp("mia"), signUp("noa"), signUp("ivo")]);
+  await Promise.all([noa.follow(mia), ivo.follow(mia)]);
+  const page = await visit(mia);
+  const box = await openCreate(page);
+  await pick(page, box, PHOTO);
+  await box.getByRole("radio", { name: "Close friends" }).check();
+  const list = page.getByRole("dialog", { name: "Close friends" }); // opens by itself while it's empty
+  await list.getByRole("checkbox", { name: noa.username }).check();
+  await list.getByRole("button", { name: "Done" }).click();
+  await expect(box.getByRole("radio", { name: "Close friends (1)" })).toBeChecked();
+  await box.getByRole("button", { name: "Share", exact: true }).click();
+  await expect(page.getByText("Added to your story for close friends")).toBeVisible();
+
+  const [close, other] = [await visit(noa), await visit(ivo)];
+  await close.goto("/");
+  await close.getByRole("button", { name: `${mia.username}'s story, new, Close friends` }).click();
+  await expect(close.locator(".story-viewer .story-close")).toHaveText("Close friends");
+  await other.goto("/");
+  await expect(other.getByRole("button", { name: "Add to your story" })).toBeVisible();
+  await expect(other.getByRole("button", { name: `${mia.username}'s story` })).toHaveCount(0);
+  await other.goto(`/${mia.username}`);
+  await expect(other.locator(".profile-head .username")).toContainText(mia.username);
+  await expect(other.locator(".profile-story")).toHaveCount(0);
+});
+
+test("a profile's photo opens its stories, from the first unseen one", async ({ visit }) => {
+  const [mia, noa] = await Promise.all([signUp("mia"), signUp("noa")]);
+  const first = await story(mia, "One");
+  await story(mia, "Two", { alt: "Hills at dawn" });
+  await noa.call("POST", `/stories/${first}/view`);
+  const page = await visit(noa);
+  await page.goto(`/${mia.username}`);
+  await page.getByRole("button", { name: `${mia.username}'s story, new` }).click();
+  const viewer = page.locator(".story-viewer");
+  await expect(viewer.locator(".story-caption")).toHaveText("Two");
+  await expect(viewer.getByAltText("Hills at dawn")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: `${mia.username}'s story`, exact: true })).toHaveClass(/seen/);
+});
+
+test("going on to the next person starts at their first unseen story", async ({ visit }) => {
+  const [mia, ana, noa] = await Promise.all([signUp("mia"), signUp("ana"), signUp("noa")]);
+  await Promise.all([noa.follow(mia), noa.follow(ana)]);
+  const seen = await story(ana, "Ana one");
+  await story(ana, "Ana two");
+  await story(mia, "Mia one"); // the newest, so first in the row
+  await noa.call("POST", `/stories/${seen}/view`);
+  const page = await visit(noa);
+  await page.goto("/");
+  await page.getByRole("button", { name: `${mia.username}'s story, new` }).click();
+  const caption = page.locator(".story-viewer .story-caption");
+  await expect(caption).toHaveText("Mia one");
+  await page.locator(".story-viewer").getByRole("button", { name: "Pause" }).click();
+  await page.keyboard.press("ArrowRight");
+  await expect(caption).toHaveText("Ana two");
+});
+
+test("undo after deleting a story", async ({ visit }) => {
+  const mia = await signUp("mia");
+  await story(mia, "Oops");
+  const page = await visit(mia);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Your story", exact: true }).click();
+  await page.locator(".story-viewer").getByRole("button", { name: "Delete" }).click();
+  await expect(page.locator(".story-viewer")).toHaveCount(0);
+  await expect(page.locator(".story-tray").getByRole("button", { name: "Add to your story" })).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("button", { name: "Your story", exact: true })).toBeVisible();
+});
+
+test("make a highlight, then change its order, cover and stories", async ({ visit }) => {
+  const mia = await signUp("mia");
+  for (const c of ["A", "B", "C"]) await story(mia, c);
+  const page = await visit(mia);
+  await page.goto(`/${mia.username}`);
+  await page.getByRole("button", { name: "New highlight" }).click();
+  const make = page.getByRole("dialog", { name: "New highlight" });
+  await make.getByLabel("Highlight name").fill("Best");
+  const all = make.locator(".archive-grid .arch");
+  await expect(all).toHaveCount(3); // newest first: C, B, A
+  await all.nth(0).click();
+  await all.nth(2).click();
+  await make.getByRole("button", { name: "Create" }).click();
+  await page.getByRole("button", { name: "Best" }).click();
+  const viewer = page.locator(".story-viewer");
+  await expect(viewer.locator(".story-caption")).toHaveText("C");
+
+  // It waits while the menu is open, and opening it leaves everything where it was.
+  await viewer.getByRole("button", { name: "Highlight options" }).click();
+  const at = await viewer.locator(".bar div").first().getAttribute("style");
+  await page.waitForTimeout(500);
+  expect(await viewer.locator(".bar div").first().getAttribute("style")).toBe(at);
+  expect(await viewer.locator(".story-frame").evaluate((el) => [el.scrollLeft, el.scrollTop])).toEqual([0, 0]);
+  await page.getByRole("menuitem", { name: "Edit highlight" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit highlight" });
+  await edit.locator(".archive-grid .arch").nth(1).click();
+  await edit.getByRole("button", { name: "Story 3", exact: true }).click();
+  await edit.getByRole("button", { name: "Move left" }).click();
+  await edit.getByRole("button", { name: "Move left" }).click();
+  await edit.getByRole("button", { name: "Use as cover" }).click();
+  await expect(edit.getByRole("button", { name: "Story 1, the cover" })).toBeVisible();
+  await edit.getByRole("button", { name: "Story 3", exact: true }).click();
+  await edit.getByRole("button", { name: "Take out" }).click();
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit).toHaveCount(0);
+  const [h] = await mia.call("GET", `/users/${mia.username}/highlights`);
+  const { stories } = await mia.call("GET", `/highlights/${h.id}`);
+  expect(stories.map((s) => s.caption)).toEqual(["B", "C"]);
+  expect(h.cover_url.split("?")[0]).toBe((stories[0].thumb_url || stories[0].url).split("?")[0]);
+});
+
+test("old stories are in the archive, by day", async ({ visit }) => {
+  const mia = await signUp("mia");
+  await story(mia, "Early");
+  await story(mia, "Late", { close_friends: true });
+  const page = await visit(mia);
+  await page.goto(`/${mia.username}`);
+  await page.getByRole("button", { name: "Story archive" }).click();
+  const archive = page.getByRole("dialog", { name: "Story archive" });
+  await archive.getByRole("button", { name: /^Open story 2/ }).click();
+  await expect(page.locator(".story-viewer .story-caption")).toHaveText("Late");
+  await page.keyboard.press("Escape");
+  await expect(archive).toBeVisible();
+});
+
+test("close friends can be changed in Settings", async ({ visit }) => {
+  const [mia, noa] = await Promise.all([signUp("mia"), signUp("noa")]);
+  const page = await visit(mia);
+  await page.goto("/settings?s=privacy");
+  await page.getByRole("button", { name: "Close friends" }).click();
+  const list = page.getByRole("dialog", { name: "Close friends" });
+  await expect(list).toContainText("Nobody follows you yet");
+  await list.getByLabel("Search people").fill(noa.username);
+  await list.getByRole("checkbox", { name: noa.username }).check();
+  await expect.poll(async () => (await mia.call("GET", "/me/close-friends")).map((u) => u.id)).toEqual([await idOf(noa)]);
+});

@@ -375,3 +375,9 @@
 .subs-list textarea { flex: 1; min-width: 0; resize: none; field-sizing: content; max-height: 8em; font: inherit; font-size: 15px; }
 .subs-times { display: flex; flex-direction: column; gap: 4px; flex: none; }
 .subs-time { width: 5.6em; padding: 4px 6px; font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; text-align: center; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+
+/* who sees a story */
+.cr-audience { border: none; border-top: 1.5px solid var(--line); margin: 0; padding: 12px 0; }
+.cr-audience legend { float: left; width: 100%; padding: 0 0 4px; font-weight: 700; font-size: 14px; }
+.cr-audience legend + * { clear: both; }
+.cr-audience p, .cr-each { margin: 0; }

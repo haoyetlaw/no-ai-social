@@ -5,7 +5,8 @@ import Slider from "./Slider";
 import { TextHandles, TextPanel, useFonts } from "./TextTool";
 import { useDialog } from "../lib/layers";
 import { ADJUSTMENTS, ASPECTS, BLANK, FILTERS, clampPan, exportPhoto, geometry, isBlank, loadImage, mirrored, render, smaller } from "../lib/photoEdit";
-import { written } from "../lib/photoText";
+import { against, newText, written } from "../lib/photoText";
+import { PAPERS } from "../lib/storyCard";
 import { useUndo } from "../lib/useUndo";
 import { tr } from "../lib/tr";
 
@@ -26,14 +27,16 @@ const QUICK_SIDE = 1600;
  * Starts from `initial` (an earlier edit of the same file) and calls onSave(file, edit).
  * With `others` (how many more photos the post has) it offers to give them the same look: then the
  * third thing onSave gets is true.
+ * With `paper`, the photo is a plain background of that color with words on it: there is only text to
+ * edit, and onPaper(color) asks for another background (as a new `file`).
  * With `ratio`, the crop is fixed to that shape (a video's cover). Plain darkroom tools, no AI.
  */
-export default function PhotoEditor({ file, initial, ratio = null, title = tr("Edit photo"), saveLabel = tr("Done"), startTab = "crop", others = 0, onCancel, onSave }) {
+export default function PhotoEditor({ file, initial, ratio = null, title = tr("Edit photo"), saveLabel = tr("Done"), startTab = "crop", others = 0, paper = null, onPaper, onCancel, onSave }) {
   const [img, setImg] = useState(null);
   const [failed, setFailed] = useState("");
-  const [edit, setEdit] = useState(() => ({ ...BLANK, ...(initial || {}) }));
-  const [tab, setTab] = useState(startTab);
-  const [pickedText, setPickedText] = useState(null);
+  const [edit, setEdit] = useState(() => ({ ...BLANK, ...(paper && { texts: [newText(against(paper))] }), ...(initial || {}) }));
+  const [tab, setTab] = useState(paper ? "text" : startTab);
+  const [pickedText, setPickedText] = useState(paper ? edit.texts[0]?.id : null);
   const [forAll, setForAll] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -166,6 +169,12 @@ export default function PhotoEditor({ file, initial, ratio = null, title = tr("E
     }
   };
 
+  /** Another background. Words in the color that went with the old one get the one that fits this one. */
+  const setPaper = (color) => {
+    const [was, is] = [against(paper), against(color)];
+    setEdit((e) => ({ ...e, texts: e.texts.map((t) => (t.color === was ? { ...t, color: is } : t)) }));
+    onPaper(color);
+  };
   const aspects = ratio ? [] : ASPECTS;
   const changed = !isBlank(edit);
 
@@ -176,7 +185,7 @@ export default function PhotoEditor({ file, initial, ratio = null, title = tr("E
           <button className="btn small" onClick={onCancel}>{tr("Cancel")}</button>
           <button className="icon-btn" disabled={!canUndo} onClick={undo} aria-label={tr("Undo")} title={tr("Undo")}><Icon name="undo" size={18} /></button>
           <b className="ed-title">{title}</b>
-          <button className="btn primary small" disabled={!img || saving} onClick={save}>{saving ? tr("Saving…") : saveLabel}</button>
+          <button className="btn primary small" disabled={!img || saving || (paper && !written(edit.texts).length)} onClick={save}>{saving ? tr("Saving…") : saveLabel}</button>
         </div>
         <div className="ed-main">
           <div className="ed-stage" ref={stage} onWheel={wheel} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
@@ -197,7 +206,7 @@ export default function PhotoEditor({ file, initial, ratio = null, title = tr("E
                 {tab === "text" && !comparing && <TextHandles w={shown} h={(shown * g.fh) / g.fw} texts={edit.texts} setTexts={setTexts} picked={pickedText} setPicked={setPickedText} />}
               </div>
             )}
-            {img && changed && (
+            {img && changed && !paper && (
               <button
                 className="ed-compare"
                 onPointerDown={() => setComparing(true)}
@@ -211,14 +220,24 @@ export default function PhotoEditor({ file, initial, ratio = null, title = tr("E
             )}
           </div>
           <aside className="ed-side">
-            <div className="ed-tabs" role="tablist" aria-label={tr("Edit")}>
+            {!paper && <div className="ed-tabs" role="tablist" aria-label={tr("Edit")}>
               {TABS.map((t) => (
                 <button key={t.key} role="tab" aria-selected={tab === t.key} className={tab === t.key ? "ed-tab on" : "ed-tab"} onClick={() => setTab(t.key)}>
                   <Icon name={t.icon} size={18} /> {t.label}
                 </button>
               ))}
-            </div>
+            </div>}
             <div className="ed-panel">
+              {paper && (
+                <div className="ed-group">
+                  <span className="ed-label">{tr("Background")}</span>
+                  <div className="tx-colors" role="group" aria-label={tr("Background")}>
+                    {PAPERS.map((p) => (
+                      <button key={p.value} className={paper === p.value ? "tx-color on" : "tx-color"} style={{ "--c": p.value }} aria-label={p.label} title={p.label} aria-pressed={paper === p.value} onClick={() => setPaper(p.value)} />
+                    ))}
+                  </div>
+                </div>
+              )}
               {tab === "crop" && (
                 <>
                   {aspects.length > 0 && (
@@ -261,7 +280,7 @@ export default function PhotoEditor({ file, initial, ratio = null, title = tr("E
                   )}
                 </>
               )}
-              {tab === "text" && <TextPanel texts={edit.texts} setTexts={setTexts} picked={pickedText} setPicked={setPickedText} />}
+              {tab === "text" && <TextPanel texts={edit.texts} setTexts={setTexts} picked={pickedText} setPicked={setPickedText} ink={paper ? against(paper) : undefined} />}
               {tab === "adjust" &&
                 ADJUSTMENTS.map((a) => (
                   <Slider key={a.key} label={a.label} min={a.min ?? -100} max={100} step={1} value={edit.adjust[a.key] || 0} onChange={(v) => setAdjust(a.key, v)} />
@@ -271,8 +290,8 @@ export default function PhotoEditor({ file, initial, ratio = null, title = tr("E
               <label className="ed-all row gap small check"><input type="checkbox" checked={forAll} onChange={(e) => setForAll(e.target.checked)} /> {tr("Use this shape, filter and light on all photos")}</label>
             )}
             <div className="ed-foot">
-              {changed && <button className="btn link small" onClick={() => setEdit({ ...BLANK, aspect: ratio ? "original" : BLANK.aspect })}>{tr("Start over")}</button>}
-              <span className="muted tiny">{tr("Light, color, framing and your own words. Nothing here is generated.")}</span>
+              {changed && !paper && <button className="btn link small" onClick={() => setEdit({ ...BLANK, aspect: ratio ? "original" : BLANK.aspect })}>{tr("Start over")}</button>}
+              <span className="muted tiny">{paper ? tr("Your own words. Nothing here is generated.") : tr("Light, color, framing and your own words. Nothing here is generated.")}</span>
             </div>
           </aside>
         </div>

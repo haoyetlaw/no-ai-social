@@ -26,9 +26,10 @@
 .story-viewer {
   position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; animation: fade-in .25s var(--ease); background: #0a0a0a;
   backdrop-filter: none; -webkit-backdrop-filter: none; overflow: hidden;
+  overflow: clip; /* a hidden part could still be scrolled to when a button gets the focus */
 }
 .story-frame {
-  position: relative; background: #000; overflow: hidden; animation: story-open .45s var(--spring); border-radius: 12px;
+  position: relative; background: #000; overflow: hidden; overflow: clip; animation: story-open .45s var(--spring); border-radius: 12px;
   height: min(92vh, 820px); width: min(calc(min(92vh, 820px) * 9 / 16), 100vw); box-shadow: 0 30px 90px rgba(0, 0, 0, .7);
 }
 .story-bars { position: absolute; display: flex; z-index: 3; pointer-events: none; gap: 3px; top: 8px; left: 8px; right: 8px; }
@@ -181,3 +182,35 @@
 
 @keyframes story-open { from { transform: scale(.85); opacity: 0; } }
 @keyframes float-up { 0% { transform: translateY(0) scale(.5); opacity: 0; } 20% { opacity: 1; transform: translateY(-40px) scale(1.2); } 100% { transform: translateY(-280px) scale(1); opacity: 0; } }
+
+/* close friends */
+.story-close {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px; background: var(--accent); color: var(--on-accent);
+  font-size: 12px; font-weight: 600; text-shadow: none; white-space: nowrap;
+}
+/* A long name gives way to the buttons. */
+.story-top > a, .story-who { min-width: 0; }
+.story-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.story-top > :not(a, .grow) { flex: none; }
+.ring-star {
+  position: absolute; right: 0; bottom: 0; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%;
+  border: 2px solid var(--bg); background: var(--accent); color: var(--on-accent);
+}
+.close-why { margin: 0 0 12px; }
+.close-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; cursor: pointer; }
+.close-row input { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
+.story-bars.many { gap: 1px; }
+
+/* the ring on a profile's photo */
+.profile-story { border: none; cursor: pointer; flex: none; align-self: center; }
+.profile-story:hover { transform: scale(1.02); }
+
+/* archive and highlight editor */
+.arch-day { margin: 18px 0 8px; font-size: var(--fs-base); }
+.arch-why { margin: 0; }
+.arch-close { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
+.hl-name { width: 100%; }
+.hl-strip { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 8px; }
+.hl-strip .arch { flex: 0 0 72px; }
+.hl-tools { flex-wrap: wrap; margin-bottom: 4px; }
+.hl-foot { width: 100%; align-items: center; }

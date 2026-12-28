@@ -7,7 +7,7 @@ import {
   Heart, House, Image, Info, Key, Keyboard, Lock, MagnifyingGlass, Microphone, Mountains, MusicNote, NotePencil,
   Palette, PaperPlaneTilt, Paperclip, Pause, PenNib, Play, PlayCircle, Plus, PlusSquare, PushPin, PushPinSlash, Quotes,
   Repeat, SealCheck, ShieldCheck, ShieldWarning, Shuffle, SignOut, Smiley, Sparkle, SpeakerHigh, SpeakerSlash,
-  SquaresFour, Sticker, Sun, Trash, TrendUp, UserSquare, Users, Warning, X,
+  SquaresFour, Star, Sticker, Sun, Trash, TrendUp, UserSquare, Users, Warning, X,
 } from "@phosphor-icons/react";
 import { CircleHalf, Crop, TextT, ArrowUUpLeft, FlipHorizontal, Globe, ImageSquare, Scissors, SlidersHorizontal } from "@phosphor-icons/react";
 import {
@@ -16,7 +16,7 @@ import {
 } from "@phosphor-icons/react";
 import { Bluetooth, DeviceMobileSpeaker, Headphones } from "@phosphor-icons/react";
 import { BookOpen, CaretDown, Clock, Devices, Lifebuoy, Note, Question, ThumbsDown, ThumbsUp, Ticket, Tray, User } from "@phosphor-icons/react";
-import { CellSignalHigh, CellSignalSlash, ClosedCaptioning, PersonArmsSpread, EyeSlash, Playlist } from "@phosphor-icons/react";
+import { CellSignalHigh, CellSignalSlash, ClosedCaptioning, PersonArmsSpread, ClockCounterClockwise, EyeSlash, Playlist } from "@phosphor-icons/react";
 
 // name -> [component, always filled?]
 const MAP = {
@@ -46,7 +46,7 @@ const MAP = {
   book: [BookOpen], thumbUp: [ThumbsUp], thumbDown: [ThumbsDown], clock: [Clock],
   // settings
   devices: [Devices], copy: [Copy], user: [User], globe: [Globe], access: [PersonArmsSpread], cc: [ClosedCaptioning],
-  signal: [CellSignalHigh], noSignal: [CellSignalSlash], eyeOff: [EyeSlash],
+  star: [Star, true], archive: [ClockCounterClockwise], signal: [CellSignalHigh], noSignal: [CellSignalSlash], eyeOff: [EyeSlash],
 };
 
 /**

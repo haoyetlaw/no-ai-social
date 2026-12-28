@@ -523,6 +523,87 @@ s, r = call("PATCH", f"/highlights/{hl['id']}", {"remove": [st2["id"]], "title":
 s, r = call("GET", f"/highlights/{hl['id']}", token=A)
 check("edit a highlight", r["title"] == "AM" and len(r["stories"]) == 1, r)
 
+s, st3 = call("POST", "/stories", {"items": [{"media_id": simg["id"], "caption": "one"}, {"media_id": vid["id"], "caption": "two", "alt": " A short clip "}]}, A)
+check("post several stories at once", s == 200 and len(st3["ids"]) == 2 and st3["id"] == st3["ids"][0], st3)
+s, r = call("GET", f"/users/{alice}/stories", token=B)
+check("they play in the order they were picked", [x["caption"] for x in r][-2:] == ["one", "two"] and r[-1]["alt"] == "A short clip", r)
+s, r = call("POST", "/stories", {"items": [{"media_id": simg["id"]}, {"media_id": voice["id"]}]}, A)
+s2, r2 = call("GET", f"/users/{alice}/stories", token=A)
+check("one bad file posts none of them", s == 400 and len(r2) == 4, [r, r2])
+s, r = call("POST", "/stories", {"items": [{"media_id": simg["id"]}] * 11}, A)
+check("at most 10 at once", s == 400, r)
+s, r = call("POST", "/stories", {}, A)
+check("a story needs a file", s == 400, r)
+
+s, r = call("PATCH", f"/highlights/{hl['id']}", {"add": [st3["ids"][1], st3["ids"][0]]}, A)
+s, r = call("GET", f"/highlights/{hl['id']}", token=B)
+check("stories join a highlight in the order given", [x["id"] for x in r["stories"]] == [st1["id"], st3["ids"][1], st3["ids"][0]], r)
+s, r = call("PATCH", f"/highlights/{hl['id']}", {"order": [st3["ids"][0], st1["id"]]}, A)
+s, r = call("GET", f"/highlights/{hl['id']}", token=B)
+check("a highlight can be put in another order", [x["id"] for x in r["stories"]] == [st3["ids"][0], st1["id"], st3["ids"][1]], r)
+
+# Close friends: the story shows nowhere for anyone else.
+s, r = call("GET", "/me", token=B)
+bob_id = r["id"]
+s, cimg = upload(A, png((10, 90, 40)), "close.png", "image/png")
+s, cst = call("POST", "/stories", {"media_id": cimg["id"], "caption": "secret", "close_friends": True}, A)
+check("a story for close friends", s == 200, cst)
+s, chl = call("POST", "/highlights", {"title": "Close", "story_ids": [cst["id"]]}, A)
+call("PATCH", f"/highlights/{hl['id']}", {"add": [cst["id"]], "cover_url": cimg["thumb_url"] or cimg["url"]}, A)
+
+
+def sees(token):
+    tray = call("GET", "/stories/feed", token=token)[1]
+    mine = call("GET", f"/users/{alice}/stories", token=token)[1]
+    both = call("GET", f"/highlights/{hl['id']}", token=token)[1]["stories"]
+    listed = {h["id"]: h for h in call("GET", f"/users/{alice}/highlights", token=token)[1]}
+    file = (cimg["thumb_url"] or cimg["url"]).split("?")[0]
+    return {
+        "tray": any(x["id"] == cst["id"] for e in tray for x in e["stories"]),
+        "profile": any(x["id"] == cst["id"] for x in mine),
+        "highlight": any(x["id"] == cst["id"] for x in both),
+        "own highlight": chl["id"] in listed,
+        "cover": (listed[hl["id"]]["cover_url"] or "").startswith(file),
+        "count": listed[hl["id"]]["item_count"] == 4,
+        "view": bool(token) and call("POST", f"/stories/{cst['id']}/view", token=token)[0] == 200,
+        "shared": bool(token) and "url" in call("POST", "/messages/shared", {"stories": [cst["id"]]}, token)[1]["stories"][0],
+    }
+
+
+for who, token in (("a follower", B), ("a visitor", None)):
+    r = sees(token)
+    check(f"{who} doesn't see a close friends story anywhere", not any(r.values()), r)
+s, r = call("POST", f"/stories/{cst['id']}/reply", {"body": "hm"}, B)
+check("nor can they reply to it", s == 404, r)
+s, r = call("PATCH", "/me/close-friends", {"add": [bob_id]}, A)
+check("add a close friend", s == 200 and r["count"] == 1, r)
+s, r = call("GET", "/me/close-friends", token=A)
+check("the list has them", [u["username"] for u in r] == [bob], r)
+s, r = call("GET", "/me/close-friends", token=B)
+check("they aren't told, and can't see the list", r == [], r)
+r = sees(B)
+check("a close friend sees the story everywhere", all(r.values()), r)
+s, r = call("GET", f"/users/{alice}/stories", token=B)
+check("and that it's for close friends", [x["close_friends"] for x in r] == [False] * 4 + [True], r)
+call("PATCH", "/me/close-friends", {"remove": [bob_id]}, A)
+r = sees(B)
+check("taken off the list, they don't any more", not any(r.values()), r)
+
+# Undo after deleting.
+s, r = call("DELETE", f"/stories/{cst['id']}", token=A)
+s, r = call("GET", f"/users/{alice}/highlights", token=A)
+check("a deleted story takes its cover along", not (next(h for h in r if h["id"] == hl["id"])["cover_url"] or "").startswith(cimg["url"].split("?")[0]), r)
+s, r = call("POST", f"/stories/{cst['id']}/restore", token=B)
+check("someone else can't undo it", s == 404, r)
+s, r = call("POST", f"/stories/{cst['id']}/restore", token=A)
+s2, r2 = call("GET", f"/highlights/{chl['id']}", token=A)
+check("undo brings a story back, also in its highlight", s == 200 and len(r2["stories"]) == 1, [r, r2])
+s, r = call("POST", f"/stories/{cst['id']}/restore", token=A)
+check("it can't be undone twice", s == 404, r)
+for gone in [cst["id"], *st3["ids"]]:
+    call("DELETE", f"/stories/{gone}", token=A)
+call("DELETE", f"/highlights/{chl['id']}", token=A)
+
 # ---------------------------------------------------------------- story replies and suggestions
 s, r = call("POST", f"/stories/{st1['id']}/reply", {"body": "Love this!"}, B)
 check("reply to a story", s == 200 and r["kind"] == "text" and r["story"]["id"] == st1["id"], r)

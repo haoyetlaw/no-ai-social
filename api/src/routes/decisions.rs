@@ -474,10 +474,11 @@ async fn restore(s: &AppState, target_type: &str, id: Uuid) -> AppResult<()> {
                 .execute(&s.db)
                 .await?;
         }
-        // One that has run out meanwhile stays hidden, except in the author's archive.
+        // One that has run out meanwhile stays hidden, except in the author's archive. One its
+        // author had deleted stays deleted.
         "story" => {
             sqlx::query(
-                "UPDATE stories SET status = 'active' WHERE id = $1 AND status = 'removed'",
+                "UPDATE stories SET status = 'active', removed_by = NULL, removed_at = NULL WHERE id = $1 AND status = 'removed' AND removed_by IS NULL",
             )
             .bind(id)
             .execute(&s.db)

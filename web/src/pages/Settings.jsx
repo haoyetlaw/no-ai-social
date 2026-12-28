@@ -17,6 +17,7 @@ import { toast } from "../components/PostCard";
 import { RowsSkeleton } from "../components/Skeleton";
 import { UsernameField, usernameProblem } from "../components/SignupFields";
 import { SAFETY_HELP } from "../components/Safety";
+import CloseFriends from "../components/CloseFriends";
 import Icon from "../components/Icon";
 import { KINDS, deviceState, deviceSupported, setDevice } from "../lib/notifications";
 import { BadgeSettings } from "../components/Badges";
@@ -74,6 +75,7 @@ const INDEX = [
   ["privacy", "words", tr("Hidden words"), tr("comments filter spam insults mute block")],
   ["privacy", "tags", tr("Who can tag and credit you"), tr("tagging credits")],
   ["privacy", "mentions", tr("Who can @mention you"), tr("mentions at")],
+  ["privacy", "close", tr("Close friends"), tr("stories list who can see")],
   ["privacy", "likes", tr("Hide like counts"), tr("likes number")],
   ["privacy", "requests", tr("Follow requests"), tr("approve pending")],
   ["people", "blocked", tr("Blocked accounts"), tr("block unblock")],
@@ -528,6 +530,7 @@ function PrivacySection({ go }) {
   const { user } = useAuth();
   const [state, run] = useSaver();
   const save = (patch) => run(() => api("/me", { method: "PATCH", body: patch }));
+  const [closeFriends, setCloseFriends] = useState(false);
   const anyone = user.under_18 ? [] : [["everyone", tr("Everyone")]];
   return (
     <>
@@ -563,6 +566,12 @@ function PrivacySection({ go }) {
           disabled={state.busy}
           onChange={(v) => save({ hide_like_counts: v })}
         />
+        <button className="setting-row setting-link" id="set-close" onClick={() => setCloseFriends(true)}>
+          <Icon name="star" size={20} />
+          <span className="grow"><span className="strong">{tr("Close friends")}</span><span className="muted small block">{tr("Choose who sees the stories you share with close friends only.")}</span></span>
+          <Icon name="forward" size={16} />
+        </button>
+        {closeFriends && <CloseFriends onClose={() => setCloseFriends(false)} />}
       </div>
 
       <h3 className="settings-sub">{tr("Who can reach you")}</h3>

@@ -23,7 +23,7 @@ use crate::{
     models::{UserSummary, SUMMARY_COLUMNS},
     ratelimit,
     routes::{calls, e2ee, group_calls},
-    routes::{gifs::allowed_gif_url, posts::owned_media},
+    routes::{gifs::allowed_gif_url, posts::owned_media, stories::meant_for},
     state::AppState,
 };
 
@@ -249,12 +249,13 @@ async fn stories_for(s: &AppState, viewer: Uuid, ids: &[Uuid]) -> AppResult<Vec<
     if ids.is_empty() {
         return Ok(vec![]);
     }
-    Ok(sqlx::query_as(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT st.id, m.url, m.thumb_url, m.media_type, u.username::text, st.expires_at < now() \
          FROM stories st JOIN media m ON m.id = st.media_id JOIN users u ON u.id = st.author_id \
-         WHERE st.id = ANY($1) AND st.status = 'active' AND (st.author_id = $2 OR (can_see($2, st.author_id) \
+         WHERE st.id = ANY($1) AND st.status = 'active' AND (st.author_id = $2 OR (can_see($2, st.author_id) AND {} \
            AND (st.expires_at > now() OR EXISTS (SELECT 1 FROM highlight_items h WHERE h.story_id = st.id))))",
-    )
+        meant_for("st", "$2")
+    )))
     .bind(ids)
     .bind(viewer)
     .fetch_all(&s.db)
@@ -1686,9 +1687,11 @@ async fn reply_to_story(
     Json(b): Json<StoryReply>,
 ) -> AppResult<Json<MessageView>> {
     ratelimit::check(&s, &format!("storyreply:{}", user.id), 200, 3600).await?;
-    let author: Uuid = sqlx::query_scalar(
-        "SELECT author_id FROM stories WHERE id = $1 AND status = 'active' AND expires_at > now() AND can_see($2, author_id)",
-    )
+    let author: Uuid = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT st.author_id FROM stories st WHERE st.id = $1 AND st.status = 'active' AND st.expires_at > now() \
+           AND can_see($2, st.author_id) AND {}",
+        meant_for("st", "$2")
+    )))
     .bind(id)
     .bind(user.id)
     .fetch_optional(&s.db)

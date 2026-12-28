@@ -884,6 +884,13 @@ async fn block(
     .execute(&mut *tx)
     .await?;
     sqlx::query(
+        "DELETE FROM close_friends WHERE (owner_id = $1 AND friend_id = $2) OR (owner_id = $2 AND friend_id = $1)",
+    )
+    .bind(user.id)
+    .bind(target.id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
         "DELETE FROM notifications WHERE (user_id = $1 AND actor_id = $2) OR (user_id = $2 AND actor_id = $1)",
     )
     .bind(user.id)

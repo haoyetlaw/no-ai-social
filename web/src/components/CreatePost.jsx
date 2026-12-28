@@ -26,8 +26,10 @@ import PhotoEditor from "./PhotoEditor";
 import { toIso, WhenPicker } from "./Schedule";
 import { SeriesPicker } from "./Series";
 import { BLANK, exportPhoto, isBlank, loadImage } from "../lib/photoEdit";
-import { textLayer } from "../lib/photoText";
+import { textLayer, written } from "../lib/photoText";
+import { PAPERS, paperFile } from "../lib/storyCard";
 import { tr } from "../lib/tr";
+import CloseFriends from "./CloseFriends";
 import VideoEditor, { reshapes } from "./VideoEditor";
 
 const MAX_STEPS = 8;
@@ -42,9 +44,11 @@ const MODES = [
 ];
 
 const SHORT_MS = 180000;
+const STORY_MS = 60000;
+const STORY_CAPTION = 200;
 
 const accepts = { photo: "image/*,video/*", video: "video/*", reel: "video/*", story: "image/*,video/*" };
-const maxFiles = { photo: 10, video: 1, reel: 1, story: 1 };
+const maxFiles = { photo: 10, video: 1, reel: 1, story: 10 };
 
 /** People to tag, picked from search. */
 function TagPeople({ tagged, setTagged }) {
@@ -77,6 +81,25 @@ function TagPeople({ tagged, setTagged }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Who sees a story: everyone who can see the profile, or only close friends. */
+function StoryAudience({ closeOnly, setCloseOnly }) {
+  const [count, setCount] = useState(null);
+  const [picking, setPicking] = useState(false);
+  useEffect(() => {
+    api("/me/close-friends").then((r) => setCount(r.length)).catch(() => {});
+  }, []);
+  return (
+    <fieldset className="cr-audience">
+      <legend>{tr("Who can see it")}</legend>
+      <label className="radio-row"><input type="radio" name="story-audience" checked={!closeOnly} onChange={() => setCloseOnly(false)} /> {tr("Everyone who can see your profile")}</label>
+      <label className="radio-row"><input type="radio" name="story-audience" checked={closeOnly} onChange={() => { setCloseOnly(true); if (count === 0) setPicking(true); }} /> <span>{tr("Close friends")} {count > 0 && <span className="muted">({count})</span>}</span></label>
+      {closeOnly && count === 0 && <p className="muted small">{tr("Your list is empty, so only you would see it.")}</p>}
+      <button type="button" className="btn link small" onClick={() => setPicking(true)}>{tr("Edit close friends")}</button>
+      {picking && <CloseFriends onClose={() => setPicking(false)} onCount={setCount} />}
+    </fieldset>
   );
 }
 
@@ -138,6 +161,8 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const [poll, setPoll] = useState(unfinished?.poll || null);
   const [alt, setAlt] = useState(unfinished?.alt || []);
   const [subtitling, setSubtitling] = useState(null); // key of the video whose subtitles are open
+  const [closeOnly, setCloseOnly] = useState(!!unfinished?.closeOnly); // a story for close friends
+  const [card, setCard] = useState(null); // {color, file, entry}: the words story being written
   const [editing, setEditing] = useState(null); // {key, tab}: the photo or video open in an editor
   const writing = useWritingLog();
   // Words from another app count as pasted, not typed.
@@ -221,7 +246,8 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   // An entry: {key, name, file, preview, isVideo, u (upload state), origin (the upload as sent),
   // media (ready to post: the upload, or its edited version), error, live,
   // source and pedit (a photo's unedited file and its edit), vedit (a video's trim, crop and cover),
-  // subs (a video's subtitles)}.
+  // subs (a video's subtitles), cap (its own caption, in a story),
+  // paper and words (a story that is only words: its background, and what it says)}.
   const entryFor = (f, extra = {}) => ({
     key: `${f.name}-${f.size}-${Math.random()}`,
     name: f.name,
@@ -297,7 +323,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     });
   };
   /** Photos that can be changed: not the live shots, and not one that couldn't be used. */
-  const editable = (f) => !f.isVideo && !f.live && !(f.error && !f.origin);
+  const editable = (f) => !f.isVideo && !f.live && !f.paper && !(f.error && !f.origin);
   /** Gives the other photos of a carousel the shape, filter and light of this one. */
   const sameLook = (from, { aspect, filter, strength, adjust }) => {
     let turn = Promise.resolve(); // one at a time: a phone has little room for several big photos
@@ -390,6 +416,41 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       const ms = await videoDuration(entries[0].file);
       if (ms > SHORT_MS + 999) setEditing({ key: entries[0].key, tab: "trim", why: "long" });
     }
+    if (type === "story") {
+      const lengths = await Promise.all(entries.map((e) => (e.isVideo ? videoDuration(e.file) : 0)));
+      const long = entries.find((_, i) => lengths[i] > STORY_MS);
+      if (long) setEditing({ key: long.key, tab: "trim", why: "long" });
+    }
+  };
+  /** Opens the editor for a story that is only words: a new one, or `entry` again. */
+  const openCard = async (entry) => {
+    const color = entry?.paper || PAPERS[0].value;
+    setCard({ color, file: await paperFile(color), entry });
+  };
+  const saveCard = (file, pedit) => {
+    const { color, file: source, entry } = card;
+    setCard(null);
+    const made = { source, pedit, paper: color, words: written(pedit.texts).map((t) => t.text.trim()).join(" ") };
+    if (!entry) {
+      setActive(files.length);
+      return startUpload(setFiles, entryFor(file, made));
+    }
+    const next = { ...entry, ...made, file, preview: URL.createObjectURL(file) };
+    setFiles((old) => old.map((x) => (x.key === entry.key ? next : x)));
+    runUpload(setFiles, next);
+  };
+  /** Each story has its own caption. The first one's is also the post's, so it survives changing kinds. */
+  const capOf = (i) => (files[i]?.cap ?? (i === 0 ? caption : "")).slice(0, STORY_CAPTION);
+  const setCap = (i, cap) => {
+    if (i === 0) setCaption(cap);
+    setFiles((old) => old.map((x, k) => (k === i ? { ...x, cap } : x)));
+  };
+  /** Puts the files in another order or leaves some out, with each story's caption staying at its own. */
+  const arrange = (next) => {
+    if (type !== "story") return setFiles(next);
+    const caps = new Map(files.map((f, k) => [f.key, capOf(k)]));
+    if (next.length) setCaption(caps.get(next[0].key));
+    setFiles(next.map((f) => ({ ...f, cap: caps.get(f.key) })));
   };
   // The unfinished post's files, and from then on keeping what's here.
   const left = useRef(unfinished);
@@ -411,8 +472,8 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   }, []);
   const pickUpRef = useRef(pickUp);
   pickUpRef.current = pickUp;
-  const listed = (f) => ({ key: f.key, name: f.name, isVideo: f.isVideo, live: f.live, note: f.note, subs: f.subs, mediaId: f.media?.id, originId: f.origin?.id });
-  const making = { type, caption, title, tagged, credits, commentsOff, cooldown, adults, alt, poll, when, later: when !== null, series, files: files.map(listed), steps: steps.map(listed) };
+  const listed = (f) => ({ key: f.key, name: f.name, isVideo: f.isVideo, live: f.live, note: f.note, subs: f.subs, cap: f.cap, words: f.words, mediaId: f.media?.id, originId: f.origin?.id });
+  const making = { type, caption, title, tagged, credits, commentsOff, cooldown, adults, closeOnly, alt, poll, when, later: when !== null, series, files: files.map(listed), steps: steps.map(listed) };
   const mark = JSON.stringify([making, files.map((f) => [f.file.size, f.file.lastModified, f.vedit])]);
   const keepNow = useRef(null);
   keepNow.current = () => {
@@ -469,7 +530,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     videoEdits.current.delete(key);
     // By file: `alt` has holes where nothing was written, and filter() would close them.
     setAlt(files.flatMap((f, k) => (f.key === key ? [] : [alt[k]])));
-    setFiles(files.filter((x) => x.key !== key));
+    arrange(files.filter((x) => x.key !== key));
     setActive(0);
   };
   const move = (i, d) => {
@@ -481,7 +542,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       return copy;
     };
     setAlt(moved(alt));
-    setFiles(moved(files));
+    arrange(moved(files));
     setActive(j);
   };
   const reorder = (i, d) => {
@@ -493,6 +554,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const all = [...files, ...steps];
   const ready = all.every((f) => f.media) && !all.some((f) => f.error);
   const longVideo = type === "video" && files[0]?.media?.duration_ms > 180000;
+  const longStory = type === "story" && files.find((f) => f.media?.duration_ms > STORY_MS);
   const complete =
     !busy &&
     !all.some((f) => f.error) &&
@@ -502,7 +564,8 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     !(prompt && type === "text" && !writing.stats(caption).live) &&
     (type === "text" ? caption.trim().length > 0 && caption.length <= MAX_WORDS : files.length > 0) &&
     !(type === "video" && !title.trim()) &&
-    !(type === "reel" && files[0]?.media?.duration_ms > SHORT_MS);
+    !(type === "reel" && files[0]?.media?.duration_ms > SHORT_MS) &&
+    !longStory;
   const canShare = complete && ready;
 
   // Share can be tapped before the files are there: then it goes out by itself.
@@ -523,9 +586,13 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     setError("");
     try {
       if (type === "story") {
-        await api("/stories", { method: "POST", once: true, body: { media_id: files[0].media.id, caption } });
+        await api("/stories", { method: "POST", once: true, body: {
+          close_friends: closeOnly,
+          // What a words story says is its description, unless there's a better one.
+          items: files.map((f, k) => ({ media_id: f.media.id, caption: capOf(k), alt: (alt[k] || "").trim() || (f.words || "").slice(0, 500) })),
+        } });
         close();
-        toast(tr("Added to your story"));
+        toast(closeOnly ? tr("Added to your story for close friends") : tr("Added to your story"));
         navigate("/");
         window.dispatchEvent(new Event("stories-changed"));
         return;
@@ -586,6 +653,12 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   // ---------- shared detail sections ----------
   const extras = (
     <>
+      {type === "story" && files.length > 0 && (
+        <>
+          <StoryAudience closeOnly={closeOnly} setCloseOnly={setCloseOnly} />
+          <Section title={videos.length === files.length ? tr("Describe your video") : tr("Describe your photos")} hint={alt.some((a) => a?.trim()) ? tr("added") : tr("alt text, for screen readers")}><AltEditor items={files} value={alt} onChange={setAlt} /></Section>
+        </>
+      )}
       {type !== "story" && (
         <>
           {type === "text" && !prompt && (
@@ -652,7 +725,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       <p className="muted">
         {type === "video" ? tr("Drag a video file here. Up to 1 hour and 1 GB. Your video stays private until you publish.")
           : type === "reel" ? tr("A vertical video, up to 3 minutes.")
-          : type === "story" ? tr("A photo or video that disappears after 24 hours.")
+          : type === "story" ? tr("Photos, videos up to a minute, or just words. They disappear after 24 hours.")
           : `${TOUCH ? tr("Pick one, or several to make a carousel.") : tr("Drag photos and videos here, or paste one. Two or more become a carousel.")}`}
       </p>
       <div className="row gap center">
@@ -660,6 +733,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
         {(type === "photo" || type === "story") && (
           <button className="btn cr-live" onClick={() => setCamera(true)}><Icon name="camera" size={18} /> {tr("Shoot it live")}</button>
         )}
+        {type === "story" && <button className="btn" onClick={() => openCard()}><Icon name="text" size={18} /> {tr("Write something")}</button>}
       </div>
       {error && <p className="error small cr-drop-err" role="alert">{error}</p>}
       {(type === "photo" || type === "story") && <p className="muted tiny">{prompt ? tr("Prompt answers are shot live, right now, with Human's camera.") : tr("Photos shot live here get the Shot on Human stamp.")}</p>}
@@ -667,7 +741,8 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   );
 
   // ---------- previews ----------
-  const cur = files[Math.min(active, files.length - 1)];
+  const at = Math.min(active, files.length - 1);
+  const cur = files[at];
   // Progress or a failure, over the picture (or under the player for long videos, which have controls).
   const status = cur && (
     <>
@@ -684,7 +759,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
           <span>{cur.error}</span>
           <div className="row gap center">
             {cur.canRetry && !cur.live && <button className="btn small" onClick={() => retry(cur)}>{tr("Try again")}</button>}
-            {cur.canRetry || type === "photo" ? (
+            {cur.canRetry || type === "photo" || files.length > 1 ? (
               <button className="btn small" onClick={() => removeFile(cur.key)}>{tr("Remove")}</button>
             ) : (
               <button className="btn small" onClick={() => { removeFile(cur.key); setTimeout(() => input.current?.click()); }}>{tr("Choose another file")}</button>
@@ -698,7 +773,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     <p className="ai-edited-note small" role="status"><Icon name="flag" size={15} /> {tr("The file says an AI tool changed part of it, so this will show as Edited with AI.")}</p>
   );
   const curSrc = cur && playable(cur);
-  const openEditor = (entry, tab) => setEditing({ key: entry.key, tab: tab || (entry.isVideo ? "trim" : "crop") });
+  const openEditor = (entry, tab) => entry.paper ? openCard(entry) : setEditing({ key: entry.key, tab: tab || (entry.isVideo ? "trim" : "crop") });
   const edited = (f) => !!(f.pedit || f.vedit);
   const preview = cur && (
     <div className={`cr-preview ${type}`}>
@@ -718,7 +793,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
           </>
         )}
       </div>
-      {type === "photo" && (
+      {(type === "photo" || type === "story") && (
         <div className="cr-strip">
           {files.map((f, i) => (
             <div key={f.key} className={i === active ? "cr-thumb on" : "cr-thumb"} onClick={() => setActive(i)}
@@ -737,15 +812,16 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
               </div>
             </div>
           ))}
-          {files.length < maxFiles.photo && (
+          {files.length < maxFiles[type] && (
             <>
               {!prompt && <button className="cr-thumb add" onClick={() => input.current.click()} aria-label={tr("Add more")}>＋</button>}
               <button className="cr-thumb add live" onClick={() => setCamera(true)} aria-label={tr("Shoot it live")}><Icon name="camera" size={18} /></button>
+              {type === "story" && <button className="cr-thumb add" onClick={() => openCard()} aria-label={tr("Write something")}><Icon name="text" size={18} /></button>}
             </>
           )}
         </div>
       )}
-      {type === "photo" && files.length > 1 && (
+      {(type === "photo" || type === "story") && files.length > 1 && (
         <div className="cr-order">
           <button className="btn small" disabled={active === 0} onClick={() => reorder(active, -1)}><Icon name="back" size={14} stroke={2.4} /> {tr("Move left")}</button>
           <button className="btn small" onClick={() => removeFile(cur.key)}><Icon name="trash" size={14} /> {tr("Remove")}</button>
@@ -754,7 +830,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       )}
       {type === "video" && <div className="cr-status-below">{status}</div>}
       {aiNote}
-      {type !== "photo" && <button className="btn link small" onClick={() => removeFile(cur.key)}>{tr("Choose a different file")}</button>}
+      {type !== "photo" && files.length === 1 && <button className="btn link small" onClick={() => removeFile(cur.key)}>{tr("Choose a different file")}</button>}
     </div>
   );
 
@@ -854,11 +930,17 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
             aria-label={tr("Caption")}
             rows={type === "story" ? 3 : 6}
             placeholder={type === "story" ? tr("Add a caption (optional)") : tr("Write a caption… use #tags")}
-            value={caption}
-            onChange={(e) => setCaption(e.target.value)}
-            maxLength={type === "story" ? 200 : 2200}
+            value={type === "story" ? capOf(at) : caption}
+            onChange={(e) => (type === "story" ? setCap(at, e.target.value) : setCaption(e.target.value))}
+            maxLength={type === "story" ? STORY_CAPTION : 2200}
           />
-          <div className="muted tiny right">{caption.length}/{type === "story" ? 200 : 2200}</div>
+          <div className="muted tiny right">{type === "story" ? capOf(at).length : caption.length}/{type === "story" ? STORY_CAPTION : 2200}</div>
+          {type === "story" && files.length > 1 && <p className="muted tiny cr-each">{tr("Story {i} of {n}. Each one has its own caption.", { i: at + 1, n: files.length })}</p>}
+          {longStory && (
+            <p className="error small">
+              {tr("Stories are up to a minute.")} <button className="btn link small" onClick={() => openEditor(longStory, "trim")}>{tr("Trim it")}</button>
+            </p>
+          )}
           {type === "reel" && files[0]?.media?.duration_ms > SHORT_MS && (
             <p className="error small">
               {tr("Shorts are up to 3 minutes.")} <button className="btn link small" onClick={() => openEditor(files[0], "trim")}>{tr("Trim it")}</button> {tr("or switch to Video to post this.")}
@@ -930,7 +1012,8 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
             src={editEntry.preview}
             fallback={editEntry.origin?.url}
             initial={editEntry.vedit}
-            maxMs={type === "video" ? null : SHORT_MS - 300}
+            maxMs={type === "video" ? null : (type === "story" ? STORY_MS : SHORT_MS) - 300}
+            story={type === "story"}
             startTab={editing.tab}
             onCancel={() => setEditing(null)}
             onSave={(ed) => applyVideoEdit(editEntry, ed)}
@@ -946,6 +1029,17 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
           />
         ))}
       </div>
+      {card && (
+        <PhotoEditor
+          file={card.file}
+          initial={card.entry?.pedit}
+          title={tr("Write a story")}
+          paper={card.color}
+          onPaper={(color) => paperFile(color).then((file) => setCard((c) => c && { ...c, color, file }))}
+          onCancel={() => setCard(null)}
+          onSave={saveCard}
+        />
+      )}
       {camera && <Camera onShot={shot} onClose={() => setCamera(false)} />}
     </div>,
     document.body

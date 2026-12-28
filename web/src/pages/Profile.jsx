@@ -8,13 +8,13 @@ import { useTitle } from "../lib/nav";
 import { followCache, forgetLists } from "../lib/cache";
 import LoadError from "../components/LoadError";
 import NotFound from "./NotFound";
-import Avatar from "../components/Avatar";
 import Menu from "../components/Menu";
 import Modal from "../components/Modal";
 import { toast } from "../components/PostCard";
 import ReportModal from "../components/ReportModal";
 import { BlockModal } from "../components/Safety";
-import { Highlights } from "../components/Stories";
+import Highlights from "../components/Highlights";
+import { StoryAvatar } from "../components/Stories";
 import UserRow from "../components/UserRow";
 import HumanBadge from "../components/HumanBadge";
 import { ProfileBadges } from "../components/Badges";
@@ -209,7 +209,7 @@ export default function Profile() {
   return (
     <div className="page">
       <header className="profile-head">
-        <Avatar user={p} size={150} />
+        <StoryAvatar key={p.username} user={p} size={150} />
         <div className="profile-info">
           <div className="row gap">
             <h1 className="username"><span className="username-text" title={p.username}>{p.username}</span><HumanBadge user={p} size={20} /></h1>
