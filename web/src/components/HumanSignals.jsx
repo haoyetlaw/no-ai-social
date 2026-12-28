@@ -88,7 +88,7 @@ export function TypingMeter({ stats, text }) {
 
 const minutes = (ms) => {
   const s = Math.round(ms / 1000);
-  if (s < 60) return `${s} s`;
+  if (s < 60) return tr("{n}s", { n: s });
   const m = Math.floor(s / 60);
   return m < 60 ? (s % 60 ? tr("{m} min {s} s", { m, s: s % 60 }) : tr("{m} min", { m })) : tr("{h} h {m} min", { h: Math.floor(m / 60), m: m % 60 });
 };

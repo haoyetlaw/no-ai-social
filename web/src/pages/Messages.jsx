@@ -22,6 +22,7 @@ import { toast } from "../components/PostCard";
 import ReportModal from "../components/ReportModal";
 import Icon from "../components/Icon";
 import RichText from "../components/RichText";
+import { composing, isEnter } from "../lib/keys";
 import { ask } from "../components/Dialogs";
 import { changedKeys, chatKeys, forgetAllKeys, forgetChatKeys, myDevice, openMessages, safetyNumber, setVerified, verifiedNumber, withoutKeys } from "../lib/e2ee";
 import { sendMessage, shouldEncrypt } from "../lib/chat";
@@ -1299,8 +1300,8 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
               value={text}
               onChange={(e) => onType(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Escape") setReplyTo(null);
-                if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
+                if (e.key === "Escape" && !composing(e)) setReplyTo(null);
+                if (isEnter(e) && !e.shiftKey) { e.preventDefault(); submit(); }
               }}
               onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); addFiles(files); } }}
               maxLength={4000}

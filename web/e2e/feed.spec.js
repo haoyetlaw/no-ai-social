@@ -150,3 +150,18 @@ test("an answer that breaks off halfway counts as failed, not as empty", async (
   await page.goto("/activity");
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
+
+test("your own comment isn't there twice after loading the rest", async ({ visit }) => {
+  const ann = await signUp("ann");
+  const post = await ann.photo("Long talk");
+  for (let i = 1; i <= 31; i++) await ann.call("POST", `/posts/${post.id}/comments`, { body: `Remark ${i}.` });
+  const page = await visit(ann);
+  await page.goto(`/p/${post.id}`);
+  await expect(page.getByText("Remark 30.")).toBeVisible();
+  await page.getByPlaceholder("Add a comment…").fill("My two cents");
+  await page.getByPlaceholder("Add a comment…").press("Enter");
+  await expect(page.locator(".comment", { hasText: "My two cents" })).toHaveCount(1);
+  await page.getByRole("button", { name: "Load more comments" }).click();
+  await expect(page.getByText("Remark 31.")).toBeVisible();
+  await expect(page.locator(".comment", { hasText: "My two cents" })).toHaveCount(1);
+});

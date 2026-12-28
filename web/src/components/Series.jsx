@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { duration } from "../lib/format";
+import { isEnter } from "../lib/keys";
 import { toast } from "../lib/toast";
 import { tr, trn } from "../lib/tr";
 import Icon from "./Icon";
@@ -55,7 +56,7 @@ export function SeriesPicker({ value, onChange }) {
         </select>
       )}
       <div className="row gap">
-        <input className="grow" aria-label={tr("Name of a new series")} placeholder={tr("Name of a new series")} value={name} maxLength={100} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && name.trim() && !busy && start()} />
+        <input className="grow" aria-label={tr("Name of a new series")} placeholder={tr("Name of a new series")} value={name} maxLength={100} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => isEnter(e) && name.trim() && !busy && start()} />
         <button className="btn small" disabled={busy || !name.trim()} onClick={start}>{tr("Start it")}</button>
       </div>
       {problem && <p role="alert" className="error small">{problem}</p>}

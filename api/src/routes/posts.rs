@@ -1720,22 +1720,31 @@ async fn search_posts(
         return Ok(Json(json!({ "items": [], "next_offset": null })));
     }
     let kf = kind_filter(q.kind.as_deref())?;
-    let like = format!(
-        "%{}%",
-        term.replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_")
-    );
+    let like = |words: &str| {
+        format!(
+            "%{}%",
+            words
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        )
+    };
+    let words: Vec<String> = term.split_whitespace().map(like).collect();
     let visible = content::visible_author("$1");
     // The index of letters needs three in a row. Shorter ones ("ai", or two Chinese characters)
     // are looked for in the newest posts only, instead of reading every post there is.
-    let from = if term.chars().count() < 3 {
+    // So are separate words in a language that writes them together: the index of words can't tell
+    // where those begin.
+    let apart = term.contains(char::is_whitespace) && term.chars().any(content::no_spaces);
+    let from = if apart || term.chars().count() < 3 {
         "(SELECT * FROM posts WHERE status = 'active' ORDER BY created_at DESC, id DESC LIMIT 20000)"
     } else {
         "posts"
     };
     // One plain word is found by its letters. More words may also stand apart, in any order.
-    let matches = if term.chars().all(char::is_alphanumeric) {
+    let matches = if apart {
+        "NOT EXISTS (SELECT 1 FROM unnest($5::text[]) w WHERE NOT (p.title ILIKE w OR p.caption ILIKE w))"
+    } else if term.chars().all(char::is_alphanumeric) {
         "(p.title ILIKE $3 OR p.caption ILIKE $3)"
     } else {
         "(to_tsvector('simple', p.title || ' ' || p.caption) @@ plainto_tsquery('simple', $2) \
@@ -1744,7 +1753,7 @@ async fn search_posts(
     // Ranks the newest matches: a common word is in more posts than anyone looks through.
     let ids: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT x.id FROM (SELECT p.id, p.title, p.caption, p.like_count, p.created_at, p.author_id FROM {from} p \
-           WHERE p.status = 'active' AND {kf} AND {matches} \
+           WHERE p.status = 'active' AND {kf} AND {matches} AND $5::text[] IS NOT NULL \
            ORDER BY p.created_at DESC, p.id DESC LIMIT {SEARCH_DEPTH}) x \
          JOIN users u ON u.id = x.author_id WHERE {visible} \
          ORDER BY ts_rank(to_tsvector('simple', x.title || ' ' || x.caption), plainto_tsquery('simple', $2)) DESC, \
@@ -1755,8 +1764,9 @@ async fn search_posts(
     .persistent(false)
     .bind(viewer)
     .bind(term)
-    .bind(like)
+    .bind(like(term))
     .bind(q.offset.max(0))
+    .bind(words)
     .fetch_all(&s.db)
     .await?;
     let n = ids.len() as i64;

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { composing } from "./keys";
 
 // Dialogs, menus and viewers stack on top of each other. Only the top one answers Escape
 // (and Android's back button), so closing a menu never also closes the dialog behind it.
@@ -9,6 +10,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([t
 window.addEventListener(
   "keydown",
   (e) => {
+    if (composing(e)) return;
     // A card that only rings doesn't get in the way of what someone goes on doing beside it.
     const top = layers.filter((l) => !l.beside || l.trap()?.contains(document.activeElement)).pop();
     if (!top) return;

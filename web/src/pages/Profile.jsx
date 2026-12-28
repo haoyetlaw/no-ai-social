@@ -52,9 +52,13 @@ const YOUR_EMPTY = {
 
 function Drafts() {
   const [list, setList] = useState(null);
-  useEffect(() => {
-    api("/me/drafts").then(setList).catch(() => setList([]));
+  const [error, setError] = useState("");
+  const load = useCallback(() => {
+    setError("");
+    api("/me/drafts").then(setList).catch((e) => setError(e.message));
   }, []);
+  useEffect(load, [load]);
+  if (error) return <LoadError message={error} onRetry={load} />;
   if (!list) return <GridSkeleton count={6} />;
   if (!list.length) return <div className="empty"><div className="strong">{tr("No drafts")}</div><div className="muted">{tr("Save a post as a draft to finish it later, or pick a time for it to go out by itself.")}</div></div>;
   const scheduled = list.filter((p) => p.publish_at);

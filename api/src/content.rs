@@ -516,14 +516,23 @@ pub async fn one_or_draft(s: &AppState, viewer: Option<Uuid>, id: Uuid) -> AppRe
         .ok_or_else(|| AppError::NotFound("That post isn't available".into()))
 }
 
-/// Hashtags in a caption, lower-cased, without the #. At most 30.
+/// Chinese, Japanese, Thai and Lao: written without spaces between words, so a tag can follow
+/// right after one.
+pub fn no_spaces(c: char) -> bool {
+    matches!(c, '\u{0E00}'..='\u{0EFF}' | '\u{3040}'..='\u{30FF}' | '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}' | '\u{20000}'..='\u{3FFFF}')
+}
+
+/// Hashtags in a caption, lower-cased, without the #. At most 30. The app links the same ones
+/// (web/src/lib/links.js).
 pub fn hashtags(caption: &str) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     let chars: Vec<char> = caption.chars().collect();
     let mut i = 0;
     while i < chars.len() {
-        let starts =
-            chars[i] == '#' && (i == 0 || !(chars[i - 1].is_alphanumeric() || chars[i - 1] == '_'));
+        let starts = chars[i] == '#'
+            && (i == 0
+                || !(chars[i - 1].is_alphanumeric() || chars[i - 1] == '_')
+                || no_spaces(chars[i - 1]));
         if starts {
             let mut j = i + 1;
             while j < chars.len() && (chars[j].is_alphanumeric() || chars[j] == '_') {
@@ -613,6 +622,13 @@ mod tests {
             vec!["beach", "café_2"]
         );
         assert!(hashtags("no tags here # alone").is_empty());
+    }
+
+    #[test]
+    fn finds_hashtags_in_text_without_spaces() {
+        assert_eq!(hashtags("今天放#风筝，真开心"), ["风筝"]);
+        assert_eq!(hashtags("#风筝# 和#天空"), ["风筝", "天空"]);
+        assert_eq!(hashtags("旅行#travel"), ["travel"]);
     }
 
     #[test]

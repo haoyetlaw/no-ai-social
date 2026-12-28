@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isEnter } from "../lib/keys";
 import { announce } from "../lib/a11y";
 import { tr, trn } from "../lib/tr";
 import { clock, MAX_LINES, MAX_TEXT, parseClock, readSubtitles, useSubtitlesOn } from "../lib/subtitles";
@@ -209,7 +210,7 @@ export function SubtitleEditor({ src, fallback, value, onSave, onClose }) {
                   value={l.text}
                   onChange={(e) => patch(l.id, { text: e.target.value })}
                   onKeyDown={(e) => {
-                    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+                    if (!isEnter(e) || e.shiftKey) return;
                     e.preventDefault();
                     if (l.text.trim()) finish(l);
                   }}

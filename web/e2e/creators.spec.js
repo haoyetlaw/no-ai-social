@@ -142,3 +142,58 @@ test("a series plays in order and its author can change it", async ({ visit }) =
   await expect(titles).toHaveText(["The tail", "The sail"]);
   await accessible(page, ".series-page");
 });
+
+test("a post meant for later never goes out now because its time was cleared", async ({ visit }) => {
+  const sky = await signUp("sky");
+  const page = await visit(sky);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  const box = page.getByRole("dialog", { name: "Create" });
+  await box.getByRole("navigation", { name: "What to create" }).getByRole("button", { name: "Words" }).click();
+  await box.getByPlaceholder("What's on your mind?").fill("Not yet");
+  await box.getByRole("button", { name: /^When to post/ }).click();
+  await box.getByLabel("Later").check();
+  await box.getByLabel("Day and time").fill("");
+  const go = box.locator(".cr-head").getByRole("button", { name: "Schedule", exact: true });
+  await expect(go).toBeDisabled();
+  await expect(box.getByLabel("Later")).toBeChecked();
+  await box.getByLabel("Day and time").fill(field(86400000));
+  await expect(go).toBeEnabled();
+  await box.getByLabel("Now").check();
+  await expect(box.locator(".cr-head").getByRole("button", { name: "Post", exact: true })).toBeEnabled();
+});
+
+test("drafts that can't be loaded aren't shown as no drafts", async ({ visit }) => {
+  const sky = await signUp("sky");
+  await sky.call("POST", "/posts", { kind: "text", caption: "Half a thought", media_ids: [], draft: true });
+  const page = await visit(sky);
+  await page.route("**/api/me/drafts", (r) => r.abort());
+  await page.goto(`/${sky.username}?tab=drafts`);
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(page.getByText("No drafts")).toHaveCount(0);
+  await page.unroute("**/api/me/drafts");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.locator("main").getByText("Half a thought")).toBeVisible();
+});
+
+test("the next part of a series waits for someone writing a comment", async ({ visit }) => {
+  const kit = await signUp("kit");
+  const series = await kit.call("POST", "/series", { title: "Kites" });
+  const first = await video(kit, { title: "The frame", series_id: series.id });
+  await video(kit, { title: "The sail", series_id: series.id });
+  const page = await visit(kit);
+  await page.goto(`/p/${first.id}`);
+  await expect(page.locator(".series-line")).toContainText("Part 1 of 2");
+  const comment = page.getByPlaceholder("Add a comment…");
+  await comment.fill("What I liked is");
+  await page.locator(".watch-player video").first().evaluate((v) => {
+    if (!v.paused || v.ended) return;
+    v.muted = true;
+    return v.play().catch(() => {});
+  });
+  await expect.poll(() => page.locator(".watch-player video").first().evaluate((v) => v.ended)).toBe(true);
+  // It would have moved on after 8 seconds.
+  await page.waitForTimeout(9500);
+  await expect(page).toHaveURL(new RegExp(first.id));
+  await expect(comment).toHaveValue("What I liked is");
+});

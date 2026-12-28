@@ -24,13 +24,10 @@ function TimeField({ value, onChange }) {
   );
 }
 
-/** While making a post: now, or a day and time. `value` is "" for now. */
+/** While making a post: now, or a day and time. `value` is null for now, and "" for later without a time yet. */
 export function WhenPicker({ value, onChange }) {
-  const [later, setLater] = useState(!!value);
-  const pick = (on) => {
-    setLater(on);
-    onChange(on ? tomorrow() : "");
-  };
+  const later = value !== null;
+  const pick = (on) => onChange(on ? tomorrow() : null);
   return (
     <>
       <div className="row gap when-pick" role="radiogroup" aria-label={tr("When to post")}>

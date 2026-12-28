@@ -38,34 +38,6 @@ export function GifPicker({ onPick, onClose }) {
   );
 }
 
-export const STICKER_PACKS = {
-  Faces: ["😀", "😂", "🥹", "😍", "😎", "🤔", "😴", "😭", "😡", "🥳", "🤯", "😇"],
-  Hands: ["👍", "👎", "👏", "🙌", "🙏", "👋", "🤝", "✌️", "🤞", "💪", "👌", "🫶"],
-  Things: ["❤️", "🔥", "✨", "🎉", "💯", "⭐", "🌈", "☕", "🍕", "🎂", "🎵", "📸"],
-  Animals: ["🐶", "🐱", "🦊", "🐼", "🐨", "🦁", "🐸", "🐵", "🦄", "🐝", "🐙", "🐧"],
-};
-
-export function StickerPicker({ onPick, onClose }) {
-  const [pack, setPack] = useState(tr("Faces"));
-  return (
-    <div className="picker">
-      <div className="picker-head">
-        <div className="pack-tabs">
-          {Object.keys(STICKER_PACKS).map((p) => (
-            <button key={p} className={p === pack ? "chip on" : "chip"} onClick={() => setPack(p)}>{p}</button>
-          ))}
-        </div>
-        <button className="icon-btn" onClick={onClose} aria-label={tr("Close")}><Icon name="close" size={18} /></button>
-      </div>
-      <div className="sticker-grid">
-        {STICKER_PACKS[pack].map((s) => (
-          <button key={s} className="sticker" onClick={() => onPick(s)}>{s}</button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 /**
  * Voice messages: tap the mic, see a live waveform and timer, then send,
  * stop to listen back first, or throw it away. Calls onDone(media) after upload.

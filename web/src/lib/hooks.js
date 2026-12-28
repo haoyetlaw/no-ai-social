@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { keep as remember, keptFresh, keptRaw } from "./cache";
 
+/** What tells one item of a list from another. The same post can be there again as someone's repost. */
+const keyOf = (item) => (item.type === "post" ? `${item.post.id} ${item.post.reposted_by?.id || ""}` : item.type === "ad" ? undefined : item.id);
+
+/** Items move while someone scrolls, so the next page can start with some that are already here. */
+function append(before, page) {
+  const there = new Set(before.map(keyOf));
+  return [...before, ...page.filter((i) => keyOf(i) === undefined || !there.has(keyOf(i)))];
+}
+
 /**
  * Loads pages from a cursor- or offset-based endpoint.
  * fetchPage(cursor) must resolve to { items, next } where next is null at the end.
@@ -35,7 +44,7 @@ export function usePaged(fetchPage, deps, { keep, restore = true, early = null, 
         const page = await fetchPage(cursor);
         if (my !== gen.current) return;
         const first = reset && showing.current && settled.current?.(showing.current, page.items);
-        setItems((before) => (first || (reset ? page.items : [...before, ...page.items])));
+        setItems((before) => (first || (reset ? page.items : append(before, page.items))));
         setOld(false);
         setNext(page.next ?? null);
       } catch (e) {

@@ -1,12 +1,12 @@
 import { Fragment } from "react";
 import { Link } from "react-router-dom";
+import { linksIn } from "../lib/links";
 
 /** Text with #hashtags and @mentions turned into links. */
 export default function RichText({ text }) {
-  const parts = text.split(/([#@][\p{L}\p{N}_.]+)/u);
-  return parts.map((p, i) => {
-    if (p.startsWith("#") && p.length > 1) return <Link key={i} to={`/tags/${encodeURIComponent(p.slice(1).toLowerCase())}`}>{p}</Link>;
-    if (p.startsWith("@") && p.length > 1) return <Link key={i} to={`/${p.slice(1).replace(/\.$/, "")}`}>{p}</Link>;
-    return <Fragment key={i}>{p}</Fragment>;
+  return linksIn(text).map((p, i) => {
+    if (p.tag) return <Link key={i} to={`/tags/${encodeURIComponent(p.tag)}`}>{p.text}</Link>;
+    if (p.name) return <Link key={i} to={`/${p.name}`}>{p.text}</Link>;
+    return <Fragment key={i}>{p.text}</Fragment>;
   });
 }
