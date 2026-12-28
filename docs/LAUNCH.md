@@ -176,11 +176,38 @@ To put your address in the Android app, see [Android](ANDROID.md).
 
 ## Later
 
-**Update to the newest version:** `sudo scripts/update.sh`. It backs up first. Once a month, also run
+Log in as in step 4 and go to the folder first: `cd human`.
+
+**Update to the newest version:** `sudo scripts/update.sh`. It backs up first, and tells you when the new
+version has settings to fill in. After the first update from a version before 27 December 2026, everyone is
+asked for their birthday and country once.
+
+**Update the server itself**, once a month:
 `sudo apt update && sudo apt upgrade -y && sudo reboot`; the site comes back by itself.
 
 **Bring back a backup:** `sudo scripts/restore.sh` lists them, and `sudo scripts/restore.sh <name>`
 brings one back. The site is away for a few minutes. What was there before is kept until you remove it.
+
+**Bring what's in your test copy to the server:** starting empty is better, because in test mode anyone could sign
+in as anyone. If you do want it, make a backup on your computer (**backup.bat**), and in PowerShell, in the app's
+folder there, copy it over with your own login and address:
+
+```
+scp -r backups ubuntu@203.0.113.7:from-home
+```
+
+Then on the server:
+
+```bash
+sudo mkdir -p backups/db backups/media
+sudo cp ../from-home/db/*.dump backups/db/
+sudo cp -r ../from-home/media/. backups/media/
+sudo scripts/restore.sh                  # lists them; then run it again with a name
+sudo rm -r ../from-home
+```
+
+Everything on the server is replaced, accounts too. People sign in again, and can only read their old
+encrypted messages with a recovery code (**Messages > Turn on message backup**, saved before the move).
 
 **The server is gone:** get a new one and do steps 2 to 4 again. Then, in the new `.env`, put
 `OFFSITE_PASSPHRASE` and the other `OFFSITE_` lines, the email settings and `JWT_SECRET` from the copy
@@ -192,10 +219,17 @@ sudo scripts/restore.sh --offsite        # downloads the copy and lists what's i
 sudo scripts/restore.sh <name>           # brings it back
 ```
 
-**An update went wrong:** the script shows the version you came from, such as `424f388`. Run
-`sudo git checkout 424f388 && sudo docker compose up -d --build`. If the API then complains about
-migrations, the update had changed the database: also restore the backup made just before it. To
-get back on track later, run `sudo git checkout main` before the next update.
+**An update went wrong:** the script shows the version you came from, such as `424f388`. Go back to it with
+
+```bash
+sudo git checkout 424f388
+sudo docker compose up -d --build
+```
+
+If that ends with `api-1 is unhealthy`, the update had already changed the database, and the older version
+can't read it. Bring back the backup made just before the update as well: `sudo scripts/restore.sh` lists them,
+with the date and time (UTC) in each name. What people did since then goes. To get back on track later, run
+`sudo git checkout main` before the next update.
 
 **Something else is wrong:** `sudo scripts/launch-check.sh` usually says what. `sudo docker compose logs
 --tail 50 api` shows the app's last messages. It's safe to paste those to someone who helps you, but

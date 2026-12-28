@@ -40,7 +40,50 @@ Stop with `Ctrl+C` or `docker compose down`. Data stays in Docker volumes; `dock
 - **setup.bat** the first time: checks Docker, starts Docker Desktop if needed, creates `.env`, builds and starts everything, then opens the app.
 - **start.bat** to start it (opens http://localhost:8080 when it's ready).
 - **stop.bat** to stop it. Your data is kept.
+- **update.bat** to get the newest version. It saves a backup first: see [below](#update-to-the-newest-version).
+- **backup.bat** to save a copy of everything, and **restore.bat** to bring one back: see [below](#back-up-and-restore).
 - **phone.bat** shows the address to type in the Android app.
+
+### Update to the newest version
+
+Accounts, posts, messages, photos and videos stay. The database is changed to fit the new version by
+itself when it starts, and people stay signed in.
+
+**On Windows**, with the app running (start.bat), double-click **update.bat**. It saves a backup, downloads the
+newest version, then builds and starts it, which takes 5 to 15 minutes.
+
+If your folder has no update.bat, it's from before 28 December 2026. Get it like this, once:
+
+1. Open the folder in File Explorer, click the address bar, type `cmd` and press Enter. A black window opens.
+2. Type `git pull` and press Enter. When it's done, close the window and double-click **update.bat**.
+3. If it said `not a git repository` or `'git' is not recognized`, download the app again instead: on
+   [the project's page](https://github.com/haoyetlaw/no-ai-social), choose **Code > Download ZIP** and
+   extract it to a new folder. Copy the file `.env` from the old folder to the new one, and the `backups` folder and
+   anything in `secrets` if you have them. In the new folder, double-click **backup.bat**, then **setup.bat**.
+   Your data is kept by Docker, not in the folder, so it's there in the new one too. From then on, use only the new folder.
+
+**On macOS or Linux**, with the app running:
+
+```bash
+git pull && scripts/backup.sh && docker compose up -d --build --wait
+```
+
+If something goes wrong, the backup from just before is in the `backups` folder. On a public server, use
+`scripts/update.sh` instead: see the [launch guide](docs/LAUNCH.md#later).
+
+### Back up and restore
+
+**backup.bat** saves accounts, posts, messages, photos and videos to the `backups` folder, and checks that the copy
+can be opened. **restore.bat** lists your backups and brings back the one you pick; the app is away for a minute.
+On macOS and Linux they are `scripts/backup.sh` and `scripts/restore.sh`.
+
+- Now and then, copy the `backups` folder and the file `.env` to a USB stick or another computer. Keep them
+  private: they hold everyone's data.
+- **To move to another computer**, run setup.bat there, copy the `backups` folder into its folder, and run restore.bat.
+- End-to-end encrypted messages come back too, but only browsers that could already read them can open them. For any
+  other browser, first save a recovery code in the app: **Messages > Turn on message backup**.
+- These delete everything except the `backups` folder: `docker compose down -v`, and **Clean / Purge data**,
+  **Reset to factory defaults** or uninstalling in Docker Desktop.
 
 ### On your Android phone
 
@@ -61,7 +104,7 @@ it on a real phone: [docs/IPHONE.md](docs/IPHONE.md).
 Put your email in `.env` as `ADMIN_EMAILS=you@example.com` and restart (`docker compose up -d`)
 and sign up with that email (or sign in with Google using it). You become an admin once the email
 is confirmed: open the link in the confirmation email, or in test mode the **Send link** button in
-the bar at the top of the app. The **Admin** link then appears at the bottom of the menu. Accounts
+the bar at the top of the app, then **open the link**. The **Admin** link then appears at the bottom of the menu. Accounts
 that were already admins stay admins.
 
 ### Test mode
@@ -87,7 +130,7 @@ same tab removes all of it.
 
 ## What's in it
 
-- **Your language:** English and Malay, following the device or picked in Settings, with dates and numbers to match. [Adding another](docs/LANGUAGES.md) takes one file of translations.
+- **Your language:** English, Malay, Indonesian and Simplified Chinese, following the device or picked in Settings, with dates and numbers to match. [Adding another](docs/LANGUAGES.md) takes one file of translations.
 - **Accounts:** sign up with email, Google or phone. Public or private accounts with follow requests. Email addresses are confirmed by a link, and **Forgot password?** emails a one-time reset link. Setting up real Google sign-in and email takes about 20 minutes: see [Operations](docs/OPERATIONS.md#set-up-google-sign-in).
 - **Settings:** edit profile (website, pronouns), change username, email, phone and password, choose who can message, comment on and tag you, hide like counts, turn notification kinds off, see and sign out devices, download your data, and delete your account.
 - **Posts:** photo, carousel (up to 10 photos or videos), short (video up to 3 minutes), long video (up to 1 hour, with a title, YouTube-style watch page and Up next), or just words. Captions with #tags, tag people, turn comments off, edit, delete. Before posting, a photo editor (crop and shape, rotate, straighten, flip, filters, brightness, contrast, warmth and more) and a video editor (trim, crop to 16:9, 9:16, square or 4:5, and a cover from any frame or your own picture). No AI effects.

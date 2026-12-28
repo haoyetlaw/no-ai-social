@@ -178,7 +178,7 @@ moment; [Speed checks](../scripts/perf/README.md) has the measurements and how t
 ## Backups
 
 The `backup` service (`backup/backup.sh`) runs every night on a server set up as above. Anywhere else,
-run `scripts/backup.sh` (`scripts\backup.ps1` on Windows) when you want one. Each run:
+run `scripts/backup.sh` (`backup.bat` on Windows) when you want one. Each run:
 
 1. Saves the database to `backups/db/`, restores that copy into a temporary database to prove it
    works, and drops it again.
