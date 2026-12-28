@@ -559,9 +559,10 @@ async fn list_follows(
         ("followee_id", "follower_id")
     };
     let list = sqlx::query_as::<_, UserSummary>(sqlx::AssertSqlSafe(format!(
-        "SELECT {SUMMARY_COLUMNS} FROM follows f JOIN users u ON u.id = f.{join_col} \
-         WHERE f.{where_col} = $1 AND f.status = 'accepted' AND u.status = 'active' \
-           AND {} \
+        // Looked up one at a time, like `each_author` in content.rs.
+        "SELECT {SUMMARY_COLUMNS} FROM follows f CROSS JOIN LATERAL \
+           (SELECT * FROM users u WHERE u.id = f.{join_col} AND u.status = 'active' AND {} OFFSET 0) u \
+         WHERE f.{where_col} = $1 AND f.status = 'accepted' \
          ORDER BY f.created_at DESC LIMIT $2 OFFSET $3",
         not_blocked("$4")
     )))

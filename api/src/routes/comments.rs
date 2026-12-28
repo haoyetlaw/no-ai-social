@@ -877,13 +877,18 @@ async fn on_my_posts(
         "hidden" => "c.hidden IN ('words', 'author')",
         _ => return Err(AppError::BadRequest("Unknown filter".into())),
     };
+    // The newest page of each post first, so a post with very many comments is never read whole.
     let rows: Vec<InboxRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS}, c.hidden, p.kind AS post_kind, left(COALESCE(NULLIF(p.title, ''), p.caption), 120) AS post_text, p.comments_disabled, \
+        "WITH newest AS (SELECT x.id FROM posts p CROSS JOIN LATERAL ( \
+             SELECT c.id, c.created_at FROM comments c JOIN users u ON u.id = c.author_id \
+             WHERE c.post_id = p.id AND c.author_id <> $1 AND c.status = 'active' \
+               AND u.status = 'active' AND NOT is_blocked($1, u.id) AND {filter} AND (c.created_at, c.id) < ($2, $3) \
+             ORDER BY c.created_at DESC, c.id DESC LIMIT $4) x \
+           WHERE p.author_id = $1 AND p.status = 'active' ORDER BY x.created_at DESC, x.id DESC LIMIT $4) \
+         SELECT {COLUMNS}, c.hidden, p.kind AS post_kind, left(COALESCE(NULLIF(p.title, ''), p.caption), 120) AS post_text, p.comments_disabled, \
            (SELECT COALESCE(m.thumb_url, m.url) FROM post_media pm JOIN media m ON m.id = pm.media_id \
              WHERE pm.post_id = p.id ORDER BY pm.position LIMIT 1) AS post_thumb \
-         {FROM} WHERE p.author_id = $1 AND p.status = 'active' AND c.author_id <> $1 AND c.status = 'active' \
-           AND u.status = 'active' AND NOT is_blocked($1, u.id) AND {filter} AND (c.created_at, c.id) < ($2, $3) \
-         ORDER BY c.created_at DESC, c.id DESC LIMIT $4"
+         {FROM} WHERE c.id IN (SELECT id FROM newest) ORDER BY c.created_at DESC, c.id DESC"
     )))
     .bind(user.id)
     .bind(at)

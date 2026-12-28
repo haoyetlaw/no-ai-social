@@ -1517,11 +1517,16 @@ async fn newest(
     let mut ids: Vec<Uuid> = vec![];
     for who in [new_people, "TRUE"] {
         ids = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT p.id FROM posts p JOIN users u ON u.id = p.author_id \
-             WHERE p.status = 'active' AND {kind} AND {} AND {} AND {} AND u.id IS DISTINCT FROM $1 AND {who} \
+            "SELECT p.id FROM posts p {} WHERE p.status = 'active' AND {kind} AND {} \
              ORDER BY p.created_at DESC, p.id DESC LIMIT $2 OFFSET $3",
-            content::visible_author("$1"),
-            content::not_muted("$1"),
+            content::each_author(
+                "p.author_id",
+                &format!(
+                    "{} AND {} AND u.id IS DISTINCT FROM $1 AND {who}",
+                    content::visible_author("$1"),
+                    content::not_muted("$1")
+                )
+            ),
             content::old_enough("$1"),
         )))
         .bind(viewer)

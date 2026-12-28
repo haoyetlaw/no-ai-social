@@ -83,27 +83,36 @@ pub async fn search(
     limit: i64,
 ) -> AppResult<Vec<(SeriesView, UserSummary)>> {
     let patterns: Vec<String> = term.split_whitespace().map(words::contains).collect();
-    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT x.author_id, {} FROM series x JOIN users u ON u.id = x.author_id \
-         WHERE (x.title ILIKE $3 OR x.description ILIKE $3 \
-                OR NOT EXISTS (SELECT 1 FROM unnest($4::text[]) w WHERE NOT (x.title ILIKE w OR x.description ILIKE w))) \
+    // Each word by itself, so the indexes can find it. The whole term has all of them in it.
+    let has_all = (7..7 + patterns.len())
+        .map(|n| format!("(x.title ILIKE ${n} OR x.description ILIKE ${n})"))
+        .collect::<Vec<_>>()
+        .join(" AND ");
+    let sql = format!(
+        "SELECT x.author_id, {} FROM series x {} \
+         WHERE {has_all} \
            AND EXISTS (SELECT 1 FROM series_posts sp JOIN posts p ON p.id = sp.post_id WHERE sp.series_id = x.id AND p.status = 'active' AND {}) \
-           AND {} AND {} \
          ORDER BY (x.title ILIKE $2) DESC, (x.title ILIKE $3) DESC, (SELECT bool_and(x.title ILIKE w) FROM unnest($4::text[]) w) DESC, \
-           u.follower_count DESC, x.updated_at DESC, x.id LIMIT $5 OFFSET $6",
+           author.follower_count DESC, x.updated_at DESC, x.id LIMIT $5 OFFSET $6",
         columns("$1"),
+        content::each_author(
+            "x.author_id",
+            &format!("{} AND {}", content::visible_author("$1"), content::not_muted("$1"))
+        ),
         content::old_enough("$1"),
-        content::visible_author("$1"),
-        content::not_muted("$1"),
-    )))
-    .bind(viewer)
-    .bind(format!("{}%", words::escape(term)))
-    .bind(words::contains(term))
-    .bind(patterns)
-    .bind(limit)
-    .bind(offset)
-    .fetch_all(&s.db)
-    .await?;
+    );
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .persistent(false) // planned for these very words, which may be common or rare
+        .bind(viewer)
+        .bind(format!("{}%", words::escape(term)))
+        .bind(words::contains(term))
+        .bind(patterns.clone())
+        .bind(limit)
+        .bind(offset);
+    for p in patterns {
+        query = query.bind(p);
+    }
+    let rows = query.fetch_all(&s.db).await?;
     let found: Vec<(Uuid, SeriesView)> = rows
         .iter()
         .map(|r| Ok((r.try_get("author_id")?, SeriesView::from_row(r)?)))
