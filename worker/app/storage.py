@@ -103,18 +103,35 @@ def key_of(url: str) -> str:
 
 # What the API may ask to delete: files made from uploads. Never the shared sample GIFs, and never
 # folders other parts of the app look after themselves.
+PHOTO_KEY = re.compile(r"^images/[0-9a-f]{32}\.jpg$")
 _UPLOAD_KEY = re.compile(r"^(images|videos|videos/covers|audio|avatars|stickers)/[0-9a-f]{32}(_[0-9a-z]+)?\.[0-9a-z]+$")
 
 
 def delete_uploads(urls: list[str]) -> int:
     """Deletes stored uploads by address and returns how many. Anything else is skipped."""
     keys = [k for k in map(key_of, urls) if _UPLOAD_KEY.match(k)]
-    # Photos uploaded on 28 December 2026 have a smaller version that the API didn't note down.
-    small = [k.replace(".jpg", "_s.jpg") for k in keys if re.fullmatch(r"images/[0-9a-f]{32}\.jpg", k)]
+    # A photo's smaller version may not be noted down: the API didn't on 28 December 2026, and
+    # one that is made later (/media/small) can come just after the photo's row was deleted.
+    small = [small_key(k) for k in keys if PHOTO_KEY.match(k)]
     for key in {*keys, *small}:
         # Deleting a file that is already gone is fine, so a retry is too.
         _client.delete_object(Bucket=BUCKET, Key=key)
     return len(keys)
+
+
+def get(key: str) -> bytes | None:
+    """A stored file, or None if it's gone. Storage that is in trouble raises, so nobody takes that for gone."""
+    try:
+        return _client.get_object(Bucket=BUCKET, Key=key)["Body"].read()
+    except ClientError as e:
+        if e.response["Error"].get("Code") in ("NoSuchKey", "404"):
+            return None
+        raise
+
+
+def small_key(key: str) -> str:
+    """Where the smaller version of a photo is stored."""
+    return key.replace(".jpg", "_s.jpg")
 
 
 def get_file(key: str, path: str) -> None:

@@ -547,8 +547,10 @@ gets 503.
 - Media items carry `variants`: smaller versions for slow connections, as
   `[{"height": 720, "url": ...}, {"height": 480, "url": ...}]`, largest first (only sizes below the
   original's). `height` is the "p" size, the short side. Every video gets 480p, one longer than 3 minutes
-  720p too, and a photo gets one of at most 800 pixels wide or high. Empty when it's that small already, and
-  for uploads from before there were smaller versions.
+  720p too, and a photo gets one of at most 800 pixels wide or high. Empty when it's that small already, when
+  a smaller one would hardly save anything, and for videos from before there were smaller versions. Photos
+  from before get theirs in the background after an update (`api/src/media_small.rs`). Comments with a photo
+  carry `variants` too.
 - Videos are kept at up to 1080p on their short side.
 - **Editing before posting.** The composer's photo editor (crop, turn, straighten, flip, filters, light, text) works in
   the browser and uploads the result as a normal photo. The video editor trims, turns, crops, mutes and writes on the server with

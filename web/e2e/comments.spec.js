@@ -1,4 +1,4 @@
-import { CLIP, expect, signUp, test } from "./support.js";
+import { CLIP, PHOTO, expect, signUp, test } from "./support.js";
 import { readFileSync } from "node:fs";
 
 const options = async (page, comment, name) => {
@@ -155,4 +155,67 @@ test("a link to a comment on a short opens its comments", async ({ visit }) => {
   const page = await visit();
   await page.goto(`/p/${post.id}?c=${c.id}`);
   await expect(page.getByRole("dialog", { name: "Comments" }).locator(".comment.linked")).toContainText("Listen to this bit");
+});
+
+test("a pinned comment that was hidden comes back without its pin", async ({ visit }) => {
+  const [ann, ben] = await Promise.all([signUp("ann"), signUp("ben")]);
+  const post = await ann.words("Thoughts?");
+  const c = await commentOn(ben, post, "Lovely light");
+  await ann.call("POST", `/comments/${c.id}/pin`);
+  const a = await visit(ann);
+  await a.goto(`/p/${post.id}`);
+  await expect(words(a, "Lovely light")).toContainText("Pinned by");
+  await options(a, words(a, "Lovely light"), "Hide");
+  await a.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(words(a, "Lovely light")).toBeVisible();
+  await expect(words(a, "Lovely light")).not.toContainText("Pinned by");
+});
+
+test("in one place, a comment takes its replies along, and one answer is enough", async ({ visit }) => {
+  const [ann, ben, cat] = await Promise.all([signUp("ann"), signUp("ben"), signUp("cat")]);
+  const post = await ann.words("Which trail?");
+  const river = await commentOn(ben, post, "The one by the river");
+  await commentOn(cat, post, "Too muddy", { parent_id: river.id });
+  const hill = await commentOn(ben, post, "Or up the hill");
+  await commentOn(cat, post, "How steep?", { parent_id: hill.id });
+  const a = await visit(ann);
+  await a.goto("/me/comments");
+  const rows = a.locator(".inbox-row .comment-text");
+  const all = ["How steep?", "Or up the hill", "Too muddy", "The one by the river"];
+  await expect(rows).toHaveText(all);
+  await options(a, a.locator(".inbox-row", { hasText: "The one by the river" }), "Delete");
+  await expect(rows).toHaveText(all.slice(0, 2));
+  await a.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(rows).toHaveText(all);
+
+  // Both lists look the same here, so wait for the second one to arrive.
+  const waiting = a.waitForResponse(/filter=waiting/);
+  await a.getByRole("button", { name: "Not answered" }).click();
+  await waiting;
+  await expect(rows).toHaveText(all);
+  const steep = a.locator(".inbox-row", { hasText: "How steep?" });
+  await steep.getByRole("button", { name: "Reply", exact: true }).click();
+  await steep.getByLabel(`Reply to ${cat.username}`).fill("Very");
+  await steep.getByRole("button", { name: "Post", exact: true }).click();
+  await expect(rows).toHaveText(all.slice(2));
+  await a.reload();
+  await expect(rows).toHaveText(all.slice(2));
+});
+
+test("a voice comment leaves the words and the photo in the box", async ({ visit, browserName }) => {
+  test.skip(browserName !== "chromium", "only Chrome can pretend to have a microphone");
+  const ann = await signUp("ann");
+  const post = await ann.words("Say something");
+  const page = await visit(ann);
+  await page.goto(`/p/${post.id}`);
+  const box = page.getByLabel("Add a comment");
+  await box.fill("Half a thought");
+  await page.locator('.composer input[type="file"]').setInputFiles(PHOTO);
+  await expect(page.locator(".attach-preview")).toBeVisible();
+  await page.getByRole("button", { name: "Record a voice message" }).click();
+  await page.waitForTimeout(1200);
+  await page.getByRole("button", { name: "Send voice message" }).click();
+  await expect(page.locator(".comment audio")).toHaveCount(1);
+  await expect(box).toHaveValue("Half a thought");
+  await expect(page.locator(".attach-preview")).toBeVisible();
 });

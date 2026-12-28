@@ -53,7 +53,7 @@ export const feedPlaysItself = () => playsItself() && !usesLess();
 
 /**
  * The address of a photo or video that fits: the 480p video or the small photo when using less,
- * otherwise the full one. Things from before there were smaller versions only have that.
+ * otherwise the full one. Small photos, and videos from before there were smaller versions, only have that.
  */
 export function rightSize(media, less = usesLess()) {
   const small = less && media?.variants?.at(-1)?.url;

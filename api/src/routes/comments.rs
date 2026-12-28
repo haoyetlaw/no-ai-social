@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::routes::notifications::{notify, notify_mentions, retract, Target};
 use crate::{
     auth::{AuthUser, MaybeUser},
-    content::{self, decode_cursor, encode_cursor, mentions},
+    content::{self, decode_cursor, encode_cursor, mentions, Variant},
     error::{AppError, AppResult},
     models::UserSummary,
     ratelimit,
@@ -54,6 +54,7 @@ struct CommentRow {
     attachment_type: Option<String>,
     attachment_url: Option<String>,
     duration_ms: Option<i32>,
+    variants: sqlx::types::Json<Vec<Variant>>,
     like_count: i32,
     reply_count: i64,
     liked: bool,
@@ -81,6 +82,8 @@ pub struct CommentView {
     attachment_type: Option<String>,
     attachment_url: Option<String>,
     duration_ms: Option<i32>,
+    /// Smaller versions of a photo. See `MediaView::variants`.
+    variants: sqlx::types::Json<Vec<Variant>>,
     like_count: i32,
     reply_count: i64,
     liked: bool,
@@ -107,6 +110,7 @@ impl From<CommentRow> for CommentView {
             attachment_type: r.attachment_type,
             attachment_url: r.attachment_url,
             duration_ms: r.duration_ms,
+            variants: r.variants,
             like_count: r.like_count,
             reply_count: r.reply_count,
             liked: r.liked,
@@ -131,6 +135,7 @@ impl From<CommentRow> for CommentView {
 
 /// $1 is the viewer, NULL for visitors.
 const COLUMNS: &str = "c.id, c.post_id, c.parent_id, c.body, c.attachment_type, c.attachment_url, c.duration_ms, c.like_count, \
+       COALESCE((SELECT m.variants FROM media m WHERE m.id = c.media_id), '[]') AS variants, \
        (SELECT count(*) FROM comments r WHERE r.parent_id = c.id AND r.status = 'active' AND (r.hidden = '' OR r.author_id = $1)) AS reply_count, \
        EXISTS (SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = $1) AS liked, c.created_at, \
        u.id AS a_id, u.username::text AS a_username, u.display_name AS a_display_name, u.avatar_url AS a_avatar_url, u.is_private AS a_is_private, \
@@ -170,7 +175,7 @@ async fn fetch(
         Some(c) if sort == "top" => {
             let (n, rest) = c
                 .split_once('~')
-                .and_then(|(n, rest)| Some((n.parse::<i32>().ok()?, rest)))
+                .and_then(|(n, rest)| Some((n.parse::<i32>().ok().filter(|n| *n >= 0)?, rest)))
                 .ok_or_else(|| AppError::BadRequest("Bad cursor".into()))?;
             (n, Some(rest))
         }

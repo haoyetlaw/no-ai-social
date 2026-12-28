@@ -78,6 +78,12 @@ impl From<sqlx::Error> for AppError {
                 tracing::error!("database query took too long: {e}");
                 return AppError::Unavailable(BUSY.into());
             }
+            // Text with a zero character in it, which Postgres can't store.
+            if matches!(db.code().as_deref(), Some("22021" | "22P05")) {
+                return AppError::BadRequest(
+                    "There's a character in that text we can't save. Type it again".into(),
+                );
+            }
             // The account was deleted, or its session cleaned up, while this request was running.
             let gone = ["user_id_fkey", "session_id_fkey"];
             if db.code().as_deref() == Some("23503")

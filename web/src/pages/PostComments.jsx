@@ -50,14 +50,19 @@ export default function PostComments() {
     return { items: r.items, next: r.next_cursor };
   }, [filter]);
   const sentinel = useOnScreen(() => list.hasMore && list.more());
+  // Replies have rows of their own here, and go and come back with the comment they're under.
   const remove = (item) => {
-    const before = list.items[list.items.findIndex((x) => x.id === item.id) - 1];
-    list.setItems((all) => all.filter((x) => x.id !== item.id));
-    return () => list.setItems((all) => insertAfter(all, item, before));
+    const gone = list.items.filter((x) => x.id === item.id || x.comment.parent_id === item.id);
+    const before = new Map(gone.map((x) => [x.id, list.items[list.items.indexOf(x) - 1]]));
+    const ids = new Set(gone.map((x) => x.id));
+    list.setItems((all) => all.filter((x) => !ids.has(x.id)));
+    return () => list.setItems((all) => gone.reduce((now, x) => insertAfter(now, x, before.get(x.id)), all));
   };
+  const threadOf = (x) => x.comment.parent_id || x.id;
   const change = (item) => (c) => list.setItems((all) => all.map((x) => (x.id === item.id ? { ...x, comment: { ...x.comment, ...c } } : x)));
   const posted = (item) => (c) => {
-    if (filter === "waiting") return remove(item);
+    // One answer counts for everyone who wrote in the thread before it.
+    if (filter === "waiting") return list.setItems((all) => all.filter((x) => threadOf(x) !== threadOf(item)));
     // A reply that answers a reply has its thread on the post.
     if (!item.comment.parent_id) change(item)({ reply_count: item.comment.reply_count + 1, newReply: c });
   };

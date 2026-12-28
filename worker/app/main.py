@@ -102,7 +102,7 @@ def _store(result: media.Output, size: int) -> dict:
         variants.append({"height": p, "url": storage.put_file(key, path, result.content_type)})
     if result.small:
         p, jpeg = result.small
-        variants.append({"height": p, "url": storage.put(result.key.replace(".jpg", "_s.jpg"), jpeg, "image/jpeg")})
+        variants.append({"height": p, "url": storage.put(storage.small_key(result.key), jpeg, "image/jpeg")})
     log.info("stored %s %s (%d bytes in, %d smaller versions)", result.media_type, result.key, size, len(variants))
     return {**result.meta(), "url": url, "thumb_url": thumb_url, "variants": variants}
 
@@ -395,6 +395,33 @@ def scrub(req: ScrubRequest):
         storage.put_file(key, target, "video/mp4" if key.endswith(".mp4") else "audio/mp4")
     log.info("cleaned %s", key)
     return {"state": "cleaned"}
+
+
+class SmallRequest(BaseModel):
+    url: str
+
+
+@app.post("/media/small")
+def small(req: SmallRequest):
+    """Makes the smaller version of a photo that was stored without one, next to it.
+
+    The photo itself is only read. See media_small.rs in the API.
+    """
+    key = storage.key_of(req.url)
+    photo = storage.get(key) if storage.PHOTO_KEY.match(key) else None
+    if photo is None:
+        return {"state": "skipped"}
+    try:
+        made = media.smaller_photo(photo)
+    except media.BadMedia as e:
+        log.warning("couldn't make %s smaller: %s", key, e)
+        return {"state": "unreadable"}
+    if made is None:
+        return {"state": "enough"}
+    height, jpeg = made
+    url = storage.put(storage.small_key(key), jpeg, "image/jpeg")
+    log.info("made %s smaller (%d bytes, was %d)", key, len(jpeg), len(photo))
+    return {"state": "made", "variant": {"height": height, "url": url}}
 
 
 @app.post("/images/cover")

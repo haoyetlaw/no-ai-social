@@ -163,12 +163,25 @@ def process_image(data: bytes) -> Output:
     thumb, _, _ = _jpeg(img, THUMB_MAX_SIDE, 80)
     base = uuid.uuid4().hex
     out = Output("image", f"images/{base}.jpg", full, "image/jpeg", f"images/{base}_t.jpg", thumb, w, h)
-    if max(w, h) > IMAGE_SMALL_SIDE:
-        small, sw, sh = _jpeg(img, IMAGE_SMALL_SIDE, 78)
-        # Some drawings barely get smaller: then one version is enough.
-        if len(small) < len(full) * 0.7:
-            out.small = (min(sw, sh), small)
+    out.small = _smaller(img, len(full))
     return out
+
+
+def _smaller(img: Image.Image, full_bytes: int) -> tuple[int, bytes] | None:
+    """The version for slow connections: (its short side, the JPEG). None when one version is enough."""
+    if max(img.size) <= IMAGE_SMALL_SIDE:
+        return None
+    small, w, h = _jpeg(img, IMAGE_SMALL_SIDE, 78)
+    # Some drawings barely get smaller.
+    return (min(w, h), small) if len(small) < full_bytes * 0.7 else None
+
+
+def smaller_photo(stored: bytes) -> tuple[int, bytes] | None:
+    """The same for a photo that was converted and stored before."""
+    try:
+        return _smaller(open_image(stored), len(stored))
+    except BadImage as e:
+        raise BadMedia(str(e)) from e
 
 
 # Phones write where a video was filmed, and on what, into the file. None of it is passed on.

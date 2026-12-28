@@ -1,4 +1,5 @@
 import pytest
+from botocore.exceptions import ClientError
 
 from app import storage
 
@@ -21,3 +22,18 @@ def test_deleting_a_photo_takes_its_smaller_version_along(monkeypatch):
     photo, clip = "a" * 32, "b" * 32
     assert storage.delete_uploads([f"/media/images/{photo}.jpg", f"/media/videos/{clip}.mp4", "/media/other/x.jpg"]) == 2
     assert sorted(gone) == [f"images/{photo}.jpg", f"images/{photo}_s.jpg", f"videos/{clip}.mp4"]
+
+
+def _s3_that_says(monkeypatch, code):
+    def get_object(Bucket, Key):
+        raise ClientError({"Error": {"Code": code}}, "GetObject")
+
+    monkeypatch.setattr(storage, "_client", type("S3", (), {"get_object": staticmethod(get_object)}))
+
+
+def test_a_file_that_is_gone_is_told_apart_from_storage_in_trouble(monkeypatch):
+    _s3_that_says(monkeypatch, "NoSuchKey")
+    assert storage.get("images/x.jpg") is None
+    _s3_that_says(monkeypatch, "InternalError")
+    with pytest.raises(ClientError):
+        storage.get("images/x.jpg")

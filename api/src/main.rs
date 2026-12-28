@@ -13,6 +13,7 @@ mod lang;
 mod mailer;
 mod media_links;
 mod media_scrub;
+mod media_small;
 mod models;
 mod once;
 mod push;

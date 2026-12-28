@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { crc32, deflateSync } from "node:zlib";
 import { card, CLIP, expect, nav, PHOTO, signUp, test } from "./support.js";
 
 /* A connection that is slow, drops things, or isn't there. */
@@ -13,9 +14,27 @@ async function chatOf(ada, bob) {
   await ada.call("POST", `/conversations/${chat.id}/messages`, { kind: "text", body: "First" });
   return chat;
 }
-async function upload(person, path, name, type) {
+/** A PNG of coloured noise, big enough to get a smaller version. */
+function bigPhoto(w = 1200, h = 900) {
+  const rows = Buffer.alloc(h * (1 + w * 3));
+  let n = 1;
+  for (let i = 0; i < rows.length; i++) rows[i] = i % (1 + w * 3) ? (n = (n * 48271) % 2147483647) >> 8 : 0;
+  const size = Buffer.alloc(13);
+  size.writeUInt32BE(w, 0);
+  size.writeUInt32BE(h, 4);
+  size.set([8, 2], 8);
+  const part = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const [length, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+    length.writeUInt32BE(data.length);
+    sum.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, sum]);
+  };
+  return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), part("IHDR", size), part("IDAT", deflateSync(rows, { level: 1 })), part("IEND", Buffer.alloc(0))]);
+}
+async function upload(person, what, name, type) {
   const form = new FormData();
-  form.append("file", new Blob([readFileSync(path)], { type }), name);
+  form.append("file", new Blob([typeof what === "string" ? readFileSync(what) : what], { type }), name);
   return person.call("POST", "/media", form);
 }
 
@@ -186,7 +205,7 @@ test("when a part of the app doesn't arrive it tries again, then offers a button
 test("using less data brings smaller files, and videos wait for a tap", async ({ visit }) => {
   const [ada, bob] = await Promise.all([signUp("ada"), signUp("bob")]);
   await ada.follow(bob);
-  const [clip, photo] = [await upload(bob, CLIP, "clip.mp4", "video/mp4"), await upload(bob, PHOTO, "photo.jpg", "image/jpeg")];
+  const [clip, photo] = [await upload(bob, CLIP, "clip.mp4", "video/mp4"), await upload(bob, bigPhoto(), "photo.png", "image/png")];
   await bob.call("POST", "/posts", { kind: "photo", caption: "The harbour", media_ids: [photo.id] });
   await bob.call("POST", "/posts", { kind: "reel", caption: "The ferry", media_ids: [clip.id] });
   const page = await visit(ada);
@@ -199,12 +218,32 @@ test("using less data brings smaller files, and videos wait for a tap", async ({
   await nav(page, "Home");
   const ferry = card(page, "The ferry");
   await expect(ferry.getByRole("button", { name: "Play video" })).toBeVisible();
-  const small = photo.variants.at(-1)?.url || photo.url;
-  await expect(card(page, "The harbour").locator(".slide img")).toHaveAttribute("src", new RegExp(small.split("?")[0]));
+  await expect(card(page, "The harbour").locator(".slide img")).toHaveAttribute("src", new RegExp(photo.variants.at(-1).url.split("?")[0]));
   await page.waitForTimeout(1000);
   expect(videos).toEqual([]);
   await ferry.getByRole("button", { name: "Play video" }).click();
   await expect.poll(() => ferry.locator("video").evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+});
+
+test("photos in comments come smaller too, and in full otherwise", async ({ visit }) => {
+  const ada = await signUp("ada");
+  const post = await ada.words("Show me your street");
+  const photo = await upload(ada, bigPhoto(), "photo.png", "image/png");
+  const top = await ada.call("POST", `/posts/${post.id}/comments`, { body: "Mine", media_id: photo.id });
+  await ada.call("POST", `/posts/${post.id}/comments`, { body: "And at night", media_id: photo.id, parent_id: top.id });
+  const page = await visit(ada);
+  const shown = page.locator(".comment-img");
+  const open = async () => {
+    await page.goto(`/p/${post.id}`);
+    await page.getByRole("button", { name: "View replies (1)" }).click();
+    await expect(shown).toHaveCount(2);
+  };
+  await open();
+  for (const img of await shown.all()) await expect(img).toHaveAttribute("src", new RegExp(photo.url.split("?")[0]));
+  await page.evaluate(() => localStorage.setItem("human:data", "less"));
+  await open();
+  for (const img of await shown.all()) await expect(img).toHaveAttribute("src", new RegExp(photo.variants[0].url.split("?")[0]));
+  await expect.poll(() => shown.first().evaluate((img) => img.naturalWidth)).toBe(800);
 });
 
 test("a story's photo waits for its picture before the time runs", async ({ visit }) => {
