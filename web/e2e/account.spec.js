@@ -110,6 +110,25 @@ test("changing the password works with the right old one only", async ({ visit }
   await expect(page.getByRole("heading", { name: "Sign-in details" }), "this browser stays signed in").toBeVisible();
 });
 
+test("logging out before the keys for private chats are ready asks for nothing", async ({ visit }) => {
+  const page = await visit(await signUp("ann"));
+  let arrive;
+  const held = new Promise((r) => (arrive = r));
+  let asked = false;
+  await page.route(/\/assets\/[^/]*sodium[^/]*\.js$/, async (route) => {
+    asked = true;
+    await held;
+    await route.continue();
+  });
+  await page.goto("/settings");
+  await expect.poll(() => asked).toBe(true);
+  await page.getByRole("button", { name: "Log out" }).click();
+  await expect(page.getByRole("link", { name: "Log in" }).first()).toBeVisible();
+  arrive();
+  await page.waitForTimeout(1500);
+  await expect(page.getByRole("dialog", { name: "Join Human" })).toHaveCount(0);
+});
+
 test("the next person on the same browser doesn't see the last one's feed", async ({ visit }) => {
   const [ann, ben] = await Promise.all([signUp("ann"), signUp("ben")]);
   const secret = `Only for Ann ${unique("x")}`;

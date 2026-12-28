@@ -206,5 +206,6 @@ test("Explore can show the newest posts first", async ({ visit }) => {
   await page.getByRole("button", { name: "Newest" }).click();
   await expect(page).toHaveURL(/sort=new/);
   await expect(page.locator(".words-grid")).toContainText(words);
-  expect(asked[0]).toBe("0");
+  // The popular posts, still on screen for a moment, can have the same words.
+  await expect.poll(() => asked[0]).toBe("0");
 });

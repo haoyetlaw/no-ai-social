@@ -24,6 +24,16 @@ export { sodium };
 
 let deviceP = null;
 let deviceUser = null;
+/** Goes up when someone logs in or out. What was started before must not go on as nobody, or as the next person. */
+let visit = 0;
+onForget(() => {
+  visit++;
+  deviceP = null;
+  deviceUser = null;
+});
+const stillHere = (since) => {
+  if (since !== visit) throw new Error("Logged out");
+};
 
 function label() {
   const ua = navigator.userAgent;
@@ -32,8 +42,9 @@ function label() {
   return `${app} on ${os}`;
 }
 
-async function makeDevice(userId) {
+async function makeDevice(userId, since) {
   const s = await sodium();
+  stillHere(since);
   const kp = s.crypto_box_keypair();
   const publicKey = s.to_base64(kp.publicKey, s.base64_variants.ORIGINAL);
   const { id } = await api("/e2ee/devices", { method: "POST", body: { public_key: publicKey, label: label() } });
@@ -50,8 +61,10 @@ export function myDevice(user) {
   if (!user) return Promise.resolve(null);
   if (deviceP && deviceUser === user.id) return deviceP;
   deviceUser = user.id;
-  deviceP = oneAtATime(`e2ee-device:${user.id}`, async () => {
+  const since = visit;
+  const mine = oneAtATime(`e2ee-device:${user.id}`, async () => {
     const stored = await load(`device:${user.id}`);
+    stillHere(since);
     if (stored?.id) {
       try {
         await api(`/e2ee/devices/${stored.id}/seen`, { method: "POST" });
@@ -63,12 +76,13 @@ export function myDevice(user) {
         await forget(`device:${user.id}`);
       }
     }
-    return makeDevice(user.id);
+    return makeDevice(user.id, since);
   }).catch(() => {
-    deviceP = null;
+    if (deviceP === mine) deviceP = null;
     return null;
   });
-  return deviceP;
+  deviceP = mine;
+  return mine;
 }
 
 /* ---------- Keys of earlier devices ---------- */
