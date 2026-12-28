@@ -1,9 +1,15 @@
 import { createContext, startTransition, useCallback, useContext, useEffect, useState } from "react";
 import { sayGoodbye } from "./goodbye";
-import { api, hasSession, moveOldSession, setSession } from "./api";
+import { api, hasSession, moveOldSession, setSession, tellSignedOut } from "./api";
 import { forgetEverything } from "./cache";
 import { accountMatched, matchAccount, showLanguage } from "./tr";
 import { keepMe, lastMe } from "./lastFeed";
+import { sleep } from "./sending";
+// Only some pages use drafts, but logging out on any page has to delete them.
+import "./drafts";
+
+/** Ending a call needs the server. On a bad connection, logging out doesn't wait longer than this. */
+const GOODBYE_MS = 3000;
 
 /** Shows the app in the language of whoever signed in, and tells the server when it doesn't know it. */
 async function inTheirLanguage(me) {
@@ -63,19 +69,46 @@ export function AuthProvider({ children }) {
   const settledIn = () => setJustJoined(false);
   /** `leave` goes to a page for visitors, so the next person to log in doesn't land where this one was. */
   const signOut = async (everywhere = false, leave) => {
-    await sayGoodbye();
-    try {
-      await api(everywhere ? "/auth/logout-all" : "/auth/logout", { method: "POST" });
-    } catch {
-      // Already logged out on the server: nothing to do.
-    }
+    await Promise.race([sayGoodbye(), sleep(GOODBYE_MS)]);
     forgetEverything();
     setSession(false);
+    tellSignedOut(everywhere ? "all" : "one");
     startTransition(() => {
       leave?.();
       setUser(null);
     });
   };
+
+  // Logged out while there was no connection: the server still has to hear it.
+  useEffect(() => {
+    const late = () => !hasSession() && tellSignedOut();
+    late();
+    window.addEventListener("online", late);
+    return () => window.removeEventListener("online", late);
+  }, []);
+
+  // Someone logged out, or in as someone else, in another tab. This one must not go on showing what
+  // it has, nor act as the new person. Starting over also empties the memory, and unlike
+  // forgetEverything() it leaves alone what the new person has on this device by now.
+  const myId = user?.id;
+  useEffect(() => {
+    if (!myId) return;
+    const look = () => {
+      if (hasSession() && (lastMe()?.id ?? myId) === myId) return;
+      setUser(null);
+      location.reload();
+    };
+    // A page the phone had put to sleep doesn't hear of changes, so it looks when it's back.
+    const back = () => document.hidden || look();
+    window.addEventListener("storage", look);
+    window.addEventListener("pageshow", look);
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      window.removeEventListener("storage", look);
+      window.removeEventListener("pageshow", look);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, [myId]);
 
   // Any request that finds the session gone (logged out elsewhere, banned) signs the app out.
   useEffect(() => {

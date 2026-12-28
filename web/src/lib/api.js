@@ -4,12 +4,17 @@ import { language, tr, trServer } from "./tr";
 const SIGNED_IN = "signed-in";
 /** Where the app kept the sign-in before it used a cookie. */
 const OLD_TOKEN = "token";
+/** Set from logging out until the server knows: "one" for this device, "all" for every device. */
+const LEAVING = "signing-out";
 
 export const hasSession = () => localStorage.getItem(SIGNED_IN) === "1" || !!localStorage.getItem(OLD_TOKEN);
 export function setSession(on) {
   localStorage.removeItem(OLD_TOKEN);
-  if (on) localStorage.setItem(SIGNED_IN, "1");
-  else localStorage.removeItem(SIGNED_IN);
+  if (on) {
+    localStorage.setItem(SIGNED_IN, "1");
+    localStorage.removeItem(LEAVING);
+  } else localStorage.removeItem(SIGNED_IN);
+  unheard.clear(); // it has the words of whoever was here
 }
 
 /** Goes with every request. The server ignores the cookie without it, so other sites can't use it. */
@@ -89,6 +94,8 @@ async function ask(url, options, signal) {
  * asked for again and the server does it only once (api/src/once.rs). True, or a key of your own.
  */
 export async function api(path, { method = "GET", body, form, signal, keepalive, once, headers: extra } = {}) {
+  // Or the answer to logging out could arrive after the one to logging in, and take the new cookie away.
+  if (path.startsWith("/auth/") && !path.startsWith("/auth/logout")) await tellSignedOut();
   const headers = { ...WEB_HEADERS, ...extra };
   const signedIn = hasSession();
   let payload;
@@ -144,6 +151,23 @@ export async function api(path, { method = "GET", body, form, signal, keepalive,
   }
   if (method === "POST" && data.follow_status === "accepted" && FOLLOW.test(path)) window.dispatchEvent(new Event("followed"));
   return data;
+}
+
+let telling = null;
+/**
+ * Ends the session on the server. The device is done with it already, so nobody waits for this, and
+ * without a connection it's told later: when the app opens, is back online, or someone logs in.
+ */
+export function tellSignedOut(from) {
+  if (from) localStorage.setItem(LEAVING, from);
+  const what = localStorage.getItem(LEAVING);
+  if (!what) return telling;
+  const known = () => localStorage.removeItem(LEAVING);
+  telling ||= api(what === "all" ? "/auth/logout-all" : "/auth/logout", { method: "POST", keepalive: true })
+    // Refused means that the session was over already.
+    .then(known, (e) => e.status === 401 && known())
+    .finally(() => (telling = null));
+  return telling;
 }
 
 /** Moves a sign-in from before the cookie into it, so nobody has to log in again. */

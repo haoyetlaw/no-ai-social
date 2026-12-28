@@ -73,10 +73,10 @@ export const onForget = (fn) => forgetters.add(fn);
 
 /**
  * What pages keep on this device about the person using it: what they searched for, whose
- * suggestions they hid and how far they got in videos. Listed here because most pages load only
- * once they're opened, so they may not be there to clean up after themselves.
+ * suggestions they hid, how far they got in videos, and uploads that were cut short. Listed here
+ * because most pages load only once they're opened, so they may not be there to clean up after themselves.
  */
-const PERSONAL = /^(recent_searches|hidden-suggestions|human:resume:.*)$/;
+const PERSONAL = /^(recent_searches|hidden-suggestions|human\.uploads|human:resume:.*)$/;
 
 function forgetPersonal() {
   for (const key of Object.keys(localStorage)) if (PERSONAL.test(key)) localStorage.removeItem(key);

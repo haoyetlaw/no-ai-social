@@ -10,7 +10,7 @@
 use axum::{
     body::Body,
     extract::Request,
-    http::{header, request::Parts, HeaderMap, HeaderValue},
+    http::{header, request::Parts, HeaderMap, HeaderName, HeaderValue},
     middleware::Next,
     response::Response,
 };
@@ -79,6 +79,12 @@ pub async fn use_cookie(req: Request, next: Next) -> Response {
         if let Some(c) = cookie(COOKIE, "", 0, secure) {
             res.headers_mut().append(header::SET_COOKIE, c);
         }
+        // Photos and videos someone looked at stay in the browser's cache for hours otherwise.
+        // Browsers only listen to this over https and on localhost.
+        res.headers_mut().insert(
+            HeaderName::from_static("clear-site-data"),
+            HeaderValue::from_static("\"cache\""),
+        );
         return res;
     }
     if !res.status().is_success() {

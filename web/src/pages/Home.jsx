@@ -118,10 +118,10 @@ function MemberHome() {
   const [cutoff] = useState(() => Date.now() - FRESH_DAYS * 86400000);
   // The last visit's posts, to look at until the new ones are here.
   const [early] = useState(() => (type === "all" ? lastFeed(user) : null));
-  const settle = (shown, list) => {
+  const settle = (shown, list, more) => {
     if (window.scrollY < 300) return null;
     // Already reading: nothing moves. What's new waits behind the button.
-    const on = carryOn(shown, list);
+    const on = carryOn(shown, list, more);
     if (!on || on.fresh) setWaiting(tr("Show new posts"));
     return on?.items;
   };

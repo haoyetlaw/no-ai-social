@@ -5,6 +5,7 @@
  */
 import { onForget } from "./cache";
 import { openStore } from "./idb";
+import { isHere } from "./lastFeed";
 
 const store = openStore("human-drafts");
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -16,7 +17,8 @@ function write(name) {
   const [timer, owner, value] = waiting.get(name);
   clearTimeout(timer);
   waiting.delete(name);
-  return (value ? store.put(name, { owner, value, at: Date.now() }) : store.remove(name)).catch(() => {});
+  // Another tab may have logged out since. Nothing is written for someone who's gone.
+  return (value && isHere(owner) ? store.put(name, { owner, value, at: Date.now() }) : store.remove(name)).catch(() => {});
 }
 // Phones close pages in the background without asking.
 document.addEventListener("visibilitychange", () => document.hidden && [...waiting.keys()].forEach(write));
@@ -43,6 +45,15 @@ export async function draftOf(name, owner) {
   store.remove(name).catch(() => {});
   return null;
 }
+
+/** Drafts nobody came back for. */
+async function tidy() {
+  for (const name of await store.keys()) {
+    const kept = await store.get(name);
+    if (kept && Date.now() - kept.at >= KEEP_MS) await store.remove(name);
+  }
+}
+setTimeout(() => tidy().catch(() => {}), 10_000);
 
 /** The names that start with `start`, for things there can be several of. */
 export const draftsNamed = (start) => store.keys().then((all) => all.filter((k) => String(k).startsWith(start))).catch(() => []);

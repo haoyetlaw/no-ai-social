@@ -33,6 +33,9 @@ onForget(() => [ME, FEED].forEach((key) => localStorage.removeItem(key)));
 export const lastMe = () => (hasSession() ? read(ME) : null);
 export const keepMe = (user) => write(ME, user);
 
+/** Whether this person is still the one logged in, for whatever is about to be kept for them. */
+export const isHere = (id) => hasSession() && (lastMe()?.id ?? id) === id;
+
 export function lastFeed(user) {
   const kept = read(FEED);
   return kept && kept.owner === user.id && Date.now() - kept.at < FRESH_MS ? kept.items : null;
@@ -49,13 +52,18 @@ const idOf = (item) => item.post && `${item.post.id}-${item.post.reposted_by?.id
 /**
  * The new list under what's on screen already, without moving anything someone may be reading:
  * the same posts as they are now, and then the ones that come after them. `fresh` says there are
- * newer ones on top. Null when the two have nothing in common.
+ * newer ones on top. Posts the server left out are gone: deleted, or not for this person any more.
+ * `more` says the feed goes on after `list`, so older posts than those may still be there. Null when
+ * the two have nothing in common.
  */
-export function carryOn(shown, list) {
+export function carryOn(shown, list, more) {
   const now = new Map(list.map((i) => [idOf(i), i]));
   const last = list.findLastIndex((i) => i.post && shown.some((s) => idOf(s) === idOf(i)));
   if (last < 0) return null;
-  const items = shown.map((i) => now.get(idOf(i)) || i);
+  // Someone reposting a post moves it, but it's still that post.
+  const known = new Set(list.map((i) => i.post?.id));
+  const end = more && last === list.length - 1 ? shown.findLastIndex((i) => now.has(idOf(i))) : shown.length;
+  const items = shown.filter((i, n) => n > end || known.has(i.post.id)).map((i) => now.get(idOf(i)) || i);
   const there = new Set(shown.map(idOf));
   return { items: [...items, ...list.slice(last + 1)], fresh: list.slice(0, last).some((i) => i.post && !there.has(idOf(i))) };
 }

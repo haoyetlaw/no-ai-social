@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 import uuid
 import zlib
+from pathlib import Path
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080").rstrip("/")
 RUN = uuid.uuid4().hex[:6]
@@ -94,11 +95,11 @@ def png(color):
             + chunk(b"IDAT", zlib.compress(row * 30)) + chunk(b"IEND", b""))
 
 
-def upload(token):
+def upload(token, data=None, name="x.png", ctype="image/png"):
     boundary = uuid.uuid4().hex
-    color = [random.randrange(256) for _ in range(3)]
-    raw = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"x.png\"\r\nContent-Type: image/png\r\n\r\n".encode()
-           + png(color) + f"\r\n--{boundary}--\r\n".encode())
+    data = data or png([random.randrange(256) for _ in range(3)])
+    raw = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: {ctype}\r\n\r\n".encode()
+           + data + f"\r\n--{boundary}--\r\n".encode())
     return call("POST", "/media", token=token, raw=raw, ctype=f"multipart/form-data; boundary={boundary}")
 
 
@@ -641,6 +642,61 @@ s, r = call("POST", "/me/second-step/off", {"code": fresh[0]}, S)
 check("then a password is enough again", s == 200 and login(boss, "password789")[0] == 200, r)
 call("PATCH", f"/admin/users/{boss_id}", {"role": "user"}, ADMIN)
 
+# ---------------------------------------------------------------- posts for adults
+# Opening one is covered in e2e_test.py. This is about what gives away that there is one.
+def join_at(name, age):
+    name = f"{name}_{RUN}"
+    s, r = call("POST", "/auth/register", {"email": f"{name}@test.com", "password": "password123", "username": name, "display_name": name,
+                                           "birth_date": f"{time.gmtime().tm_year - age - 1}-12-31", "country": "MY", "guardian_ok": True})
+    assert s == 200, r
+    return name, r["token"]
+
+
+teen, TEEN = join_at("steen", 15)
+adult, ADULT = join_at("sadult", 30)
+artist, ARTIST = join_at("sartist", 30)
+for t in (TEEN, ADULT):
+    follow(t, artist)
+since = call("GET", "/feed", token=TEEN)[1]["as_of"]
+# Only letters, because words with digits aren't put right when they're misspelled.
+word, tag = "nudestudy" + "".join(chr(ord("a") + int(c, 16)) for c in RUN), f"atelier{RUN}"
+clip = (Path(__file__).parent / "fixtures" / "clip.mp4").read_bytes()
+s, video = upload(ARTIST, clip, "clip.mp4", "video/mp4")
+assert s == 200, video
+s, series = call("POST", "/series", {"title": f"Evenings with {word}"}, ARTIST)
+assert s == 200, series
+s, film = call("POST", "/posts", {"kind": "video", "title": f"{word} one", "caption": f"#{tag}", "media_ids": [video["id"]],
+                                  "series_id": series["id"], "adults_only": True}, ARTIST)
+assert s == 200, film
+
+
+def found(path, token):
+    s, r = call("GET", path, token=token)
+    assert s == 200, r
+    return r
+
+
+r = found(f"/search/series?q={word}", ADULT)
+check("adults find a series with a video for adults", [x["id"] for x in r["items"]] == [series["id"]], r)
+check("and hear about the new post", found(f"/feed/new?since={since.replace('+', '%2B')}", ADULT)["count"] == 1)
+check("and see it counted under its tag", found(f"/tags/{tag}/posts", ADULT)["post_count"] == 1)
+stranger, STRANGER = join_at("sstranger", 30)
+check("and get its author suggested for the tag", artist in [u["username"] for u in found(f"/me/suggestions?tags={tag}", STRANGER) if u["tag_matches"]])
+teen2, TEEN2 = join_at("steen2", 15)
+for who, tok in (("under-18s", TEEN2), ("visitors", None)):
+    r = found(f"/search/series?q={word}", tok)
+    check(f"{who} don't get the name of a series that only has videos for adults", not r["items"] and not r["corrected"], r)
+    r = found(f"/search/series?q={word[:4]}{word[5:]}", tok)
+    check(f"nor do misspelled searches of {who} lead to it", not r["items"] and not r["corrected"], r)
+    s, r = call("GET", f"/posts/{film['id']}/series", token=tok)
+    check(f"nor does its video, for {who}", s == 200 and r is None, r)
+    hidden, nothing = found(f"/search/posts?q={word}", tok), found(f"/search/posts?q=qqzz{RUN}", tok)
+    check(f"to {who}, searching for a hidden post looks like searching for nothing", hidden == nothing, [hidden, nothing])
+    check(f"{who} don't see it counted under its tag", found(f"/tags/{tag}/posts", tok)["post_count"] == 0)
+r = found(f"/me/suggestions?tags={tag}", TEEN2)
+check("nor get its author suggested for the tag", not [u for u in r if u["username"] == artist and u["tag_matches"]], r)
+check("under-18s aren't told about new posts they can't see", found(f"/feed/new?since={since.replace('+', '%2B')}", TEEN)["count"] == 0)
+
 # ---------------------------------------------------------------- live connections
 async def live_checks():
     try:
@@ -739,6 +795,17 @@ n = len(alerts(vera))
 browser_login(vera, stranger, "password456")
 check("after a password change every browser is new again", len(alerts(vera)) == n + 1)
 call("PATCH", f"/admin/users/{vera_id}", {"role": "user"}, ADMIN)
+
+req = urllib.request.Request(f"{BASE}/api/auth/logout", method="POST", headers={"X-Human-Web": "1", "Cookie": f"human_session={stranger['human_session']}"})
+for attempt in range(8):
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            check("logging out empties the browser's cache of photos and videos", r.headers["Clear-Site-Data"] == '"cache"', dict(r.headers))
+        break
+    except urllib.error.HTTPError as e:
+        if e.code != 429 or attempt == 7:
+            raise
+        time.sleep(0.5 * (attempt + 1))
 
 if failed:
     print(f"\n{len(failed)} of {passed + len(failed)} checks failed:")

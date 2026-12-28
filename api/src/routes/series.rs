@@ -74,7 +74,7 @@ async fn view(s: &AppState, viewer: Option<Uuid>, id: Uuid) -> AppResult<SeriesV
 }
 
 /// Series whose name and description together have all the words, best fit first, with who made
-/// them. Leaves out empty ones, and ones by people the viewer can't see or has muted.
+/// them. Leaves out ones without a video the viewer may see, and ones by people the viewer can't see or has muted.
 pub async fn search(
     s: &AppState,
     viewer: Option<Uuid>,
@@ -87,11 +87,12 @@ pub async fn search(
         "SELECT x.author_id, {} FROM series x JOIN users u ON u.id = x.author_id \
          WHERE (x.title ILIKE $3 OR x.description ILIKE $3 \
                 OR NOT EXISTS (SELECT 1 FROM unnest($4::text[]) w WHERE NOT (x.title ILIKE w OR x.description ILIKE w))) \
-           AND EXISTS (SELECT 1 FROM series_posts sp JOIN posts p ON p.id = sp.post_id WHERE sp.series_id = x.id AND p.status = 'active') \
+           AND EXISTS (SELECT 1 FROM series_posts sp JOIN posts p ON p.id = sp.post_id WHERE sp.series_id = x.id AND p.status = 'active' AND {}) \
            AND {} AND {} \
          ORDER BY (x.title ILIKE $2) DESC, (x.title ILIKE $3) DESC, (SELECT bool_and(x.title ILIKE w) FROM unnest($4::text[]) w) DESC, \
            u.follower_count DESC, x.updated_at DESC, x.id LIMIT $5 OFFSET $6",
         columns("$1"),
+        content::old_enough("$1"),
         content::visible_author("$1"),
         content::not_muted("$1"),
     )))
@@ -391,8 +392,9 @@ async fn of_post(
     let viewer = v.map(|v| v.id);
     let series: Option<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT sp.series_id FROM series_posts sp JOIN posts p ON p.id = sp.post_id JOIN users u ON u.id = p.author_id \
-         WHERE sp.post_id = $1 AND (p.status = 'active' OR (p.status = 'draft' AND p.author_id = $2)) AND {}",
-        content::visible_author("$2")
+         WHERE sp.post_id = $1 AND (p.status = 'active' OR (p.status = 'draft' AND p.author_id = $2)) AND {} AND {}",
+        content::visible_author("$2"),
+        content::old_enough("$2")
     )))
     .bind(id)
     .bind(viewer)
