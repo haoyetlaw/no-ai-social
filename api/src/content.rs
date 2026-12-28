@@ -620,6 +620,10 @@ pub fn decode_cursor(c: Option<&str>) -> AppResult<(DateTime<Utc>, Uuid)> {
             let bad = || AppError::BadRequest("Bad cursor".into());
             let (ts, id) = c.split_once('_').ok_or_else(bad)?;
             let ts: i64 = ts.parse().map_err(|_| bad())?;
+            // Nothing here is from before 1970, and Postgres refuses the furthest dates.
+            if ts < 0 {
+                return Err(bad());
+            }
             let at = Utc.timestamp_micros(ts).single().ok_or_else(bad)?;
             Ok((at, id.parse().map_err(|_| bad())?))
         }

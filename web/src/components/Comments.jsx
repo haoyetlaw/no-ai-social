@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { announce, glide } from "../lib/a11y";
 import { useAuth } from "../lib/auth";
+import { rightSize } from "../lib/data";
 import { duration, timeAgo } from "../lib/format";
 import { isTeam } from "../lib/moderation";
 import { usePaged } from "../lib/hooks";
@@ -29,7 +30,7 @@ import { RowsSkeleton } from "./Skeleton";
 import LoadError from "./LoadError";
 
 function Attachment({ c }) {
-  if (c.attachment_type === "gif" || c.attachment_type === "image") return <img className="comment-img" src={c.attachment_url} alt={c.attachment_type === "gif" ? tr("GIF from {name}", { name: c.author.username }) : tr("Photo from {name}", { name: c.author.username })} loading="lazy" />;
+  if (c.attachment_type === "gif" || c.attachment_type === "image") return <img className="comment-img" src={rightSize({ url: c.attachment_url, variants: c.variants })} alt={c.attachment_type === "gif" ? tr("GIF from {name}", { name: c.author.username }) : tr("Photo from {name}", { name: c.author.username })} loading="lazy" />;
   if (c.attachment_type === "audio")
     return (
       <div className="audio-row">
@@ -91,7 +92,8 @@ function Words({ c }) {
 
 /**
  * One comment, with its replies. `onChange(c)` gets it changed, `onDeleted(c)` takes it out of the list and
- * returns how to put it back. `hidden`: it's on your page of hidden comments.
+ * returns how to put it back. `isReply`: it's shown under the comment it answers. `hidden`: it's on your page
+ * of hidden comments.
  */
 export function Comment({ c, post, onReply, onChange, onDeleted, onReplies, onBlocked, isReply, hidden }) {
   const { user } = useAuth();
@@ -167,13 +169,13 @@ export function Comment({ c, post, onReply, onChange, onDeleted, onReplies, onBl
   };
 
   /** Does something that takes the comment away, and offers to undo it. */
-  const takeAway = async (go, back, said) => {
+  const takeAway = async (go, back, said, as = c) => {
     try {
       await go();
     } catch (e) {
       return toast(e.message);
     }
-    const putBack = onDeleted(c);
+    const putBack = onDeleted(as);
     const undo = () => back().then(putBack).catch((e) => toast(e.message));
     toast(said, { action: tr("Undo"), onAction: undo });
   };
@@ -184,7 +186,7 @@ export function Comment({ c, post, onReply, onChange, onDeleted, onReplies, onBl
       () => api(`/comments/${c.id}/restore`, { method: "POST" }),
       c.reply_count > 0 ? tr("Comment and its replies deleted") : tr("Comment deleted")
     );
-  const hide = () => takeAway(() => hiding(true), () => hiding(false), tr("Hidden from everyone except {name}", { name: c.author.username }));
+  const hide = () => takeAway(() => hiding(true), () => hiding(false), tr("Hidden from everyone except {name}", { name: c.author.username }), { ...c, pinned: false }); // hiding unpins
   const show = () => takeAway(() => hiding(false), () => hiding(true), tr("Everyone can see it again"));
   const pin = async () => {
     try {
@@ -234,14 +236,14 @@ export function Comment({ c, post, onReply, onChange, onDeleted, onReplies, onBl
           )}
           {hidden
             ? <button className="btn link tiny" onClick={show}>{tr("Show to everyone")}</button>
-            : !post.comments_disabled && <button className="btn link tiny" onClick={() => signedIn(tr("reply")) && onReply(isReply ? { ...c, id: c.parent_id, replyTo: c.id } : c)}>{tr("Reply")}</button>}
+            : !post.comments_disabled && <button className="btn link tiny" onClick={() => signedIn(tr("reply")) && onReply(c.parent_id ? { ...c, id: c.parent_id, replyTo: c.id } : c)}>{tr("Reply")}</button>}
           <Menu
             label={tr("Comment options")}
             triggerClass="icon-btn comment-more"
             trigger={<Icon name="more" size={18} />}
             items={[
               own && c.body && Date.now() - new Date(c.created_at) < EDIT_MS && { label: tr("Edit"), icon: "compose", onClick: () => setEditing(true) },
-              myPost && !isReply && !hidden && { label: c.pinned ? tr("Unpin") : tr("Pin"), icon: c.pinned ? "pinOff" : "pin", onClick: pin },
+              myPost && !c.parent_id && !hidden && { label: c.pinned ? tr("Unpin") : tr("Pin"), icon: c.pinned ? "pinOff" : "pin", onClick: pin },
               !hidden && { label: tr("Copy link"), icon: "copy", onClick: () => copyLink(post, c) },
               myPost && !own && !hidden && { label: tr("Hide"), icon: "eyeOff", onClick: hide },
               user && !own && { label: tr("Report"), icon: "flag", onClick: () => setReporting(true) },
@@ -313,11 +315,14 @@ export function CommentComposer({ post, replyTo, clearReply, onPosted, near, dra
         once: true,
         body: { body, parent_id: replyTo?.id, reply_to: replyTo?.replyTo, gif_url: gif || undefined, media_id: media?.id, writing: body.trim() ? writing.events() || undefined : undefined, ...extra },
       });
-      setBody("");
-      if (extra.body === undefined) keepDraft(draft, me, null);
-      writing.reset();
-      setGif(null);
-      setMedia(null);
+      // A voice comment goes by itself: what was being written stays, for the next one.
+      if (extra.body === undefined) {
+        setBody("");
+        keepDraft(draft, me, null);
+        writing.reset();
+        setGif(null);
+        setMedia(null);
+      }
       clearReply?.();
       onPosted(c);
       announce(replyTo ? tr("Reply posted") : tr("Comment posted"));

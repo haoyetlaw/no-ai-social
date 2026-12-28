@@ -1586,6 +1586,16 @@ odd = [f"/search/{k}?q={q}" for k in ("users", "posts", "top", "tags", "series")
 odd += [f"{p}offset={n}" for p in ("/search/series?q=a&", "/explore?", "/explore?sort=new&") for n in (-1, 2**63 - 1)]
 answers = {p: call("GET", p, token=X)[0] for p in odd}
 check("odd characters and page numbers are harmless", set(answers.values()) == {200}, answers)
+s, odd = call("POST", "/posts", {"kind": "text", "caption": "Odd comments", "media_ids": []}, X)
+s, c = call("POST", f"/posts/{odd['id']}/comments", {"body": "One", "media_id": upload(X, png((40, 90, 60), 1600, 1200), "big.png", "image/png")[1]["id"]}, X)
+check("a comment's photo comes with a smaller one", s == 200 and [v["height"] for v in c["variants"]] == [600], c)
+zero = [("POST", f"/posts/{odd['id']}/comments", "body"), ("PATCH", f"/comments/{c['id']}", "body"), ("PATCH", "/me", "bio")]
+answers = [call(m, p, {field: "a\0b"}, X)[0] for m, p, field in zero] + [call("PATCH", "/me", {"hidden_words": ["a\0b"]}, X)[0]]
+check("text the database can't store is refused", answers == [400] * 4, answers)
+places = [f"/posts/{odd['id']}/comments?cursor=", f"/posts/{odd['id']}/comments?sort=top&cursor=1~", "/me/comments?cursor=", "/notifications?cursor="]
+bad = [f"{p}{-8 * 10**18}_{uuid.uuid4()}" for p in places] + [f"{places[1][:-2]}{-2**31}~0_{uuid.uuid4()}"]
+answers = {p: call("GET", p, token=X)[0] for p in bad}
+check("and so are places no list has", set(answers.values()) == {400}, answers)
 for kind in ("posts", "top"):
     r = search(kind, laksa.replace("ks", "sk"), T)
     check(f"a misspelled word is put right ({kind})", r["corrected"] == laksa and whole["id"] in ids(r), r)
