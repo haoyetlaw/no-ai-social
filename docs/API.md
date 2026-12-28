@@ -163,15 +163,20 @@ Messages are encrypted in the browser with libsodium, in one-to-one chats and gr
 | GET | `/messages/searchable` | Text, photo and video messages from all your chats, newest first, for searching on the device. `?conversation=` for one chat, `?before=` for the next page. Up to 300 messages or about 2 MB a page |
 | GET | `/conversations/{id}/keys` | `{end_to_end, is_group, members: [{user_id, devices, past_devices, former?}]}`, each device `{id, public_key}`. `end_to_end` is true once everyone has a device; a group that has started stays true. `former` marks people who left |
 | POST | `/media/sealed` | Multipart `file`, already encrypted, up to 101 MB. Returns `{id, url}`. Use it in a message within a day |
-| POST | `/conversations/{id}/messages` | Sealed: `{kind, body: "", sender_device, sealed: {nonce, ciphertext}, envelopes: [{device_id, nonce, ciphertext}], file_id?}`. `kind` is text, sticker, gif, image, video or voice; the last three need `file_id`. One envelope per current device of everyone in the chat. 409 `keys_changed` means that set changed; fetch keys and seal again |
-| POST | `/stories/{id}/reply` | `{message: <sealed text or sticker>}` instead of `{body}` or `{reaction}` |
+| POST | `/conversations/{id}/messages` | Sealed: `{kind, body: "", sender_device, sealed: {nonce, ciphertext}, envelopes: [{device_id, nonce, ciphertext}], file_id?}`. `kind` is text, sticker, gif, post, image, video or voice; the last three need `file_id`. One envelope per current device of everyone in the chat. 409 `keys_changed` means that set changed; fetch keys and seal again |
+| POST | `/messages/shared` | `{posts?: [id], stories?: [id]}`, up to 200 together: the posts and stories named inside sealed messages. Returns `{posts, stories}` with what you may see. A story you can't see any more comes as `{id, expired: true, unavailable: true}`; a post is left out |
+| PUT | `/messages/{id}/reaction` | Sealed: `{sender_device, envelopes}` instead of `{emoji}`, for the same devices as a message. 409 `keys_changed` as above |
+| POST | `/stories/{id}/reply` | `{message: <sealed text or sticker>}` instead of `{body}` or `{reaction}`. For older apps: it tells the server which story it answers. Now the app sends a normal sealed message with `story` inside |
 
 Encrypted messages come back with `encrypted: true`, an empty `body`, `sender_device`,
 `sender_key`, `sealed`, and only the `envelopes` for the viewer's own devices.
 
 - An envelope (`crypto_box`) holds JSON `{v: 2, k: message key, h: BLAKE2b-256 of the ciphertext}`.
+- A sealed reaction comes back as `{user_id, username, emoji: "", encrypted: true, sender_key, envelopes}`.
+  Its envelopes hold `{v: "reaction", c: conversation_id, m: message_id, e: emoji, p: padding}`.
 - `sealed` (`crypto_secretbox` with that key) holds JSON padded to a multiple of 160 bytes:
-  `{c: conversation_id, kind, r: reply_to or null, body, url?, media?}`. `url` is a GIF's or
+  `{c: conversation_id, kind, r: reply_to or null, body, url?, media?, post?, story?}`. `post` and
+  `story` are ids, of a shared post and of the story it answers. `url` is a GIF's or
   sticker's address. `media` is `{key, type, size, w?, h?, ms?, cover?, peaks?}`.
 - The file is a `crypto_secretstream` header, then chunks of 256 KB.
 - Older one-to-one messages have no `sealed`; their envelopes hold `{v: 1, c, body}`. The API still
@@ -293,7 +298,7 @@ A block works both ways: neither person can see the other's profile, posts, stor
 | PUT | `/messages/{id}/reaction` | `{emoji}`, any single emoji (story reactions too). Replaces your earlier reaction on that message. |
 | DELETE | `/messages/{id}/reaction` | Removes your reaction. |
 
-Send `reply_to` (a message id from the same chat) with any message to quote it. Every message now carries `reply_to` (`{id, sender, kind, body, deleted}`) and `reactions` (`[{user_id, username, emoji}]`). A new WebSocket event `reaction` carries `{conversation_id, message_id, reactions}`.
+Send `reply_to` (a message id from the same chat) with any message to quote it. Every message now carries `reply_to` (`{id, sender, kind, body, deleted}`) and `reactions` (`[{user_id, username, emoji}]`, or sealed, see above). A new WebSocket event `reaction` carries `{conversation_id, message_id, reactions}`.
 
 ## Drafts and pinned posts
 

@@ -211,8 +211,8 @@ struct ChatDevice {
 
 /// Everyone's keys in a chat. `devices` are the ones a new message must be sealed for;
 /// `past_devices` are older keys that may still have sent earlier messages. People who left
-/// a group are listed with `former: true` and only past devices, so what they wrote while
-/// they were in it still opens.
+/// a group are listed with `former: true` and only past devices, so what they wrote and how they
+/// reacted while they were in it still opens.
 async fn conversation_keys(
     State(s): State<AppState>,
     user: AuthUser,
@@ -237,8 +237,9 @@ async fn conversation_keys(
     .await?;
     let former: Vec<Uuid> = if is_group {
         sqlx::query_scalar(
-            "SELECT DISTINCT sender_id FROM messages WHERE conversation_id = $1 AND encrypted \
-             AND sender_id IS NOT NULL AND sender_id <> ALL($2)",
+            "SELECT sender_id FROM messages WHERE conversation_id = $1 AND encrypted \
+             AND sender_id IS NOT NULL AND sender_id <> ALL($2) \
+             UNION SELECT user_id FROM message_reactions WHERE sealed_in = $1 AND user_id <> ALL($2)",
         )
         .bind(id)
         .bind(&ids)

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { copyText } from "../lib/clipboard";
 import { useDebounced } from "../lib/hooks";
@@ -46,6 +46,9 @@ export default function ShareModal({ post, onClose, onShared, onQuote }) {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  // Chats that already have the post, and its note, when a later one failed and Send is pressed again.
+  const delivered = useRef(new Set());
+  const noted = useRef(new Set());
   const term = useDebounced(q);
 
   useEffect(() => {
@@ -87,12 +90,15 @@ export default function ShareModal({ post, onClose, onShared, onQuote }) {
   const send = async () => {
     setBusy(true);
     try {
-      const usernames = picked.filter((x) => x.key.startsWith("@")).map((x) => x.key.slice(1));
-      const conversation_ids = picked.filter((x) => !x.key.startsWith("@")).map((x) => x.key);
-      const r = await api(`/posts/${post.id}/share`, { method: "POST", body: { method: "dm", usernames, conversation_ids } });
-      // The note goes separately, so it's encrypted in chats that are.
-      if (note.trim()) for (const id of r.conversation_ids) await sendMessage(me, id, { kind: "text", body: note });
-      onShared?.(r.share_count);
+      // Sent from here and not by the server, so in an encrypted chat it can't tell which post it is.
+      for (const x of picked) {
+        const id = x.key.startsWith("@") ? (await api("/conversations", { method: "POST", body: { usernames: [x.key.slice(1)] } })).id : x.key;
+        if (!delivered.current.has(id)) await sendMessage(me, id, { kind: "post", post_id: post.id });
+        delivered.current.add(id);
+        if (note.trim() && !noted.current.has(id)) await sendMessage(me, id, { kind: "text", body: note });
+        noted.current.add(id);
+      }
+      await counted();
       setSent(true);
       setTimeout(onClose, 900);
     } catch (e) {
