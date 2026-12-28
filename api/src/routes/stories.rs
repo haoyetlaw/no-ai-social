@@ -14,7 +14,10 @@ use crate::{
     media_links,
     models::{UserSummary, SUMMARY_COLUMNS},
     ratelimit,
-    routes::{media::refuse_generated, posts::owned_media},
+    routes::{
+        media::{refuse_generated, refuse_label},
+        posts::owned_media,
+    },
     state::AppState,
 };
 
@@ -445,16 +448,14 @@ async fn edit_highlight(
     }
     if let Some(c) = b.cover_url.as_deref().map(media_links::stored) {
         // The cover must be one of the user's own uploads.
-        let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM media WHERE owner_id = $1 AND (url = $2 OR thumb_url = $2))")
+        let label: Option<String> = sqlx::query_scalar("SELECT ai_label FROM media WHERE owner_id = $1 AND (url = $2 OR thumb_url = $2) LIMIT 1")
             .bind(user.id)
             .bind(c)
-            .fetch_one(&mut *tx)
+            .fetch_optional(&mut *tx)
             .await?;
-        if !ok {
-            return Err(AppError::BadRequest(
-                "Pick a cover from your own photos".into(),
-            ));
-        }
+        let label = label
+            .ok_or_else(|| AppError::BadRequest("Pick a cover from your own photos".into()))?;
+        refuse_label(&label)?;
         sqlx::query("UPDATE highlights SET cover_url = $2 WHERE id = $1")
             .bind(id)
             .bind(c)

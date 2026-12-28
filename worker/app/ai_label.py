@@ -26,16 +26,21 @@ _SETTINGS = re.compile(
 )
 
 
-def read(path: str) -> str:
+def of(data: bytes | mmap.mmap) -> str:
     """ "generated", "edited", or "" when the file doesn't say."""
+    if _CHANGED.search(data):
+        return EDITED
+    if _MADE.search(data):
+        return EDITED if _CAMERA.search(data) else GENERATED
+    return GENERATED if _SETTINGS.search(data) else ""
+
+
+def read(path: str) -> str:
+    """The same for a file on disk, without loading all of it."""
     with open(path, "rb") as f:
         try:
             data = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
         except ValueError:  # an empty file
             return ""
         with data:
-            if _CHANGED.search(data):
-                return EDITED
-            if _MADE.search(data):
-                return EDITED if _CAMERA.search(data) else GENERATED
-            return GENERATED if _SETTINGS.search(data) else ""
+            return of(data)

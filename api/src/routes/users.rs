@@ -286,10 +286,10 @@ async fn upload_avatar(
     }
 
     // The Python media worker crops, resizes and stores the image.
-    let url = worker::store_picture(&s, "avatar", file, "Could not process that photo").await?;
+    let made = worker::store_picture(&s, "avatar", file, "Could not process that photo").await?;
     sqlx::query("UPDATE users SET avatar_url = $2, updated_at = now() WHERE id = $1")
         .bind(user.id)
-        .bind(url)
+        .bind(made.url)
         .execute(&s.db)
         .await?;
     Ok(Json(load_me(&s, user.id).await?))

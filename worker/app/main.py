@@ -16,7 +16,7 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from . import images, jobs, media, pieces, sample_content, samples, storage
+from . import ai_label, images, jobs, media, pieces, sample_content, samples, storage
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("worker")
@@ -46,11 +46,27 @@ def health():
     return {"ok": True}
 
 
-@app.post("/images/avatar")
-async def avatar(file: UploadFile = File(...)):
+async def _picture(file: UploadFile, too_big: str) -> tuple[bytes, str]:
+    """A picture shown as someone's own (their photo, a sticker, a cover), and what it says about AI.
+
+    Ones that say AI made them are refused here: unlike other uploads, they go up as they're sent.
+    """
     data = await file.read(MAX_AVATAR_BYTES + 1)
     if len(data) > MAX_AVATAR_BYTES:
-        raise HTTPException(400, "Photos can be at most 8 MB")
+        raise HTTPException(400, too_big)
+    label = ai_label.of(data)
+    if label == ai_label.GENERATED:
+        # The same words as refuse_generated in the API.
+        raise HTTPException(
+            400,
+            "This file says AI made it, and Human is for things people made. If that's wrong, write to us from Help",
+        )
+    return data, label
+
+
+@app.post("/images/avatar")
+async def avatar(file: UploadFile = File(...)):
+    data, _ = await _picture(file, "Photos can be at most 8 MB")
     try:
         key, jpeg = await run_in_threadpool(images.make_avatar, data)
     except images.BadImage as e:
@@ -62,9 +78,7 @@ async def avatar(file: UploadFile = File(...)):
 @app.post("/images/sticker")
 async def sticker(file: UploadFile = File(...)):
     """A sticker keeps its transparent background."""
-    data = await file.read(MAX_AVATAR_BYTES + 1)
-    if len(data) > MAX_AVATAR_BYTES:
-        raise HTTPException(400, "Stickers can be at most 8 MB")
+    data, _ = await _picture(file, "Stickers can be at most 8 MB")
     try:
         key, png = await run_in_threadpool(images.make_sticker, data)
     except images.BadImage as e:
@@ -372,15 +386,13 @@ def scrub(req: ScrubRequest):
 @app.post("/images/cover")
 async def cover(file: UploadFile = File(...)):
     """A video's cover: a frame the person picked, or a picture of their own."""
-    data = await file.read(MAX_AVATAR_BYTES + 1)
-    if len(data) > MAX_AVATAR_BYTES:
-        raise HTTPException(400, "Covers can be at most 8 MB")
+    data, label = await _picture(file, "Covers can be at most 8 MB")
     try:
         key, jpeg = await run_in_threadpool(images.make_cover, data)
     except images.BadImage as e:
         raise HTTPException(400, str(e)) from e
     url = await run_in_threadpool(storage.put, key, jpeg, "image/jpeg")
-    return {"url": url}
+    return {"url": url, "ai_label": label}
 
 
 class DeleteRequest(BaseModel):

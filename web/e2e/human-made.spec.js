@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { PHOTO, admin, expect, signUp, test } from "./support.js";
+import { CLIP, PHOTO, admin, expect, signUp, test } from "./support.js";
 
 const SOURCE = "http://cv.iptc.org/newscodes/digitalsourcetype/";
 
@@ -55,6 +55,37 @@ test("the label is read before a photo is made smaller", async ({ visit }) => {
   await expect(page.getByRole("alert")).toContainText("This file says AI made it");
   // Chrome shows what was sent: the smaller copy, without the label in it.
   if (sent) expect(sent).not.toContain("trainedAlgorithmicMedia");
+});
+
+test("a profile photo that says AI made it can't be saved", async ({ visit }) => {
+  const page = await visit(await signUp("ada"));
+  await page.goto("/settings?s=profile");
+  const choose = (file) => page.locator("#set-photo input[type=file]").setInputFiles(file);
+  const editor = page.getByRole("dialog", { name: "Edit photo" });
+  await choose(labelled("trainedAlgorithmicMedia", "me.jpg"));
+  await expect(editor.getByRole("alert")).toContainText("This file says AI made it");
+  await expect(editor.getByRole("button", { name: "Save" })).toBeDisabled();
+  await editor.getByRole("button", { name: "Cancel" }).click();
+  await choose(PHOTO);
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Photo updated")).toBeVisible();
+});
+
+test("a video's cover can't be AI-made, and one edited with AI marks the video", async ({ visit }) => {
+  const page = await visit(await signUp("ada"));
+  await pick(page, CLIP);
+  await page.getByRole("dialog").getByRole("button", { name: "Video", exact: true }).click();
+  await page.getByRole("button", { name: "Change", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Edit video" });
+  await editor.getByRole("radio", { name: /Your own picture/ }).click();
+  const choose = (file) => editor.locator("input[type=file]").setInputFiles(file);
+  await choose(labelled("trainedAlgorithmicMedia", "made.jpg"));
+  await expect(editor.getByRole("alert")).toContainText("This file says AI made it");
+  await choose(labelled("compositeWithTrainedAlgorithmicMedia", "touched.jpg"));
+  await page.getByRole("button", { name: "Use as cover" }).click();
+  await expect(editor.getByRole("alert")).toHaveCount(0);
+  await editor.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByText("this will show as Edited with AI")).toBeVisible();
 });
 
 test("someone whose post is disputed hears about it, explains it, and hears the outcome", async ({ visit }) => {

@@ -154,12 +154,12 @@ async fn create(
             "Stickers are made from pictures".into(),
         ));
     }
-    let url = worker::store_picture(&s, "sticker", file, "Could not make that sticker").await?;
+    let made = worker::store_picture(&s, "sticker", file, "Could not make that sticker").await?;
     let id = Uuid::now_v7();
     sqlx::query("INSERT INTO stickers (id, owner_id, url, name) VALUES ($1, $2, $3, $4)")
         .bind(id)
         .bind(user.id)
-        .bind(url)
+        .bind(made.url)
         .bind(&name)
         .execute(&s.db)
         .await?;

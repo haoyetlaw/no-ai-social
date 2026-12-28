@@ -94,7 +94,11 @@ fn stronger(a: &str, b: &str) -> &'static str {
 /// Refuses files that say themselves that AI made them. Called where something is shown to
 /// others as someone's own work. Reports and support tickets still take them, as evidence.
 pub fn refuse_generated(media: &[MediaView]) -> AppResult<()> {
-    if media.iter().any(|m| m.ai_label == "generated") {
+    media.iter().try_for_each(|m| refuse_label(&m.ai_label))
+}
+
+pub fn refuse_label(label: &str) -> AppResult<()> {
+    if label == "generated" {
         return Err(AppError::BadRequest(
             "This file says AI made it, and Human is for things people made. If that's wrong, write to us from Help".into(),
         ));
@@ -548,13 +552,14 @@ async fn edit_video(
     let new_id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO media (id, owner_id, media_type, url, status, job_id, ai_label) \
-         VALUES ($1, $2, 'video', '', 'processing', $3, $4)",
+         SELECT $1, $2, 'video', '', 'processing', $3, \
+                CASE WHEN ai_label_from_cover THEN '' ELSE ai_label END FROM media WHERE id = $4",
     )
     .bind(new_id)
     .bind(user.id)
     .bind(&job)
-    // The edited copy no longer says it itself.
-    .bind(&source.media.ai_label)
+    // The edited copy no longer says it itself. It gets a cover of its own.
+    .bind(id)
     .execute(&s.db)
     .await?;
     let wait = q.wait.map_or(Duration::from_secs(3), |w| {
@@ -574,6 +579,7 @@ async fn edit_video(
 }
 
 /// Sets a video's cover: send a picture as `file` (a frame from the video, or a photo).
+/// `ai_label` is what the original said, when the app cropped the picture before sending it.
 async fn set_cover(
     State(s): State<AppState>,
     user: AuthUser,
@@ -588,12 +594,15 @@ async fn set_cover(
         ));
     }
     let mut file: Option<Picture> = None;
+    let mut label = String::new();
     while let Some(field) = form
         .next_field()
         .await
         .map_err(|e| AppError::BadRequest(e.to_string()))?
     {
-        if field.name() == Some("file") {
+        if field.name() == Some("ai_label") {
+            label = field.text().await.unwrap_or_default();
+        } else if field.name() == Some("file") {
             let name = field.file_name().unwrap_or("cover.jpg").to_string();
             let mime = field.content_type().unwrap_or("image/jpeg").to_string();
             let bytes = field
@@ -610,13 +619,21 @@ async fn set_cover(
     if !file.mime.starts_with("image/") {
         return Err(AppError::BadRequest("A cover must be a picture".into()));
     }
-    let url = worker::store_picture(&s, "cover", file, "We couldn't use that picture").await?;
-    sqlx::query("UPDATE media SET thumb_url = $3 WHERE id = $1 AND owner_id = $2")
-        .bind(id)
-        .bind(user.id)
-        .bind(&url)
-        .execute(&s.db)
-        .await?;
+    refuse_label(&label)?;
+    let made = worker::store_picture(&s, "cover", file, "We couldn't use that picture").await?;
+    // A cover edited with AI marks the video, until it gets another cover.
+    sqlx::query(
+        "UPDATE media SET thumb_url = $3, \
+         ai_label = CASE WHEN ai_label <> '' AND NOT ai_label_from_cover THEN ai_label ELSE $4 END, \
+         ai_label_from_cover = $4 <> '' AND (ai_label = '' OR ai_label_from_cover) \
+         WHERE id = $1 AND owner_id = $2",
+    )
+    .bind(id)
+    .bind(user.id)
+    .bind(&made.url)
+    .bind(stronger(&made.ai_label, &label))
+    .execute(&s.db)
+    .await?;
     Ok(Json(view(load(&s, user.id, id).await?, 1.0)))
 }
 

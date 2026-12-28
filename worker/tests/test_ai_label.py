@@ -1,10 +1,11 @@
 import io
 
 import pytest
+from fastapi.testclient import TestClient
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
-from app import ai_label, media
+from app import ai_label, main, media, storage
 
 SOURCE = "http://cv.iptc.org/newscodes/digitalsourcetype/"
 SETTINGS = "a red fox\nNegative prompt: blurry\nSteps: 20, Sampler: Euler a, CFG scale: 7, Seed: 1"
@@ -67,3 +68,20 @@ def test_an_empty_file_says_nothing(tmp_path):
     src = tmp_path / "x"
     src.write_bytes(b"")
     assert ai_label.read(str(src)) == ""
+
+
+@pytest.mark.parametrize("route", ["avatar", "sticker", "cover"])
+def test_pictures_of_ones_own_cant_be_ai_made(monkeypatch, route):
+    monkeypatch.setattr(storage, "put", lambda key, *_: f"/media/{key}")
+    client = TestClient(main.app)
+
+    def send(data):
+        return client.post(f"/images/{route}", files={"file": ("x.jpg", data, "image/jpeg")})
+
+    refused = send(_jpeg(SOURCE + "trainedAlgorithmicMedia"))
+    assert refused.status_code == 400 and "AI made it" in refused.json()["detail"]
+    assert send(_jpeg()).status_code == 200
+    edited = send(_jpeg(SOURCE + "compositeWithTrainedAlgorithmicMedia"))
+    assert edited.status_code == 200
+    if route == "cover":
+        assert edited.json()["ai_label"] == "edited"

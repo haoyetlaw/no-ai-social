@@ -86,7 +86,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | DELETE | `/uploads/{id}` | Forgets an unfinished upload |
 | GET | `/media/{id}` | Your own upload: `status` (`processing`, `ready` or `failed`), `progress` (0 to 1) and `error` |
 | POST | `/media/{id}/edit` | Trim and crop one of your ready videos: `{start_ms?, end_ms?, crop?: {x, y, w, h}}` (times in ms of the upload; crop as shares 0 to 1 of the picture as shown). Answers a **new** media item that converts like an upload (`?wait=0..20`, default 3); the original stays as it was |
-| POST | `/media/{id}/cover` | Multipart `file` (a picture, up to 8 MB): sets your ready video's cover (`thumb_url`) |
+| POST | `/media/{id}/cover` | Multipart `file` (a picture, up to 8 MB): sets your ready video's cover (`thumb_url`). `ai_label` is what the original said, if the app cropped it first (see Human signals) |
 | POST | `/posts` | `{kind: photo/carousel/reel/video/text, title (videos, 1 to 100 characters), caption, media_ids, tagged, comments_disabled}`. Reels and carousel videos are up to 3 min; `video` is one long video |
 | GET / PATCH / DELETE | `/posts/{id}` | PATCH `{caption?, title?, comments_disabled?}` |
 | POST | `/posts/{id}/restore` | Undo deleting your own post, within 2 minutes. Returns the post. |
@@ -395,7 +395,8 @@ Media now carries `captured_live`. A post whose photos were all shot live carrie
 Media carries `ai_label`: `generated` (the file says AI made it), `edited` (it says AI changed part of it) or empty
 (it doesn't say, which proves nothing). The worker reads it from the IPTC digital source type (in XMP or Content
 Credentials) and from Stable Diffusion settings, before that is all taken out. Posts, process steps, stories and
-comments refuse `generated` media with a 400; messages, reports and support tickets take it. `POST /media` accepts
+comments refuse `generated` media with a 400, and so do profile photos, stickers, video covers and highlight covers;
+messages, reports and support tickets take it. A video whose cover was `edited` counts as `edited` until it gets another cover. `POST /media` accepts
 `ai_label` before `file`, for a label the app found before it made the photo smaller. It can add a label, never remove one.
 
 
