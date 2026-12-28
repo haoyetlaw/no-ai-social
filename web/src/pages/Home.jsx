@@ -228,7 +228,7 @@ function MemberHome() {
       {few && <Suggested title={tr("People to follow")} />}
       {few && user && (
         <div className="card invite-card">
-          <span className="grow"><b>{tr("Know someone who'd like it here?")}</b> <span className="muted">{tr("Send them your link and you'll follow each other when they join.")}</span></span>
+          <span className="grow"><b>{tr("Know someone who'd like it here?")}</b> <span className="muted">{tr("Send them your link so they can join and find you.")}</span></span>
           <InviteFriends />
         </div>
       )}

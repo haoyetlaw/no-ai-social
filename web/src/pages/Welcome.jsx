@@ -26,15 +26,23 @@ const INTERESTS = [
   [tr("Art"), "palette", ["art", "drawing", "painting", "sketchbook", "illustration", "process"]],
 ];
 
+function metBy({ from, asked, mutual, waiting }) {
+  const who = { name: from.display_name || from.username, a: (c) => <b>{c}</b> };
+  if (asked) return tr("You asked to follow <a>{name}</a>. You'll see their posts once they accept.", who);
+  if (waiting) return tr("You follow <a>{name}</a> now. They asked to follow you too: you decide in Notifications.", who);
+  if (mutual) return tr("You and <a>{name}</a> now follow each other.", who);
+  return tr("You follow <a>{name}</a> now.", who);
+}
+
 /** Right after signing up: a face and a line about you, then people to follow. Both can be skipped. */
 export default function Welcome() {
   const { settledIn } = useAuth();
   const navigate = useNavigate();
   const [step, setStep] = useState(0);
+  // Whoever invited them, and what came of it (redeemInvite).
   const [friend, setFriend] = useState(null);
-  const [waiting, setWaiting] = useState(false);
   useEffect(() => {
-    redeemInvite().then((r) => r && (setFriend(r.from), setWaiting(r.waiting)));
+    redeemInvite().then(setFriend);
   }, []);
   const title = useRef(null);
   const go = (n) => {
@@ -59,12 +67,12 @@ export default function Welcome() {
         </div>
         {friend && (
           <p className="welcome-friend" role="status">
-            <Avatar user={friend} size={32} />
-            <span>{waiting ? tr("You follow <a>{name}</a> now. They asked to follow you too: you decide in Notifications.", { name: friend.display_name || friend.username, a: (c) => <b>{c}</b> }) : tr("You and <a>{name}</a> now follow each other.", { name: friend.display_name || friend.username, a: (c) => <b>{c}</b> })}</span>
+            <Avatar user={friend.from} size={32} />
+            <span>{metBy(friend)}</span>
           </p>
         )}
         <div className="auth-card glass-card fade-in" key={step}>
-          <Step titleRef={title} onNext={step === 0 ? () => go(1) : finish} onBack={() => go(0)} hasFriend={!!friend} />
+          <Step titleRef={title} onNext={step === 0 ? () => go(1) : finish} onBack={() => go(0)} hasFriend={!!friend && !friend.asked} />
         </div>
       </section>
     </main>

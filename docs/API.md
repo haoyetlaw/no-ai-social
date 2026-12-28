@@ -69,9 +69,9 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | DELETE | `/users/{username}/follower` | Remove someone who follows you |
 | GET | `/users/{username}/followers`, `/following` | |
 | GET | `/search/users?q=` | |
-| GET / POST | `/me/invite` | Your invite link: `{code, url, joined}`. POST makes a new one and the old one stops working |
-| GET | `/invites/{code}` | `{from}`: who an invite is from. No sign-in needed. 404 while they're suspended, and for someone they blocked |
-| POST | `/invites/{code}` | Joins with an invite: you and the sender follow each other, even if the sender is private. If you are, they only ask to follow you, and `waiting` is true. Only for accounts under 7 days old, once each, and 50 a day per link; otherwise `connected` is false and nothing changes |
+| GET / POST | `/me/invite` | Your invite link: `{code, url, joined, mutual}`. `mutual`: whether you'd follow whoever joins with it by itself. That's only when your account is public and everyone can write to and call you. POST makes a new one and the old one stops working |
+| GET | `/invites/{code}` | `{from, mutual}`: who an invite is from. No sign-in needed. 404 while they're suspended, and for someone they blocked |
+| POST | `/invites/{code}` | Joins with an invite: you follow the sender, or ask to when they're private (`asked`). If the link is `mutual` they follow you too, or ask to when you're private (`waiting`). Only for accounts under 7 days old, once each, and 50 a day per link; otherwise `connected` is false and nothing changes |
 | GET | `/me/suggestions` | People followed by people you follow (with `mutual_count`, `followed_by`), then popular public accounts that have posted. `?tags=film,music` puts people who post with those tags first (`tag_matches`) |
 
 ## Posts and feeds

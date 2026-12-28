@@ -35,7 +35,39 @@ test("an invite that no longer works says so", async ({ visit }) => {
   await expect(page.getByRole("link", { name: "Join anyway" })).toBeVisible();
 });
 
-test("a link settles an open follow request, and rests while its sender is suspended", async ({ visit }) => {
+test("joining with a private account's link asks them first", async ({ visit }) => {
+  const mira = await signUp("mira", { birth_date: `${new Date().getFullYear() - 16}-01-01`, country: "MY", guardian_ok: true });
+  const words = `For friends ${unique("i")}`;
+  await mira.words(words);
+  const hers = await visit(mira);
+  await hers.goto("/");
+  await hers.locator(".invite-card").getByRole("button", { name: "Invite friends" }).click();
+  await expect(hers.getByRole("dialog").getByText("they'll ask to follow you")).toBeVisible();
+  const { code } = await mira.call("GET", "/me/invite");
+
+  const page = await visit();
+  await page.goto(`/invite/${code}`);
+  await expect(page.getByText("we'll ask Mira if you can follow them")).toBeVisible();
+  await page.getByRole("button", { name: "Create an account" }).click();
+  const name = unique("noor");
+  await page.getByLabel("Email", { exact: true }).fill(`${name}@test.com`);
+  await page.getByLabel("Username", { exact: true }).fill(name);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Birthday").fill("1995-04-12");
+  await page.getByLabel("Country").selectOption("MY");
+  await page.getByRole("button", { name: "Sign up" }).click();
+  await expect(page.getByText("You asked to follow Mira")).toBeVisible();
+  await page.goto(`/${mira.username}`);
+  await expect(page.getByText("This account is private")).toBeVisible();
+  await expect(card(page, words)).toHaveCount(0);
+
+  await hers.goto("/activity");
+  await hers.getByRole("button", { name: "Confirm" }).click();
+  await expect.poll(async () => (await mira.call("GET", `/users/${name}`)).follows_you).toBe(true);
+  expect((await mira.call("GET", `/users/${name}`)).follow_status).toBe("none");
+});
+
+test("a link leaves an open follow request to a private sender, and rests while they're suspended", async ({ visit }) => {
   const [mira, noor] = [await signUp("mira"), await signUp("noor")];
   await mira.call("PATCH", "/me", { is_private: true });
   await noor.follow(mira);
@@ -43,9 +75,10 @@ test("a link settles an open follow request, and rests while its sender is suspe
   const page = await visit(noor);
   await page.goto(`/invite/${code}`);
   await page.getByRole("button", { name: /Follow/ }).click();
-  await expect.poll(async () => (await noor.call("GET", `/users/${mira.username}`)).follow_status).toBe("accepted");
+  await expect(page).toHaveURL(new RegExp(`/${mira.username}$`));
+  expect((await noor.call("GET", `/users/${mira.username}`)).follow_status).toBe("pending");
   const kinds = (await mira.call("GET", "/notifications")).items.map((n) => n.kind);
-  expect(kinds).not.toContain("follow_request");
+  expect(kinds.filter((k) => k === "follow_request")).toHaveLength(1);
 
   const { id } = await mira.call("GET", "/me");
   await (await admin()).call("POST", `/admin/users/${id}/decide`, { action: "suspend", days: 3, reason: "spam" });

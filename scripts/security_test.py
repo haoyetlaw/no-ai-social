@@ -796,6 +796,47 @@ browser_login(vera, stranger, "password456")
 check("after a password change every browser is new again", len(alerts(vera)) == n + 1)
 call("PATCH", f"/admin/users/{vera_id}", {"role": "user"}, ADMIN)
 
+# A link can end up with anyone, so joining with it gets nobody past what its sender has set.
+def joins_with(sender_token, name):
+    s, link = call("GET", "/me/invite", token=sender_token)
+    seen = call("GET", f"/invites/{link['code']}")[1]
+    name, token = signup(name)
+    s, r = call("POST", f"/invites/{link['code']}", token=token)
+    assert s == 200 and r["connected"] and seen["mutual"] == link["mutual"] == r["mutual"], (link, seen, r)
+    return name, token, r
+
+
+invited, INVITED = join_at("iteen", 15)
+inviter, INVITER = join_at("iadult", 30)
+secret = post(INVITED, f"From school {RUN}")
+lurker, LURKER, r = joins_with(INVITED, "inva")
+check("joining with an under-18's link only asks to follow them", r["asked"] and not r["mutual"] and not r["waiting"], r)
+s, p = call("GET", f"/users/{invited}", token=LURKER)
+check("and they don't follow back by themselves", p["follow_status"] == "pending" and not p["follows_you"], p)
+check("their posts stay hidden", call("GET", f"/posts/{secret['id']}", token=LURKER)[0] == 404)
+s, r = call("POST", "/conversations", {"usernames": [invited]}, LURKER)
+check("and they can't be written to", s == 403, r)
+s, r = call("GET", "/me/follow-requests", token=INVITED)
+check("they get to decide", [u["username"] for u in r] == [lurker], r)
+check("and hear about it once", [n["kind"] for n in notes(INVITED)].count("follow_request") == 1 and "follow" not in [n["kind"] for n in notes(INVITED)], notes(INVITED))
+s, r = call("POST", f"/me/follow-requests/{lurker}/accept", token=INVITED)
+check("once they accept, their posts show", s == 200 and call("GET", f"/posts/{secret['id']}", token=LURKER)[0] == 200, r)
+s, r = call("POST", "/conversations", {"usernames": [invited]}, LURKER)
+check("but writing still needs them to follow back", s == 403, r)
+call("PATCH", "/me", {"is_private": False}, INVITED)
+_, NOSY, r = joins_with(INVITED, "invb")
+check("an under-18 with a public account doesn't follow back either", not r["asked"] and not r["mutual"], r)
+s, r = call("POST", "/conversations", {"usernames": [invited]}, NOSY)
+check("so a new follower can't write to them", s == 403, r)
+*_, r = joins_with(INVITER, "invc")
+check("an adult's link still works both ways", r["mutual"] and not r["asked"], r)
+call("PATCH", "/me", {"is_private": True}, INVITER)
+*_, r = joins_with(INVITER, "invd")
+check("a private adult's link asks too, so it doesn't give away anyone's age", r["asked"] and not r["mutual"], r)
+call("PATCH", "/me", {"is_private": False, "dm_policy": "following"}, INVITER)
+*_, r = joins_with(INVITER, "inve")
+check("so does one from an adult who limits who can write", not r["asked"] and not r["mutual"], r)
+
 req = urllib.request.Request(f"{BASE}/api/auth/logout", method="POST", headers={"X-Human-Web": "1", "Cookie": f"human_session={stranger['human_session']}"})
 for attempt in range(8):
     try:

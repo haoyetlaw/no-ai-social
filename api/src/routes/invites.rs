@@ -1,6 +1,12 @@
 //! Invite links. Everyone has one; a new person who joins with it and whoever sent it follow
 //! each other straight away, so nobody starts with an empty feed. Sending the link is the
 //! consent to follow back, so that only works for new accounts, once each.
+//!
+//! A link can be passed on to anyone, so it never gets a stranger past what its sender has set
+//! (see `OPEN`): a private account is asked first, and someone who limits who can write to or call
+//! them doesn't follow the new person by itself. That's always so for under-18s, whose settings
+//! can't be open to everyone. It goes by those settings and not by age, or trying a link
+//! would show who is under 18.
 
 use axum::{
     extract::{Path, State},
@@ -26,6 +32,9 @@ const CODE_LEN: usize = 10;
 /// How many people a day can become mutual follows through one link. A link posted in public
 /// shouldn't fill someone's feed with strangers.
 const PER_DAY: i64 = 50;
+/// Whether a sender (`u`) follows whoever joins with their link by itself. Following someone also
+/// lets them write and call, so not when only people they follow may do that.
+const OPEN: &str = "(NOT u.is_private AND u.dm_policy = 'everyone' AND u.call_policy = 'everyone')";
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -52,9 +61,20 @@ async fn describe(s: &AppState, user: Uuid, code: String) -> AppResult<Json<Valu
     .fetch_one(&s.db)
     .await?;
     let base = s.config.public_url.trim_end_matches('/');
-    Ok(Json(
-        json!({ "code": code, "url": format!("{base}/invite/{code}"), "joined": joined }),
-    ))
+    Ok(Json(json!({
+        "code": code, "url": format!("{base}/invite/{code}"), "joined": joined,
+        "mutual": is_open(&s.db, user).await?,
+    })))
+}
+
+/// See `OPEN`.
+async fn is_open(db: impl sqlx::PgExecutor<'_>, sender: Uuid) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT {OPEN} FROM users u WHERE u.id = $1"
+    )))
+    .bind(sender)
+    .fetch_one(db)
+    .await?)
 }
 
 /// Your link, made the first time you ask.
@@ -107,14 +127,15 @@ async fn show(
     Path(code): Path<String>,
 ) -> AppResult<Json<Value>> {
     ratelimit::check(&s, &format!("invite:see:{}", client.ip), 120, 600).await?;
-    Ok(Json(
-        json!({ "from": sender(&s, &code, viewer.map(|v| v.id)).await? }),
-    ))
+    let from = sender(&s, &code, viewer.map(|v| v.id)).await?;
+    let mutual = is_open(&s.db, from.id).await?;
+    Ok(Json(json!({ "from": from, "mutual": mutual })))
 }
 
 /// Joins with a link: you and whoever sent it follow each other. When your account is private, as it
 /// is for under-18s, they ask to follow you instead (`waiting`), because a link can come from anyone
-/// and following shows them your posts. `connected` is false when
+/// and following shows them your posts. When theirs is private, you ask them (`asked`). They only
+/// follow you when they're `OPEN` (`mutual`). `connected` is false when
 /// this account isn't new or has used a link before; following is then up to each of them.
 async fn accept(
     State(s): State<AppState>,
@@ -137,41 +158,47 @@ async fn accept(
     .await?
     .rows_affected()
         > 0;
-    let mut waiting = false;
+    let (mut asked, mut mutual, mut waiting) = (false, false, false);
     if connected {
-        waiting = sqlx::query_scalar(
-            "SELECT u.is_private AND NOT EXISTS (SELECT 1 FROM follows \
-               WHERE follower_id = $2 AND followee_id = $1 AND status = 'accepted') FROM users u WHERE u.id = $1",
-        )
-        .bind(user.id)
-        .bind(from.id)
-        .fetch_one(&mut *tx)
-        .await?;
-        // Accepted for the sender even if they're private: they invited this person.
-        sqlx::query(
-            "INSERT INTO follows (follower_id, followee_id, status) VALUES ($1, $2, 'accepted'), ($2, $1, $3) \
-             ON CONFLICT (follower_id, followee_id) DO UPDATE SET status = EXCLUDED.status WHERE follows.status <> 'accepted'",
-        )
-        .bind(user.id)
-        .bind(from.id)
-        .bind(if waiting { "pending" } else { "accepted" })
-        .execute(&mut *tx)
-        .await?;
+        mutual = is_open(&mut *tx, from.id).await?;
+        asked = join_follow(&mut tx, user.id, from.id).await? == "pending";
+        waiting = mutual && join_follow(&mut tx, from.id, user.id).await? == "pending";
     }
     tx.commit().await?;
     if connected {
         // One of them may have asked to follow the other before.
-        for (asked, asker) in [(from.id, user.id), (user.id, from.id)] {
-            retract(&s, asked, asker, "follow_request", Target::default()).await;
+        retract(&s, from.id, user.id, "follow_request", Target::default()).await;
+        let kind = if asked { "follow_request" } else { "follow" };
+        notify(&s, from.id, user.id, kind, Target::default()).await;
+        if mutual {
+            retract(&s, user.id, from.id, "follow_request", Target::default()).await;
         }
-        notify(&s, from.id, user.id, "follow", Target::default()).await;
         if waiting {
             notify(&s, user.id, from.id, "follow_request", Target::default()).await;
         }
     }
     Ok(Json(
-        json!({ "from": from, "connected": connected, "waiting": waiting }),
+        json!({ "from": from, "connected": connected, "mutual": mutual, "asked": asked, "waiting": waiting }),
     ))
+}
+
+/// Follows someone, or asks to when they're private. Returns which of the two it now is.
+async fn join_follow(
+    db: &mut sqlx::PgConnection,
+    follower: Uuid,
+    followee: Uuid,
+) -> AppResult<String> {
+    Ok(sqlx::query_scalar(
+        "INSERT INTO follows (follower_id, followee_id, status) \
+         SELECT $1, u.id, CASE WHEN u.is_private THEN 'pending' ELSE 'accepted' END FROM users u WHERE u.id = $2 \
+         ON CONFLICT (follower_id, followee_id) DO UPDATE \
+           SET status = CASE follows.status WHEN 'accepted' THEN 'accepted' ELSE EXCLUDED.status END \
+         RETURNING status",
+    )
+    .bind(follower)
+    .bind(followee)
+    .fetch_one(db)
+    .await?)
 }
 
 #[cfg(test)]

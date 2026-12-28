@@ -39,6 +39,9 @@ chats, AI labels, backups, and what the app keeps on the device for slow connect
 6. **Photos and videos stayed in the browser's cache** for up to 12 hours after logging out. The server now
    asks the browser to empty it, which browsers do over https and on localhost. Opened files from encrypted
    chats stayed in memory until the page closed; they go too (no test for that one).
+7. **An under-18's invite link let anyone in.** Whoever joined with it could see their posts and write to them
+   straight away. Now they ask to follow, and are only followed back if the under-18 chooses to. This goes for
+   everyone whose account is private or who limits who can write or call, so it doesn't show who is under 18.
 
 ## Fixed on 27 December 2026, second round
 

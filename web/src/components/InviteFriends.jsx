@@ -10,6 +10,14 @@ import { toast } from "./PostCard";
 
 const canShare = isNative || (typeof navigator !== "undefined" && !!navigator.share);
 
+/** What the link does depends on your settings (OPEN in api/src/routes/invites.rs). */
+function whatHappens(user, invite) {
+  if (!invite) return tr("Send this link to a friend.");
+  if (invite.mutual) return tr("Send this link to a friend. When they join with it, you'll follow each other straight away.");
+  if (user?.is_private) return tr("Send this link to a friend. When they join with it, they'll ask to follow you, and you decide in Notifications.");
+  return tr("Send this link to a friend. When they join with it, they'll follow you. Following them back is up to you.");
+}
+
 function InviteModal({ onClose }) {
   const { user } = useAuth();
   const [invite, setInvite] = useState(null);
@@ -41,7 +49,7 @@ function InviteModal({ onClose }) {
     <Modal title={tr("Invite friends")} onClose={onClose}>
       <div className="sheet invite-sheet">
         <span className="result-icon"><Icon name="users" size={28} /></span>
-        <p>{tr("Send this link to a friend. When they join with it, you'll follow each other straight away.")}</p>
+        <p>{whatHappens(user, invite)}</p>
         {user?.suspended_until && <p className="strong small">{tr("Your link won't work until your suspension ends.")}</p>}
         {error ? <p className="error" role="alert">{error}</p> : <input readOnly aria-label={tr("Your invite link")} value={invite?.url || tr("Making your link…")} onFocus={(e) => e.target.select()} />}
         {canShare && <button className="btn primary wide" disabled={!invite} onClick={share}>{tr("Share link")}</button>}

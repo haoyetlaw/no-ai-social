@@ -14,14 +14,15 @@ export default function Invite() {
   const { code } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [from, setFrom] = useState(null);
+  const [invite, setInvite] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const from = invite?.from;
   const name = from && (from.display_name || from.username);
   useTitle(from && tr("{name} invited you", { name }));
   const path = `/invites/${encodeURIComponent(code)}`;
   useEffect(() => {
-    api(path).then((r) => setFrom(r.from)).catch(setError);
+    api(path).then(setInvite).catch(setError);
   }, [path]);
 
   const join = () => {
@@ -59,14 +60,18 @@ export default function Invite() {
               <h1 className="auth-title">{user?.id === from.id ? tr("This is your invite link") : tr("{name} invited you to Human", { name })}</h1>
               {user?.id === from.id ? (
                 <>
-                  <p className="muted">{tr("Send it to a friend. When they join with it, you'll follow each other.")}</p>
+                  <p className="muted">{tr("Send it to a friend so they can join and find you.")}</p>
                   <Link className="btn primary" to="/">{tr("Back to Human")}</Link>
                 </>
               ) : user ? (
                 <button className="btn primary" disabled={busy} onClick={follow}>{tr("Follow {name}", { name: from.username })}</button>
               ) : (
                 <>
-                  <p className="muted">{tr("A place for photos, videos and words made by people, with no AI and no algorithm. Join and you'll follow each other straight away.")}</p>
+                  <p className="muted">{invite.mutual
+                    ? tr("A place for photos, videos and words made by people, with no AI and no algorithm. Join and you'll follow each other straight away.")
+                    : from.is_private
+                      ? tr("A place for photos, videos and words made by people, with no AI and no algorithm. Join and we'll ask {name} if you can follow them.", { name })
+                      : tr("A place for photos, videos and words made by people, with no AI and no algorithm. Join and you'll follow {name} straight away.", { name })}</p>
                   <button className="btn primary" onClick={join}>{tr("Create an account")}</button>
                   <Link className="btn" to={`/${from.username}`}>{tr("See their profile first")}</Link>
                 </>
