@@ -275,7 +275,7 @@ export function StoryViewer({ groups, startGroup = 0, onClose, onSeen, onDeleteH
       </div>
       {panel === "viewers" && <Viewers storyId={story.id} onClose={() => setPanel(null)} />}
       {panel === "highlight" && <AddToHighlight storyIds={[story.id]} onClose={() => setPanel(null)} />}
-      {panel === "report" && <ReportModal targetType="story" targetId={story.id} onClose={() => setPanel(null)} />}
+      {panel === "report" && <ReportModal who={group.user} targetType="story" targetId={story.id} onClose={() => setPanel(null)} />}
     </div>,
     document.body
   );

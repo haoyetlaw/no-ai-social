@@ -65,7 +65,7 @@ export default function Reports({ onChanged }) {
   const act = async (rows, action, note, more) => {
     const one = rows.length === 1 && rows[0];
     if (action === "remove" && !one && !(await ask(`Remove ${rows.length} things?`, { body: "They disappear for everyone, and their authors are told why.", confirm: "Remove", danger: true }))) return;
-    const said = { dismiss: "Dismissed", remove: "Removed", warn: "Warned", suspend: "Suspended", ban: "Banned", reopen: "Back in the queue" }[action];
+    const said = { dismiss: "Dismissed", remove: "Removed", adults_only: "Only for adults now", warn: "Warned", suspend: "Suspended", ban: "Banned", reopen: "Back in the queue" }[action];
     const done = await bulk("/admin/reports/bulk", { ids: rows.map((r) => r.id), action, note, ...more }, {
       said,
       undo: action === "dismiss" ? "reopen" : undefined,
@@ -114,6 +114,7 @@ export default function Reports({ onChanged }) {
           status === "open"
             ? [
                 { key: "dismiss", label: "Dismiss" },
+                { key: "adults_only", label: "Adults only", hidden: chosen.some((r) => r.target_type !== "post") },
                 { key: "remove", label: "Remove", danger: true, hidden: chosen.some((r) => r.target_type === "user") },
                 { key: "decide", label: me.role === "admin" ? "Warn, suspend or ban" : "Warn or suspend", danger: true },
               ]
@@ -168,7 +169,7 @@ function Report({ r, picked, onPick, onAct, canBan }) {
       {r.preview_url && !account && <img src={r.preview_url} alt="" className="report-img" />}
       <div className="grow stack-tight">
         <div className="row gap wrap report-head">
-          {[...reasons].map(([k, n]) => <span key={k} className="pill">{REASON_LABEL[k] || k}{n > 1 && ` × ${n}`}</span>)}
+          {[...reasons].map(([k, n]) => <span key={k} className={k === "minor_safety" ? "pill bad" : "pill"}>{REASON_LABEL[k] || k}{n > 1 && ` × ${n}`}</span>)}
           {r.open_on_target > 1 && <span className="pill warn">{r.open_on_target} people</span>}
           {STATE_LABEL[r.target_state] && <span className="pill">{STATE_LABEL[r.target_state]}</span>}
           {!r.target_state && <span className="pill">Deleted</span>}
@@ -189,6 +190,7 @@ function Report({ r, picked, onPick, onAct, canBan }) {
           {r.status === "open" ? (
             <>
               <button className="btn small" disabled={busy} onClick={() => act("dismiss")}>Dismiss</button>
+              {r.target_type === "post" && r.target_state === "live" && <button className="btn small" title="Hide it from people under 18 and visitors" disabled={busy} onClick={() => act("adults_only")}>Adults only</button>}
               {!account && <button className="btn small danger-solid" disabled={busy} onClick={() => act("remove")}>Remove</button>}
               {r.owner?.role === "user" && r.owner.status !== "banned" && <button className="btn small danger-solid" disabled={busy} onClick={() => act("decide")}>{canBan ? "Warn, suspend or ban" : "Warn or suspend"}</button>}
             </>

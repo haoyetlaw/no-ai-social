@@ -9,6 +9,7 @@ import AdCard from "../components/AdCard";
 import Avatar from "../components/Avatar";
 import Comments from "../components/Comments";
 import HumanBadge from "../components/HumanBadge";
+import { AdultsOnlyMark } from "../components/Safety";
 import Icon from "../components/Icon";
 import Menu from "../components/Menu";
 import ReportModal from "../components/ReportModal";
@@ -188,7 +189,7 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
               <b>{nameOf(p.author)}</b>
               <HumanBadge user={p.author} size={14} />
             </Link>
-            <span className="short-when">· {timeAgo(p.created_at)}</span>
+            <span className="short-when">· {timeAgo(p.created_at)}<AdultsOnlyMark p={p} /></span>
             {!own && follow === "none" && <button className="short-follow" onClick={doFollow}>{tr("Follow")}</button>}
           </div>
           {p.caption && (
@@ -247,7 +248,7 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
       </div>
 
       {comments && <CommentSheet p={p} onClose={() => setComments(false)} onCountChange={(d) => a.setP({ ...p, comment_count: p.comment_count + d })} />}
-      {reporting && <ReportModal targetType="post" targetId={p.id} onClose={() => setReporting(false)} />}
+      {reporting && <ReportModal who={p.author} targetType="post" targetId={p.id} onClose={() => setReporting(false)} />}
     </section>
   );
 }

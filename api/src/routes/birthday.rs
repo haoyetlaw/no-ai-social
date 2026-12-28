@@ -114,6 +114,32 @@ pub fn check_new(born: NaiveDate, country: &str, guardian_ok: bool) -> AppResult
     guardian(born, guardian_ok)
 }
 
+/// The settings an under-18 starts with: strangers can't see their posts, write to them or call
+/// them. They can change these, except that "everyone" may never write or call (see `update_me`). Older people keep what they have.
+pub async fn protect(db: &mut sqlx::PgConnection, id: Uuid) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE users SET is_private = true, show_in_suggestions = false, comment_policy = 'followers', \
+           dm_policy = CASE dm_policy WHEN 'everyone' THEN 'following' ELSE dm_policy END, \
+           tag_policy = CASE tag_policy WHEN 'everyone' THEN 'following' ELSE tag_policy END, \
+           mention_policy = CASE mention_policy WHEN 'everyone' THEN 'following' ELSE mention_policy END, \
+           call_policy = CASE call_policy WHEN 'everyone' THEN 'following' ELSE call_policy END \
+         WHERE id = $1 AND birth_date > current_date - interval '18 years'",
+    )
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Whether this account belongs to someone under 18.
+pub async fn under_18(s: &AppState, id: Uuid) -> AppResult<bool> {
+    let born: Option<NaiveDate> = sqlx::query_scalar("SELECT birth_date FROM users WHERE id = $1")
+        .bind(id)
+        .fetch_one(&s.db)
+        .await?;
+    Ok(born.is_some_and(is_minor))
+}
+
 /// Every way of signing in asks this first.
 pub async fn ensure_old_enough(s: &AppState, id: Uuid) -> AppResult<()> {
     let (born, country): (Option<NaiveDate>, Option<String>) =
@@ -153,6 +179,7 @@ async fn set(
     if !young {
         guardian(b.birth_date, b.guardian_ok)?;
     }
+    let mut tx = s.db.begin().await?;
     let saved = sqlx::query(
         "UPDATE users SET birth_date = $2, too_young_at = CASE WHEN $3 THEN now() END, \
            guardian_ok_at = CASE WHEN $4 THEN now() END, country = $5 \
@@ -163,9 +190,11 @@ async fn set(
     .bind(young)
     .bind(!young && is_minor(b.birth_date))
     .bind(&b.country)
-    .execute(&s.db)
+    .execute(&mut *tx)
     .await?
     .rows_affected();
+    protect(&mut tx, user.id).await?;
+    tx.commit().await?;
     if saved == 0 {
         return Err(AppError::BadRequest(
             "Your birthday is already saved. Contact support to correct it".into(),

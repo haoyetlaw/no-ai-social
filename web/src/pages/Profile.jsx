@@ -13,6 +13,7 @@ import Menu from "../components/Menu";
 import Modal from "../components/Modal";
 import { toast } from "../components/PostCard";
 import ReportModal from "../components/ReportModal";
+import { BlockModal } from "../components/Safety";
 import { Highlights } from "../components/Stories";
 import UserRow from "../components/UserRow";
 import HumanBadge from "../components/HumanBadge";
@@ -177,11 +178,10 @@ export default function Profile() {
     }
   };
 
-  const setBlock = async (on) => {
-    if (!(await change(() => api(`/users/${p.username}/block`, { method: on ? "POST" : "DELETE" })))) return;
-    setConfirmBlock(false);
+  const unblock = async () => {
+    if (!(await change(() => api(`/users/${p.username}/block`, { method: "DELETE" })))) return;
     forgetLists();
-    toast(on ? tr("Blocked {name}", { name: p.username }) : tr("Unblocked {name}", { name: p.username }));
+    toast(tr("Unblocked {name}", { name: p.username }));
   };
   const togglePostAlerts = async () => {
     const on = !p.notify_posts;
@@ -223,7 +223,7 @@ export default function Profile() {
               <>
                 <div className="profile-actions">
                 {p.blocked ? (
-                  <button className="btn primary" onClick={() => setBlock(false)} disabled={busy}>{tr("Unblock")}</button>
+                  <button className="btn primary" onClick={unblock} disabled={busy}>{tr("Unblock")}</button>
                 ) : (
                   <>
                     <button className={p.follow_status === "none" ? "btn primary" : "btn"} onClick={toggleFollow} disabled={busy}>{followLabel}</button>
@@ -248,7 +248,7 @@ export default function Profile() {
                     !p.blocked && !p.met_by_me && { label: tr("We met in person…"), onClick: () => setMeeting(true) },
                     p.can_vouch && !p.blocked && (p.vouched_by_me ? { label: tr("Withdraw your vouch"), onClick: unvouch } : { label: tr("Vouch for {name}", { name: p.username }), onClick: () => setVouching(true) }),
                     !p.blocked && { label: p.muted ? tr("Unmute") : tr("Mute"), onClick: () => setMute(!p.muted) },
-                    p.blocked ? { label: tr("Unblock"), onClick: () => setBlock(false) } : { label: tr("Block"), danger: true, onClick: () => setConfirmBlock(true) },
+                    p.blocked ? { label: tr("Unblock"), onClick: unblock } : { label: tr("Block"), danger: true, onClick: () => setConfirmBlock(true) },
                     { label: tr("Report"), danger: true, onClick: () => setReporting(true) },
                     user.role === "admin" && { label: tr("Open in admin"), onClick: () => navigate(`/admin?user=${p.username}`) },
                   ]}
@@ -318,21 +318,8 @@ export default function Profile() {
       {list === "met" && <MetList username={p.username} onClose={() => setList(null)} />}
       {meeting && <MeetModal onClose={() => { setMeeting(false); load(); }} />}
       {list && list !== "vouches" && list !== "met" && <FollowList username={p.username} kind={list} onClose={() => { setList(null); load(); }} isMe={p.is_me} />}
-      {confirmBlock && (
-        <Modal title={tr("Block {name}?", { name: p.username })} onClose={() => setConfirmBlock(false)}>
-          <div className="sheet">
-            <Avatar user={p} size={72} />
-            <ul className="sheet-points">
-              <li>{tr("They won't be able to find your profile, posts or stories.")}</li>
-              <li>{tr("You'll stop following each other, and they can't message you.")}</li>
-              <li>{tr("They won't be told that you blocked them.")}</li>
-            </ul>
-            <button className="btn danger-fill wide" onClick={() => setBlock(true)} disabled={busy}>{tr("Block")}</button>
-            <button className="btn wide" onClick={() => setConfirmBlock(false)}>{tr("Cancel")}</button>
-          </div>
-        </Modal>
-      )}
-      {reporting && <ReportModal targetType="user" targetId={p.id} onClose={() => setReporting(false)} />}
+      {confirmBlock && <BlockModal user={p} onClose={() => setConfirmBlock(false)} onBlocked={load} />}
+      {reporting && <ReportModal who={p.blocked ? undefined : p} targetType="user" targetId={p.id} onClose={() => setReporting(false)} />}
     </div>
   );
 }

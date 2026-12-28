@@ -100,7 +100,8 @@ async fn save(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target) {
                     WHERE id = $2 AND status = 'active' AND NOT ($4 = ANY(notify_off))), \
               ins AS (INSERT INTO notifications (id, user_id, actor_id, kind, post_id, comment_id) \
                       SELECT $1,$2,$3,$4,$5,$6 FROM r WHERE NOT is_blocked($2, $3) \
-                        AND ($5::uuid IS NULL OR EXISTS (SELECT 1 FROM posts p WHERE p.id = $5 AND can_see($2, p.author_id))) \
+                        AND ($5::uuid IS NULL OR EXISTS (SELECT 1 FROM posts p WHERE p.id = $5 AND can_see($2, p.author_id) \
+                             AND (NOT p.adults_only OR p.author_id = $2 OR sees_adult_posts($2)))) \
                       ON CONFLICT DO NOTHING RETURNING id) \
          SELECT NOT ($4 = ANY(r.notify_push_off)) AND (r.notify_paused_until IS NULL OR r.notify_paused_until < now()), \
                 a.username::text, a.display_name \
@@ -299,7 +300,7 @@ async fn list(
          FROM notifications n \
          JOIN users u ON u.id = n.actor_id AND u.status = 'active' \
          LEFT JOIN posts p ON p.id = n.post_id AND p.status = 'active' \
-           AND EXISTS (SELECT 1 FROM users u WHERE u.id = p.author_id AND {}) \
+           AND EXISTS (SELECT 1 FROM users u WHERE u.id = p.author_id AND {}) AND {} \
          LEFT JOIN comments c ON c.id = n.comment_id AND c.status = 'active' \
          LEFT JOIN support_tickets t ON t.id = n.ticket_id \
          WHERE n.user_id = $1 AND (n.created_at, n.id) < ($2, $3) \
@@ -307,7 +308,8 @@ async fn list(
            AND (n.post_id IS NULL OR p.id IS NOT NULL) \
            AND (n.comment_id IS NULL OR c.id IS NOT NULL) \
          ORDER BY n.created_at DESC, n.id DESC LIMIT $4",
-        content::visible_author("$1")
+        content::visible_author("$1"),
+        content::old_enough("$1")
     )))
     .bind(user.id)
     .bind(at)
@@ -364,10 +366,11 @@ async fn unread(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Val
                    ORDER BY created_at DESC LIMIT {MOST_COUNTED}) n \
              JOIN users me ON me.id = $1 \
              JOIN users a ON a.id = n.actor_id AND a.status = 'active' \
-             LEFT JOIN posts p ON p.id = n.post_id AND p.status = 'active' \
+             LEFT JOIN posts p ON p.id = n.post_id AND p.status = 'active' AND {} \
              LEFT JOIN users u ON u.id = p.author_id AND {} \
              LEFT JOIN comments c ON c.id = n.comment_id AND c.status = 'active' \
              WHERE (n.post_id IS NULL OR u.id IS NOT NULL) AND (n.comment_id IS NULL OR c.id IS NOT NULL)",
+            content::old_enough("$1"),
             content::visible_author("$1")
         )),
     )

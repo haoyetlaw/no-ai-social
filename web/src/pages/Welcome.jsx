@@ -32,8 +32,9 @@ export default function Welcome() {
   const navigate = useNavigate();
   const [step, setStep] = useState(0);
   const [friend, setFriend] = useState(null);
+  const [waiting, setWaiting] = useState(false);
   useEffect(() => {
-    redeemInvite().then((f) => f && setFriend(f));
+    redeemInvite().then((r) => r && (setFriend(r.from), setWaiting(r.waiting)));
   }, []);
   const title = useRef(null);
   const go = (n) => {
@@ -59,7 +60,7 @@ export default function Welcome() {
         {friend && (
           <p className="welcome-friend" role="status">
             <Avatar user={friend} size={32} />
-            <span>{tr("You and <a>{name}</a> now follow each other.", { name: friend.display_name || friend.username, a: (c) => <b>{c}</b> })}</span>
+            <span>{waiting ? tr("You follow <a>{name}</a> now. They asked to follow you too: you decide in Notifications.", { name: friend.display_name || friend.username, a: (c) => <b>{c}</b> }) : tr("You and <a>{name}</a> now follow each other.", { name: friend.display_name || friend.username, a: (c) => <b>{c}</b> })}</span>
           </p>
         )}
         <div className="auth-card glass-card fade-in" key={step}>

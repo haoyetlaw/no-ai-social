@@ -14,6 +14,7 @@ function headline(d) {
   const thing = THING[d.target_type];
   const why = tr("because of {reason}", { reason: REASON_TEXT[d.reason] || REASON_TEXT.other });
   if (d.kind === "removal") return tr("We removed your {thing} {why}.", { thing: thing || tr("content"), why });
+  if (d.kind === "adults_only") return tr("We decided that your post is only for adults {why}. People under 18 and visitors don't see it.", { why });
   const also = thing ? ` ${tr("We also removed your {thing}.", { thing })}` : "";
   if (d.kind === "warning") return tr("You got a warning {why}.", { why }) + also;
   if (d.kind === "suspension") return tr("Your account was suspended until {until} {why}.", { until: day(d.until), why }) + also;

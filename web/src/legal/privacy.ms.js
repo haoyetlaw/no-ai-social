@@ -31,7 +31,7 @@ export default {
     ["Mengapa kami menggunakannya",
       [
         "Untuk menyediakan perkhidmatan yang anda daftar: akaun, suapan dan mesej anda.",
-        "Untuk menjaga keselamatan: menghalang spam dan pencerobohan, menyemak laporan, dan mematuhi had umur minimum.",
+        "Untuk menjaga keselamatan: menghalang spam dan pencerobohan, menyemak laporan, mematuhi had umur minimum, dan melindungi orang di bawah 18 tahun.",
         "Untuk menghantar e-mel tentang akaun anda, dan pemberitahuan yang anda biarkan hidup.",
         "Untuk mematuhi undang-undang.",
       ],
@@ -39,7 +39,7 @@ export default {
       "Kami tidak menggunakan hantaran anda untuk melatih AI, dan tiada sistem automatik yang membuat keputusan tentang anda yang mempunyai kesan undang-undang."],
     ["Siapa yang boleh melihatnya",
       [
-        "Semua orang, walaupun tanpa akaun, boleh melihat profil dan hantaran awam. Dengan akaun peribadi, hanya pengikut yang anda terima boleh melihat hantaran anda.",
+        "Semua orang, walaupun tanpa akaun, boleh melihat profil dan hantaran awam. Dengan akaun peribadi, hanya pengikut yang anda terima boleh melihat hantaran anda. Hantaran yang ditanda untuk orang dewasa hanya dipaparkan kepada orang yang telah log masuk dan berumur 18 tahun ke atas.",
         "Syarikat yang bekerja untuk kami: yang mengehos pelayan dan sandaran kami serta menghantar e-mel kami. Mereka hanya boleh menggunakannya untuk tugas itu.",
         "Google, jika anda log masuk dengannya, dan untuk pemberitahuan dalam aplikasi Android. GIPHY, yang memaparkan GIF: apabila anda melihatnya, GIPHY menerima alamat IP anda.",
         "Pembuat pelayar anda (Apple, Google, Mozilla atau Microsoft), jika anda menghidupkan pemberitahuan di situ. Mereka menghantarnya, tetapi tidak boleh membacanya.",
@@ -65,6 +65,7 @@ export default {
       "Jika anda tidak berpuas hati dengan jawapan kami, anda boleh membuat aduan kepada pihak berkuasa perlindungan data di tempat anda tinggal. Di Malaysia, ia ialah Pesuruhjaya Perlindungan Data Peribadi (pdp.gov.my)."],
     ["Kanak-kanak dan remaja",
       "Anda mesti berumur sekurang-kurangnya 13 tahun untuk menggunakan Human, atau lebih tua jika undang-undang negara anda menetapkannya. Jika anda berumur di bawah 18 tahun, ibu bapa atau penjaga mesti bersetuju dengan dasar ini bersama anda.",
+      "Kami menggunakan hari lahir anda untuk melindungi anda jika anda di bawah 18 tahun. Akaun anda bermula sebagai akaun peribadi, orang yang tidak dikenali tidak boleh memulakan sembang dengan anda atau menelefon anda, dan hantaran yang ditanda untuk orang dewasa tidak dipaparkan kepada anda. Kami tidak memberitahu sesiapa umur anda.",
       "Jika kami mendapat tahu bahawa seseorang terlalu muda, kami mengunci akaun itu. Jika dia berumur di bawah 13 tahun, kami memadamkannya selepas 30 hari. Jika dia hanya terlalu muda bagi negaranya, akaun itu kekal dikunci sehingga dia cukup umur. Ibu bapa dan penjaga boleh menghubungi kami untuk melihat, membetulkan atau memadam maklumat anak mereka."],
     ["Keselamatan",
       "Sambungan disulitkan, kata laluan disimpan dalam bentuk yang tidak boleh dibaca, dan hanya beberapa orang boleh mengakses pelayan. Tiada perkhidmatan yang selamat sepenuhnya. Jika berlaku sesuatu yang boleh memudaratkan anda, kami akan memberitahu anda dan pihak berkuasa seperti yang dikehendaki oleh undang-undang."],

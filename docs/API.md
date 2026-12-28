@@ -47,7 +47,7 @@ Admin only: `GET /admin/pulse` (this week vs last, and counts that need attentio
 `GET /admin/emails?status=` (last 100 emails), `POST /admin/email/test` (log in to the SMTP server
 without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}/password-reset`.
 `GET /admin/users` also takes `role=admin|user` and `verified=yes|no`.
-| GET / PATCH | `/me` | Your account; PATCH `{username?, display_name?, bio?, website?, pronouns?, is_private?, dm_policy? (everyone/following/none), comment_policy? (everyone/followers), tag_policy? (everyone/following/none), hide_like_counts?, notify_off? [kinds]}` |
+| GET / PATCH | `/me` | Your account; PATCH `{username?, display_name?, bio?, website?, pronouns?, is_private?, dm_policy? and call_policy? (everyone/following/none), comment_policy? (everyone/followers), tag_policy? (everyone/following/none), hide_like_counts?, notify_off? [kinds]}` |
 | POST | `/me/password` | `{current_password?, new_password}`; current password needed if you have one. Signs out your other devices |
 | POST | `/me/email` | `{email, password?}` |
 | POST | `/me/phone/start`, `/me/phone/verify` · DELETE `/me/phone` | `{phone}` then `{phone, code}`; removing needs another way to sign in |
@@ -60,7 +60,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | POST | `/me/second-step/off`, `/me/second-step/recovery` | `{code}`. Turns it off, or replaces the recovery codes |
 | POST | `/me/delete` | `{confirm: your username, password?}`. Can't be undone |
 | GET | `/site` | Public: `{announcement, signups_open, operator_name, contact_email}` |
-| POST | `/me/birthday` | `{birth_date, country, guardian_ok?}`, once, when `/me` says `needs_birthday`. Being too young locks the account (403); under 13 it is deleted after 30 days |
+| POST | `/me/birthday` | `{birth_date, country, guardian_ok?}`, once, when `/me` says `needs_birthday`. Being too young locks the account (403); under 13 it is deleted after 30 days. Under 18, here and at sign-up, the account becomes private and only people they follow can write, call, tag or mention them; `PATCH /me` then refuses `everyone` for `dm_policy` and `call_policy` (403) until `/me` says `under_18: false` |
 | POST / DELETE | `/me/avatar` | Multipart `file` |
 | GET | `/me/follow-requests` | POST `/me/follow-requests/{username}/accept` or `/decline` |
 | GET | `/users/{username}` | Profile with counts and follow state |
@@ -71,7 +71,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | GET | `/search/users?q=` | |
 | GET / POST | `/me/invite` | Your invite link: `{code, url, joined}`. POST makes a new one and the old one stops working |
 | GET | `/invites/{code}` | `{from}`: who an invite is from. No sign-in needed. 404 while they're suspended, and for someone they blocked |
-| POST | `/invites/{code}` | Joins with an invite: you and the sender follow each other, even if private. Only for accounts under 7 days old, once each, and 50 a day per link; otherwise `connected` is false and nothing changes |
+| POST | `/invites/{code}` | Joins with an invite: you and the sender follow each other, even if the sender is private. If you are, they only ask to follow you, and `waiting` is true. Only for accounts under 7 days old, once each, and 50 a day per link; otherwise `connected` is false and nothing changes |
 | GET | `/me/suggestions` | People followed by people you follow (with `mutual_count`, `followed_by`), then popular public accounts that have posted. `?tags=film,music` puts people who post with those tags first (`tag_matches`) |
 
 ## Posts and feeds
@@ -87,7 +87,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | GET | `/media/{id}` | Your own upload: `status` (`processing`, `ready` or `failed`), `progress` (0 to 1) and `error` |
 | POST | `/media/{id}/edit` | Trim and crop one of your ready videos: `{start_ms?, end_ms?, crop?: {x, y, w, h}}` (times in ms of the upload; crop as shares 0 to 1 of the picture as shown). Answers a **new** media item that converts like an upload (`?wait=0..20`, default 3); the original stays as it was |
 | POST | `/media/{id}/cover` | Multipart `file` (a picture, up to 8 MB): sets your ready video's cover (`thumb_url`). `ai_label` is what the original said, if the app cropped it first (see Human signals) |
-| POST | `/posts` | `{kind: photo/carousel/reel/video/text, title (videos, 1 to 100 characters), caption, media_ids, tagged, comments_disabled}`. Reels and carousel videos are up to 3 min; `video` is one long video |
+| POST | `/posts` | `{kind: photo/carousel/reel/video/text, title (videos, 1 to 100 characters), caption, media_ids, tagged, comments_disabled, adults_only}`. `adults_only` keeps it from under-18s, accounts without a birthday and visitors, for whom it's a 404; `PATCH` changes it, unless a moderator set it (`adults_only_by_team`). Reels and carousel videos are up to 3 min; `video` is one long video |
 | GET / PATCH / DELETE | `/posts/{id}` | PATCH `{caption?, title?, comments_disabled?}` |
 | POST | `/posts/{id}/restore` | Undo deleting your own post, within 2 minutes. Returns the post. |
 | POST / DELETE | `/posts/{id}/like`, `/save`, `/repost` | |
@@ -192,7 +192,7 @@ TURN logins; audio and video go between the browsers, or through the TURN server
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/calls/ice-servers` | `{ice_servers, ttl}` for `RTCPeerConnection`: STUN, plus TURN with a login valid 12 hours (coturn REST-API format) |
-| POST | `/conversations/{id}/calls` | `{kind: audio or video, client_id}` starts ringing. 409 if either side is already in a call ("busy" is logged as missed) |
+| POST | `/conversations/{id}/calls` | `{kind: audio or video, client_id}` starts ringing. 409 if they don't take calls from you (`call_policy`), or if either side is already in a call ("busy" is logged as missed) |
 | GET | `/calls/active` | The call ringing or going on for you, if any |
 | GET | `/calls/{id}` | One call |
 | POST | `/calls/{id}/accept` | `{client_id}`, the person being called. Other tabs stop ringing |
@@ -259,8 +259,8 @@ A live `{"type": "notification"}` event arrives on the WebSocket when a new one 
 | GET / PATCH | `/admin/users`, `/admin/users/{id}` | PATCH `{status?: active/banned, role?: user/moderator/admin, note?}`; GET supports `?q=&status=active/suspended/banned&role=&offset=` |
 | POST | `/admin/users/{id}/decide` | `{action: warn/suspend/lift/ban, days?, reason?, message?, note?}`. `days` is 1 to 30 for a suspension. The person reads `reason` and `message`; `note` is for the audit log. Moderators can do all but `ban` |
 | POST | `/admin/users/bulk` | `{ids, action: ban/unban/logout, note?}`, up to 100 accounts. Each is handled on its own: `{done: [id], failed: [{id, error}]}` |
-| GET | `/admin/reports?status=&type=&reason=&sort=&offset=` | One row for each reported thing, 30 a page, with everyone's `reports`, the `owner` and how often they were `actioned`, and `target_state`. `sort`: `most` reported or `oldest` first, otherwise newest. Encrypted messages have `evidence` and `proof` (`verified`, `unproven` or `mismatch`, see SECURITY.md) |
-| POST | `/admin/reports/{id}/resolve` | `{action: dismiss/remove/warn/suspend/ban/reopen, days?, reason?, message?, note?}`, as for `decide`. All but `dismiss` and `reopen` take the content down and tell its owner. `reason` is the most reported one when left out. Settles every open report about the same thing. 409 if someone already settled it. `reopen` puts reports back in the queue, but doesn't restore content or lift a ban |
+| GET | `/admin/reports?status=&type=&reason=&sort=&offset=` | One row for each reported thing, 30 a page, with everyone's `reports`, the `owner` and how often they were `actioned`, and `target_state`. `sort`: `most` reported or `oldest` first, otherwise newest. Open ones for `minor_safety` (harm to someone under 18) always come first. Encrypted messages have `evidence` and `proof` (`verified`, `unproven` or `mismatch`, see SECURITY.md) |
+| POST | `/admin/reports/{id}/resolve` | `{action: dismiss/adults_only/remove/warn/suspend/ban/reopen, days?, reason?, message?, note?}`, as for `decide`. All but `dismiss`, `adults_only` and `reopen` take the content down and tell its owner. `adults_only` is for posts: it hides them from under-18s and visitors, and tells the owner, who can appeal. `reason` is the most reported one when left out. Settles every open report about the same thing. 409 if someone already settled it. `reopen` puts reports back in the queue, but doesn't restore content or lift a ban |
 | GET | `/admin/appeals?status=&offset=` | Waiting ones, longest first, or `status=answered` |
 | POST | `/admin/appeals/{id}` | `{outcome: upheld/reversed, answer?}`. `reversed` puts the content back (except messages) and ends the suspension or ban. Only admins answer appeals against a ban |
 | GET | `/me/decisions` | What moderators decided about you. `POST /me/decisions/seen` marks them read |

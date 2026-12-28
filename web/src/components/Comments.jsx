@@ -111,7 +111,7 @@ function Comment({ c, post, onReply, onDeleted, onReplyDeleted, isReply }) {
         {showReplies && replies.hasMore && !replies.loading && <button className="btn link tiny" onClick={replies.more}>{tr("More replies")}</button>}
       </div>
       <button className={liked ? "act small liked" : "act small"} onClick={like} aria-label={liked ? tr("Unlike comment") : tr("Like comment")} aria-pressed={liked}><Icon name={liked ? "heartFill" : "heart"} size={16} /></button>
-      {reporting && <ReportModal targetType="comment" targetId={c.id} onClose={() => setReporting(false)} />}
+      {reporting && <ReportModal who={c.author} targetType="comment" targetId={c.id} onClose={() => setReporting(false)} />}
     </div>
   );
 }

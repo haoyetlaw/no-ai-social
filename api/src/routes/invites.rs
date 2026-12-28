@@ -112,7 +112,9 @@ async fn show(
     ))
 }
 
-/// Joins with a link: you and whoever sent it follow each other. `connected` is false when
+/// Joins with a link: you and whoever sent it follow each other. When your account is private, as it
+/// is for under-18s, they ask to follow you instead (`waiting`), because a link can come from anyone
+/// and following shows them your posts. `connected` is false when
 /// this account isn't new or has used a link before; following is then up to each of them.
 async fn accept(
     State(s): State<AppState>,
@@ -135,14 +137,24 @@ async fn accept(
     .await?
     .rows_affected()
         > 0;
+    let mut waiting = false;
     if connected {
-        // Accepted both ways, even for a private account: they were invited.
-        sqlx::query(
-            "INSERT INTO follows (follower_id, followee_id, status) VALUES ($1, $2, 'accepted'), ($2, $1, 'accepted') \
-             ON CONFLICT (follower_id, followee_id) DO UPDATE SET status = 'accepted' WHERE follows.status <> 'accepted'",
+        waiting = sqlx::query_scalar(
+            "SELECT u.is_private AND NOT EXISTS (SELECT 1 FROM follows \
+               WHERE follower_id = $2 AND followee_id = $1 AND status = 'accepted') FROM users u WHERE u.id = $1",
         )
         .bind(user.id)
         .bind(from.id)
+        .fetch_one(&mut *tx)
+        .await?;
+        // Accepted for the sender even if they're private: they invited this person.
+        sqlx::query(
+            "INSERT INTO follows (follower_id, followee_id, status) VALUES ($1, $2, 'accepted'), ($2, $1, $3) \
+             ON CONFLICT (follower_id, followee_id) DO UPDATE SET status = EXCLUDED.status WHERE follows.status <> 'accepted'",
+        )
+        .bind(user.id)
+        .bind(from.id)
+        .bind(if waiting { "pending" } else { "accepted" })
         .execute(&mut *tx)
         .await?;
     }
@@ -153,8 +165,13 @@ async fn accept(
             retract(&s, asked, asker, "follow_request", Target::default()).await;
         }
         notify(&s, from.id, user.id, "follow", Target::default()).await;
+        if waiting {
+            notify(&s, user.id, from.id, "follow_request", Target::default()).await;
+        }
     }
-    Ok(Json(json!({ "from": from, "connected": connected })))
+    Ok(Json(
+        json!({ "from": from, "connected": connected, "waiting": waiting }),
+    ))
 }
 
 #[cfg(test)]

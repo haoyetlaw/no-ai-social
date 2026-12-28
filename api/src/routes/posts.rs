@@ -128,6 +128,9 @@ struct CreatePost {
     /// This post answers today's prompt (made live: camera photos or typed by hand).
     #[serde(default)]
     answer_prompt: bool,
+    /// Keep it from under-18s and visitors.
+    #[serde(default)]
+    adults_only: bool,
     /// Quote another post: yours comments on it, and it shows inside yours.
     #[serde(default)]
     quote_of: Option<Uuid>,
@@ -382,7 +385,7 @@ async fn create_post(
     }
     let id = Uuid::now_v7();
     let mut tx = s.db.begin().await?;
-    sqlx::query("INSERT INTO posts (id, author_id, kind, caption, comments_disabled, status, title, publish_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)")
+    sqlx::query("INSERT INTO posts (id, author_id, kind, caption, comments_disabled, status, title, publish_at, adults_only) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)")
         .bind(id)
         .bind(user.id)
         .bind(&b.kind)
@@ -391,6 +394,7 @@ async fn create_post(
         .bind(if draft { "draft" } else { "active" })
         .bind(if b.kind == "video" { b.title.trim() } else { "" })
         .bind(b.publish_at)
+        .bind(b.adults_only)
         .execute(&mut *tx)
         .await?;
     for (i, m) in media.iter().enumerate() {
@@ -825,6 +829,7 @@ struct EditPost {
     title: Option<String>,
     comments_disabled: Option<bool>,
     comment_cooldown: Option<i32>,
+    adults_only: Option<bool>,
     /// New descriptions for the photos and videos, in order.
     alt: Option<Vec<String>>,
     /// New subtitles for the videos, in order. Empty takes them away.
@@ -877,7 +882,7 @@ async fn edit_post(
            typed_live = CASE WHEN $3 IS NOT NULL AND $3 <> caption THEN false ELSE typed_live END, \
            writing = CASE WHEN $3 IS NOT NULL AND $3 <> caption THEN NULL ELSE writing END, \
            caption = COALESCE($3, caption), comments_disabled = COALESCE($4, comments_disabled), \
-           comment_cooldown = COALESCE($5, comment_cooldown), \
+           comment_cooldown = COALESCE($5, comment_cooldown), adults_only = adults_only_by_team OR COALESCE($7, adults_only), \
            title = CASE WHEN kind = 'video' THEN COALESCE($6, title) ELSE title END, updated_at = now() \
          WHERE id = $1 AND author_id = $2 AND status IN ('active', 'draft')",
     )
@@ -887,6 +892,7 @@ async fn edit_post(
     .bind(b.comments_disabled)
     .bind(b.comment_cooldown)
     .bind(&title)
+    .bind(b.adults_only)
     .execute(&mut *tx)
     .await?
     .rows_affected();
@@ -1040,7 +1046,8 @@ async fn toggle(
     on: bool,
 ) -> AppResult<Json<Value>> {
     let author: Uuid = sqlx::query_scalar(
-        "SELECT author_id FROM posts WHERE id = $1 AND status = 'active' AND can_see($2, author_id)",
+        "SELECT author_id FROM posts WHERE id = $1 AND status = 'active' AND can_see($2, author_id) \
+           AND (NOT adults_only OR author_id = $2 OR sees_adult_posts($2))",
     )
     .bind(post_id)
     .bind(user.id)

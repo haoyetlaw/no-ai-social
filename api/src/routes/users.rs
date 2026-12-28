@@ -14,7 +14,7 @@ use crate::{
     lang,
     models::{Me, Profile, UserSummary, SUMMARY_COLUMNS},
     ratelimit,
-    routes::{auth::load_me, calls},
+    routes::{auth::load_me, birthday, calls},
     state::AppState,
     validate,
     worker::{self, Picture},
@@ -88,6 +88,7 @@ struct UpdateMe {
     /// Minutes to pause notifications for; 0 resumes them.
     pause_minutes: Option<i64>,
     mention_policy: Option<String>,
+    call_policy: Option<String>,
     show_in_suggestions: Option<bool>,
     gender: Option<String>,
     /// "" goes by the device.
@@ -175,6 +176,16 @@ async fn update_me(
         &["everyone", "following", "none"],
         "mentions",
     )?;
+    one_of(&b.call_policy, &["everyone", "following", "none"], "calls")?;
+    if [&b.dm_policy, &b.call_policy]
+        .into_iter()
+        .any(|p| p.as_deref() == Some("everyone"))
+        && birthday::under_18(&s, user.id).await?
+    {
+        return Err(AppError::Forbidden(
+            "Until you're 18, only people you follow can start a chat with you or call you".into(),
+        ));
+    }
     one_of(
         &b.email_digest,
         &["off", "daily", "weekly"],
@@ -209,6 +220,7 @@ async fn update_me(
          email_digest = COALESCE($16, email_digest), mention_policy = COALESCE($17, mention_policy), \
          show_in_suggestions = COALESCE($18, show_in_suggestions), \
          language = COALESCE($20, language), device_language = COALESCE($21, device_language), \
+         call_policy = COALESCE($22, call_policy), \
          notify_paused_until = CASE WHEN $19::bigint IS NULL THEN notify_paused_until \
                                     WHEN $19 = 0 THEN NULL ELSE now() + make_interval(mins => $19::int) END, \
          updated_at = now() WHERE id = $1",
@@ -234,6 +246,7 @@ async fn update_me(
     .bind(b.pause_minutes)
     .bind(&b.language)
     .bind(&b.device_language)
+    .bind(&b.call_policy)
     .execute(&mut *tx)
     .await?;
     // Going public accepts everyone who was waiting.

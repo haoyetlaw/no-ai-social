@@ -1598,6 +1598,98 @@ check("delete your account", s == 200 and r["deleted"], r)
 s, r = call("GET", f"/users/{zed}", token=Y)
 check("a deleted account is gone", s == 404, r)
 
+# ---------------------------------------------------------------- under-18s
+YEAR = time.gmtime().tm_year
+
+
+def join_at(name, age):
+    s, r = call("POST", "/auth/register", {"email": f"{name}@test.com", "password": "password123", "username": name, "display_name": name.title(),
+                                           "birth_date": f"{YEAR - age - 1}-12-31", "country": "MY", "guardian_ok": True})
+    assert s == 200, r
+    return r["token"], r["user"]
+
+
+teen, grown, pal = f"teen_{RUN}", f"grown_{RUN}", f"pal_{RUN}"
+TEEN, teen_me = join_at(teen, 15)
+GROWN, grown_me = join_at(grown, 30)
+PAL, _ = join_at(pal, 30)
+SAFE = {"is_private": True, "show_in_suggestions": False, "dm_policy": "following", "call_policy": "following", "tag_policy": "following",
+        "mention_policy": "following", "comment_policy": "followers", "under_18": True}
+check("an under-18 starts with safer settings", {k: teen_me[k] for k in SAFE} == SAFE, teen_me)
+check("adults start as before", not grown_me["is_private"] and not grown_me["under_18"] and grown_me["dm_policy"] == grown_me["call_policy"] == "everyone", grown_me)
+s, r = call("PATCH", "/me", {"dm_policy": "everyone"}, TEEN)
+check("an under-18 can't let strangers write", s == 403 and "18" in r["error"], r)
+s, r = call("PATCH", "/me", {"call_policy": "everyone"}, TEEN)
+check("or call", s == 403, r)
+s, r = call("PATCH", "/me", {"is_private": False, "dm_policy": "none"}, TEEN)
+check("the rest is up to them", s == 200 and not r["is_private"] and r["dm_policy"] == "none", r)
+call("PATCH", "/me", {"dm_policy": "following"}, TEEN)
+s, r = call("GET", f"/users/{teen}", token=GROWN)
+check("a profile says nothing about age", s == 200 and not {"under_18", "birth_date", "country", "call_policy"} & set(r), r)
+s, r = call("POST", "/conversations", {"usernames": [teen]}, GROWN)
+check("a stranger can't start a chat with an under-18", s == 403, r)
+s, r = call("POST", "/conversations", {"usernames": [teen, pal]}, GROWN)
+check("or add them to a group", s == 403, r)
+s, dm = call("POST", "/conversations", {"usernames": [grown]}, TEEN)
+check("an under-18 can write first", s == 200, dm)
+s, r = call("POST", f"/conversations/{dm['id']}/calls", {"kind": "audio", "client_id": "grown"}, GROWN)
+check("sharing a chat doesn't let a stranger call them", s == 409 and "right now" in r["error"], r)
+s, trio = call("POST", "/conversations", {"usernames": [grown, pal]}, TEEN)
+s, gc = call("POST", f"/conversations/{trio['id']}/group-call", {"kind": "audio", "client_id": "grown"}, GROWN)
+rung = [p["username"] for p in gc.get("people", []) if p.get("state") == "ringing"] if s == 200 else gc
+check("a group call doesn't ring them either", s == 200 and teen not in json.dumps(rung), gc)
+call("POST", f"/group-calls/{gc['id']}/leave", {"client_id": "grown"}, GROWN)
+call("POST", f"/users/{grown}/follow", token=TEEN)
+s, r = call("POST", f"/conversations/{dm['id']}/calls", {"kind": "audio", "client_id": "grown"}, GROWN)
+check("someone they follow can call", s == 200, r)
+call("POST", f"/calls/{r['id']}/end", {}, GROWN)
+
+s, inv = call("GET", "/me/invite", token=GROWN)
+NEWTEEN, _ = join_at(f"kid_{RUN}", 14)
+s, r = call("POST", f"/invites/{inv['code']}", token=NEWTEEN)
+check("an invite doesn't let its sender in without asking", s == 200 and r["connected"] and r["waiting"], r)
+s, r = call("GET", "/me/follow-requests", token=NEWTEEN)
+check("the sender asks to follow instead", [u["username"] for u in r] == [grown], r)
+s, r = call("GET", f"/users/kid_{RUN}", token=GROWN)
+check("and waits", r["follow_status"] == "pending", r)
+
+s, art = call("POST", "/posts", {"kind": "text", "caption": f"Not for kids {RUN} #grown{RUN}", "media_ids": [], "adults_only": True}, GROWN)
+check("mark a post for adults", s == 200 and art["adults_only"] and not art["adults_only_by_team"], art)
+s, open_post = call("POST", "/posts", {"kind": "text", "caption": f"For everyone {RUN}", "media_ids": []}, GROWN)
+s, _ = call("GET", f"/posts/{art['id']}", token=PAL)
+check("adults see it", s == 200)
+for who, tok in (("an under-18", TEEN), ("a visitor", None)):
+    s, r = call("GET", f"/posts/{art['id']}", token=tok)
+    check(f"{who} can't open it", s == 404, r)
+    s, r = call("GET", f"/users/{grown}/posts", token=tok)
+    ids = [p["id"] for p in items(r)] if r.get("items") and "type" in r["items"][0] else [p["id"] for p in r["items"]]
+    check(f"{who} doesn't get it on the profile", open_post["id"] in ids and art["id"] not in ids, r)
+s, r = call("GET", "/feed", token=TEEN)
+check("nor in the feed of an under-18", open_post["id"] in json.dumps(r) and art["id"] not in json.dumps(r), r)
+s, r = call("POST", f"/posts/{art['id']}/like", token=TEEN)
+check("nor can they like it", s == 404, r)
+s, r = call("GET", f"/posts/{art['id']}", token=signup(f"noage_{RUN}"))
+check("an account without a birthday doesn't see it", s == 404, r)
+s, r = call("PATCH", f"/posts/{art['id']}", {"adults_only": False}, GROWN)
+check("the author can change their mind", s == 200 and not r["adults_only"], r)
+
+call("POST", "/reports", {"target_type": "post", "target_id": art["id"], "reason": "minor_safety"}, PAL)
+call("POST", "/reports", {"target_type": "post", "target_id": open_post["id"], "reason": "spam"}, PAL)
+s, r = call("GET", "/admin/reports", token=ADMIN)
+check("harm to under-18s comes first in the queue", r[0]["target_id"] == art["id"], r[:2])
+s, r2 = call("POST", f"/admin/reports/{r[0]['id']}/resolve", {"action": "adults_only", "reason": "nudity"}, ADMIN)
+check("a moderator marks a post for adults", s == 200, r2)
+s, r = call("GET", f"/posts/{art['id']}", token=TEEN)
+check("then under-18s don't get it", s == 404, r)
+s, r = call("PATCH", f"/posts/{art['id']}", {"adults_only": False}, GROWN)
+check("and the author can't undo that", s == 200 and r["adults_only"] and r["adults_only_by_team"], r)
+s, r = call("GET", "/me/decisions", token=GROWN)
+check("the author is told", r[0]["kind"] == "adults_only" and r[0]["can_appeal"], r)
+call("POST", f"/me/decisions/{r[0]['id']}/appeal", {"text": "It's a drawing of a bowl of fruit."}, GROWN)
+s, r2 = call("POST", f"/admin/appeals/{r[0]['id']}", {"outcome": "reversed"}, ADMIN)
+s, r = call("GET", f"/posts/{art['id']}", token=TEEN)
+check("winning the appeal shows it to everyone again", s == 200 and not r["adults_only"], r)
+
 # ---------------------------------------------------------------- admin tools
 s, r = call("GET", "/admin/overview", token=ADMIN)
 check("admin overview", s == 200 and r["posts_by_kind"] and "sign_in" in r and r["test_accounts"] >= 1, r)

@@ -30,6 +30,7 @@ pub struct Me {
     pub notify_paused_until: Option<DateTime<Utc>>,
     pub mention_policy: String,
     pub show_in_suggestions: bool,
+    pub call_policy: String,
     pub gender: String,
     pub email_verified: bool,
     /// The language they chose, or "" to go by the device.
@@ -42,6 +43,8 @@ pub struct Me {
     pub birth_date: Option<chrono::NaiveDate>,
     /// Where they live, as a two-letter code. Decides the minimum age. Private too.
     pub country: Option<String>,
+    /// Some settings stay strict until they're 18 (see routes/birthday.rs).
+    pub under_18: bool,
     /// The app asks for the birthday before anything else.
     pub needs_birthday: bool,
     /// Until when they can only read (see routes/decisions.rs).
@@ -53,12 +56,12 @@ pub struct Me {
 pub const ME_COLUMNS: &str = "id, username::text AS username, display_name, bio, avatar_url, email::text AS email, phone, \
      is_private, role, (password_hash IS NOT NULL) AS has_password, (google_sub IS NOT NULL) AS google_linked, created_at, \
      website, pronouns, dm_policy, comment_policy, tag_policy, hide_like_counts, notify_off, gender, \
-     notify_push_off, notify_email_off, email_digest, notify_paused_until, mention_policy, show_in_suggestions, language, device_language, \
+     notify_push_off, notify_email_off, email_digest, notify_paused_until, mention_policy, show_in_suggestions, call_policy, language, device_language, \
      (email_verified_at IS NOT NULL) AS email_verified, \
      EXISTS (SELECT 1 FROM second_steps WHERE user_id = users.id) AS second_step, \
      CASE WHEN suspended_until > now() THEN suspended_until END AS suspended_until, \
      (SELECT count(*) FROM decisions d WHERE d.user_id = users.id AND d.seen_at IS NULL) AS new_decisions, \
-     birth_date, country, (birth_date IS NULL) AS needs_birthday";
+     birth_date, country, COALESCE(birth_date > current_date - interval '18 years', false) AS under_18, (birth_date IS NULL) AS needs_birthday";
 
 /// A short user card for lists (followers, search results, requests).
 #[derive(Serialize, Clone, sqlx::FromRow)]

@@ -39,10 +39,10 @@ function asPerson(username, token, extra = {}) {
 }
 
 /** A new account with a name nobody else in the run has. */
-export async function signUp(name) {
+export async function signUp(name, more = {}) {
   const username = unique(name);
   const email = `${username}@test.com`;
-  const r = await call("POST", "/auth/register", { email, password: PASSWORD, username, display_name: name[0].toUpperCase() + name.slice(1) });
+  const r = await call("POST", "/auth/register", { email, password: PASSWORD, username, display_name: name[0].toUpperCase() + name.slice(1), ...more });
   return asPerson(username, r.token, { email });
 }
 

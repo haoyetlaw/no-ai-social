@@ -299,6 +299,7 @@ async fn register(
     crate::routes::site::ensure_signups_open(&s, Some(&email)).await?;
     let hash = hash_password(&b.password).await?;
     let id = Uuid::now_v7();
+    let mut tx = s.db.begin().await?;
     sqlx::query("INSERT INTO users (id, username, display_name, email, password_hash, role, birth_date, guardian_ok_at, country, device_language) VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8 THEN now() END, $9, $10)")
         .bind(id)
         .bind(&username)
@@ -310,8 +311,10 @@ async fn register(
         .bind(b.birth_date.is_some_and(birthday::is_minor))
         .bind(b.birth_date.map(|_| &b.country))
         .bind(client.lang.code())
-        .execute(&s.db)
+        .execute(&mut *tx)
         .await?;
+    birthday::protect(&mut tx, id).await?;
+    tx.commit().await?;
     let link = email_verification(&s, id).await?;
     respond_with(&s, id, true, &client, link).await
 }

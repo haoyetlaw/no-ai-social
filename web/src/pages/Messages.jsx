@@ -20,6 +20,7 @@ import HumanBadge from "../components/HumanBadge";
 import { Thumb } from "../components/PostMedia";
 import { toast } from "../components/PostCard";
 import ReportModal from "../components/ReportModal";
+import { BlockModal } from "../components/Safety";
 import Icon from "../components/Icon";
 import RichText from "../components/RichText";
 import { composing, isEnter } from "../lib/keys";
@@ -1329,7 +1330,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       </form>
       {info && <ChatInfo conv={conv} keys={keys} onClose={() => setInfo(false)} onChanged={onChanged} onPrefs={onPrefs} onLeft={onLeft} onSearch={() => { setInfo(false); setFindIn(true); }} />}
       {findIn && <ChatSearch me={me} conv={conv} title={chatTitle(conv, me)} onClose={() => setFindIn(false)} />}
-      {reporting && <ReportModal targetType="message" targetId={reporting.id} sharedText={reporting.encrypted && reporting.e2ee === "ok" ? reporting.body : undefined} sharedFile={reporting.media ? () => openFile(reporting) : undefined} messageKey={reporting.messageKey} before={leadingTo(items, reporting)} onClose={() => setReporting(null)} />}
+      {reporting && <ReportModal who={reporting.sender} targetType="message" targetId={reporting.id} sharedText={reporting.encrypted && reporting.e2ee === "ok" ? reporting.body : undefined} sharedFile={reporting.media ? () => openFile(reporting) : undefined} messageKey={reporting.messageKey} before={leadingTo(items, reporting)} onClose={() => setReporting(null)} />}
     </>
   );
 }
@@ -1410,6 +1411,7 @@ function ChatInfo({ conv, keys, onClose, onChanged, onPrefs, onLeft, onSearch })
   const [error, setError] = useState("");
   const [media, setMedia] = useState(null);
   const [viewing, setViewing] = useState(null);
+  const [asking, setAsking] = useState(null); // "block" or "report", in a one-to-one chat
   const amAdmin = conv.members.find((m) => m.id === me.id)?.role === "admin";
   const other = !conv.is_group && others(conv, me)[0];
   useEffect(() => {
@@ -1493,6 +1495,14 @@ function ChatInfo({ conv, keys, onClose, onChanged, onPrefs, onLeft, onSearch })
             {tr("Leave group")}
           </button>
         )}
+        {other && (
+          <div className="row gap wrap">
+            <button className="btn danger" onClick={() => setAsking("block")}>{tr("Block {name}", { name: other.username })}</button>
+            <button className="btn danger" onClick={() => setAsking("report")}>{tr("Report {name}", { name: other.username })}</button>
+          </div>
+        )}
+        {asking === "block" && <BlockModal user={other} onClose={() => setAsking(null)} onBlocked={onClose} />}
+        {asking === "report" && <ReportModal who={other} targetType="user" targetId={other.id} onClose={() => setAsking(null)} />}
         {error && <p role="alert" className="error small">{error}</p>}
       </div>
     </Modal>
