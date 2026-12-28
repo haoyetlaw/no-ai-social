@@ -58,30 +58,40 @@
     }
   };
 
+  const partsOf = () => [...document.querySelectorAll('link[rel="modulepreload"], script[type="module"]')].map((el) => el.href || el.src);
+
   async function startOver() {
     say(tr("Still loading. Your connection is slow"));
     // What arrived already comes from the browser's own copy. Safari would use a failed one again.
     const cache = /AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent) ? "reload" : "default";
-    const parts = [...document.querySelectorAll('link[rel="modulepreload"], script[type="module"]')].map((el) => el.href || el.src);
-    await Promise.allSettled(parts.map((url) => fetch(url, { cache })));
+    await Promise.allSettled(partsOf().map((url) => fetch(url, { cache })));
     location.reload();
   }
 
   let failed = false;
-  window.addEventListener(
-    "error",
-    (e) => {
-      if (failed || e.target?.tagName !== "SCRIPT" || !screen()) return;
-      failed = true;
-      const n = tries();
-      if (n < 2) {
-        tries(n + 1);
-        say(tr("Still loading. Your connection is slow"));
-        setTimeout(startOver, 1500 * (n + 1));
-      } else say(tr("Human couldn't load. Check your connection"), tr("Try again"));
-    },
-    true
-  );
+  function fail() {
+    if (failed || !screen()) return;
+    failed = true;
+    const n = tries();
+    if (n < 2) {
+      tries(n + 1);
+      say(tr("Still loading. Your connection is slow"));
+      setTimeout(startOver, 1500 * (n + 1));
+    } else say(tr("Human couldn't load. Check your connection"), tr("Try again"));
+  }
+  window.addEventListener("error", (e) => e.target?.tagName === "SCRIPT" && fail(), true);
+
+  // Safari doesn't always say that a part is missing. If the app isn't there a moment after everything
+  // else is, look: importing it again only waits for the one that's already on its way.
+  function look() {
+    if (failed || !screen()) return;
+    const app = document.querySelector('script[type="module"]').src;
+    const there = (url) => fetch(url).then((r) => r.ok || Promise.reject(r));
+    Promise.all([import(/* @vite-ignore */ app), ...partsOf().map(there)]).catch(fail);
+  }
+  const lookSoon = () => setTimeout(look, 1000);
+  if (document.readyState === "complete") lookSoon();
+  else window.addEventListener("load", lookSoon);
   setTimeout(() => !failed && say(tr("Still loading. Your connection is slow")), SLOW_MS);
   window.addEventListener("load", () => setTimeout(() => screen() || tries(0), 0));
 })();

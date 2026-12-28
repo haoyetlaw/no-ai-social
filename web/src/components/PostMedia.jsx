@@ -23,13 +23,18 @@ export function AutoVideo({ media, postId, index, className, loop = true, contro
   const held = useRef(stopped);
   const [near, setNear] = useState(false);
   const [seen, setSeen] = useState(false);
-  const src = useRightSize(media, near);
+  // A video that waits for Play has no address yet: Safari fetches it whatever `preload` says.
+  const wanted = useRef(false);
+  wanted.current ||= near && !(stopped && media.thumb_url);
+  const src = useRightSize(media, wanted.current);
+  const tapped = useRef(false);
   const line = useSubtitles(ref, { postId, index, media, ready: seen });
   const played = usePlayed(counted && postId);
   const toggle = () => {
     held.current = !stopped;
     setStopped(!stopped);
-    if (stopped) ref.current.play().catch(() => {});
+    tapped.current = stopped;
+    if (stopped && src) ref.current.play().catch(() => {});
     else ref.current.pause();
   };
   useEffect(() => {
@@ -52,13 +57,13 @@ export function AutoVideo({ media, postId, index, className, loop = true, contro
       ahead.disconnect();
     };
   }, []);
-  // It can be on the screen before it has its address, such as the first post of a page.
+  // It can be on the screen before it has its address: the first post of a page, or after Play.
   useEffect(() => {
     const v = ref.current;
     if (!src || held.current) return;
     const r = v.getBoundingClientRect();
     const shown = Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0);
-    if (r.height && shown / r.height > 0.6) v.play().catch(() => {});
+    if (tapped.current || (r.height && shown / r.height > 0.6)) v.play().catch(() => {});
   }, [src]);
   return (
     <div className={`video-wrap ${className || ""}`}>
@@ -69,7 +74,7 @@ export function AutoVideo({ media, postId, index, className, loop = true, contro
         muted={muted}
         loop={loop}
         playsInline
-        preload={stopped && media.thumb_url ? "none" : "metadata"}
+        preload="metadata"
         controls={controls}
         onEnded={onEnded}
         onTimeUpdate={(e) => played(e.currentTarget)}
