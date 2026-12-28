@@ -115,10 +115,16 @@ test("a series plays in order and its author can change it", async ({ visit }) =
   const visitor = await visit();
   await visitor.goto(`/p/${frame.id}`);
   await expect(visitor.locator(".series-line")).toContainText("Part 1 of 3");
-  await accessible(visitor, ".series-box");
-  const player = visitor.locator(".watch-player video").first();
-  await player.evaluate((v) => { v.muted = true; v.currentTime = v.duration - 0.1; return v.play(); });
+  // Two seconds long. It plays by itself where the browser allows that.
+  await visitor.locator(".watch-player video").first().evaluate((v) => {
+    if (!v.paused || v.ended) return;
+    v.muted = true;
+    // The app may be starting it at the same moment, which calls this one off.
+    return v.play().catch(() => {});
+  });
   await expect(visitor.locator(".vp-next-card")).toContainText("The sail");
+  await visitor.locator(".vp-next-actions").getByRole("button", { name: "Cancel" }).click();
+  await accessible(visitor, ".series-box");
   await visitor.locator(".series-line a").click();
   await expect(visitor.getByRole("heading", { name: "Building a kite" })).toBeVisible();
   await expect(visitor.getByRole("button", { name: "Options for The tail" })).toHaveCount(0);
@@ -130,6 +136,8 @@ test("a series plays in order and its author can change it", async ({ visit }) =
   await expect(titles).toHaveText(["The frame", "The tail", "The sail"]);
   await page.getByRole("button", { name: "Options for The frame" }).click();
   await page.getByRole("menuitem", { name: "Take out of the series" }).click();
+  // Reloading before it's saved would call it off.
+  await expect(page.locator(".toast")).toContainText("Taken out of the series");
   await page.reload();
   await expect(titles).toHaveText(["The tail", "The sail"]);
   await accessible(page, ".series-page");

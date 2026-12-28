@@ -1,14 +1,17 @@
 # Languages
 
-The app comes in English, Malay (Bahasa Melayu) and Indonesian (Bahasa Indonesia). It starts in the language of the device, and
-people can pick another at sign-up or in Settings > Language. The choice belongs to the account, so
-it follows them to their other devices. Dates and numbers are written the way the language does.
+The app comes in English, Malay (Bahasa Melayu), Indonesian (Bahasa Indonesia) and Simplified Chinese
+(简体中文). It starts in the language of the device, and people can pick another at sign-up or in
+Settings > Language. Devices set to Traditional Chinese start in Simplified Chinese. The choice
+belongs to the account, so it follows them to their other devices. Dates and numbers are written the
+way the language does.
 
 | Language | Written by | Checked by a native speaker |
 | --- | --- | --- |
 | English | the original | not needed |
 | Malay (`ms`) | Claude | **not yet** |
 | Indonesian (`id`) | Claude | **not yet** |
+| Simplified Chinese (`zh`) | Claude | **not yet** |
 
 When someone has read one through, change it here.
 

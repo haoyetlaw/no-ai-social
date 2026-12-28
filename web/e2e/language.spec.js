@@ -62,6 +62,18 @@ test("Indonesian: the app, what the server says and help", async ({ browser }) =
   await page.context().close();
 });
 
+test("Simplified Chinese: the app, and help searched without spaces between words", async ({ browser }) => {
+  const page = await (await browser.newContext({ locale: "zh-CN" })).newPage();
+  await page.goto("/login");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh");
+  await expect(page.getByRole("button", { name: "登录", exact: true })).toBeVisible();
+  await page.goto("/help");
+  await page.getByRole("searchbox").or(page.getByRole("combobox")).first().fill("删除账号");
+  await page.getByRole("link", { name: /如何删除我的账号/ }).first().click();
+  await expect(page.getByRole("heading", { name: "如何删除我的账号？" })).toBeVisible();
+  await page.context().close();
+});
+
 test("picking Malay on the sign-up page changes it there, and in the account made next", async ({ page }) => {
   await page.goto("/signup");
   await page.getByLabel("Language").selectOption("ms");

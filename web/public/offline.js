@@ -26,6 +26,13 @@ const WORDS = {
     why: "Koneksi Anda mungkin lemah, atau Human mungkin sedang dimulai ulang. Human terbuka sendiri setelah kembali.",
     again: "Coba lagi",
   },
+  zh: {
+    title: "你已离线",
+    text: "Human 需要网络连接。恢复联网后会自动打开。",
+    away: "无法连接 Human",
+    why: "你的网络可能较弱，或 Human 正在重新启动。恢复后会自动打开。",
+    again: "重试",
+  },
 };
 
 function pickedLanguage() {
