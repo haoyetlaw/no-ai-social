@@ -51,6 +51,11 @@ class BadMedia(ValueError):
 MIN_EDIT_MS = 500
 # A crop keeps at least this share of each side.
 MIN_CROP = 0.05
+# Clockwise degrees, and the ffmpeg filters that turn a picture that far.
+_TURNS = {0: "", 90: "transpose=clock,", 180: "hflip,vflip,", 270: "transpose=cclock,"}
+# Words on a video are drawn at the size of the finished picture at most.
+MAX_OVERLAY_BYTES = 3 * 1024 * 1024
+MAX_OVERLAY_SIDE = 4096
 
 
 @dataclass
@@ -58,16 +63,24 @@ class Edit:
     """Changes the person made in the video editor, applied while converting.
 
     start_ms/end_ms trim the clip (end_ms None means the end). crop is (x, y, w, h), each a share
-    (0 to 1) of the picture as it is shown, so phone rotation is already applied.
+    (0 to 1) of the picture as it is shown, so phone rotation is already applied. turn (clockwise
+    degrees) and then flip (left to right) come before the crop. mute drops the sound. overlay is a
+    see-through PNG with the words the person put on the video, stretched over the finished picture.
     """
 
     start_ms: int = 0
     end_ms: int | None = None
     crop: tuple[float, float, float, float] | None = None
+    turn: int = 0
+    flip: bool = False
+    mute: bool = False
+    overlay: bytes | None = None
 
     def check(self) -> None:
         if self.start_ms < 0 or (self.end_ms is not None and self.end_ms - self.start_ms < MIN_EDIT_MS):
             raise BadMedia("Keep at least half a second of the video")
+        if self.turn not in _TURNS:
+            raise BadMedia("Videos turn in quarters")
         if self.crop is not None:
             x, y, w, h = self.crop
             if not (x >= 0 and y >= 0 and MIN_CROP <= w <= 1 and MIN_CROP <= h <= 1):
@@ -75,14 +88,16 @@ class Edit:
             if x + w > 1.001 or y + h > 1.001:
                 raise BadMedia("That crop doesn't fit the video")
 
-    def crop_filter(self) -> str:
+    def frame_filter(self) -> str:
+        """The turn, flip and crop, as the start of an ffmpeg filter chain."""
+        first = _TURNS[self.turn] + ("hflip," if self.flip else "")
         if self.crop is None:
-            return ""
+            return first
         x, y, w, h = self.crop
         # Even sizes, as H.264 needs, and never past the edge.
         cw = f"trunc(iw*{min(w, 1):.6f}/2)*2"
         ch = f"trunc(ih*{min(h, 1):.6f}/2)*2"
-        return f"crop={cw}:{ch}:'min(trunc(iw*{x:.6f}),iw-ow)':'min(trunc(ih*{y:.6f}),ih-oh)',"
+        return first + f"crop={cw}:{ch}:'min(trunc(iw*{x:.6f}),iw-ow)':'min(trunc(ih*{y:.6f}),ih-oh)',"
 
 
 @dataclass
@@ -242,6 +257,23 @@ def _fit(p: int) -> str:
     return f"scale='if(gt(iw,ih),-2,min({p},iw))':'if(gt(iw,ih),min({p},ih),-2)':flags=lanczos"
 
 
+def _fitted(w: int, h: int, p: int) -> tuple[int, int]:
+    """The size that _fit(p) makes of a picture."""
+    k = min(1.0, p / min(w, h))
+    return max(2, round(w * k / 2) * 2), max(2, round(h * k / 2) * 2)
+
+
+def _save_overlay(data: bytes, path: str) -> None:
+    """Checks the words that go over a video and writes them as a plain PNG."""
+    try:
+        img = Image.open(io.BytesIO(data), formats=["PNG"])
+        if max(img.size) > MAX_OVERLAY_SIDE:
+            raise BadMedia("We couldn't put the text on that video")
+        img.convert("RGBA").save(path, "PNG")
+    except (OSError, ValueError, SyntaxError) as e:
+        raise BadMedia("We couldn't put the text on that video") from e
+
+
 def _rotated(stream: dict) -> bool:
     """Whether a phone recorded this sideways (shown turned a quarter)."""
     angle = stream.get("tags", {}).get("rotate")
@@ -262,7 +294,7 @@ def process_video(path: str, progress: Progress | None = None, edit: Edit | None
         raise BadMedia("That file has no video")
     duration = _duration_ms(info)
     seek: list[str] = []
-    crop = ""
+    frame = ""
     if edit is not None:
         edit.check()
         start = min(edit.start_ms, max(0, duration - MIN_EDIT_MS))
@@ -272,10 +304,10 @@ def process_video(path: str, progress: Progress | None = None, edit: Edit | None
         if start > 0:
             seek = ["-ss", f"{start / 1000:.3f}"]
         duration = end - start
-        crop = edit.crop_filter()
+        frame = edit.frame_filter()
     if duration > MAX_VIDEO_SECONDS * 1000:
         raise BadMedia("Videos can be at most 1 hour long")
-    has_audio = any(s.get("codec_type") == "audio" for s in streams)
+    has_audio = any(s.get("codec_type") == "audio" for s in streams) and not (edit and edit.mute)
     work = os.path.dirname(path)
     out_path = os.path.join(work, "out.mp4")
     thumb_path = os.path.join(work, "thumb.jpg")
@@ -283,19 +315,28 @@ def process_video(path: str, progress: Progress | None = None, edit: Edit | None
     shown_w, shown_h = int(vs_in.get("width") or 0), int(vs_in.get("height") or 0)
     if _rotated(vs_in):
         shown_w, shown_h = shown_h, shown_w
+    if edit is not None and edit.turn % 180:
+        shown_w, shown_h = shown_h, shown_w
     if edit is not None and edit.crop is not None:
         shown_w, shown_h = int(shown_w * edit.crop[2]), int(shown_h * edit.crop[3])
     short_side = min(shown_w, shown_h) or VIDEO_MAX_P
     main_p = min(VIDEO_MAX_P, short_side)
     sizes = [p for p in (VARIANT_PS if duration > VARIANTS_AFTER_MS else SHORT_VARIANT_PS) if p < main_p]
     # One decode feeds every size.
-    graph = f"[0:v:0]{crop}{_fit(VIDEO_MAX_P)},format=yuv420p"
+    graph = f"[0:v:0]{frame}{_fit(VIDEO_MAX_P)},format=yuv420p"
+    words: list[str] = []
+    if edit is not None and edit.overlay and shown_w and shown_h:
+        words_path = os.path.join(work, "words.png")
+        _save_overlay(edit.overlay, words_path)
+        words = ["-i", words_path]
+        w, h = _fitted(shown_w, shown_h, VIDEO_MAX_P)
+        graph += f"[plain];[1:v]scale={w}:{h}:flags=lanczos[words];[plain][words]overlay=0:0,format=yuv420p"
     if sizes:
         graph += f",split={len(sizes) + 1}[main]" + "".join(f"[s{p}]" for p in sizes)
         graph += "".join(f";[s{p}]{_fit(p)}[v{p}]" for p in sizes)
     else:
         graph += "[main]"
-    cmd = ["ffmpeg", "-y", "-v", "error", "-protocol_whitelist", "file", *seek, "-i", path, "-filter_complex", graph]
+    cmd = ["ffmpeg", "-y", "-v", "error", "-protocol_whitelist", "file", *seek, "-i", path, *words, "-filter_complex", graph]
     variant_paths = [(p, os.path.join(work, f"out_{p}.mp4")) for p in sizes]
     for label, target, crf in [("main", out_path, "23")] + [(f"v{p}", vp, "24") for p, vp in variant_paths]:
         cmd += ["-map", f"[{label}]", "-c:v", "libx264", "-preset", "veryfast", "-crf", crf, "-r", "30"]

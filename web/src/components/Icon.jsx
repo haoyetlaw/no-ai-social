@@ -9,7 +9,7 @@ import {
   Repeat, SealCheck, ShieldCheck, ShieldWarning, Shuffle, SignOut, Smiley, Sparkle, SpeakerHigh, SpeakerSlash,
   SquaresFour, Sticker, Sun, Trash, TrendUp, UserSquare, Users, Warning, X,
 } from "@phosphor-icons/react";
-import { CircleHalf, Crop, FlipHorizontal, Globe, ImageSquare, Scissors, SlidersHorizontal } from "@phosphor-icons/react";
+import { CircleHalf, Crop, TextT, ArrowUUpLeft, FlipHorizontal, Globe, ImageSquare, Scissors, SlidersHorizontal } from "@phosphor-icons/react";
 import {
   ArrowsIn, ArrowsOut, CameraRotate, Fingerprint, LockKey, LockOpen, MicrophoneSlash, Phone, PhoneIncoming, PhoneOutgoing,
   PhoneSlash, PhoneX, VideoCamera, VideoCameraSlash,
@@ -36,7 +36,7 @@ const MAP = {
   up: [ArrowUpRight], downRight: [ArrowDownRight], refresh: [ArrowsClockwise], ok: [CheckCircle],
   // the photo and video editors
   crop: [Crop], rotate: [ArrowCounterClockwise], flip: [FlipHorizontal], adjust: [SlidersHorizontal], trim: [Scissors],
-  coverImage: [ImageSquare], filters: [CircleHalf],
+  coverImage: [ImageSquare], filters: [CircleHalf], text: [TextT], undo: [ArrowUUpLeft],
   // calls and encrypted chats
   phone: [Phone], phoneOff: [PhoneSlash], videoCam: [VideoCamera], videoOff: [VideoCameraSlash], micOff: [MicrophoneSlash], flipCam: [CameraRotate], atEar: [DeviceMobileSpeaker], headphones: [Headphones], bluetooth: [Bluetooth],
   phoneMissed: [PhoneX], phoneIn: [PhoneIncoming], phoneOut: [PhoneOutgoing], expand: [ArrowsOut], shrink: [ArrowsIn],

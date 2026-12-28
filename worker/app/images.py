@@ -1,7 +1,7 @@
 import io
 import uuid
 
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
 
 Image.MAX_IMAGE_PIXELS = 60_000_000  # refuse decompression bombs
 
@@ -12,6 +12,23 @@ class BadImage(ValueError):
     pass
 
 
+def _in_srgb(img: Image.Image) -> Image.Image:
+    """The photo in the colours every screen assumes. iPhones save theirs in Display P3, which looks
+    faded once the profile that says so is gone."""
+    profile = img.info.get("icc_profile")
+    if not profile or img.mode not in ("RGB", "RGBA", "L", "CMYK"):
+        return img
+    try:
+        return ImageCms.profileToProfile(
+            img,
+            ImageCms.ImageCmsProfile(io.BytesIO(profile)),
+            ImageCms.createProfile("sRGB"),
+            outputMode="RGBA" if img.mode == "RGBA" else "RGB",
+        )
+    except (ImageCms.PyCMSError, OSError, ValueError):
+        return img  # a broken profile: show the numbers as they are
+
+
 def open_image(data: bytes) -> Image.Image:
     try:
         img = Image.open(io.BytesIO(data))
@@ -19,7 +36,7 @@ def open_image(data: bytes) -> Image.Image:
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as e:
         raise BadImage("That file isn't a photo we can read") from e
     # Respect phone camera rotation, then drop metadata such as GPS location.
-    img = ImageOps.exif_transpose(img)
+    img = _in_srgb(ImageOps.exif_transpose(img))
     if img.mode not in ("RGB", "L"):
         background = Image.new("RGB", img.size, (255, 255, 255))
         rgba = img.convert("RGBA")

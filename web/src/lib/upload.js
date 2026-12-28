@@ -272,7 +272,7 @@ export async function follow(media, { signal, onUpdate } = {}) {
 }
 
 /**
- * Trims and crops an uploaded video on the server: { start_ms, end_ms, crop: {x, y, w, h} }.
+ * Changes an uploaded video on the server: { start_ms, end_ms, crop: {x, y, w, h}, turn, flip, mute, overlay }.
  * Resolves with the new video once it's converted. The original upload stays as it was.
  */
 export async function editVideo(id, edit, { signal, onUpdate } = {}) {

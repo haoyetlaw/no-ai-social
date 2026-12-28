@@ -50,7 +50,7 @@ body, .shell, .sk-splash, .auth { min-height: 100dvh; }
 /* It covers the page, so an open chat shrinks to the part you can still see. */
 /* Has to outrank the .shell:has(…) heights in layout.css, which the build merges into one stronger rule. */
 :root.keyboard .shell:has(> .content .thread) { position: fixed; left: 0; right: 0; top: var(--seen-top); height: var(--seen-height); min-height: 0; }
-.keyboard .modal-backdrop, .keyboard .cr-backdrop, .keyboard .dialog-backdrop, .keyboard .short-sheet-wrap, .keyboard .story-viewer {
+.keyboard .modal-backdrop, .keyboard .cr-backdrop, .keyboard .ed-backdrop, .keyboard .dialog-backdrop, .keyboard .short-sheet-wrap, .keyboard .story-viewer {
   top: var(--seen-top); bottom: auto; height: var(--seen-height);
 }
 .keyboard .modal { max-height: calc(var(--seen-height) - 12px); padding-bottom: 0; }

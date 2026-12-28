@@ -85,7 +85,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | POST | `/uploads/{id}/finish` | All pieces are there. Answers like `POST /media` (also `?wait=`) or `POST /media/sealed`. Asking again gives the same upload |
 | DELETE | `/uploads/{id}` | Forgets an unfinished upload |
 | GET | `/media/{id}` | Your own upload: `status` (`processing`, `ready` or `failed`), `progress` (0 to 1) and `error` |
-| POST | `/media/{id}/edit` | Trim and crop one of your ready videos: `{start_ms?, end_ms?, crop?: {x, y, w, h}}` (times in ms of the upload; crop as shares 0 to 1 of the picture as shown). Answers a **new** media item that converts like an upload (`?wait=0..20`, default 3); the original stays as it was |
+| POST | `/media/{id}/edit` | Change one of your ready videos: `{start_ms?, end_ms?, crop?: {x, y, w, h}, turn?, flip?, mute?, overlay?}` (times in ms of the upload; `turn` in clockwise degrees, 0, 90, 180 or 270, then `flip` left to right, then `crop` as shares 0 to 1 of the picture as shown by then; `mute` leaves the sound out; `overlay` is a see-through PNG in base64, at most 3 MB, laid over the finished picture). Answers a **new** media item that converts like an upload (`?wait=0..20`, default 3); the original stays as it was |
 | POST | `/media/{id}/cover` | Multipart `file` (a picture, up to 8 MB): sets your ready video's cover (`thumb_url`). `ai_label` is what the original said, if the app cropped it first (see Human signals) |
 | POST | `/posts` | `{kind: photo/carousel/reel/video/text, title (videos, 1 to 100 characters), caption, media_ids, tagged, comments_disabled, adults_only}`. `adults_only` keeps it from under-18s, accounts without a birthday and visitors, for whom it's a 404; `PATCH` changes it, unless a moderator set it (`adults_only_by_team`). Reels and carousel videos are up to 3 min; `video` is one long video |
 | GET / PATCH / DELETE | `/posts/{id}` | PATCH `{caption?, title?, comments_disabled?}` |
@@ -542,8 +542,8 @@ gets 503.
   720p too, and a photo gets one of at most 800 pixels wide or high. Empty when it's that small already, and
   for uploads from before there were smaller versions.
 - Videos are kept at up to 1080p on their short side.
-- **Editing before posting.** The composer's photo editor (crop, turn, straighten, flip, filters, light) works in
-  the browser and uploads the result as a normal photo. The video editor trims and crops on the server with
+- **Editing before posting.** The composer's photo editor (crop, turn, straighten, flip, filters, light, text) works in
+  the browser and uploads the result as a normal photo. The video editor trims, turns, crops, mutes and writes on the server with
   `POST /media/{id}/edit`, which starts from the full-quality file as it was uploaded when the worker still has
   it (kept `KEEP_ORIGINALS_HOURS`, default 6) and from the converted copy otherwise. The cover is a frame the
   app takes from the video, or the person's own picture, sent to `POST /media/{id}/cover`. Without one, the
