@@ -28,8 +28,8 @@ RUN = uuid.uuid4().hex[:6]
 passed = 0
 
 
-def call(method, path, body=None, token=None, raw=None, ctype=None):
-    headers = {}
+def call(method, path, body=None, token=None, raw=None, ctype=None, key=None):
+    headers = {"X-Request-Key": key} if key else {}
     data = None
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -166,6 +166,17 @@ check("a broken video is refused straight away when the upload waits", s == 400 
 
 s, text_post = call("POST", "/posts", {"kind": "text", "caption": f"Hello world #humanmade{RUN} #Test"}, A)
 check("text post", s == 200 and text_post["kind"] == "text" and not text_post["media"], text_post)
+# A phone that didn't hear the answer asks again with the same key.
+key, words = str(uuid.uuid4()), {"kind": "text", "caption": "Said once"}
+s, first = call("POST", "/posts", words, A, key=key)
+s2, again = call("POST", "/posts", words, A, key=key)
+check("the same request twice makes one post", s == s2 == 200 and first["id"] == again["id"], again)
+s, other = call("POST", "/posts", words, A, key=str(uuid.uuid4()))
+check("a new key makes a new post", s == 200 and other["id"] != first["id"], other)
+s, r = call("POST", "/posts", words, B, key=key)
+check("someone else's key is their own", s == 200 and r["author"]["username"] == bob, r)
+for owner, p in ((A, first), (A, other), (B, r)):
+    call("DELETE", f"/posts/{p['id']}", token=owner)
 s, photo = call("POST", "/posts", {"kind": "photo", "caption": "A red square", "media_ids": [img1["id"]], "tagged": [bob]}, A)
 check("photo post with a tagged person", s == 200 and photo["media"][0]["id"] == img1["id"] and photo["tagged"][0]["username"] == bob, photo)
 s, carousel = call("POST", "/posts", {"kind": "carousel", "caption": f"Two colours #humanmade{RUN}", "media_ids": [img1["id"], img2["id"]]}, A)

@@ -34,7 +34,61 @@ function expired(status, path, method, signedIn) {
 // Follow buttons are all over the app. Home listens for this, to show who you just followed.
 const FOLLOW = /^\/users\/[^/]+\/follow$/;
 
-export async function api(path, { method = "GET", body, form, signal, keepalive, headers: extra } = {}) {
+/** Questions are asked this often when the connection fails, and so are things sent with `once`. */
+const TRIES = 3;
+/** Phones can keep waiting for minutes on a connection that's gone. The server gives up after 60 seconds. */
+const PATIENCE_MS = 65_000;
+const pause = (ms, signal) =>
+  new Promise((resolve, reject) => {
+    const over = (end) => () => {
+      clearTimeout(t);
+      window.removeEventListener("online", go);
+      signal?.removeEventListener("abort", halt);
+      end();
+    };
+    const go = over(resolve);
+    const halt = over(() => reject(new DOMException("Aborted", "AbortError")));
+    const t = setTimeout(go, ms);
+    window.addEventListener("online", go);
+    signal?.addEventListener("abort", halt);
+    if (signal?.aborted) halt();
+  });
+
+/** For `once`. Without https there's no randomUUID. */
+export const newKey = () => {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 15) | 64;
+  b[8] = (b[8] & 63) | 128;
+  return [...b].map((x, i) => ([4, 6, 8, 10].includes(i) ? "-" : "") + x.toString(16).padStart(2, "0")).join("");
+};
+/** What was sent without hearing back → its key, so pressing Post again after an error doesn't post it twice. */
+const unheard = new Map();
+
+/** fetch, and reading the whole answer, but not forever. */
+async function ask(url, options, signal) {
+  const ctrl = new AbortController();
+  const stop = () => ctrl.abort();
+  signal?.addEventListener("abort", stop);
+  if (signal?.aborted) stop();
+  const t = setTimeout(stop, PATIENCE_MS);
+  try {
+    const res = await fetch(url, { ...options, signal: ctrl.signal });
+    return [res, await res.text()];
+  } catch (e) {
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    throw e.name === "AbortError" ? new TypeError("No answer") : e;
+  } finally {
+    clearTimeout(t);
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
+/**
+ * `once`: for things that must not happen twice, such as posting. When the answer gets lost, it's
+ * asked for again and the server does it only once (api/src/once.rs). True, or a key of your own.
+ */
+export async function api(path, { method = "GET", body, form, signal, keepalive, once, headers: extra } = {}) {
   const headers = { ...WEB_HEADERS, ...extra };
   const signedIn = hasSession();
   let payload;
@@ -43,23 +97,32 @@ export async function api(path, { method = "GET", body, form, signal, keepalive,
     headers["Content-Type"] = "application/json";
     payload = JSON.stringify(body);
   }
+  const same = once === true ? `${path} ${payload}` : null;
+  const key = signedIn && once && (same ? unheard.get(same) || newKey() : once);
+  if (key) headers["X-Request-Key"] = key;
+  if (same && key) unheard.set(same, key);
+  const again = method === "GET" || !!key;
   // Once you're logged out here, an old cookie mustn't make the server think otherwise.
   const credentials = signedIn || path.startsWith("/auth/") ? "same-origin" : "omit";
   let res, data;
   const unreachable = (e) => (e.name === "AbortError" ? e : new ApiError(tr("Can't reach the server. Check your connection"), 0));
+  let lost = 0;
   for (let attempt = 1; ; attempt++) {
     try {
-      res = await fetch(`/api${path}`, { method, headers, body: payload, signal, keepalive, credentials });
+      const [answer, text] = await ask(`/api${path}`, { method, headers, body: payload, keepalive, credentials }, signal);
+      res = answer;
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch (e) {
+        // An answer that broke off halfway is no answer: pages would take it for an empty one.
+        if (res.ok) throw e;
+        data = {};
+      }
     } catch (e) {
-      throw unreachable(e);
-    }
-    try {
-      const text = await res.text();
-      data = text ? JSON.parse(text) : {};
-    } catch (e) {
-      // An answer that broke off halfway is no answer: pages would take it for an empty one.
-      if (res.ok) throw unreachable(e);
-      data = {};
+      // A phone that knows it's offline says so right away. Lists load again once it's back.
+      if (e.name === "AbortError" || !again || ++lost === TRIES || !navigator.onLine) throw unreachable(e);
+      await pause(lost * 1000 + Math.random() * 500, signal);
+      continue;
     }
     // The web server turned it away for coming in a burst (the API's own limits explain
     // themselves). It never reached the API, so asking again can't do anything twice, and the
@@ -69,6 +132,7 @@ export async function api(path, { method = "GET", body, form, signal, keepalive,
     await new Promise((r) => setTimeout(r, attempt * 800 + Math.random() * 400));
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
   }
+  if (same && res.status < 500) unheard.delete(same);
   if (!res.ok) {
     expired(res.status, path, method, signedIn);
     // Whichever way someone signs in, SecondStepHost asks for the code.

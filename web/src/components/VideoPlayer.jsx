@@ -5,6 +5,7 @@ import { duration as fmt } from "../lib/format";
 import { isApple } from "../lib/device";
 import { useSubtitles, useSubtitlesOn } from "../lib/subtitles";
 import { usePlayed } from "../lib/views";
+import { usesLess } from "../lib/data";
 import { tr } from "../lib/tr";
 import Icon from "./Icon";
 import { SubtitlesButton, SubtitleText } from "./Subtitles";
@@ -72,12 +73,12 @@ function sourcesOf(media) {
 }
 const qualityLabel = (s) => (s.height ? `${s.height}p` : tr("Original"));
 
+/** Before there's a player to measure, it goes by the window: a wrong first pick is fetched for nothing. */
 function pickAuto(sources, el) {
   if (sources.length < 2) return sources[0];
-  const need = (el?.clientHeight || 480) * (window.devicePixelRatio || 1);
-  const slow = navigator.connection?.saveData || /(^|-)2g|3g/.test(navigator.connection?.effectiveType || "");
+  const need = (el?.clientHeight || Math.min(window.innerHeight, (window.innerWidth * 9) / 16)) * (window.devicePixelRatio || 1);
   const fits = [...sources].reverse().find((s) => s.height >= need * 0.9) || sources[0];
-  return slow ? sources[sources.length - 1] : fits;
+  return usesLess() ? sources[sources.length - 1] : fits;
 }
 
 const typing = (t) => t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
@@ -96,11 +97,12 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
   const pendingSeek = useRef(null);
   const previewBusy = useRef(false);
   const previewWant = useRef(null);
+  const [previews, setPreviews] = useState(false); // someone went over the bar, so its little pictures load
 
   const sources = useMemo(() => sourcesOf(media), [media]);
   const [prefs] = useState(readPrefs);
   const [quality, setQuality] = useState(prefs.quality);
-  const [src, setSrc] = useState(() => sources[0]);
+  const [src, setSrc] = useState(() => (quality === "auto" ? pickAuto(sources, null) : sources.find((s) => s.height === quality) || sources[0]));
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [dur, setDur] = useState((media.duration_ms || 0) / 1000);
@@ -440,8 +442,9 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
 
   const drawPreview = (t) => {
     const pv = preview.current;
-    if (!pv || !pv.readyState) return;
+    setPreviews(true);
     previewWant.current = t;
+    if (!pv || !pv.readyState) return;
     if (previewBusy.current) return;
     previewBusy.current = true;
     pv.currentTime = t;
@@ -547,7 +550,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
         onError={() => setError(tr("This video couldn't be played."))}
         aria-label={title || tr("Video")}
       />
-      <video ref={preview} className="vp-preview-src" src={previewSrc} muted preload="metadata" onSeeked={onPreviewSeeked} aria-hidden="true" tabIndex={-1} />
+      <video ref={preview} className="vp-preview-src" src={previews ? previewSrc : undefined} muted preload="metadata" onLoadedData={() => previewWant.current != null && drawPreview(previewWant.current)} onSeeked={onPreviewSeeked} aria-hidden="true" tabIndex={-1} />
 
       <div className="vp-surface" onClick={onSurfaceClick} onTouchEnd={onSurfaceTouch} />
 

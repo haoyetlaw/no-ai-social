@@ -1,5 +1,6 @@
 import { aiLabel } from "./aiLabel";
 import { ApiError, api } from "./api";
+import { usesLess } from "./data";
 import { keepUploading } from "./phone";
 import { KEEP, sendInPieces, WORTH_PIECES } from "./pieces";
 import { cancelled, retryable, send, sleep } from "./sending";
@@ -16,6 +17,8 @@ export const LIMITS = {
 const MAX_VIDEO_MS = 60 * 60 * 1000;
 /** Photos bigger than this (on their long side, or in bytes) are shrunk in the browser first. */
 const PHOTO_MAX_SIDE = 2048;
+/** The same when using less data. The server keeps photos at this size anyway (worker/app/media.py). */
+const PHOTO_LESS_SIDE = 1440;
 const PHOTO_SHRINK_BYTES = 1.5 * 1024 * 1024;
 const RETRIES = 3;
 
@@ -105,8 +108,9 @@ export async function shrinkPhoto(file) {
   }
   try {
     const side = Math.max(bmp.width, bmp.height);
-    if (side <= PHOTO_MAX_SIDE && file.size <= PHOTO_SHRINK_BYTES) return file;
-    const scale = Math.min(1, PHOTO_MAX_SIDE / side);
+    const most = usesLess() ? PHOTO_LESS_SIDE : PHOTO_MAX_SIDE;
+    if (side <= most && file.size <= PHOTO_SHRINK_BYTES) return file;
+    const scale = Math.min(1, most / side);
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(bmp.width * scale);
     canvas.height = Math.round(bmp.height * scale);

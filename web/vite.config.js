@@ -1,4 +1,8 @@
-import { defineConfig } from "vite";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { brotliCompressSync, constants, gzipSync } from "node:zlib";
+import { defineConfig, minifySync } from "vite";
 import react from "@vitejs/plugin-react";
 import screens from "./src/lib/launch-screens.json" with { type: "json" };
 
@@ -58,20 +62,94 @@ function launchScreens() {
   };
 }
 
+/** Puts src/boot.js first in index.html, and lets the first screen show before the styles are there. */
+function boot() {
+  const here = (path) => fileURLToPath(new URL(path, import.meta.url));
+  return {
+    name: "boot",
+    apply: "build",
+    generateBundle: {
+      order: "post",
+      handler(_, bundle) {
+        const source = readFileSync(here("src/boot.js"), "utf8");
+        const phrases = [...new Set([...source.matchAll(/\btr\("([^"]+)"\)/g)].map((m) => m[1]))];
+        const words = {};
+        for (const chunk of Object.values(bundle)) {
+          const code = /\/src\/lang\/(\w+)\.json$/.exec(chunk.facadeModuleId || "")?.[1];
+          if (!code) continue;
+          const all = JSON.parse(readFileSync(here(`src/lang/${code}.json`), "utf8"));
+          words[code] = [`/${chunk.fileName}`, Object.fromEntries(phrases.map((p) => [p, all[p]]))];
+        }
+        if (!Object.keys(words).length) this.error("boot() didn't find the language files");
+        const { code } = minifySync("boot.js", source.replace("WORDS;", `${JSON.stringify(words)};`));
+        const file = this.getFileName(this.emitFile({ type: "asset", name: "boot.js", source: code }));
+        const page = bundle["index.html"];
+        const styles = /\s*<link rel="stylesheet"[^>]*>/.exec(page.source)?.[0];
+        if (!styles) this.error("boot() didn't find the stylesheet in index.html");
+        // In the body, a stylesheet holds up only what comes after it, and the app's own scripts.
+        page.source = page.source
+          .replace(styles, "")
+          .replace("</title>", `</title>\n    <script async src="/${file}"></script>`)
+          .replace("</body>", `${styles.trimEnd()}\n  </body>`);
+      },
+    },
+  };
+}
+
+/** Packs the scripts and styles as small as they get, once, so the web server doesn't have to (nginx.conf). */
+function packed() {
+  let dir;
+  return {
+    name: "packed",
+    apply: "build",
+    configResolved: (c) => (dir = join(c.root, c.build.outDir, "assets")),
+    writeBundle() {
+      for (const name of readdirSync(dir).filter((f) => /\.(js|css)$/.test(f))) {
+        const data = readFileSync(join(dir, name));
+        writeFileSync(join(dir, `${name}.gz`), gzipSync(data, { level: 9 }));
+        writeFileSync(join(dir, `${name}.br`), brotliCompressSync(data, { params: { [constants.BROTLI_PARAM_SIZE_HINT]: data.length } }));
+      }
+    },
+  };
+}
+
+/** Everything a file needs before it can run: what it imports, and what those import. */
+function needs(entry, build, found = new Set()) {
+  if (found.has(entry)) return found;
+  found.add(entry);
+  build.getModuleInfo(entry)?.importedIds.forEach((id) => needs(id, build, found));
+  return found;
+}
+let first = null;
+/** Which of the two files that load first a module belongs in, if any. */
+function firstLoad(build) {
+  if (first) return first;
+  const src = (name) => fileURLToPath(new URL(`src/${name}`, import.meta.url));
+  const reply = needs(src("reply.js"), build);
+  first = new Map();
+  for (const id of needs(src("main.jsx"), build)) if (id !== src("main.jsx")) first.set(id, reply.has(id) ? "base" : "app");
+  return first;
+}
+
 // In dev, forward API and media calls to the Docker stack.
 export default defineConfig({
-  plugins: [react(), usedIconWeights(), launchScreens()],
+  plugins: [react(), usedIconWeights(), launchScreens(), boot(), packed()],
   css: { postcss: { plugins: [textInRem()] } },
   build: {
     rollupOptions: {
       // reply.html sends what's typed in the Android app's notifications (src/reply.js).
       input: ["index.html", "reply.html"],
       output: {
-        // React and the router change rarely: keep them in their own file so browsers
-        // keep it cached across app updates.
-        manualChunks(id) {
-          if (/node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\//.test(id)) return "react";
-          return undefined;
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [
+            // React and the router change rarely: keep them in their own file so browsers
+            // keep it cached across app updates.
+            { name: "react", test: /node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\//, priority: 3 },
+            // What every page needs goes in one file: 40 small ones each wait for their turn on a slow
+            // connection. What reply.html uses too is a second one, so it doesn't load the whole app.
+            { debugName: "first load", name: (id, ctx) => (id.endsWith(".css") ? null : firstLoad(ctx).get(id)), priority: 2 },
+          ],
         },
       },
     },

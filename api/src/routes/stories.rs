@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::{
     auth::{AuthUser, MaybeUser},
+    content::Variant,
     error::{AppError, AppResult},
     media_links,
     models::{UserSummary, SUMMARY_COLUMNS},
@@ -53,13 +54,15 @@ pub struct StoryView {
     duration_ms: Option<i32>,
     /// See `MediaView::ai_label` in content.rs.
     ai_label: String,
+    /// See `MediaView::variants` in content.rs.
+    variants: sqlx::types::Json<Vec<Variant>>,
     caption: String,
     created_at: DateTime<Utc>,
     expires_at: DateTime<Utc>,
     seen: bool,
 }
 
-const STORY_SELECT: &str = "SELECT s.id, s.author_id, m.media_type, m.url, m.thumb_url, m.duration_ms, m.ai_label, s.caption, s.created_at, s.expires_at, \
+const STORY_SELECT: &str = "SELECT s.id, s.author_id, m.media_type, m.url, m.thumb_url, m.duration_ms, m.ai_label, m.variants, s.caption, s.created_at, s.expires_at, \
      EXISTS (SELECT 1 FROM story_views v WHERE v.story_id = s.id AND v.viewer_id = $1) AS seen \
    FROM stories s JOIN media m ON m.id = s.media_id";
 

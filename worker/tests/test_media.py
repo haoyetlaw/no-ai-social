@@ -32,6 +32,22 @@ def test_image_is_resized_and_thumbnailed(tmp_path):
     assert max(thumb.size) == media.THUMB_MAX_SIDE
 
 
+def test_photo_gets_a_smaller_version_when_that_saves_data():
+    noise = Image.effect_noise((3000, 2000), 80).convert("RGB")
+    raw = io.BytesIO()
+    noise.save(raw, "JPEG", quality=92)
+    out = media.process_image(raw.getvalue())
+    p, jpeg = out.small
+    small = Image.open(io.BytesIO(jpeg))
+    assert max(small.size) == media.IMAGE_SMALL_SIDE and min(small.size) == p
+    assert len(jpeg) < len(out.data) * 0.7
+    assert "small" not in out.meta()
+
+
+def test_small_photo_stays_as_it_is():
+    assert media.process_image(_img_bytes(size=(800, 600))).small is None
+
+
 def test_transparent_png_gets_white_background():
     img = images.open_image(_img_bytes(size=(10, 10), mode="RGBA"))
     assert img.mode == "RGB"
@@ -65,7 +81,7 @@ def test_video_is_converted_to_mp4_with_cover(tmp_path):
     out = media.process_file(src, "video/quicktime", "in.mov")
     assert out.media_type == "video" and out.content_type == "video/mp4"
     assert out.width == 1920 and out.height == 1080  # 1080p on the short side
-    assert out.variants == []  # short clips get no smaller versions
+    assert [p for p, _ in out.variants] == [480]  # a short one gets the smallest version only
     assert 1500 <= out.duration_ms <= 2500
     assert out.thumb and out.thumb[:3] == b"\xff\xd8\xff"
 

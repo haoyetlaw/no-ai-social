@@ -17,18 +17,21 @@ import CalmTime from "./CalmTime";
 import { PhoneHint, PullToRefresh } from "./Phone";
 import { isInstalled } from "../lib/device";
 import { setBadge } from "../lib/webPush";
+import { whenQuiet } from "../lib/data";
+import { lazyPart } from "../lib/lazyPage";
 import { useGoBack } from "../lib/nav";
 import { rememberReturnPath } from "../lib/join";
-import CallScreen from "./CallScreen";
 import UnfinishedPost from "./UnfinishedPost";
 import UpdateNotice from "./UpdateNotice";
 import { clearShared, useShared } from "../lib/phone";
 import { startCalls } from "../lib/calls";
-import GroupCallScreen from "./GroupCallScreen";
-import { LinkPrompt } from "./LinkDevice";
 import { startGroupCalls } from "../lib/groupCalls";
 import { myDevice } from "../lib/e2ee";
 import { tr } from "../lib/tr";
+
+const CallScreen = lazyPart(() => import("./CallScreen"));
+const GroupCallScreen = lazyPart(() => import("./GroupCallScreen"));
+const LinkPrompt = lazyPart(() => import("./LinkDevice").then((m) => ({ default: m.LinkPrompt })));
 
 export default function Layout() {
   const { user } = useAuth();
@@ -158,12 +161,12 @@ function MemberLayout({ user }) {
   useEffect(() => startGroupCalls(user), [user]);
   useEffect(() => {
     // Sets up this browser's encryption key in the background, so the first chat is quick.
-    const t = setTimeout(() => myDevice(user), 1500);
+    const device = whenQuiet(() => myDevice(user));
     // So the first tap on Create opens it at once.
-    const c = setTimeout(CreateWindow.preload, 3000);
+    const create = whenQuiet(CreateWindow.preload, 3000);
     return () => {
-      clearTimeout(t);
-      clearTimeout(c);
+      device();
+      create();
     };
   }, [user]);
   useEffect(() => {

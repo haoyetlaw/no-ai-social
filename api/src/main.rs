@@ -14,6 +14,7 @@ mod mailer;
 mod media_links;
 mod media_scrub;
 mod models;
+mod once;
 mod push;
 mod ratelimit;
 mod routes;
@@ -235,6 +236,11 @@ fn app(state: AppState, config: &Config) -> Router {
         .merge(routes::help::router())
         .merge(ads::router())
         .fallback(|| async { (StatusCode::NOT_FOUND, Json(json!({ "error": "Not found" }))) })
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            once::only_once,
+        ))
+        // Outside only_once, so an answer that was kept gets addresses that still work.
         .layer(middleware::from_fn_with_state(
             state.clone(),
             media_links::sign_answers,

@@ -4,6 +4,7 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { DialogHost } from "./components/Dialogs";
 import { SecondStepHost } from "./components/SecondStep";
+import NoConnection from "./components/NoConnection";
 import StaleLinks from "./components/StaleLinks";
 import NativeBridge from "./components/NativeBridge";
 import { WebNotifications } from "./components/Phone";
@@ -26,6 +27,7 @@ createRoot(document.getElementById("root")).render(
         <JoinHost />
         <SecondStepHost />
         <StaleLinks />
+        <NoConnection />
         <NativeBridge />
         <WebNotifications />
       </AuthProvider>

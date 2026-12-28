@@ -8,12 +8,15 @@
  * shrink photos, drop location data and make a cover for videos.
  */
 import { sodium } from "./e2ee";
+import { usesLess } from "./data";
 import { kindOf, upload } from "./upload";
 import { tr } from "./tr";
 
 const CHUNK = 256 * 1024;
 export const MAX_SEALED_FILE = 100 * 1024 * 1024;
 const PHOTO_MAX_SIDE = 2048;
+/** When using less data: still sharp on any phone, in about half the bytes. */
+const PHOTO_LESS_SIDE = 1440;
 const COVER_MAX_SIDE = 320;
 /** Types we show or play. Anything else a sender claims is only offered as a download. */
 const TYPES = /^(image\/(jpeg|png|gif|webp)|video\/(mp4|webm|quicktime)|audio\/(mp4|webm|ogg|mpeg))$/;
@@ -94,6 +97,9 @@ async function fetchAndDecrypt(url, media, onProgress) {
   return decryptFile(blob, media.key, media.type);
 }
 
+/** Whether a file is here already, so showing it costs nothing. */
+export const isOpen = (m) => cache.has(m.attachment_url);
+
 /** The decrypted file of a sealed message, downloaded once. */
 export function openFile(m, onProgress) {
   const url = m.attachment_url;
@@ -141,7 +147,7 @@ async function preparePhoto(file) {
   try {
     // Redrawing would freeze an animated GIF, and GIFs don't carry a location.
     if (/gif$/i.test(file.type)) return { file, type: "image/gif", w: bmp.width, h: bmp.height };
-    const canvas = draw(bmp, bmp.width, bmp.height, PHOTO_MAX_SIDE, "#fff");
+    const canvas = draw(bmp, bmp.width, bmp.height, usesLess() ? PHOTO_LESS_SIDE : PHOTO_MAX_SIDE, "#fff");
     const blob = await toBlob(canvas, "image/jpeg", 0.87);
     if (!blob) throw new Error(tr("This photo is too big for this browser"));
     return { file: blob, type: "image/jpeg", w: canvas.width, h: canvas.height };

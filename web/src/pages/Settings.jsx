@@ -30,6 +30,7 @@ import { SecondStepForm } from "../components/SecondStep";
 import { collectData } from "../lib/exportData";
 import { chosenLanguage, deviceLanguage, locale, rememberLanguage, showLanguage, tr, trn } from "../lib/tr";
 import { LANGUAGES } from "../lang/languages";
+import { dataUse, setDataUse, useUsesLess } from "../lib/data";
 
 /** Logs out and goes Home, which visitors can see too. */
 function useLogOut() {
@@ -41,7 +42,7 @@ function useLogOut() {
 const GROUPS = [
   [tr("Your account"), [["profile", tr("Edit profile"), "tag"], ["account", tr("Sign-in details"), "key"], ["badges", tr("Badges"), "seal"]]],
   [tr("Privacy and safety"), [["privacy", tr("Privacy"), "lock"], ["people", tr("Blocked and muted"), "shieldAlert"], ["sessions", tr("Where you're signed in"), "devices"]]],
-  [tr("Preferences"), [["notifications", tr("Notifications"), "bell"], ["access", tr("Accessibility"), "access"], ["language", tr("Language"), "globe"], ["time", tr("Your time"), "clock"]]],
+  [tr("Preferences"), [["notifications", tr("Notifications"), "bell"], ["access", tr("Accessibility"), "access"], ["language", tr("Language"), "globe"], ["usage", tr("Data use"), "signal"], ["time", tr("Your time"), "clock"]]],
   [tr("Your data"), [["data", tr("Download or delete"), "download"]]],
 ];
 const SECTIONS = GROUPS.flatMap(([, items]) => items);
@@ -91,6 +92,7 @@ const INDEX = [
   ["access", "subtitles", tr("Subtitles"), tr("captions cc deaf hearing sound words")],
   ["access", "shortcuts", tr("Single-key shortcuts"), tr("keyboard letters voice control")],
   // Also in English, for someone who can't read the language it's in now.
+  ["usage", "usage", tr("Data use"), tr("mobile slow connection save internet wifi quality")],
   ["language", "language", tr("Language"), `language ${LANGUAGES.map((l) => l.name).join(" ")}`],
   ["time", "limit", tr("Daily time reminder"), tr("screen time limit minutes")],
   ["data", "download", tr("Download your data"), tr("export backup")],
@@ -213,6 +215,7 @@ export default function Settings() {
           {section === "notifications" && <NotificationSection go={go} />}
           {section === "access" && <AccessSettings />}
           {section === "language" && <LanguageSettings />}
+          {section === "usage" && <DataUseSettings />}
           {section === "time" && <TimeSettings />}
           {section === "people" && <PeopleSection />}
           {section === "sessions" && <SessionSection />}
@@ -937,6 +940,31 @@ function NotificationSection({ go }) {
 /* ---------- Accessibility ---------- */
 
 const TEXT_SIZES = [["normal", tr("Normal")], ["large", tr("Large")], ["larger", tr("Larger")], ["largest", tr("Largest")]];
+
+const DATA_USE = [["auto", tr("Automatic")], ["less", tr("Use less")], ["full", tr("Full quality")]];
+
+function DataUseSettings() {
+  const [now, setNow] = useState(dataUse);
+  const less = useUsesLess();
+  const set = (to) => {
+    setDataUse(to);
+    setNow(to);
+  };
+  return (
+    <>
+      <Head title={tr("Data use")}>{tr("How much mobile data Human uses on this device.")}</Head>
+      <div className="card list-card">
+        <Choice id="usage" title={tr("Photos and videos")} hint={tr("Automatic uses less when your connection is slow or your phone is saving data.")} value={now} options={DATA_USE} onChange={set} />
+        <div className="setting-row column">
+          <div>
+            <div className="strong" role="status">{less ? tr("Using less data now") : tr("Using full quality now")}</div>
+            <div className="muted small">{tr("Using less means smaller photos and videos, and videos in your feed wait until you tap them. Photos you send are smaller too. A photo you open still comes in full.")}</div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
 
 function AccessSettings() {
   const [now, setNow] = useState(access);

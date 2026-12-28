@@ -29,9 +29,12 @@ MAX_AUDIO_SECONDS = 301
 IMAGE_MAX_SIDE = 1440
 # Videos keep up to 1080p (on their short side, so phones' vertical clips and 16:9 both work).
 VIDEO_MAX_P = 1080
-# Long videos (over 3 minutes) also get smaller versions for slow connections.
+# Smaller versions for slow connections: long videos (over 3 minutes) get both, short ones only 480p.
 VARIANT_PS = (720, 480)
+SHORT_VARIANT_PS = (480,)
 VARIANTS_AFTER_MS = 180_000
+# Photos get one too. It fits a phone's screen in about a third of the bytes.
+IMAGE_SMALL_SIDE = 800
 THUMB_MAX_SIDE = 480
 FFMPEG_TIMEOUT = 600
 # A long video gets more time: 10 minutes plus three times its length.
@@ -97,14 +100,16 @@ class Output:
     duration_ms: int | None = None
     # Big results (videos) stay on disk instead of in memory; see converted().
     path: str | None = None
-    # Smaller versions of a long video: (p, path on disk), largest first.
+    # Smaller versions of a video: (p, path on disk), largest first.
     variants: list[tuple[int, str]] | None = None
+    # A smaller version of a photo: (its short side, the JPEG).
+    small: tuple[int, bytes] | None = None
     # What the file said about AI before that was taken out; see ai_label.py.
     ai_label: str = ""
 
     def meta(self) -> dict:
         d = asdict(self)
-        for k in ("data", "thumb", "key", "thumb_key", "content_type", "path", "variants"):
+        for k in ("data", "thumb", "key", "thumb_key", "content_type", "path", "variants", "small"):
             d.pop(k)
         return d
 
@@ -142,7 +147,13 @@ def process_image(data: bytes) -> Output:
     full, w, h = _jpeg(img, IMAGE_MAX_SIDE)
     thumb, _, _ = _jpeg(img, THUMB_MAX_SIDE, 80)
     base = uuid.uuid4().hex
-    return Output("image", f"images/{base}.jpg", full, "image/jpeg", f"images/{base}_t.jpg", thumb, w, h)
+    out = Output("image", f"images/{base}.jpg", full, "image/jpeg", f"images/{base}_t.jpg", thumb, w, h)
+    if max(w, h) > IMAGE_SMALL_SIDE:
+        small, sw, sh = _jpeg(img, IMAGE_SMALL_SIDE, 78)
+        # Some drawings barely get smaller: then one version is enough.
+        if len(small) < len(full) * 0.7:
+            out.small = (min(sw, sh), small)
+    return out
 
 
 # Phones write where a video was filmed, and on what, into the file. None of it is passed on.
@@ -276,7 +287,7 @@ def process_video(path: str, progress: Progress | None = None, edit: Edit | None
         shown_w, shown_h = int(shown_w * edit.crop[2]), int(shown_h * edit.crop[3])
     short_side = min(shown_w, shown_h) or VIDEO_MAX_P
     main_p = min(VIDEO_MAX_P, short_side)
-    sizes = [p for p in VARIANT_PS if p < main_p] if duration > VARIANTS_AFTER_MS else []
+    sizes = [p for p in (VARIANT_PS if duration > VARIANTS_AFTER_MS else SHORT_VARIANT_PS) if p < main_p]
     # One decode feeds every size.
     graph = f"[0:v:0]{crop}{_fit(VIDEO_MAX_P)},format=yuv420p"
     if sizes:

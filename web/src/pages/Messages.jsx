@@ -27,6 +27,11 @@ import { composing, isEnter } from "../lib/keys";
 import { ask } from "../components/Dialogs";
 import { changedKeys, chatKeys, forgetAllKeys, forgetChatKeys, myDevice, openMessages, openReactions, safetyNumber, setVerified, verifiedNumber, withoutKeys } from "../lib/e2ee";
 import { openInFull, reactTo, sendMessage, shouldEncrypt } from "../lib/chat";
+import { onForget } from "../lib/cache";
+import { draftOf, keepDraft } from "../lib/drafts";
+import { findUnsent, onSent, post, settled, throwAway, tryAgain, useOutbox } from "../lib/outbox";
+import LoadError from "../components/LoadError";
+import { ChatSkeleton } from "../components/Skeleton";
 import { onRestored } from "../lib/keyBackup";
 import { BackupNudge } from "../components/KeyBackup";
 import MessageHits, { ChatSearch } from "../components/MessageSearch";
@@ -96,6 +101,7 @@ function ConvRow({ c, me, on, typing, onPrefs }) {
   const unread = c.unread_count > 0;
   const onCall = useGroupCall((s) => !!s.chats[c.id] && !s.chats[c.id].ended_at);
   const other = !c.is_group && others(c, me)[0];
+  const unsent = useOutbox(c.id).some((x) => x.state === "failed");
   return (
     <div className={`conv-row${on ? " on" : ""}${unread ? " unread" : ""}`}>
       <Link to={`/messages/${c.id}`} className="conv plain" aria-current={on ? "page" : undefined}>
@@ -108,6 +114,8 @@ function ConvRow({ c, me, on, typing, onPrefs }) {
           <div className="conv-bottom">
             {typing ? (
               <span className="conv-typing"><TypingDots /> {c.is_group ? tr("{typing} is typing", { typing }) : tr("typing")}</span>
+            ) : unsent ? (
+              <span className="conv-preview ellipsis error">{tr("Message not sent")}</span>
             ) : (
               <span className="conv-preview ellipsis">{preview(c.last_message, me) || tr("Say hello")}</span>
             )}
@@ -137,11 +145,19 @@ export function TypingDots() {
   return <span className="typing-dots" aria-hidden="true"><i /><i /><i /></span>;
 }
 
+/** The chats as they were a moment ago, to show while the list loads again. */
+let lastSeen = null; // { owner, convs }
+onForget(() => (lastSeen = null));
+
 export default function Messages() {
   const { id } = useParams();
   const { user: me } = useAuth();
   const navigate = useNavigate();
-  const [convs, setConvs] = useState(null);
+  const [convs, setConvs] = useState(() => (lastSeen?.owner === me.id ? lastSeen.convs : null));
+  const [listError, setListError] = useState("");
+  useEffect(() => {
+    if (convs) lastSeen = { owner: me.id, convs };
+  }, [convs, me.id]);
   const [newChat, setNewChat] = useState(false);
   const [filter, setFilter] = useState("all");
   const [q, setQ] = useState("");
@@ -154,14 +170,21 @@ export default function Messages() {
         .then(async (cs) => {
           await openMessages(me, cs.map((c) => c.last_message).filter(Boolean)).catch(() => {});
           setConvs(cs);
+          setListError("");
         })
-        // Keep showing the chats we have when a refresh fails.
-        .catch(() => setConvs((old) => old || [])),
+        // The chats we have stay when a refresh fails.
+        .catch((e) => setListError(e.message)),
     [me]
   );
   useEffect(() => {
     load();
-  }, [load]);
+    findUnsent(me);
+  }, [load, me]);
+  useEffect(() => {
+    if (!listError) return;
+    window.addEventListener("online", load);
+    return () => window.removeEventListener("online", load);
+  }, [listError, load]);
   useEffect(() => onRestored(() => { setRestored((n) => n + 1); load(); }), [load]);
   useEffect(() => {
     const timers = {};
@@ -236,7 +259,8 @@ export default function Messages() {
         </div>
         <div className="conv-scroll">
           {!needle && <BackupNudge user={me} encrypted={!!convs?.some((c) => c.last_message?.encrypted)} />}
-          {convs === null && Array.from({ length: 6 }, (_, i) => <div key={i} className="conv-skel"><span className="skeleton round" /><span className="grow"><span className="skeleton line" /><span className="skeleton line short" /></span></div>)}
+          {convs === null && listError && <LoadError message={listError} onRetry={() => { setListError(""); load(); }} />}
+          {convs === null && !listError && Array.from({ length: 6 }, (_, i) => <div key={i} className="conv-skel"><span className="skeleton round" /><span className="grow"><span className="skeleton line" /><span className="skeleton line short" /></span></div>)}
           {convs?.length === 0 && (
             <div className="conv-empty">
               <p className="strong">{tr("No chats yet")}</p>
@@ -260,6 +284,7 @@ export default function Messages() {
       </aside>
       <section className="thread">
         {id && current && <Thread key={`${id} ${restored}`} conv={current} typingName={typingIn[id]} onChanged={load} onPrefs={setPrefs} onLeft={() => { load(); navigate("/messages"); }} />}
+        {id && !convs && (listError ? <LoadError message={listError} onRetry={() => { setListError(""); load(); }} /> : <ChatSkeleton />)}
         {id && convs && !current && <div className="center muted pad">{tr("This chat doesn't exist or you left it.")}</div>}
         {!id && (
           <div className="thread-empty">
@@ -309,7 +334,7 @@ function NewChat({ onClose, onCreated, group: startAsGroup = false }) {
     setBusy(true);
     setError("");
     try {
-      onCreated(await api("/conversations", { method: "POST", body: { usernames: picked.map((u) => u.username), title: group ? title.trim() : "" } }));
+      onCreated(await api("/conversations", { method: "POST", once: true, body: { usernames: picked.map((u) => u.username), title: group ? title.trim() : "" } }));
     } catch (e) {
       setError(e.message);
       setBusy(false);
@@ -528,7 +553,7 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
   const [viewing, setViewing] = useState(null);
   const [sheet, setSheet] = useState(false);
   const wrap = useRef(null);
-  const canAct = !m.deleted && m.kind !== "system" && m.kind !== "call";
+  const canAct = !m.deleted && !m.pending && m.kind !== "system" && m.kind !== "call";
   const openSheet = () => {
     localStorage.setItem(HOLD_KNOWN, "1");
     setSheet(true);
@@ -631,7 +656,7 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
             {...hold}
             className={`bubble${plain ? " plain-bubble" : ""}${jumbo ? " jumbo" : ""}`}
             title={new Date(m.created_at).toLocaleString(locale)}
-            onDoubleClick={() => !m.deleted && toggle("❤️")}
+            onDoubleClick={() => canAct && toggle("❤️")}
           >
             {body}
             {caption && <div className="msg-caption pre">{caption}</div>}
@@ -649,7 +674,7 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
         <Reactions list={m.reactions} meId={me.id} onToggle={toggle} />
         {footer}
       </div>
-      {!m.deleted && (
+      {!m.deleted && !m.pending && (
         <div className="msg-actions">
           <button type="button" ref={reactButton} className="icon-btn" aria-label={tr("React")} aria-expanded={picking} onClick={() => setPicking(!picking)}><Icon name="smile" size={18} /></button>
           <button type="button" className="icon-btn" aria-label={tr("Reply")} onClick={() => onReply(m)}><Icon name="reply" size={18} /></button>
@@ -658,6 +683,19 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
       )}
       {canAct && <button type="button" className="msg-options" onClick={openSheet}>{tr("Message options")}</button>}
       {sheet && <MessageSheet preview={describe(m)} reactions={QUICK_REACTIONS} myReaction={myReaction} onReact={toggle} actions={actions} onClose={() => setSheet(false)} />}
+    </div>
+  );
+}
+
+/** Under a message that's on its way. Most are there before anyone could read this, so it comes in late. */
+function OnItsWay({ entry, onRetry, onDelete }) {
+  if (entry.state === "sending") return <div className="receipt tiny muted late">{tr("Sending…")}</div>;
+  if (entry.state === "waiting") return <div className="receipt tiny muted" role="status">{tr("Waiting for a connection. It's sent by itself")}</div>;
+  return (
+    <div className="receipt tiny error" role="alert">
+      {tr("Not sent")}{" · "}
+      <button type="button" className="linkish" onClick={onRetry}>{tr("Try again")}</button>{" · "}
+      <button type="button" className="linkish" onClick={onDelete}>{tr("Delete")}</button>
     </div>
   );
 }
@@ -749,7 +787,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   const stick = useRef(true);
   const lastTop = useRef(0);
   const lastTyping = useRef(0);
-  const queue = useRef(Promise.resolve()); // messages go out one after another, in order
+  const outbox = useOutbox(conv.id); // sent here, but not at the server yet
   const unseen = useRef(false); // something arrived while this tab was in the background
   const [loadError, setLoadError] = useState("");
   const [fresh, setFresh] = useState(0); // messages that arrived while you were scrolled up
@@ -961,7 +999,9 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
         if (ev.type === "message") {
           const counted = !laterThan(ev.message, newest.current);
           if (!counted) newest.current = ev.message;
-          openInFull(me, [ev.message])
+          // Your own message can be back here before the answer to sending it.
+          (ev.message.sender?.id === me.id ? settled(conv.id) : Promise.resolve())
+            .then(() => openInFull(me, [ev.message]))
             .catch(() => {})
             // With an older part on screen it would leave a hole; it loads when you scroll down.
             .then(() => {
@@ -991,7 +1031,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [items, typing, keys, next]);
+  }, [items, outbox, typing, keys, next]);
 
   // The newest message stays in view when the chat gets shorter (a phone's keyboard, a banner
   // above it) or its introduction at the top gets longer.
@@ -1024,17 +1064,29 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
     }
   };
 
-  /** Sends one message. Resolves to false (with the reason shown) when it didn't go out. */
-  const send = async (msg) => {
+  /** Shows a message the server has now. */
+  const arrived = useCallback(
+    async (m) => {
+      await openInFull(me, [m]).catch(() => {});
+      if (!newerRef.current) setItems((old) => (old.some((x) => x.id === m.id) ? old : [...old, m]));
+    },
+    [me]
+  );
+  useEffect(() => onSent((chat, m) => chat === conv.id && arrived(m)), [conv.id, arrived]);
+
+  /**
+   * Sends one message. It's on screen at once, and waits when there's no connection. Resolves to
+   * false (with the reason shown) when the server refuses it. `show` is what it looks like meanwhile.
+   */
+  const send = async (msg, show) => {
     setError("");
-    if (!newerRef.current) stick.current = true;
+    if (newerRef.current) toBottom();
+    else stick.current = true;
     const reply = replyTo;
     setReplyTo(null);
+    const quote = reply && { id: reply.id, sender: reply.sender?.username, kind: reply.kind, body: reply.body };
     try {
-      const m = await sendMessage(me, conv.id, reply ? { ...msg, reply_to: reply.id } : msg);
-      await openInFull(me, [m]);
-      if (newerRef.current) await toBottom();
-      else setItems((old) => (old.some((x) => x.id === m.id) ? old : [...old, m]));
+      await post(me, conv.id, reply ? { ...msg, reply_to: reply.id } : msg, { kind: msg.kind, body: msg.body || "", reply_to: quote, ...show });
       onChanged();
       return true;
     } catch (e) {
@@ -1086,24 +1138,19 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
     const files = pending.filter(done);
     setText("");
     setPending([]);
-    queue.current = queue.current.then(async () => {
-      const restore = () => setText((now) => now || draft); // a failed message goes back in the box
-      if (!files.length) {
-        if (!(await send({ kind: "text", body: draft }))) restore();
-        return;
-      }
-      const caption = draft.trim();
-      for (let i = 0; i < files.length; i++) {
-        const p = files[i];
-        const kind = p.sealed?.kind || (p.media.media_type === "video" ? "video" : "image");
-        const ok = await send({ kind, ...(p.sealed ? { file: p.sealed } : { media_id: p.media.id }), body: i === files.length - 1 ? caption : "" });
-        if (!ok) {
-          setPending((now) => [...files.slice(i), ...now]);
-          restore();
-          return;
-        }
-        URL.revokeObjectURL(p.preview);
-      }
+    const restore = () => setText((now) => now || draft); // a refused message goes back in the box
+    if (!files.length) {
+      send({ kind: "text", body: draft }).then((ok) => ok || restore());
+      return;
+    }
+    // They go out one after another, in this order.
+    files.forEach(async (p, i) => {
+      const last = i === files.length - 1;
+      const kind = p.sealed?.kind || (p.media.media_type === "video" ? "video" : "image");
+      const ok = await send({ kind, ...(p.sealed ? { file: p.sealed } : { media_id: p.media.id }), body: last ? draft.trim() : "" }, { attachment_url: p.preview });
+      if (ok) return; // its preview is let go with the page: it may still be waiting on screen
+      setPending((now) => [...now, p]);
+      if (last) restore();
     });
   };
   /** Voice messages: encrypted when the chat is, otherwise converted by the server. */
@@ -1113,8 +1160,30 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       const file = await uploadSealed(recording, { voice: about });
       msg = { kind: "voice", file };
     } else msg = { kind: "voice", media_id: (await upload(recording)).id };
-    if (!(await send(msg))) throw new Error(tr("Not sent. Try again"));
+    // The recorder keeps the recording until it's there, so it doesn't need to wait in the chat.
+    const reply = replyTo;
+    arrived(await sendMessage(me, conv.id, reply ? { ...msg, reply_to: reply.id } : msg));
+    setReplyTo(null);
+    onChanged();
   };
+
+  // What's typed stays when you leave the chat, or when the phone closes the app.
+  const draftName = `chat:${conv.id}`;
+  const drafted = useRef(false);
+  useEffect(() => {
+    let gone = false;
+    draftOf(draftName, me.id).then((kept) => {
+      if (gone) return;
+      drafted.current = true;
+      setText((now) => now || kept || "");
+    });
+    return () => {
+      gone = true;
+    };
+  }, [draftName, me.id]);
+  useEffect(() => {
+    if (drafted.current || text) keepDraft(draftName, me.id, text.trim() ? text : null);
+  }, [draftName, me.id, text]);
 
   const onType = (v) => {
     setText(v);
@@ -1160,7 +1229,8 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   }, [hasMessages]);
 
   const other = others(conv, me)[0];
-  const rows = layout(items);
+  const waiting = outbox.map((x) => ({ id: x.key, sender: me, created_at: x.at, reactions: [], encrypted: !!keys?.end_to_end, e2ee: "ok", ...x.show, pending: x }));
+  const rows = layout([...items, ...waiting]);
   const byId = new Map(items.map((m) => [m.id, m]));
   // "Seen" goes under your latest message, once the others have opened the chat since.
   const lastMine = [...items].reverse().find((m) => m.sender?.id === me.id && !m.deleted);
@@ -1205,13 +1275,14 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
         onDrop={(e) => { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); }}
       >
         {(next === null || (next === undefined && items.length === 0)) && <ChatIntro conv={conv} me={me} keys={keys} />}
+        {next === undefined && items.length === 0 && !loadError && <ChatSkeleton />}
         {loadError && items.length === 0 && (
           <div className="say-hi" role="alert">
             <p className="muted small">{loadError}</p>
             <button type="button" className="btn small" onClick={latest}>{tr("Try again")}</button>
           </div>
         )}
-        {next === null && items.length === 0 && (
+        {next === null && rows.length === 0 && (
           <div className="say-hi">
             <p className="muted small">{tr("No messages yet. Say hello.")}</p>
             <button type="button" className="wave-btn" onClick={() => send({ kind: "sticker", body: "👋" })}><span>👋</span> {tr("Wave")}</button>
@@ -1225,7 +1296,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
               pos={pos}
               mine={m.sender?.id === me.id}
               showName={conv.is_group && (pos === "first" || pos === "single")}
-              footer={m === lastMine && receipt ? <div className="receipt tiny muted">{receipt}</div> : null}
+              footer={m.pending ? <OnItsWay entry={m.pending} onRetry={() => tryAgain(me, conv.id, m.id).catch((e) => setError(e.message))} onDelete={() => throwAway(me, conv.id, m.id)} /> : m === lastMine && receipt ? <div className="receipt tiny muted">{receipt}</div> : null}
               replySource={m.reply_to ? byId.get(m.reply_to.id) : undefined}
               e2eeChat={!!keys?.end_to_end}
               onCall={!conv.is_group && canCall ? call : undefined}
@@ -1253,8 +1324,8 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       {picker === "emoji" && <EmojiPanel onPick={(e) => { setText((t) => t + e); input.current?.focus(); }} onClose={() => setPicker(null)} />}
       {picker === "media" && (
         <MediaPanel
-          onGif={(u) => { setPicker(null); send({ kind: "gif", gif_url: u }); }}
-          onSticker={(st) => { setPicker(null); send({ kind: "sticker", sticker: st }); }}
+          onGif={(u) => { setPicker(null); send({ kind: "gif", gif_url: u }, { attachment_url: u }); }}
+          onSticker={(st) => { setPicker(null); send({ kind: "sticker", sticker: st }, { attachment_url: st.url }); }}
           onClose={() => setPicker(null)}
         />
       )}
