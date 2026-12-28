@@ -17,7 +17,7 @@ export function ProfileBadges({ user, isMe = false }) {
   return (
     <div className="badge-pills">
       {list.map((b) => <BadgeMark key={b} badge={b} pill size={13} />)}
-      {canVerify && <Link className="btn link tiny" to="/settings?s=badges">{tr("Get your Human badge")}</Link>}
+      {canVerify && <Link className="btn link tiny" to="/settings?s=badges">{tr("Say you're human")}</Link>}
     </div>
   );
 }
@@ -109,15 +109,15 @@ export function BadgeSettings() {
     <div className="stack">
       <header className="settings-head">
         <h2>{tr("Badges")}</h2>
-        <p className="muted">{tr("Badges show next to your name across Human.")}</p>
+        <p className="muted">{tr("Badges that others stand behind show next to your name. The rest are on your profile.")}</p>
       </header>
       <div className="badge-cards">
         <div className="badge-card">
           <span className="badge-icon"><BadgeMark badge={d.badges.includes("vouched") ? "vouched" : "human"} size={24} /></span>
           <div className="grow">
             <b>{tr("Human|badge")}</b>
-            <div className="muted small">{tr("Confirm you're a person. When 3 vouched members who know you vouch for you, it becomes a Vouched human badge.")}</div>
-            {d.human ? <div className="small">✓ {d.badges.includes("vouched") ? tr("You're a vouched human") : tr("You're verified as human")}</div> : <VerifyHumanButton onDone={load} />}
+            <div className="muted small">{tr("Your own word, so it only shows on your profile. When 3 vouched members who know you vouch for you, you get the Vouched human badge instead, and that one shows next to your name.")}</div>
+            {d.human ? <div className="small">✓ {d.badges.includes("vouched") ? tr("You're a vouched human") : tr("Your profile says you're human")}</div> : <VerifyHumanButton onDone={load} />}
           </div>
         </div>
         <div className="badge-card">
@@ -167,7 +167,7 @@ function VerifyHumanButton({ onDone }) {
           setBusy(true);
           try {
             await api("/badges/human", { method: "POST" });
-            toast(tr("You're verified as human"));
+            toast(tr("Your profile says you're human"));
             onDone?.();
           } catch (e) {
             toast(e.message);
@@ -175,7 +175,7 @@ function VerifyHumanButton({ onDone }) {
           }
         }}
       >
-        {tr("Verify I'm human")}
+        {tr("I'm human")}
       </button>
     </div>
   );

@@ -50,7 +50,7 @@ export function MeetModal({ onClose, onMet }) {
         <div className="met-done">
           <Avatar user={met.user} size={72} />
           <h3>{met.new ? tr("You met {name}", { name: met.user.username }) : tr("You'd already met {name}", { name: met.user.username })}</h3>
-          <p className="muted small">{tr("It shows on both your profiles, as a sign you're real people who've stood in the same place.")}</p>
+          <p className="muted small">{tr("It shows on both your profiles, so people who know one of you can trust the other a little more.")}</p>
           <Link className="btn primary" to={`/${met.user.username}`} onClick={onClose}>{tr("See their profile")}</Link>
         </div>
       </Modal>
@@ -59,7 +59,7 @@ export function MeetModal({ onClose, onMet }) {
   return (
     <Modal title={tr("Met in person")} onClose={onClose}>
       <div className="meet">
-        <p className="small">{tr("When you're with someone, swap codes. One of you shows a code, the other types it. It only works face to face, so it's a strong sign you're both real.")}</p>
+        <p className="small">{tr("When you're with someone, swap codes. One of you shows a code, the other types it. It shows on both profiles that you say you've met.")}</p>
         <div className="meet-code-box">
           <span className="muted tiny">{tr("Your code")}</span>
           <div className="meet-code" aria-label={tr("Your code")}>{mine ? mine.split("").map((ch, i) => <span key={i}>{ch}</span>) : "······"}</div>

@@ -1,6 +1,7 @@
-//! "Met in person": two people standing together swap a short one-time code. Neither
-//! can claim it alone, and it can't be done across the internet without both agreeing,
-//! so a profile's "met in person" count is a trust signal that AI accounts can't farm.
+//! "Met in person": two people standing together swap a short one-time code. Neither can claim it
+//! alone. It shows that two accounts agreed they met, not that they did: a code can be read out over
+//! the phone, and one person can hold two accounts. So the app says who someone met, and lets
+//! people judge by who that is.
 
 use axum::{
     extract::{Path, State},

@@ -246,6 +246,7 @@ export function StoryViewer({ groups, startGroup = 0, onClose, onSeen, onDeleteH
           ) : (
             <img src={story.url} alt={tr("Photo in {name}'s story", { name: group.user.username })} draggable={false} />
           )}
+          {story.ai_label === "edited" && <div className="story-ai"><Icon name="flag" size={13} /> {tr("Edited with AI")}</div>}
           {story.caption && <div className="story-caption">{story.caption}</div>}
           {held && <div className="story-paused" aria-hidden="true"><Icon name="pause" size={36} /></div>}
         </div>

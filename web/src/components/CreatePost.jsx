@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 import { barValue, checkFile, describe, editVideo, kindOf, retryable, setCover, upload, videoDuration } from "../lib/upload";
 import { announce } from "../lib/a11y";
 import { KEEP } from "../lib/pieces";
@@ -259,7 +259,9 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const runUpload = (setList, entry, capture) =>
     track(setList, entry.key, async (signal, patch) => {
       patch({ error: "", media: null, origin: null, u: { phase: "preparing", progress: 0 } });
-      const media = await upload(entry.file, { capture, signal, onUpdate: (u) => patch({ u }) });
+      const media = await upload(entry.file, { capture, signal, source: entry.source, onUpdate: (u) => patch({ u }) });
+      // Posting it would be refused, so say so now.
+      if (media.ai_label === "generated") throw new ApiError(tr("This file says AI made it, and Human is for things people made. If that's wrong, write to us from Help"), 400);
       patch({ origin: media });
       const ed = videoEdits.current.get(entry.key);
       if (ed && media.media_type === "video") return finishVideo(setList, entry.key, media, ed, signal);
@@ -616,6 +618,9 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       )}
     </>
   );
+  const aiNote = files.some((f) => f.media?.ai_label === "edited") && (
+    <p className="ai-edited-note small" role="status"><Icon name="flag" size={15} /> {tr("The file says an AI tool changed part of it, so this will show as Edited with AI.")}</p>
+  );
   const curSrc = cur && playable(cur);
   const openEditor = (entry, tab) => setEditing({ key: entry.key, tab: tab || (entry.isVideo ? "trim" : "crop") });
   const edited = (f) => !!(f.pedit || f.vedit);
@@ -661,6 +666,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
         </div>
       )}
       {type === "video" && <div className="cr-status-below">{status}</div>}
+      {aiNote}
       {type !== "photo" && <button className="btn link small" onClick={() => removeFile(cur.key)}>{tr("Choose a different file")}</button>}
     </div>
   );

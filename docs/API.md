@@ -350,7 +350,7 @@ User summaries now carry `vouched`. Profiles also carry `vouch_count`, `vouched_
 
 Badges show beside names. User summaries and profiles carry `badges`, a list in display order:
 `creator` (Verified creator: creators, celebrities and public figures), `brand` (Verified brand: companies and
-organizations), `vouched` (Vouched human), `human` (clicked "Verify I'm human"; hidden once vouched) and `beta`.
+organizations), `vouched` (Vouched human), `human` (says so themselves, checked by nobody, so the app only shows it on their profile; hidden once vouched) and `beta`.
 An account holds at most one of `creator` and `brand`.
 
 | Method | Path | Notes |
@@ -376,6 +376,9 @@ An account holds at most one of `creator` and `brand`.
 | GET | `/admin/ai-disputes` | Disputed posts with flag counts by reason. |
 | POST | `/admin/posts/{id}/ai-verdict` | `{verdict: "human" \| "ai", note}`. Human marks the post `cleared` for good; ai removes it. Both go in the audit log. |
 
+The author gets an `ai_disputed` notification when their post is marked, and `ai_cleared` when a moderator finds no sign of AI.
+In both, `actor` is the author, so nobody learns who flagged it. Changing the words of a cleared words post undoes the check.
+
 Posts now carry `ai_status` (none, disputed, cleared), `ai_response`, `ai_flag_count` and `ai_flagged`.
 
 ## Shot on Human
@@ -386,6 +389,15 @@ Posts now carry `ai_status` (none, disputed, cleared), `ai_response`, `ai_flag_c
 | POST | `/media` | Send the ticket in a `capture` form field alongside the photo. It works once, only for the person it was issued to, and only for photos. The media comes back with `captured_live: true`. |
 
 Media now carries `captured_live`. A post whose photos were all shot live carries `shot_on_human: true`.
+
+## What a file says about AI
+
+Media carries `ai_label`: `generated` (the file says AI made it), `edited` (it says AI changed part of it) or empty
+(it doesn't say, which proves nothing). The worker reads it from the IPTC digital source type (in XMP or Content
+Credentials) and from Stable Diffusion settings, before that is all taken out. Posts, process steps, stories and
+comments refuse `generated` media with a 400; messages, reports and support tickets take it. `POST /media` accepts
+`ai_label` before `file`, for a label the app found before it made the photo smaller. It can add a label, never remove one.
+
 
 This raises the bar rather than proving anything: someone could still point the camera at a screen. It does stop the easy case of uploading an edited or generated file and calling it a live shot.
 

@@ -137,8 +137,26 @@
   position: absolute; left: 12px; bottom: 12px; z-index: 2; display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px 5px 8px;
   font: 700 11px/1 var(--font); letter-spacing: .12em; text-transform: uppercase; color: var(--human, #2e6b4f);
   background: rgba(243, 237, 225, .92); border: 2px solid var(--human, #2e6b4f); border-radius: 4px; transform: rotate(-3deg);
-  box-shadow: 2px 2px 0 rgba(30, 26, 21, .55); pointer-events: auto; cursor: help;
+  box-shadow: 2px 2px 0 rgba(30, 26, 21, .55); cursor: pointer;
 }
+.ai-edited, .ai-edited-note { display: inline-flex; align-items: center; gap: 6px; }
+.ai-edited .icon, .ai-edited-note .icon { color: var(--orange); flex: none; }
+.ai-edited {
+  margin: 6px 0; padding: 6px 10px; border: 1px solid color-mix(in srgb, var(--orange) 45%, transparent); border-radius: 999px;
+  background: none; color: var(--text); font: 600 13px/1.2 var(--font); cursor: pointer; align-self: flex-start;
+}
+.ai-edited:hover { background: var(--fill); }
+.vc > .ai-edited { margin: 0 14px 14px; }
+.ai-edited-note { margin: 0; text-align: left; }
+.proof ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.proof li { display: flex; gap: 12px; }
+.proof li p { margin: 3px 0 0; }
+.proof-icon {
+  flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--fill); color: var(--human);
+}
+.proof li.warn .proof-icon { color: var(--orange); }
+.proof-foot { margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--line); }
+.process-live { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; color: var(--human); }
 .post-body .process-strip, .detail-scroll .process-strip { margin: 8px 0; }
 .process-strip {
   display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 12px 8px 8px; text-align: left; cursor: pointer;

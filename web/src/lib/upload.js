@@ -1,3 +1,4 @@
+import { aiLabel } from "./aiLabel";
 import { ApiError, api } from "./api";
 import { keepUploading } from "./phone";
 import { KEEP, sendInPieces, WORTH_PIECES } from "./pieces";
@@ -129,10 +130,11 @@ window.addEventListener("beforeunload", (e) => {
 });
 
 /** One attempt at sending the whole file. */
-function sendWhole(file, { capture, sealed, signal, onBytes }) {
+function sendWhole(file, { capture, label, sealed, signal, onBytes }) {
   const form = new FormData();
   // The camera ticket goes first so the server checks it before taking the file.
   if (capture) form.append("capture", capture);
+  if (label) form.append("ai_label", label);
   form.append("file", file);
   // Videos answer after a few seconds at most, then the app follows the conversion itself.
   return send(sealed ? "/media/sealed" : kindOf(file) === "video" ? "/media?wait=3" : "/media", form, { signal, onBytes });
@@ -171,17 +173,20 @@ function meter(update) {
  *   preparing (shrinking a photo), uploading (progress 0..1 with bytes and time left),
  *   retrying, processing (a video converting on the server, progress 0..1).
  * signal (an AbortController's) cancels it.
+ * source: the photo that `file` was edited from, if it was.
  * sealed: the file is already encrypted, so it's stored as it is. Resolves with { id, url }.
  */
-export async function upload(file, { capture, signal, onUpdate, sealed } = {}) {
+export async function upload(file, { capture, signal, onUpdate, source, sealed } = {}) {
   const update = (u) => onUpdate?.(u);
   active++;
   // In the Android app, the sending goes on when the app leaves the screen.
   const background = keepUploading(file);
   try {
     let body = file;
+    let label = "";
     if (!capture && !sealed) {
       update({ phase: "preparing", progress: 0 });
+      if (kindOf(file) === "image") label = await aiLabel(source || file);
       body = await shrinkPhoto(file);
     }
     if (signal?.aborted) throw cancelled();
@@ -206,6 +211,7 @@ export async function upload(file, { capture, signal, onUpdate, sealed } = {}) {
       try {
         media = await sendWhole(body, {
           capture,
+          label,
           sealed,
           signal,
           onBytes: (loaded, total) => {

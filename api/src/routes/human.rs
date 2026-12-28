@@ -19,7 +19,7 @@ use crate::{
     ratelimit,
     routes::{
         admin::{left_out, not_about_self},
-        decisions,
+        decisions, notifications,
     },
     state::AppState,
 };
@@ -81,6 +81,29 @@ pub async fn refresh_badge(s: &AppState, user: Uuid) -> AppResult<bool> {
     .fetch_one(&s.db)
     .await?;
     Ok(vouched)
+}
+
+/// Someone's vouches count, or stop counting: brings the badges of the people they vouched for up
+/// to date, and so on for whoever those vouched for. Without this, a banned person's friends keep
+/// the badge that person got them.
+pub async fn refresh_vouchees(s: &AppState, user: Uuid) -> AppResult<()> {
+    let mut waiting = vec![user];
+    while let Some(voucher) = waiting.pop() {
+        let theirs: Vec<(Uuid, bool)> = sqlx::query_as(
+            "SELECT u.id, u.vouched_at IS NOT NULL FROM vouches v JOIN users u ON u.id = v.vouchee_id \
+             WHERE v.voucher_id = $1",
+        )
+        .bind(voucher)
+        .fetch_all(&s.db)
+        .await?;
+        for (id, before) in theirs {
+            // Only a badge that changed can change others.
+            if refresh_badge(s, id).await? != before {
+                waiting.push(id);
+            }
+        }
+    }
+    Ok(())
 }
 
 #[derive(Deserialize, Default)]
@@ -145,12 +168,12 @@ async fn vouch(
     .execute(&s.db)
     .await?;
     let vouched = refresh_badge(&s, target).await?;
-    crate::routes::notifications::notify(
+    notifications::notify(
         &s,
         target,
         user.id,
         "vouch",
-        crate::routes::notifications::Target::default(),
+        notifications::Target::default(),
     )
     .await;
     Ok(Json(json!({ "vouched_by_me": true, "vouched": vouched })))
@@ -168,6 +191,9 @@ async fn unvouch(
         .execute(&s.db)
         .await?;
     let vouched = refresh_badge(&s, target).await?;
+    if !vouched {
+        refresh_vouchees(&s, target).await?;
+    }
     Ok(Json(json!({ "vouched_by_me": false, "vouched": vouched })))
 }
 
@@ -237,25 +263,34 @@ async fn flags_count(s: &AppState, user: Uuid) -> AppResult<bool> {
 }
 
 /// Marks posts disputed, or lifts it, to match the flags they have now. A dispute isn't lifted
-/// just because the post got more likes. Posts a moderator cleared are left alone.
+/// just because the post got more likes. Posts a moderator cleared are left alone. The author hears
+/// when their post is marked, so they can explain how they made it.
 pub async fn refresh_disputes(s: &AppState, posts: &[Uuid]) -> AppResult<()> {
     if posts.is_empty() {
         return Ok(());
     }
-    sqlx::query(
+    let changed: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
         "UPDATE posts p SET ai_status = n.next FROM ( \
            SELECT q.id, CASE WHEN c.n >= least($4, $2 + q.like_count / $3) THEN 'disputed' \
                              WHEN c.n < $2 THEN 'none' ELSE q.ai_status END AS next \
            FROM posts q, LATERAL (SELECT count(*) AS n FROM ai_flags WHERE post_id = q.id AND counted) c \
            WHERE q.id = ANY($1)) n \
-         WHERE p.id = n.id AND p.status <> 'removed' AND p.ai_status IN ('none', 'disputed') AND p.ai_status <> n.next",
+         WHERE p.id = n.id AND p.status <> 'removed' AND p.ai_status IN ('none', 'disputed') AND p.ai_status <> n.next \
+         RETURNING p.id, p.author_id, p.ai_status",
     )
     .bind(posts)
     .bind(FLAGS_TO_DISPUTE)
     .bind(LIKES_PER_EXTRA_FLAG)
     .bind(MAX_FLAGS_TO_DISPUTE)
-    .execute(&s.db)
+    .fetch_all(&s.db)
     .await?;
+    for (post, author, status) in changed {
+        if status == "disputed" {
+            notifications::notify_own(s, author, "ai_disputed", post).await;
+        } else {
+            notifications::retract_own(s, author, "ai_disputed", post).await;
+        }
+    }
     Ok(())
 }
 
@@ -271,7 +306,7 @@ pub async fn discount_flags(s: &AppState, user: Uuid) -> AppResult<()> {
 }
 
 fn checked_already() -> AppError {
-    AppError::BadRequest("A moderator already checked this post: it was made by a person".into())
+    AppError::BadRequest("A moderator already checked this post and found no sign of AI".into())
 }
 
 /// Flag a post as looking AI-made. Enough counted flags mark it disputed for everyone.
@@ -398,7 +433,7 @@ async fn disputes(
 
 #[derive(Deserialize)]
 struct VerdictBody {
-    /// "human": the post stays, marked as checked. "ai": the post is removed.
+    /// "human": the post stays, marked as checked, with no sign of AI found. "ai": it's removed.
     verdict: String,
     #[serde(default)]
     note: String,
@@ -417,7 +452,8 @@ async fn verdict(
     not_about_self(&admin, author)?;
     let sql = match b.verdict.as_str() {
         "human" => "UPDATE posts SET ai_status = 'cleared' WHERE id = $1 AND status = 'active' RETURNING author_id",
-        "ai" => "UPDATE posts SET status = 'removed', updated_at = now() WHERE id = $1 AND status = 'active' RETURNING author_id",
+        // Marked too, so it counts for the record of the people who flagged it.
+        "ai" => "UPDATE posts SET status = 'removed', ai_status = 'disputed', updated_at = now() WHERE id = $1 AND status = 'active' RETURNING author_id",
         _ => return Err(AppError::BadRequest("The verdict is human or ai".into())),
     };
     let author: Uuid = sqlx::query_scalar(sql)
@@ -429,7 +465,11 @@ async fn verdict(
         let mut d = decisions::removal(author, "post", id, admin.id);
         d.reason = "ai_generated";
         decisions::record(&s, d).await?;
+    } else {
+        notifications::notify_own(&s, author, "ai_cleared", id).await;
     }
+    // They hear the outcome, so "explain how you made it" is no longer needed.
+    notifications::retract_own(&s, author, "ai_disputed", id).await;
     crate::routes::admin::audit(
         &s,
         admin.id,
@@ -472,6 +512,9 @@ async fn admin_unvouch(
         .execute(&s.db)
         .await?;
     let vouched = refresh_badge(&s, id).await?;
+    if !vouched {
+        refresh_vouchees(&s, id).await?;
+    }
     crate::routes::admin::audit(&s, admin.id, "revoke_vouched", "user", id, "").await?;
     Ok(Json(json!({ "vouched": vouched })))
 }

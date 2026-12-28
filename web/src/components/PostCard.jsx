@@ -14,6 +14,7 @@ import RichText from "./RichText";
 import ShareModal from "./ShareModal";
 import Icon from "./Icon";
 import HumanBadge from "./HumanBadge";
+import { AiEditedNote, ProofModal } from "./Proof";
 import { ProcessStrip, ShotStamp } from "./Provenance";
 import { forgetSubtitles, loadSubtitles } from "../lib/subtitles";
 import { SubtitleEditor, SubtitlesRows } from "./Subtitles";
@@ -249,7 +250,7 @@ const FLAG_REASONS = [
 
 /** Flag a post as looking AI-made. */
 function FlagModal({ p, onClose, onDone }) {
-  const [reason, setReason] = useState(p.kind === "text" ? "text" : p.kind === "reel" ? "video" : "image");
+  const [reason, setReason] = useState(p.kind === "text" ? "text" : p.kind === "reel" || p.kind === "video" ? "video" : "image");
   const [busy, setBusy] = useState(false);
   const send = async () => {
     setBusy(true);
@@ -289,7 +290,7 @@ export function AiNotice({ p, onChanged }) {
   const [answering, setAnswering] = useState(false);
   const [note, setNote] = useState(p.ai_response || "");
   if (p.ai_status === "cleared") {
-    return <div className="ai-cleared"><Icon name="seal" size={15} /> {tr("Checked by a moderator: made by a person")}</div>;
+    return <div className="ai-cleared"><Icon name="seal" size={15} /> {tr("Checked by a moderator: no sign of AI")}</div>;
   }
   if (p.ai_status !== "disputed") return null;
   const own = p.author.id === user?.id;
@@ -334,6 +335,7 @@ export function PostMenu({ p, onDeleted, onChanged }) {
   const [editing, setEditing] = useState(false);
   const [flagging, setFlagging] = useState(false);
   const [numbers, setNumbers] = useState(false);
+  const [proof, setProof] = useState(false);
   const [series, setSeries] = useState(false);
   const own = p.author.id === user?.id;
   const unflag = async () => {
@@ -389,6 +391,7 @@ export function PostMenu({ p, onDeleted, onChanged }) {
         items={[
           { label: tr("Go to post"), onClick: () => navigate(`/p/${p.id}`) },
           { label: tr("Copy link"), onClick: () => copyLink(p) },
+          !p.draft && { label: tr("What we know about this post"), onClick: () => setProof(true) },
           own && !p.draft && { label: p.pinned ? tr("Unpin from profile") : tr("Pin to profile"), onClick: () => setPinned(!p.pinned) },
           own && p.kind === "reel" && { label: p.hidden_from_home ? tr("Show on home feed") : tr("Remove from home feed"), onClick: () => setOnHome(p.hidden_from_home) },
           own && !p.draft && { label: tr("See its numbers"), onClick: () => setNumbers(true) },
@@ -402,6 +405,7 @@ export function PostMenu({ p, onDeleted, onChanged }) {
       />
       {reporting && <ReportModal targetType="post" targetId={p.id} onClose={() => setReporting(false)} />}
       {flagging && <FlagModal p={p} onClose={() => setFlagging(false)} onDone={(np) => onChanged?.(np)} />}
+      {proof && <ProofModal p={p} onClose={() => setProof(false)} />}
       {numbers && <PostNumbers p={p} onClose={() => setNumbers(false)} />}
       {series && <SeriesModal p={p} onClose={() => setSeries(false)} />}
       {editing && <EditPostModal p={p} onClose={() => setEditing(false)} onSaved={(np) => onChanged?.({ ...p, ...np })} />}
@@ -532,6 +536,7 @@ function VideoCard({ a, onDeleted }) {
       </div>
       <CreditRequest p={p} onChanged={a.setP} />
       <AiNotice p={p} onChanged={a.setP} />
+      <AiEditedNote p={p} />
     </article>
   );
 }
@@ -575,6 +580,7 @@ function MediaCard({ a, onDeleted }) {
         <Poll p={p} onChanged={a.setP} />
         {p.quote_of && <QuoteEmbed p={p} />}
         <CreditsLine p={p} />
+        <AiEditedNote p={p} />
         <ProcessStrip p={p} />
         {p.comment_count > 0 && <Link to={`/p/${p.id}`} className="muted plain pc-comments">{trn(p.comment_count, "View 1 comment", "View all {n} comments")}</Link>}
         {p.comments_disabled && <div className="muted tiny">{tr("Comments are off")}</div>}

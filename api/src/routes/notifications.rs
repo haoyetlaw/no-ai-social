@@ -69,9 +69,30 @@ pub struct Target {
 /// they can't see (someone mentioned on a private account's post, for example).
 /// Never fails the request that caused it: problems are only logged.
 pub async fn notify(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target) {
-    if user == actor {
-        return;
+    if user != actor {
+        save(s, user, actor, kind, t).await;
     }
+}
+
+/// Tells someone news about their own post that isn't from another member, such as that members
+/// think it may be AI-made. It carries no name but their own.
+pub async fn notify_own(s: &AppState, author: Uuid, kind: &str, post: Uuid) {
+    let t = Target {
+        post: Some(post),
+        ..Default::default()
+    };
+    save(s, author, author, kind, t).await;
+}
+
+pub async fn retract_own(s: &AppState, author: Uuid, kind: &str, post: Uuid) {
+    let t = Target {
+        post: Some(post),
+        ..Default::default()
+    };
+    retract(s, author, author, kind, t).await;
+}
+
+async fn save(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target) {
     let id = Uuid::now_v7();
     // `push`: whether the person wants a device notification for this kind right now.
     let res: Result<Option<(bool, String, String)>, _> = sqlx::query_as(
@@ -115,12 +136,12 @@ pub async fn notify(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target
     }
 }
 
-/// Whether the same person did the same thing within the last hour. Liking, unliking and liking
+/// Whether the same thing happened within the last hour. Liking, unliking and liking
 /// again puts the notification back in the list, but doesn't make the phone buzz twice.
 async fn just_pushed(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target) -> bool {
     if !matches!(
         kind,
-        "like" | "comment_like" | "follow" | "follow_request" | "repost"
+        "like" | "comment_like" | "follow" | "follow_request" | "repost" | "ai_disputed"
     ) {
         return false;
     }
@@ -452,6 +473,8 @@ fn digest_phrase(l: Lang, kind: &str) -> &'static str {
         "met" => l.tr("@{name} confirmed you met in person"),
         "quote" => l.tr("@{name} quoted your post"),
         "post" => l.tr("@{name} shared a new post"),
+        "ai_disputed" => l.tr("Members think a post of yours may be AI-made"),
+        "ai_cleared" => l.tr("A moderator checked your post and found no sign of AI"),
         _ => l.tr("@{name} did something on your posts"),
     }
 }
