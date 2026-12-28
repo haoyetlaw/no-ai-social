@@ -342,10 +342,18 @@ impl Look<'_> {
 
     /// The best few with all of the words, of each kind.
     async fn each_kind(&self, term: &str) -> AppResult<Vec<Uuid>> {
-        // A single word that the index of letters knows is found quickest kind by kind: when it's
-        // common, the newest few posts of a kind already have enough. Anything else means reading
-        // the same posts for every kind, so that's done once for all of them.
-        if term.contains(char::is_whitespace) || !words::indexed(term) {
+        // What's common is found quickest kind by kind: the newest few posts of each already have
+        // enough. Anything else means reading the same posts for every kind, so that's done once
+        // for all of them.
+        let common = if !term.contains(char::is_whitespace) {
+            words::indexed(term)
+        } else if term.contains(no_spaces) {
+            false
+        } else {
+            let known = shared::words(self.s).await;
+            known.map_or(true, |k| k.share(&words::split(term)) > COMMON)
+        };
+        if !common {
             let found = find(self.s, self.viewer, term, false, Kinds::Each, self.newest).await?;
             let of = |kinds: &'static [&'static str]| {
                 let these = found.iter().filter(|(_, k)| kinds.contains(&k.as_str()));
@@ -381,6 +389,9 @@ impl Look<'_> {
 /// One more of a kind than the first page has room for, so it knows there are more.
 const FEW: usize = 11;
 const ANY_KIND: &str = "TRUE";
+/// From this part of all posts on, looking through the newest beats reading everything that fits.
+/// With a million posts both take as long at about 1 in 40.
+const COMMON: f64 = 0.025;
 
 /// The posts that fit, best first (or newest first), up to `DEPTH`.
 async fn find_posts(
