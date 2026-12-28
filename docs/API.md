@@ -126,15 +126,17 @@ your posts with one of them (as a word of its own, in any case) is hidden, and n
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/stories` | `{media_id, caption?}`; visible for 24 hours |
+| POST | `/stories` | `{media_id, caption?, alt?, close_friends?}`; visible for 24 hours. Or several, posted together or not at all: `{items: [{media_id, caption?, alt?}], close_friends?}`, at most 10. Returns `{id, ids}` |
 | GET | `/stories/feed` | The story tray |
 | GET | `/users/{username}/stories` | |
 | POST | `/stories/{id}/view` · GET `/stories/{id}/viewers` · DELETE `/stories/{id}` | |
+| POST | `/stories/{id}/restore` | Undo deleting a story, within 2 minutes and only by whoever deleted it. It's back in its highlights too |
+| GET / PATCH | `/me/close-friends` | Who sees your stories with `close_friends: true`, wherever they show: tray, profile, highlights and chats. PATCH `{add?: [user id], remove?: [user id]}`, at most 500 people. Only you can read the list, and nobody is told |
 | GET | `/me/stories/archive` | All your past stories |
 | POST | `/stories/{id}/reply` | `{body}` or `{reaction}` (one of ❤️ 😂 😮 😢 🔥 👏 😍 🙌); arrives in your chat with the author, with the story attached: `story` on the message, `{id, expired: true, unavailable: true}` once you can't watch it any more |
-| POST | `/highlights` | `{title, story_ids}`; at most 150 stories |
-| GET / PATCH / DELETE | `/highlights/{id}` | PATCH `{title?, add?, remove?, cover_url?}` |
-| GET | `/users/{username}/highlights` | |
+| POST | `/highlights` | `{title, story_ids, cover_url?}`; at most 150 stories, played in the order given |
+| GET / PATCH / DELETE | `/highlights/{id}` | PATCH `{title?, add?, remove?, order?, cover_url?}`. `order`: story ids in their new order; ones left out keep their place after them |
+| GET | `/users/{username}/highlights` | Without the ones that have nothing in them for the viewer. A cover taken from a story goes when the story does |
 
 ## Messages
 

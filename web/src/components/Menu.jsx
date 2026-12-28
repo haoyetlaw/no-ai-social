@@ -12,10 +12,17 @@ const EDGE = 8;
  *
  * The list is drawn on top of the page (not inside the button's card), so a card that hides
  * its overflow can't cut it off. It opens below the button, or above when there isn't room,
- * and always stays inside the screen.
+ * and always stays inside the screen. onToggle hears whether it's open.
  */
-export default function Menu({ items, label = tr("More options"), trigger, triggerClass = "icon-btn" }) {
+export default function Menu({ items, label = tr("More options"), trigger, triggerClass = "icon-btn", onToggle }) {
   const [open, setOpen] = useState(false);
+  const told = useRef(onToggle);
+  told.current = onToggle;
+  useEffect(() => {
+    if (!open) return;
+    told.current?.(true);
+    return () => told.current?.(false);
+  }, [open]);
   const [pos, setPos] = useState(null);
   const ref = useRef(null);
   const list = useRef(null);

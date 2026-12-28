@@ -57,7 +57,7 @@ Migrations in `api/migrations/` run automatically when the API starts.
 - `posts` (`photo`, `carousel`, `reel`, `text`), `post_media`, `post_tags`, `post_hashtags`
 - `likes`, `saves`, `reposts`, `comments` (one level of replies; `hidden` ones are only shown to who wrote them), `comment_likes`.
   Posts keep counters (`like_count` and so on) updated in the same transaction.
-- `stories` (kept after 24 hours so highlights can hold them), `story_views`, `highlights`, `highlight_items`
+- `stories` (kept after 24 hours so highlights can hold them), `close_friends`, `story_views`, `highlights`, `highlight_items`
 - `conversations` (one-to-one chats have a unique `dm_key`), `conversation_members`, `messages`
 - `reports`, `decisions` (what moderators decided about someone, with its appeal), `admin_actions` (audit log), `ads`
 

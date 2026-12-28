@@ -110,9 +110,9 @@ async function inShape({ blob, url }, ratio) {
  * src is the file on this device; fallback is the converted upload, for files this browser can't play.
  * Calls onSave(edit) with { start, end, duration, mute, turn, flip, aspect, center, zoom, crop, texts,
  * size, cover }. size is { w, h } of the finished picture.
- * maxMs (shorts) is the longest the kept part may be.
+ * maxMs (shorts and stories) is the longest the kept part may be. story: it's for a story.
  */
-export default function VideoEditor({ src, fallback, initial, maxMs = null, startTab = "trim", onCancel, onSave }) {
+export default function VideoEditor({ src, fallback, initial, maxMs = null, story = false, startTab = "trim", onCancel, onSave }) {
   const [source, setSource] = useState(src);
   const [broken, setBroken] = useState(false);
   const [meta, setMeta] = useState(null); // {w, h, dur} in px and ms
@@ -510,14 +510,14 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
                 <>
                   <p className="small">{tr("Drag the ends of the timeline to keep only the part you want.")}</p>
                   {maxMs && dur > maxMs && (
-                    <p className="ve-note small">{tr("This video is {length} long and Shorts are up to {max} minutes, so it starts trimmed to the first {max}. Drag the yellow ends to pick another part.", { length: clock(dur).replace(/\.\d$/, ""), max: Math.round(maxMs / 60000) })}</p>
+                    <p className="ve-note small">{story ? tr("This video is {length} long and stories are up to a minute, so it starts trimmed to the first minute. Drag the yellow ends to pick another part.", { length: clock(dur).replace(/\.\d$/, "") }) : tr("This video is {length} long and Shorts are up to {max} minutes, so it starts trimmed to the first {max}. Drag the yellow ends to pick another part.", { length: clock(dur).replace(/\.\d$/, ""), max: Math.round(maxMs / 60000) })}</p>
                   )}
                   <div className="ve-facts">
                     <div><span className="muted tiny">{tr("Starts at")}</span><b>{clock(start)}</b></div>
                     <div><span className="muted tiny">{tr("Ends at")}</span><b>{clock(end)}</b></div>
                     <div><span className="muted tiny">{tr("Length")}</span><b className={tooLong ? "error" : ""}>{clock(kept)}</b></div>
                   </div>
-                  {tooLong && <p className="error small">{tr("Shorts are up to {max} minutes. Trim {extra} more.", { max: Math.round(maxMs / 60000), extra: clock(kept - maxMs) })}</p>}
+                  {tooLong && <p className="error small">{story ? tr("Stories are up to a minute. Trim {extra} more.", { extra: clock(kept - maxMs) }) : tr("Shorts are up to {max} minutes. Trim {extra} more.", { max: Math.round(maxMs / 60000), extra: clock(kept - maxMs) })}</p>}
                   <div className="row gap">
                     <button className="btn small" onClick={() => setEdit((x) => ({ ...x, start: Math.min(Math.round(now), end - MIN_MS) }))}>{tr("Start here")}</button>
                     <button className="btn small" onClick={() => setEdit((x) => ({ ...x, end: Math.max(Math.round(now), start + MIN_MS) }))}>{tr("End here")}</button>
@@ -534,7 +534,7 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
                       {VIDEO_ASPECTS.map((a) => (
                         <button key={a.key} aria-pressed={edit.aspect === a.key} className={edit.aspect === a.key ? "chip on" : "chip"} onClick={() => setEdit((x) => ({ ...x, aspect: a.key }))}>
                           {a.label}
-                          {maxMs && a.key === "9:16" && <span className="muted tiny"> {tr("best for Shorts")}</span>}
+                          {maxMs && !story && a.key === "9:16" && <span className="muted tiny"> {tr("best for Shorts")}</span>}
                         </button>
                       ))}
                     </div>

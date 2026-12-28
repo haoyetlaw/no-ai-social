@@ -4,6 +4,8 @@
 /* profile */
 .profile-head { display: flex; gap: 56px; align-items: center; padding: 8px 40px 32px; animation: rise .5s var(--spring) backwards; }
 .profile-head > .avatar { box-shadow: 0 0 0 4px var(--surface), 0 12px 32px rgba(0, 0, 0, .15); }
+/* With stories: the photo gives up as much room as the ring around it takes. */
+.profile-story .avatar { width: 139px !important; height: 139px !important; }
 
 /* On tablets the ⋯ button dropped onto a line of its own; on phones the buttons wrapped unevenly. Name on its own line on narrow screens, then the buttons sharing one row. */
 .profile-info { display: flex; flex-direction: column; gap: 16px; min-width: 0; flex: 1; overflow-wrap: anywhere; }
@@ -30,11 +32,14 @@
 @media (max-width: 900px) {
   .profile-head { gap: 28px; padding: 8px 8px 28px; }
   .profile-head > .avatar { width: 112px !important; height: 112px !important; }
+  .profile-story .avatar { width: 101px !important; height: 101px !important; }
 }
 @media (max-width: 760px) {
   /* The picture with the name and numbers beside it; everything else uses the whole width under them. */
   .profile-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px 18px; padding: 4px 4px 20px; align-items: center; }
   .profile-head > .avatar { grid-area: 1 / 1 / 3 / 2; width: 84px !important; height: 84px !important; }
+  .profile-story { grid-area: 1 / 1 / 3 / 2; }
+  .profile-story .avatar { width: 73px !important; height: 73px !important; }
   .profile-info, .profile-info > .row:not(.stats) { display: contents; }
   .profile-info > * { grid-column: 1 / -1; justify-self: start; }
   .profile-info > .row > .username { grid-area: 1 / 2; align-self: end; font-size: 21px; }
@@ -51,6 +56,7 @@
   /* small phones */
   .profile-head { gap: 14px; }
   .profile-head > .avatar { width: 72px !important; height: 72px !important; }
+  .profile-story .avatar { width: 61px !important; height: 61px !important; }
   .profile-head .stats { gap: 6px 12px; font-size: var(--fs-sm); flex-wrap: wrap; }
 }
 

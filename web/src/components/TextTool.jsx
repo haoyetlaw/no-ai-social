@@ -86,12 +86,12 @@ export function TextHandles({ w, h, texts, setTexts, picked, setPicked }) {
   );
 }
 
-/** The Text tab: adding a text, and how the picked one looks. */
-export function TextPanel({ texts, setTexts, picked, setPicked }) {
+/** The Text tab: adding a text (in `ink`), and how the picked one looks. */
+export function TextPanel({ texts, setTexts, picked, setPicked, ink }) {
   const field = useRef(null);
   const t = texts.find((x) => x.id === picked);
   const add = () => {
-    const made = newText();
+    const made = newText(ink);
     // Not right on top of the last one.
     if (texts.length) made.y = 0.2 + ((texts.length * 0.15) % 0.7);
     setTexts((old) => [...old.filter((x) => x.text.trim()), made]);

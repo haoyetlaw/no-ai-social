@@ -953,10 +953,13 @@ async fn take_down(s: &AppState, target_type: &str, id: Uuid) -> AppResult<()> {
             }
         }
         "story" => {
-            sqlx::query("UPDATE stories SET status = 'removed' WHERE id = $1")
-                .bind(id)
-                .execute(&s.db)
-                .await?;
+            sqlx::query(
+                "UPDATE stories SET status = 'removed', removed_at = NULL, \
+                   removed_by = CASE WHEN status = 'removed' THEN removed_by END WHERE id = $1",
+            )
+            .bind(id)
+            .execute(&s.db)
+            .await?;
         }
         "message" => messages::take_down(s, id).await?,
         _ => {}
