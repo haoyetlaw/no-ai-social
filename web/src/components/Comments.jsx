@@ -79,9 +79,12 @@ function EditComment({ c, onSaved, onClose }) {
   );
 }
 
+/** Chinese, Japanese and Korean characters take the room of two others. */
+const WIDE = /[\u1100-\u11ff\u2e80-\ud7a3\uf900-\ufaff\uff00-\uff60]/g;
+
 function Words({ c }) {
   const [all, setAll] = useState(false);
-  const long = c.body.length > 480 || c.body.split("\n").length > 8;
+  const long = c.body.length + (c.body.match(WIDE)?.length || 0) > 480 || c.body.split("\n").length > 8;
   return (
     <>
       <span className={long && !all ? "comment-text cut" : "comment-text"}><RichText text={c.body} /></span>
@@ -93,9 +96,9 @@ function Words({ c }) {
 /**
  * One comment, with its replies. `onChange(c)` gets it changed, `onDeleted(c)` takes it out of the list and
  * returns how to put it back. `isReply`: it's shown under the comment it answers. `hidden`: it's on your page
- * of hidden comments.
+ * of hidden comments. `onGone(c)` hears about any comment or reply that went away.
  */
-export function Comment({ c, post, onReply, onChange, onDeleted, onReplies, onBlocked, isReply, hidden }) {
+export function Comment({ c, post, onReply, onChange, onDeleted, onReplies, onBlocked, onGone, isReply, hidden }) {
   const { user } = useAuth();
   const [liked, setLiked] = useState(c.liked);
   const [likes, setLikes] = useState(c.like_count);
@@ -162,6 +165,7 @@ export function Comment({ c, post, onReply, onChange, onDeleted, onReplies, onBl
     replies.setItems(without);
     setAdded(without);
     onReplies(c, -1);
+    onGone?.(r);
     return () => {
       from((all) => (from === setAdded ? [...without(all), r] : insertAfter(all, r, before)));
       onReplies(c, 1);
@@ -219,7 +223,7 @@ export function Comment({ c, post, onReply, onChange, onDeleted, onReplies, onBl
         {c.pinned && <div className="comment-pinned muted tiny"><Icon name="pinFill" size={12} /> {tr("Pinned by {name}", { name: post.author.username })}</div>}
         <div>
           <Link to={`/${c.author.username}`} className="strong plain">{c.author.username}</Link><HumanBadge user={c.author} size={13} />
-          {c.author.id === post.author.id && <span className="author-mark">{tr("Author")}</span>}{" "}
+          {" "}{c.author.id === post.author.id && <span className="author-mark">{tr("Author")}</span>}{" "}
           {c.reply_to_name && <Link to={`/${c.reply_to_name}`} className="reply-to">@{c.reply_to_name}</Link>}{c.reply_to_name && " "}
           {!editing && c.body && <Words key={c.body} c={c} />}
           {!editing && c.typed_live && <span className="typed-mark" title={tr("Typed by hand in Human, almost nothing pasted")}><Icon name="keyboard" size={12} label={tr("Typed by hand")} /></span>}
@@ -258,7 +262,7 @@ export function Comment({ c, post, onReply, onChange, onDeleted, onReplies, onBl
           </button>
         )}
         {showReplies && shown.map((r) => (
-          <Comment key={r.id} c={r} post={post} onReply={onReply} isReply onChange={changeReply} onDeleted={removeReply} onBlocked={onBlocked} />
+          <Comment key={r.id} c={r} post={post} onReply={onReply} isReply onChange={changeReply} onDeleted={removeReply} onBlocked={onBlocked} onGone={onGone} />
         ))}
         {showReplies && replies.loading && <RowsSkeleton count={1} avatar={26} />}
         {showReplies && replies.error && <LoadError message={replies.error} onRetry={replies.retry} />}
@@ -280,6 +284,8 @@ export function CommentComposer({ post, replyTo, clearReply, onPosted, near, dra
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const input = useRef(null);
+  const answers = useRef(replyTo);
+  answers.current = replyTo;
   // Tapping Reply puts the cursor in the box.
   useEffect(() => {
     if (replyTo) input.current?.focus();
@@ -316,17 +322,27 @@ export function CommentComposer({ post, replyTo, clearReply, onPosted, near, dra
         body: { body, parent_id: replyTo?.id, reply_to: replyTo?.replyTo, gif_url: gif || undefined, media_id: media?.id, writing: body.trim() ? writing.events() || undefined : undefined, ...extra },
       });
       // A voice comment goes by itself: what was being written stays, for the next one.
+      let rest = "";
       if (extra.body === undefined) {
-        setBody("");
-        keepDraft(draft, me, null);
+        // On a slow connection someone may have gone on writing, or picked another picture.
+        const now = input.current?.value ?? body;
+        rest = (now.startsWith(body) ? now.slice(body.length) : now).trimStart();
+        setBody(rest);
+        keepDraft(draft, me, rest || null);
         writing.reset();
-        setGif(null);
-        setMedia(null);
+        if (rest) {
+          writing.markPaste();
+          writing.record(rest);
+        }
+        setGif((g) => (g === gif ? null : g));
+        setMedia((m) => (m === media ? null : m));
       }
-      clearReply?.();
+      // Unless they're on to answering someone else.
+      if (!rest && answers.current === replyTo) clearReply?.();
       onPosted(c);
       announce(replyTo ? tr("Reply posted") : tr("Comment posted"));
     } catch (e) {
+      if (extra.media_id) throw e; // the recorder says so, and keeps the recording
       setError(e.message);
     } finally {
       setBusy(false);
@@ -392,6 +408,7 @@ const ORDERS = [["top", tr("Top")], ["new", tr("Newest")], ["old", tr("Oldest")]
 export default function Comments({ post, onCountChange, link }) {
   const { user } = useAuth();
   const [replyTo, setReplyTo] = useState(null);
+  const [round, setRound] = useState(0);
   const [sort, setSort] = useState("top");
   const [seen, setSeen] = useState(null); // a link that was followed before the order changed
   const target = link && link !== seen ? link : null;
@@ -419,7 +436,10 @@ export default function Comments({ post, onCountChange, link }) {
       const next = all.map((x) => (x.id === c.id ? { ...x, ...c } : c.pinned ? { ...x, pinned: false } : x));
       return c.pinned ? [...next.filter((x) => x.pinned), ...next.filter((x) => !x.pinned)] : next;
     });
+  // Nobody can answer a comment that isn't there.
+  const gone = (c) => setReplyTo((to) => (to && [to.id, to.replyTo].includes(c.id) ? null : to));
   const remove = (c) => {
+    gone(c);
     const before = list.items[list.items.findIndex((x) => x.id === c.id) - 1];
     list.setItems((all) => all.filter((x) => x.id !== c.id));
     count.current?.(-1 - c.reply_count);
@@ -444,6 +464,16 @@ export default function Comments({ post, onCountChange, link }) {
       return [...all.slice(0, at), c, ...all.slice(at)];
     });
   };
+  const has = useRef(0);
+  has.current = post.comment_count;
+  // Their other comments go too, with the replies to them. Only the server knows how many that is.
+  const blocked = async (id) => {
+    list.setItems((all) => all.filter((x) => x.author.id !== id));
+    setReplyTo((to) => (to?.author.id === id ? null : to));
+    setRound((n) => n + 1); // open replies load again, without theirs
+    const now = await api(`/posts/${post.id}`).catch(() => null);
+    if (now) count.current?.(now.comment_count - has.current);
+  };
   const near = useMemo(() => [...new Map([post.author, ...list.items.map((c) => c.author)].map((u) => [u.id, u])).values()].filter((u) => u.id !== user?.id), [post.author, list.items, user?.id]);
   return (
     <div className="comments">
@@ -451,14 +481,15 @@ export default function Comments({ post, onCountChange, link }) {
       <div className="comment-list">
         {list.items.map((c) => (
           <Comment
-            key={c.id}
+            key={`${c.id} ${round}`}
             c={c}
             post={post}
             onReply={setReplyTo}
             onChange={change}
             onDeleted={remove}
             onReplies={replies}
-            onBlocked={(id) => list.setItems((all) => all.filter((x) => x.author.id !== id))}
+            onBlocked={blocked}
+            onGone={gone}
           />
         ))}
         {list.loading && <RowsSkeleton count={list.items.length ? 1 : 3} avatar={32} />}

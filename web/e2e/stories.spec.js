@@ -205,3 +205,154 @@ test("close friends can be changed in Settings", async ({ visit }) => {
   await list.getByRole("checkbox", { name: noa.username }).check();
   await expect.poll(async () => (await mia.call("GET", "/me/close-friends")).map((u) => u.id)).toEqual([await idOf(noa)]);
 });
+
+/* Someone with stories, and someone who follows them. */
+async function pair(...captions) {
+  const [mia, noa] = await Promise.all([signUp("mia"), signUp("noa")]);
+  await noa.follow(mia);
+  for (const c of captions) await story(mia, c);
+  return [mia, noa];
+}
+const caption = (page) => page.locator(".story-viewer .story-caption");
+const watch = async (page, person) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: `${person.username}'s story` }).click();
+};
+
+test("with less motion, a story stays after a reply or a reaction", async ({ visit }) => {
+  const [mia, noa] = await pair("One", "Two");
+  const page = await visit(noa);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await watch(page, mia);
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Like story" }).click();
+  await expect(page.getByText(`Sent to ${mia.username}`)).toBeVisible();
+  const box = page.getByLabel(`Reply to ${mia.username}`);
+  await box.focus();
+  await box.blur();
+  await page.waitForTimeout(5500);
+  await expect(caption(page)).toHaveText("One");
+});
+
+test("going on while writing a reply doesn't leave the next story waiting", async ({ visit }) => {
+  const [mia, noa] = await pair("One", "Two");
+  const page = await visit(noa);
+  await watch(page, mia);
+  await page.getByLabel(`Reply to ${mia.username}`).fill("Where is");
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Next story" }).click();
+  await expect(caption(page)).toHaveText("Two");
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+});
+
+test("a new story elsewhere doesn't change what's being watched", async ({ visit }) => {
+  const [mia, noa] = await pair("Mia one");
+  const page = await visit(noa);
+  await watch(page, mia);
+  await expect(caption(page)).toHaveText("Mia one");
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await story(noa, "Mine");
+  const loaded = page.waitForResponse(/stories\/feed/);
+  await page.evaluate(() => window.dispatchEvent(new Event("stories-changed")));
+  await loaded;
+  await expect(page.locator(".story-tray .story-add-small")).toBeAttached();
+  await expect(caption(page)).toHaveText("Mia one");
+});
+
+test("a story that can't load says so, waits, and isn't counted as seen", async ({ visit }) => {
+  const [mia, noa] = await pair("One", "Two");
+  const page = await visit(noa);
+  let cut = true;
+  await page.route("**/media/images/**", (route) => (cut ? route.abort("connectionreset") : route.continue()));
+  await watch(page, mia);
+  const viewer = page.locator(".story-viewer");
+  await expect(viewer.getByRole("alert")).toContainText("Couldn't load this story");
+  await page.waitForTimeout(5500);
+  await expect(caption(page)).toHaveText("One");
+  expect((await noa.call("GET", `/users/${mia.username}/stories`)).map((s) => s.seen)).toEqual([false, false]);
+  cut = false;
+  await viewer.getByRole("button", { name: "Try again" }).click();
+  await expect(viewer.getByRole("alert")).toHaveCount(0);
+  await expect.poll(async () => (await noa.call("GET", `/users/${mia.username}/stories`))[0].seen).toBe(true);
+});
+
+test("stories wait while another app is in front", async ({ visit }) => {
+  const [mia, noa] = await pair("One", "Two");
+  const page = await visit(noa);
+  await watch(page, mia);
+  const put = (hidden) => page.evaluate((h) => {
+    Object.defineProperty(document, "hidden", { get: () => h, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+  await expect(caption(page)).toHaveText("One");
+  await put(true);
+  await page.waitForTimeout(5500);
+  await expect(caption(page)).toHaveText("One");
+  await put(false);
+  await expect(caption(page)).toHaveText("Two");
+});
+
+test("losing the connection doesn't empty the row of stories", async ({ visit }) => {
+  const [mia, noa] = await pair("One");
+  const page = await visit(noa);
+  await watch(page, mia);
+  await expect(caption(page)).toHaveText("One");
+  await page.context().setOffline(true);
+  const failed = page.waitForEvent("requestfailed", (r) => r.url().includes("/stories/feed"));
+  await page.keyboard.press("Escape");
+  await failed;
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("button", { name: `${mia.username}'s story` })).toBeVisible();
+});
+
+test("viewers that can't load aren't called none, and a highlight is made once", async ({ visit }) => {
+  const [mia, noa] = await pair("One");
+  const [{ id }] = await noa.call("GET", `/users/${mia.username}/stories`);
+  await noa.call("POST", `/stories/${id}/view`);
+  const page = await visit(mia);
+  let cut = true;
+  await page.route("**/viewers", (route) => (cut ? route.fulfill({ status: 409, body: "{}" }) : route.continue()));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Your story", exact: true }).click();
+  await page.getByRole("button", { name: "Viewers", exact: true }).click();
+  const list = page.getByRole("dialog", { name: "Viewers" });
+  await expect(list.getByRole("alert")).toBeVisible();
+  await expect(page.getByText("No views yet")).toHaveCount(0);
+  cut = false;
+  await list.getByRole("button", { name: "Try again" }).click();
+  await expect(list).toContainText(noa.username);
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Highlight", exact: true }).click();
+  await page.getByLabel("New highlight name").fill("Best");
+  await page.getByRole("button", { name: "Create", exact: true }).last().dblclick();
+  await expect(page.getByText("Created Best")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await mia.call("GET", `/users/${mia.username}/highlights`)).toHaveLength(1);
+});
+
+test("on a small phone with large text, every reaction and the highlight's stories are in reach", async ({ visit }) => {
+  const [mia, noa] = await pair(`Look ${"https://example.com/".padEnd(120, "a")}`);
+  const small = async (person) => {
+    const page = await visit(person);
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.addInitScript(() => localStorage.setItem("human:access", JSON.stringify({ text: "largest", autoplay: false })));
+    return page;
+  };
+  const inside = async (all) => {
+    for (const el of await all.all()) await expect(el).toBeInViewport({ ratio: 1 });
+  };
+  const n = await small(noa);
+  await watch(n, mia);
+  await n.getByLabel(`Reply to ${mia.username}`).focus();
+  await expect(n.locator(".reaction-row button")).toHaveCount(8);
+  await inside(n.locator(".reaction-row button"));
+  expect(await caption(n).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const m = await small(mia);
+  await m.goto(`/${mia.username}`);
+  await m.getByRole("button", { name: "New highlight" }).click();
+  const make = m.getByRole("dialog", { name: "New highlight" });
+  await make.locator(".archive-grid .arch").click();
+  await make.getByRole("button", { name: "Story 1, the cover" }).click();
+  await expect(make.getByRole("button", { name: "Take out" })).toBeVisible();
+});

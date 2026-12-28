@@ -284,7 +284,7 @@ export default function Profile() {
         </div>
       </header>
 
-      {p.can_view && <Highlights username={p.username} isMe={p.is_me} />}
+      {p.can_view && <Highlights key={p.username} username={p.username} isMe={p.is_me} />}
 
       {p.can_view ? (
         <>

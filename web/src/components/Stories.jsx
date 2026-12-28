@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
@@ -13,6 +13,7 @@ import Modal from "./Modal";
 import { toast } from "./PostCard";
 import ReportModal from "./ReportModal";
 import UserRow from "./UserRow";
+import LoadError from "./LoadError";
 import Icon from "./Icon";
 import { useDialog } from "../lib/layers";
 import { needAccount, signedIn } from "../lib/join";
@@ -23,6 +24,14 @@ const PHOTO_MS = 5000;
 /** Where to start with someone: at their first story you haven't seen. */
 const firstNew = (group) => Math.max(0, group?.stories.findIndex((s) => !s.seen) ?? 0);
 
+/** After a failed load: whether there's nothing to show any more, and not just no connection. */
+export const isGone = (e) => e.status === 403 || e.status === 404;
+
+const watchHidden = (fn) => {
+  document.addEventListener("visibilitychange", fn);
+  return () => document.removeEventListener("visibilitychange", fn);
+};
+
 /** Turning the sound off lasts until the page closes, not just for one video. */
 let soundOff = false;
 
@@ -31,14 +40,18 @@ let soundOff = false;
  * startStory: which one of the first group to open with, instead of the first unseen one.
  * highlightMenu: what the owner can do with the highlight that's playing, as items for a Menu.
  */
-export function StoryViewer({ groups, startGroup = 0, startStory, onClose, onSeen, highlightMenu }) {
+export function StoryViewer({ groups: given, startGroup = 0, startStory, onClose, onSeen, highlightMenu }) {
   const { user: me } = useAuth();
+  // The list behind it can load again meanwhile, in another order. What's being watched stays.
+  const [groups] = useState(given);
   const [g, setG] = useState(startGroup);
   const [i, setI] = useState(() => startStory ?? firstNew(groups[startGroup]));
   const [progress, setProgress] = useState(0);
   const [paused, setPaused] = useState(() => !playsItself());
   const [held, setHeld] = useState(false); // pressed and held to pause
   const [menu, setMenu] = useState(false); // its menu is open
+  const [busy, setBusy] = useState(false); // writing a reply, or deleting it
+  const hidden = useSyncExternalStore(watchHidden, () => document.hidden); // another app or tab is in front
   const [drag, setDrag] = useState(0); // swipe-down distance
   const [panel, setPanel] = useState(null); // viewers | highlight | report
   const [muted, setMuted] = useState(soundOff);
@@ -50,6 +63,24 @@ export function StoryViewer({ groups, startGroup = 0, startStory, onClose, onSee
   const address = useRightSize(story);
   const [there, setThere] = useState(null); // the address of what has loaded
   const arrived = there === address;
+  const [failed, setFailed] = useState(null); // the address of what couldn't be loaded
+  const [attempt, setAttempt] = useState(0);
+  const broken = failed === address;
+  const stopped = paused || busy;
+  const waits = paused || held || menu || busy || hidden || !!panel;
+  const came = () => {
+    setThere(address);
+    setFailed(null);
+  };
+  const again = useCallback(() => {
+    setFailed(null);
+    setAttempt((n) => n + 1);
+  }, []);
+  useEffect(() => {
+    if (!broken) return;
+    window.addEventListener("online", again);
+    return () => window.removeEventListener("online", again);
+  }, [broken, again]);
 
   const next = useCallback(() => {
     setProgress(0);
@@ -69,14 +100,14 @@ export function StoryViewer({ groups, startGroup = 0, startStory, onClose, onSee
   };
 
   useEffect(() => {
-    if (!story) return;
+    if (!story || !arrived) return;
     // Logged-out visitors watch without being counted as viewers.
     if (me && !story.seen && group.user.id !== me.id) {
       api(`/stories/${story.id}/view`, { method: "POST" }).catch(() => {});
       story.seen = true;
       onSeen?.(group.user.id, story.id);
     }
-  }, [story, group, me, onSeen]);
+  }, [story, arrived, group, me, onSeen]);
 
   // What's on screen changes by itself, so a screen reader has to be told.
   const count = group?.stories.length;
@@ -93,7 +124,7 @@ export function StoryViewer({ groups, startGroup = 0, startStory, onClose, onSee
 
   // Photos advance on a timer, which waits for the photo; videos advance when they end.
   useEffect(() => {
-    if (!story || story.media_type === "video" || !arrived || paused || held || menu || panel) return;
+    if (!story || story.media_type === "video" || !arrived || waits) return;
     const t0 = Date.now() - progress * PHOTO_MS;
     const t = setInterval(() => {
       const p = (Date.now() - t0) / PHOTO_MS;
@@ -102,12 +133,12 @@ export function StoryViewer({ groups, startGroup = 0, startStory, onClose, onSee
     }, 50);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [story, arrived, paused, held, menu, panel, next]);
+  }, [story, arrived, waits, next]);
 
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
-    if (paused || held || menu || panel) v.pause();
+    if (waits) v.pause();
     else v.play().catch((e) => {
       // The browser only lets it start without sound here. Better that than a still picture.
       if (e.name !== "NotAllowedError" || v.muted) return;
@@ -115,7 +146,7 @@ export function StoryViewer({ groups, startGroup = 0, startStory, onClose, onSee
       v.muted = true;
       v.play().catch(() => {});
     });
-  }, [paused, held, menu, panel, story]);
+  }, [waits, story, attempt]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -186,7 +217,7 @@ export function StoryViewer({ groups, startGroup = 0, startStory, onClose, onSee
   useEffect(() => {
     setSeenBy(null);
     if (!story || !me || group?.user.id !== me.id) return;
-    api(`/stories/${story.id}/viewers`).then(setSeenBy).catch(() => setSeenBy([]));
+    api(`/stories/${story.id}/viewers`).then(setSeenBy).catch(() => {});
   }, [story, group, me]);
 
   if (!story) return null;
@@ -205,11 +236,11 @@ export function StoryViewer({ groups, startGroup = 0, startStory, onClose, onSee
 
   const remove = async () => {
     // Hold the story still meanwhile, or it could move on to the next one.
-    setPaused(true);
+    setBusy(true);
     try {
       await api(`/stories/${story.id}`, { method: "DELETE" });
     } catch (e) {
-      setPaused(false);
+      setBusy(false);
       return toast(e.message);
     }
     changed();
@@ -244,7 +275,7 @@ export function StoryViewer({ groups, startGroup = 0, startStory, onClose, onSee
           {story.media_type === "video" && (
             <button className="icon-btn light" onClick={() => setMuted((soundOff = !muted))} aria-label={muted ? tr("Unmute") : tr("Mute")}><Icon name={muted ? "mute" : "volume"} size={20} /></button>
           )}
-          <button className="icon-btn light" onClick={() => setPaused(!paused)} aria-label={paused ? tr("Play") : tr("Pause")}><Icon name={paused ? "play" : "pause"} size={20} /></button>
+          <button className="icon-btn light" onClick={() => { setPaused(!stopped); setBusy(false); }} aria-label={stopped ? tr("Play") : tr("Pause")}><Icon name={stopped ? "play" : "pause"} size={20} /></button>
           {!mine && <Menu items={[{ label: tr("Report"), danger: true, onClick: () => signedIn(tr("report stories")) && setPanel("report") }]} onToggle={setMenu} label={tr("Story options")} />}
           {mine && highlightMenu && <Menu items={highlightMenu.map((item) => ({ ...item, onClick: () => { setPaused(true); item.onClick(); } }))} onToggle={setMenu} label={tr("Highlight options")} />}
           <button className="icon-btn light story-x" onClick={onClose} aria-label={tr("Close")}><Icon name="close" size={22} /></button>
@@ -261,27 +292,29 @@ export function StoryViewer({ groups, startGroup = 0, startStory, onClose, onSee
           <div className="story-fill" style={{ backgroundImage: `url(${story.thumb_url || story.url})` }} aria-hidden="true" />
           {story.media_type === "video" ? (
             <video
+              key={attempt}
               ref={videoRef}
               src={address}
-              autoPlay={!paused}
+              autoPlay={!waits}
               aria-label={story.alt || tr("Video in {name}'s story", { name: group.user.username })}
               playsInline
               muted={muted}
               onWaiting={() => setThere(null)}
-              onPlaying={() => setThere(address)}
-              onLoadedData={() => setThere(address)}
-              onError={() => setThere(address)}
+              onPlaying={came}
+              onLoadedData={came}
+              onError={() => setFailed(address)}
               onTimeUpdate={(e) => setProgress(e.target.currentTime / (e.target.duration || 1))}
               onEnded={next}
             />
           ) : (
-            <img src={address} onLoad={() => setThere(address)} onError={() => setThere(address)} alt={story.alt || tr("Photo in {name}'s story", { name: group.user.username })} draggable={false} />
+            <img key={attempt} src={address} onLoad={came} onError={() => setFailed(address)} alt={story.alt || tr("Photo in {name}'s story", { name: group.user.username })} draggable={false} />
           )}
           {story.ai_label === "edited" && <div className="story-ai"><Icon name="flag" size={13} /> {tr("Edited with AI")}</div>}
           {story.caption && <div className="story-caption">{story.caption}</div>}
-          {!arrived && !held && <div className="story-wait" role="img" aria-label={tr("Loading")}><span className="spinner" /></div>}
+          {!arrived && !broken && !held && <div className="story-wait" role="img" aria-label={tr("Loading")}><span className="spinner" /></div>}
           {held && <div className="story-paused" aria-hidden="true"><Icon name="pause" size={36} /></div>}
         </div>
+        {broken && <div className="story-broken"><LoadError message={tr("Couldn't load this story")} onRetry={again} /></div>}
         <div className="story-bottom">
           {mine ? (
             <div className="story-owner-bar">
@@ -294,7 +327,7 @@ export function StoryViewer({ groups, startGroup = 0, startStory, onClose, onSee
               <button type="button" className="story-tool" onClick={remove}><Icon name="trash" size={20} /><span>{tr("Delete")}</span></button>
             </div>
           ) : me ? (
-            <StoryReply key={story.id} story={story} owner={group.user} onPause={setPaused} />
+            <StoryReply key={story.id} story={story} owner={group.user} onPause={setBusy} />
           ) : (
             <div className="story-reply">
               <button type="button" className="btn wide" onClick={() => { setPaused(true); needAccount(tr("reply to {name}", { name: group.user.username })); }}>{tr("Log in to reply")}</button>
@@ -325,6 +358,8 @@ function StoryReply({ story, owner, onPause }) {
   const [busy, setBusy] = useState(false);
   const [burst, setBurst] = useState(null);
   const { user: me } = useAuth();
+  // Going on to another story while writing leaves nothing waiting.
+  useEffect(() => () => onPause(false), [onPause]);
   const send = async (body) => {
     setBusy(true);
     try {
@@ -375,11 +410,15 @@ function StoryReply({ story, owner, onPause }) {
 
 function Viewers({ storyId, onClose }) {
   const [list, setList] = useState(null);
-  useEffect(() => {
-    api(`/stories/${storyId}/viewers`).then(setList).catch(() => setList([]));
+  const [error, setError] = useState("");
+  const load = useCallback(() => {
+    setError("");
+    api(`/stories/${storyId}/viewers`).then(setList).catch((e) => setError(e.message));
   }, [storyId]);
+  useEffect(load, [load]);
   return (
     <Modal title={`${tr("Viewers")}${list ? ` (${list.length})` : ""}`} onClose={onClose}>
+      {error && <LoadError message={error} onRetry={load} />}
       {list?.length === 0 && <p className="muted">{tr("No views yet.")}</p>}
       {list?.map((u) => <UserRow key={u.id} user={u} onClick={onClose} />)}
     </Modal>
@@ -392,35 +431,46 @@ export function AddToHighlight({ storyIds, onClose }) {
   const [list, setList] = useState(null);
   const [title, setTitle] = useState("");
   const [msg, setMsg] = useState("");
-  useEffect(() => {
-    api(`/users/${user.username}/highlights`).then(setList).catch(() => setList([]));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const load = useCallback(() => {
+    setError("");
+    api(`/users/${user.username}/highlights`).then(setList).catch((e) => setError(e.message));
   }, [user.username]);
+  useEffect(load, [load]);
   const done = (text) => {
     setMsg(text);
     window.dispatchEvent(new Event("highlights-changed"));
     setTimeout(onClose, 700);
   };
+  const refused = (e) => {
+    setMsg(e.message);
+    setBusy(false);
+  };
   const add = async (h) => {
+    setBusy(true);
     try {
       await api(`/highlights/${h.id}`, { method: "PATCH", body: { add: storyIds } });
       done(tr("Added to {title}", { title: h.title }));
     } catch (e) {
-      setMsg(e.message);
+      refused(e);
     }
   };
   const create = async () => {
+    setBusy(true);
     try {
-      await api("/highlights", { method: "POST", body: { title, story_ids: storyIds } });
+      await api("/highlights", { method: "POST", once: true, body: { title, story_ids: storyIds } });
       done(tr("Created {title}", { title }));
     } catch (e) {
-      setMsg(e.message);
+      refused(e);
     }
   };
   return (
     <Modal title={tr("Add to highlight")} onClose={onClose}>
       <div className="stack">
+        {error && <LoadError message={error} onRetry={load} />}
         {list?.map((h) => (
-          <button key={h.id} className="hl-row" onClick={() => add(h)}>
+          <button key={h.id} className="hl-row" disabled={busy} onClick={() => add(h)}>
             <span className="hl-ring small">{h.cover_url ? <img src={h.cover_url} alt="" /> : null}</span>
             <span className="grow">{h.title}</span>
             <span className="muted tiny">{h.item_count}/150</span>
@@ -428,9 +478,9 @@ export function AddToHighlight({ storyIds, onClose }) {
         ))}
         <div className="row gap">
           <input aria-label={tr("New highlight name")} placeholder={tr("New highlight name")} value={title} maxLength={30} onChange={(e) => setTitle(e.target.value)} />
-          <button className="btn primary" disabled={!title.trim()} onClick={create}>{tr("Create")}</button>
+          <button className="btn primary" disabled={busy || !title.trim()} onClick={create}>{tr("Create")}</button>
         </div>
-        {msg && <p className="muted small">{msg}</p>}
+        {msg && <p role="status" className="muted small">{msg}</p>}
       </div>
     </Modal>
   );
@@ -441,11 +491,15 @@ export function StoryTray({ onCreate }) {
   const { user } = useAuth();
   const [tray, setTray] = useState(null);
   const [open, setOpen] = useState(null);
-  const load = useCallback(() => api("/stories/feed").then(setTray).catch(() => setTray([])), []);
+  const load = useCallback(() => api("/stories/feed").then(setTray).catch(() => {}), []); // without a connection, what's there stays
   useEffect(() => {
     load();
     window.addEventListener("stories-changed", load);
-    return () => window.removeEventListener("stories-changed", load);
+    window.addEventListener("online", load);
+    return () => {
+      window.removeEventListener("stories-changed", load);
+      window.removeEventListener("online", load);
+    };
   }, [load]);
   const mine = tray?.find((t) => t.user.id === user.id);
   const others = tray?.filter((t) => t.user.id !== user.id) || [];
@@ -485,7 +539,7 @@ export function StoryAvatar({ user, size }) {
   const [open, setOpen] = useState(false);
   const { username, can_view: canView } = user;
   const load = useCallback(() => {
-    if (canView) api(`/users/${username}/stories`).then(setStories).catch(() => setStories([]));
+    if (canView) api(`/users/${username}/stories`).then(setStories).catch((e) => isGone(e) && setStories([]));
     else setStories([]);
   }, [username, canView]);
   useEffect(() => {

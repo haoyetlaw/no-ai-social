@@ -219,3 +219,78 @@ test("a voice comment leaves the words and the photo in the box", async ({ visit
   await expect(box).toHaveValue("Half a thought");
   await expect(page.locator(".attach-preview")).toBeVisible();
 });
+
+test("words written while a comment is on its way stay in the box", async ({ visit }) => {
+  const ann = await signUp("ann");
+  const post = await ann.words("Say something");
+  const page = await visit(ann);
+  let send;
+  const sent = new Promise((go) => (send = go));
+  await page.route(`**/api/posts/${post.id}/comments`, async (route) => {
+    if (route.request().method() === "POST") await sent;
+    return route.continue();
+  });
+  await page.goto(`/p/${post.id}`);
+  const box = page.getByLabel("Add a comment");
+  await box.fill("First");
+  await box.press("Enter");
+  await box.pressSequentially(" and one more");
+  send();
+  await expect(page.locator(".comment .comment-text")).toHaveText("First");
+  await expect(box).toHaveValue("and one more");
+  await box.press("Enter");
+  await expect(page.locator(".comment")).toHaveCount(2);
+  await expect(box).toHaveValue("");
+});
+
+test("a voice comment that didn't go out can be sent again", async ({ visit, browserName }) => {
+  test.skip(browserName !== "chromium", "only Chrome can pretend to have a microphone");
+  const ann = await signUp("ann");
+  const post = await ann.words("Say something");
+  const page = await visit(ann);
+  let cut = true;
+  await page.route(`**/api/posts/${post.id}/comments`, (route) => (cut && route.request().method() === "POST" ? route.fulfill({ status: 409, body: "{}" }) : route.continue()));
+  await page.goto(`/p/${post.id}`);
+  await page.getByRole("button", { name: "Record a voice message" }).click();
+  await page.waitForTimeout(1200);
+  const send = page.getByRole("button", { name: "Send voice message" });
+  await send.click();
+  await expect(page.locator(".composer").getByRole("alert")).toHaveCount(1);
+  cut = false;
+  await send.click();
+  await expect(page.locator(".comment audio")).toHaveCount(1);
+  await expect(send).toHaveCount(0);
+});
+
+test("deleting a comment stops answering it, and blocking takes all of theirs off the count", async ({ visit }) => {
+  const [ann, ben, cat] = await Promise.all([signUp("ann"), signUp("ben"), signUp("cat")]);
+  const post = await ann.words("Thoughts?");
+  const stays = await commentOn(cat, post, "Lovely light");
+  await commentOn(ben, post, "Rubbish", { parent_id: stays.id });
+  await commentOn(ben, post, "Really bad");
+  await commentOn(cat, post, "Oh dear");
+  const page = await visit(ann);
+  await page.goto(`/p/${post.id}`);
+  await words(page, "Oh dear").getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(page.getByText(`Replying to @${cat.username}`)).toBeVisible();
+  await options(page, words(page, "Oh dear"), "Delete");
+  await expect(page.getByText("Replying to")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "View replies (1)" }).click();
+  await expect(page.locator(".comment.reply")).toContainText("Rubbish");
+  await options(page, words(page, "Really bad"), "Delete and block");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Block", exact: true }).click();
+  await expect(page.locator(".comment")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /^Comment.*\b1$/ }).first()).toBeVisible();
+});
+
+test("a long comment in Chinese is cut short like others", async ({ visit }) => {
+  const ann = await signUp("ann");
+  const post = await ann.words("Thoughts?");
+  await commentOn(ann, post, "山高水长".repeat(80));
+  const page = await visit(ann);
+  await page.goto(`/p/${post.id}`);
+  await expect(page.locator(".comment-text")).toHaveClass(/cut/);
+  await page.locator(".comment").getByRole("button", { name: "…more" }).click();
+  await expect(page.locator(".comment-text")).not.toHaveClass(/cut/);
+});

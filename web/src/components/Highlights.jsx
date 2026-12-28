@@ -7,7 +7,7 @@ import Icon from "./Icon";
 import LoadError from "./LoadError";
 import Modal from "./Modal";
 import { toast } from "./PostCard";
-import { StoryViewer } from "./Stories";
+import { isGone, StoryViewer } from "./Stories";
 
 const MOST = 150;
 const pictureOf = (s) => s.thumb_url || s.url;
@@ -37,7 +37,7 @@ export default function Highlights({ username, isMe }) {
   const [open, setOpen] = useState(null);
   const [editing, setEditing] = useState(null); // "new", or {id, title, cover_url, stories}
   const [archive, setArchive] = useState(false);
-  const load = useCallback(() => api(`/users/${username}/highlights`).then(setList).catch(() => setList([])), [username]);
+  const load = useCallback(() => api(`/users/${username}/highlights`).then(setList).catch((e) => isGone(e) && setList([])), [username]);
   useEffect(() => {
     load();
     window.addEventListener("highlights-changed", load);
