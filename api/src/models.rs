@@ -30,6 +30,12 @@ pub struct Me {
     pub notify_email_off: Vec<String>,
     pub email_digest: String,
     pub notify_paused_until: Option<DateTime<Utc>>,
+    /// Whose activity pops up on a device: "everyone" or "following".
+    pub notify_from: String,
+    /// Quiet hours, in minutes since midnight on the clock of `quiet_zone`. None when they're off.
+    pub quiet_from: Option<i16>,
+    pub quiet_to: Option<i16>,
+    pub quiet_zone: Option<String>,
     pub mention_policy: String,
     pub show_in_suggestions: bool,
     pub call_policy: String,
@@ -58,7 +64,7 @@ pub struct Me {
 pub const ME_COLUMNS: &str = "id, username::text AS username, display_name, bio, avatar_url, email::text AS email, phone, \
      is_private, role, (password_hash IS NOT NULL) AS has_password, (google_sub IS NOT NULL) AS google_linked, created_at, \
      website, pronouns, dm_policy, comment_policy, hidden_words, tag_policy, hide_like_counts, notify_off, gender, \
-     notify_push_off, notify_email_off, email_digest, notify_paused_until, mention_policy, show_in_suggestions, call_policy, language, device_language, \
+     notify_push_off, notify_email_off, email_digest, notify_paused_until, notify_from, quiet_from, quiet_to, quiet_zone, mention_policy, show_in_suggestions, call_policy, language, device_language, \
      (email_verified_at IS NOT NULL) AS email_verified, \
      EXISTS (SELECT 1 FROM second_steps WHERE user_id = users.id) AS second_step, \
      CASE WHEN suspended_until > now() THEN suspended_until END AS suspended_until, \

@@ -1,6 +1,6 @@
 import { pushing, startPush, stopPush } from "./webPush";
 import { postPath } from "./links";
-import { tr } from "./tr";
+import { tr, trn } from "./tr";
 
 // What each kind of notification says, how the list groups them, and device notifications.
 
@@ -109,21 +109,47 @@ export async function setDevice(on) {
   return deviceState();
 }
 
+/**
+ * What a live notification event says on a device, and where it leads: { body, url, tag }. The server
+ * picks the last two, and counts the people who did the same since the list was last opened.
+ */
+export function deviceText(ev) {
+  const url = ev.url || (ev.post_id ? postPath(ev.post_id, ev.comment_id) : "/activity");
+  const tag = ev.tag || `activity-${ev.kind}`;
+  const text = (TEXT[ev.kind] || tr("has something new for you.")).replace(/:$/, ".");
+  if (OWN_NEWS.includes(ev.kind)) return { body: text, url, tag };
+  const name = ev.kind.startsWith("support_") ? tr("Human support") : ev.actor?.username ? `@${ev.actor.username}` : tr("Someone");
+  const who = ev.others ? trn(ev.others, "{name} and {n} other", "{name} and {n} others", { name }) : name;
+  return { body: `${who} ${text}`, url, tag };
+}
+
 /** Shows a live notification event from the server as a device notification, when wanted. */
 export function showDeviceNotification(ev, navigate) {
   // Where pushes work, the service worker shows it.
   if (!ev.push || pushing() || deviceState() !== "on" || !document.hidden) return;
-  const who = ev.actor?.display_name || ev.actor?.username || tr("Someone");
-  const text = (TEXT[ev.kind] || "").replace(/:$/, ".");
-  const body = OWN_NEWS.includes(ev.kind) ? text : `${who} ${text}`;
+  const { body, url, tag } = deviceText(ev);
   try {
-    const n = new Notification("Human", { body, tag: ev.id, icon: "/icons/icon-192.png" });
+    const n = new Notification("Human", { body, tag, icon: "/icons/icon-192.png" });
     n.onclick = () => {
       window.focus();
-      navigate(ev.post_id ? postPath(ev.post_id, ev.comment_id) : ev.actor?.username ? `/${ev.actor.username}` : "/activity");
+      navigate(url);
       n.close();
     };
   } catch {
     // Some mobile browsers only allow notifications from a service worker.
   }
+}
+
+/* ---------- quiet hours ---------- */
+
+/** The time zone this device is in, such as "Asia/Kuala_Lumpur". */
+export const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/** Whether this person wants nothing to pop up now: paused, or in their quiet hours. As `is_quiet` in the database. */
+export function isQuiet(user, now = new Date()) {
+  if (user.notify_paused_until && new Date(user.notify_paused_until) > now) return true;
+  const { quiet_from: from, quiet_to: to } = user;
+  if (from == null) return false;
+  const minute = now.getHours() * 60 + now.getMinutes();
+  return from <= to ? minute >= from && minute < to : minute >= from || minute < to;
 }

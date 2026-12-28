@@ -6,7 +6,7 @@ import { api, conversations } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { glide } from "../lib/a11y";
 import { live } from "../lib/live";
-import { showDeviceNotification } from "../lib/notifications";
+import { deviceZone, showDeviceNotification } from "../lib/notifications";
 import { isTeam } from "../lib/moderation";
 import Avatar from "./Avatar";
 import CreateWindow from "./CreateWindow";
@@ -157,6 +157,24 @@ function MemberLayout({ user }) {
     [setUser]
   );
   useEffect(() => setBadge(unread + alerts), [unread, alerts]);
+  // Opening a post, such as from a notification, is seeing what's new about it.
+  const openPost = location.pathname.match(/^\/p\/([\w-]+)/)?.[1];
+  useEffect(() => {
+    if (!openPost || !alerts) return;
+    const seen = () => !document.hidden && api("/notifications/read", { method: "POST", body: { post: openPost } }).then(loadAlerts).catch(() => {});
+    seen();
+    document.addEventListener("visibilitychange", seen);
+    return () => document.removeEventListener("visibilitychange", seen);
+  }, [openPost, alerts, loadAlerts]);
+  // Quiet hours go by the clock where the person is.
+  const { quiet_from: from, quiet_to: to, quiet_zone: zone } = user;
+  useEffect(() => {
+    const here = deviceZone();
+    if (!zone || !here || zone === here) return;
+    api("/me", { method: "PATCH", body: { quiet_hours: { on: true, from, to, zone: here } } })
+      .then((me) => setUser((u) => u && { ...u, quiet_zone: me.quiet_zone }))
+      .catch(() => {});
+  }, [from, to, zone, setUser]);
   useEffect(() => startCalls(user), [user]);
   useEffect(() => startGroupCalls(user), [user]);
   useEffect(() => {

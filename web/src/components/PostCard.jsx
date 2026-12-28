@@ -329,6 +329,19 @@ export function AiNotice({ p, onChanged }) {
   );
 }
 
+/** Turns notifications about one post off or on. Resolves to whether that worked. */
+export async function setPostAlerts(id, off, undo) {
+  try {
+    await api(`/posts/${id}/alerts-off`, { method: off ? "POST" : "DELETE" });
+  } catch (e) {
+    toast(e.message);
+    return false;
+  }
+  if (off) toast(tr("You won't hear about this post any more."), { action: tr("Undo"), onAction: undo });
+  else toast(tr("You'll hear about this post again."));
+  return true;
+}
+
 /**
  * The "…" menu for a post: edit, pin, delete, flag, report.
  * `onDeleted` takes the post off the screen and may return a function that puts it back (Undo).
@@ -359,6 +372,9 @@ export function PostMenu({ p, onDeleted, onChanged }) {
     } catch (e) {
       toast(e.message);
     }
+  };
+  const setAlerts = async (off) => {
+    if (await setPostAlerts(p.id, off, () => setAlerts(false))) onChanged?.({ ...p, alerts_off: off });
   };
   const setOnHome = async (shown) => {
     try {
@@ -400,6 +416,7 @@ export function PostMenu({ p, onDeleted, onChanged }) {
           own && !p.draft && { label: p.pinned ? tr("Unpin from profile") : tr("Pin to profile"), onClick: () => setPinned(!p.pinned) },
           own && p.kind === "reel" && { label: p.hidden_from_home ? tr("Show on home feed") : tr("Remove from home feed"), onClick: () => setOnHome(p.hidden_from_home) },
           own && !p.draft && { label: tr("See its numbers"), onClick: () => setNumbers(true) },
+          !p.draft && (own || p.alerts_off) && { label: p.alerts_off ? tr("Turn on notifications for this post") : tr("Turn off notifications for this post"), onClick: () => setAlerts(!p.alerts_off) },
           own && p.kind === "video" && { label: tr("Add to a series…"), onClick: () => setSeries(true) },
           own && { label: tr("Edit"), onClick: () => setEditing(true) },
           own && { label: tr("Delete"), danger: true, onClick: remove },

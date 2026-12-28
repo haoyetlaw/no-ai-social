@@ -134,7 +134,8 @@ test.describe("with a service worker", () => {
   });
 
   test("a push shows a notification, unless Human is on screen", async ({ visit, problems }) => {
-    const page = await visit(await signUp("nia"));
+    const nia = await signUp("nia");
+    const page = await visit(nia);
     await page.context().grantPermissions(["notifications"]);
     await page.goto("/");
     await page.evaluate(() => navigator.serviceWorker.ready);
@@ -170,6 +171,16 @@ test.describe("with a service worker", () => {
     await expect.poll(putUp).toBe(2);
     await expect.poll(async () => (await shown()).length).toBe(2);
     await page.getByRole("banner").getByRole("link", { name: /Notifications/ }).tap();
+    await expect.poll(async () => (await shown()).map((n) => n[2])).toEqual(["chat-1"]);
+    // So does opening the post, and only the ones about that post.
+    const post = await nia.words("Something to like");
+    await push({ title: "Human", body: "@bo liked your post", url: `/p/${post.id}`, tag: `activity-like-${post.id}` });
+    await push({ title: "Human", body: "@bo liked your post", url: "/p/2", tag: "activity-like-2" });
+    await expect.poll(putUp).toBe(4);
+    await page.evaluate((path) => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { type: "open", path } })), `/p/${post.id}`);
+    await expect(page).toHaveURL(new RegExp(post.id));
+    await expect.poll(async () => (await shown()).map((n) => n[2]).sort()).toEqual(["activity-like-2", "chat-1"]);
+    await page.goto("/activity");
     await expect.poll(async () => (await shown()).map((n) => n[2])).toEqual(["chat-1"]);
     // Logging out takes the rest: they say who writes to the person who was here.
     await page.goto("/settings");

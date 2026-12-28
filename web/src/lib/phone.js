@@ -9,8 +9,7 @@
 import { useSyncExternalStore } from "react";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { api } from "./api";
-import { postPath } from "./links";
-import { TEXT } from "./notifications";
+import { deviceText, isQuiet } from "./notifications";
 import { tr } from "./tr";
 
 /** In the Android app, and new enough to have this. */
@@ -131,12 +130,10 @@ export const syncStandby = (signedIn) => onPhone && quietly(Phone.standby({ on: 
 export async function notifyFromLive(ev, me) {
   if (!standbyOn() || !document.hidden) return;
   if (ev.type === "notification" && ev.push) {
-    const who = ev.actor?.username ? `@${ev.actor.username}` : tr("Someone");
-    const url = ev.post_id ? postPath(ev.post_id, ev.comment_id) : ev.kind?.startsWith("support_") ? "/support" : ev.kind?.startsWith("follow") && ev.actor?.username ? `/${ev.actor.username}` : "/activity";
-    return quietly(Phone.showNotification({ channel: "activity", tag: `activity-${ev.kind}`, title: "Human", body: `${who} ${(TEXT[ev.kind] || tr("has something new for you.")).replace(/:$/, ".")}`, url }));
+    return quietly(Phone.showNotification({ channel: "activity", title: "Human", ...deviceText(ev) }));
   }
   const m = ev.type === "message" && ev.message;
-  if (!m || m.kind === "call" || !m.sender || m.sender.id === me.id) return;
+  if (!m || m.kind === "call" || !m.sender || m.sender.id === me.id || isQuiet(me)) return;
   const chat = (await api("/conversations").catch(() => [])).find((c) => c.id === ev.conversation_id);
   // Reading it elsewhere, or coming back to the app, makes the notification pointless.
   if (!chat || chat.muted || !chat.unread_count || !document.hidden) return;

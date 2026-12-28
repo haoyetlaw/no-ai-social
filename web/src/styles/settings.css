@@ -21,6 +21,9 @@
 .setting-row { display: flex; align-items: center; gap: 16px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
 .setting-row:last-child { border-bottom: none; }
 .setting-row.column { flex-direction: column; align-items: stretch; gap: 4px; }
+.quiet-times { display: grid; grid-template-columns: repeat(2, minmax(0, 170px)); gap: 12px; margin-top: 8px; }
+.quiet-times label { display: grid; gap: 4px; margin: 0; }
+.quiet-times input { width: 100%; min-width: 0; }
 .setting-row.column .segmented { margin: 8px 0 0; align-self: flex-start; flex-wrap: wrap; }
 
 /* The photo row overlapped the name with the buttons on phones. */

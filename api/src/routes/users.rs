@@ -89,6 +89,9 @@ struct UpdateMe {
     email_digest: Option<String>,
     /// Minutes to pause notifications for; 0 resumes them.
     pause_minutes: Option<i64>,
+    /// "everyone" or "following": whose activity pops up on a device.
+    notify_from: Option<String>,
+    quiet_hours: Option<QuietHours>,
     mention_policy: Option<String>,
     call_policy: Option<String>,
     show_in_suggestions: Option<bool>,
@@ -96,6 +99,43 @@ struct UpdateMe {
     /// "" goes by the device.
     language: Option<String>,
     device_language: Option<String>,
+}
+
+/// When nothing pops up, every day. `on: false` turns it off.
+#[derive(Deserialize)]
+struct QuietHours {
+    on: bool,
+    /// Minutes since midnight.
+    #[serde(default)]
+    from: i16,
+    #[serde(default)]
+    to: i16,
+    /// Whose clock, such as "Asia/Kuala_Lumpur".
+    #[serde(default)]
+    zone: String,
+}
+
+async fn check_quiet_hours(s: &AppState, q: &QuietHours) -> AppResult<()> {
+    if !q.on {
+        return Ok(());
+    }
+    let day = 0..24 * 60;
+    if !day.contains(&q.from) || !day.contains(&q.to) || q.from == q.to {
+        return Err(AppError::BadRequest(
+            "Quiet hours need a different start and end".into(),
+        ));
+    }
+    let known: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = $1)")
+            .bind(&q.zone)
+            .fetch_one(&s.db)
+            .await?;
+    if !known {
+        return Err(AppError::BadRequest(
+            "We don't know your device's time zone".into(),
+        ));
+    }
+    Ok(())
 }
 
 const MAX_HIDDEN_WORDS: usize = 200;
@@ -222,6 +262,10 @@ async fn update_me(
         &["off", "daily", "weekly"],
         "email summary",
     )?;
+    one_of(&b.notify_from, &["everyone", "following"], "notification")?;
+    if let Some(q) = &b.quiet_hours {
+        check_quiet_hours(&s, q).await?;
+    }
     one_of(&b.language, &[&[""], lang::CODES].concat(), "language")?;
     one_of(&b.device_language, lang::CODES, "language")?;
     for list in [&b.notify_off, &b.notify_push_off, &b.notify_email_off]
@@ -241,6 +285,7 @@ async fn update_me(
     }
 
     let hidden = b.hidden_words.as_deref().map(hidden_words).transpose()?;
+    let quiet = b.quiet_hours.as_ref().filter(|q| q.on);
     let mut tx = s.db.begin().await?;
     sqlx::query(
         "UPDATE users SET username = COALESCE($2, username), display_name = COALESCE($3, display_name), \
@@ -255,6 +300,9 @@ async fn update_me(
          call_policy = COALESCE($22, call_policy), hidden_words = COALESCE($23, hidden_words), \
          notify_paused_until = CASE WHEN $19::bigint IS NULL THEN notify_paused_until \
                                     WHEN $19 = 0 THEN NULL ELSE now() + make_interval(mins => $19::int) END, \
+         notify_from = COALESCE($24, notify_from), \
+         quiet_from = CASE WHEN $25 THEN $26 ELSE quiet_from END, quiet_to = CASE WHEN $25 THEN $27 ELSE quiet_to END, \
+         quiet_zone = CASE WHEN $25 THEN $28 ELSE quiet_zone END, \
          updated_at = now() WHERE id = $1",
     )
     .bind(user.id)
@@ -280,6 +328,11 @@ async fn update_me(
     .bind(&b.device_language)
     .bind(&b.call_policy)
     .bind(&hidden)
+    .bind(&b.notify_from)
+    .bind(b.quiet_hours.is_some())
+    .bind(quiet.map(|q| q.from))
+    .bind(quiet.map(|q| q.to))
+    .bind(quiet.map(|q| q.zone.as_str()))
     .execute(&mut *tx)
     .await?;
     // Going public accepts everyone who was waiting.

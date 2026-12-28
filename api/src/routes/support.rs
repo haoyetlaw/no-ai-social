@@ -206,23 +206,35 @@ async fn tell_requester(s: &AppState, ticket: Uuid, admin: Uuid, kind: &str) {
         return;
     };
     if let Some(user) = user {
-        let res = sqlx::query(
-            "INSERT INTO notifications (id, user_id, actor_id, kind, ticket_id) \
-             SELECT $1, $2, $3, $4, $5 WHERE EXISTS (SELECT 1 FROM users WHERE id = $2 AND status = 'active')",
+        let res: Result<Option<bool>, _> = sqlx::query_scalar(
+            "WITH ins AS (INSERT INTO notifications (id, user_id, actor_id, kind, ticket_id) \
+               SELECT $1, $2, $3, $4, $5 WHERE EXISTS (SELECT 1 FROM users WHERE id = $2 AND status = 'active') \
+               RETURNING user_id) \
+             SELECT NOT is_quiet(u) FROM ins JOIN users u ON u.id = ins.user_id",
         )
         .bind(Uuid::now_v7())
         .bind(user)
         .bind(admin)
         .bind(kind)
         .bind(ticket)
-        .execute(&s.db)
+        .fetch_optional(&s.db)
         .await;
         match res {
-            Ok(r) if r.rows_affected() > 0 => {
-                hub::publish(s, &[user], &json!({ "type": "notification", "kind": kind })).await;
+            Ok(Some(push)) => {
+                let event = json!({
+                    "type": "notification",
+                    "kind": kind,
+                    "push": push,
+                    "url": format!("/support/{ticket}"),
+                    "tag": format!("activity-support-{ticket}"),
+                });
+                hub::publish(s, &[user], &event).await;
+                if push {
+                    crate::push::support(s, user, ticket, kind);
+                }
                 hub::publish(s, &[user], &json!({ "type": "support", "ticket": ticket })).await;
             }
-            Ok(_) => {}
+            Ok(None) => {}
             Err(e) => tracing::warn!("support notification not saved: {e}"),
         }
     } else if let Some(email) = guest_email {

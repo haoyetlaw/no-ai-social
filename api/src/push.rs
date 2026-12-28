@@ -29,7 +29,7 @@ use crate::{
     error::{AppError, AppResult},
     lang::{self, put, Lang},
     ratelimit,
-    routes::notifications::Target,
+    routes::notifications::Alert,
     state::AppState,
     web_push,
 };
@@ -228,6 +228,8 @@ pub fn activity_text(l: Lang, kind: &str) -> &'static str {
         "met" => l.tr("@{name} says you met in person"),
         "vouch" => l.tr("@{name} vouched that you're a real person"),
         "credit" => l.tr("@{name} credited you on a post"),
+        "credit_accept" => l.tr("@{name} accepted your credit"),
+        "quote" => l.tr("@{name} quoted your post"),
         "post" => l.tr("@{name} shared a new post"),
         "ai_disputed" => {
             l.tr("Members think a post of yours may be AI-made. You can explain how you made it")
@@ -238,39 +240,46 @@ pub fn activity_text(l: Lang, kind: &str) -> &'static str {
 }
 
 /// Pushes an activity notification that was just saved. Runs in the background.
-pub fn activity(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target) {
+pub fn activity(s: &AppState, user: Uuid, name: String, kind: &str, alert: Alert) {
     let s = s.clone();
     let kind = kind.to_string();
     tokio::spawn(async move {
-        let Ok(Some(name)) =
-            sqlx::query_scalar::<_, String>("SELECT username::text FROM users WHERE id = $1")
-                .bind(actor)
-                .fetch_optional(&s.db)
-                .await
-        else {
-            return;
-        };
-        let url = match t.post {
-            Some(p) => match t.comment {
-                Some(c) => format!("/p/{p}?c={c}"),
-                None => format!("/p/{p}"),
-            },
-            None if kind.starts_with("follow") || kind == "met" || kind == "vouch" => {
-                format!("/{name}")
-            }
-            None => "/activity".into(),
-        };
         let l = lang::of(&s, user).await;
-        let body = put(activity_text(l, &kind), &[("name", &name)]);
-        send_to_users(
-            &s,
-            &[user],
-            "Human",
-            &body,
-            &url,
-            &format!("activity-{kind}"),
-        )
-        .await;
+        let who = with_others(l, name, alert.others);
+        let body = put(activity_text(l, &kind), &[("name", &who)]);
+        send_to_users(&s, &[user], "Human", &body, &alert.url, &alert.tag).await;
+    });
+}
+
+/// "ana", or "ana and 3 others".
+fn with_others(l: Lang, name: String, others: i64) -> String {
+    if others == 0 {
+        return name;
+    }
+    l.fill(
+        if others == 1 {
+            "{names} and {n} other"
+        } else {
+            "{names} and {n} others"
+        },
+        &[("names", &name), ("n", &others.to_string())],
+    )
+}
+
+/// Pushes news about a support ticket. It says nothing about what the ticket is about.
+pub fn support(s: &AppState, user: Uuid, ticket: Uuid, kind: &str) {
+    let s = s.clone();
+    let reply = kind == "support_reply";
+    tokio::spawn(async move {
+        let l = lang::of(&s, user).await;
+        let body = if reply {
+            l.tr("Human support replied to your ticket")
+        } else {
+            l.tr("Human support updated your ticket")
+        };
+        let url = format!("/support/{ticket}");
+        let tag = format!("activity-support-{ticket}");
+        send_to_users(&s, &[user], "Human", body, &url, &tag).await;
     });
 }
 
@@ -281,13 +290,14 @@ fn named(title: Option<String>, otherwise: &str) -> String {
         .unwrap_or_else(|| otherwise.into())
 }
 
-/// Pushes "new message" to everyone in a chat except the sender and anyone who muted it.
+/// Pushes "new message" to everyone in a chat except the sender, anyone who muted it and anyone who
+/// paused notifications or has quiet hours now.
 pub fn message(s: &AppState, conversation: Uuid, sender: Uuid) {
     let s = s.clone();
     tokio::spawn(async move {
         let to: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT user_id FROM conversation_members \
-             WHERE conversation_id = $1 AND user_id <> $2 AND NOT muted",
+            "SELECT cm.user_id FROM conversation_members cm JOIN users u ON u.id = cm.user_id \
+             WHERE cm.conversation_id = $1 AND cm.user_id <> $2 AND NOT cm.muted AND NOT is_quiet(u)",
         )
         .bind(conversation)
         .bind(sender)
@@ -722,6 +732,19 @@ mod tests {
     }
 
     #[test]
+    fn one_alert_can_stand_for_many_people() {
+        let says = |n| {
+            put(
+                activity_text(Lang::EN, "like"),
+                &[("name", &with_others(Lang::EN, "ana".into(), n))],
+            )
+        };
+        assert_eq!(says(0), "@ana liked your post");
+        assert_eq!(says(1), "@ana and 1 other liked your post");
+        assert_eq!(says(9), "@ana and 9 others liked your post");
+    }
+
+    #[test]
     fn every_known_kind_has_its_own_text() {
         for kind in [
             "like",
@@ -732,6 +755,8 @@ mod tests {
             "mention",
             "met",
             "post",
+            "quote",
+            "credit_accept",
         ] {
             assert_ne!(
                 activity_text(Lang::EN, kind),

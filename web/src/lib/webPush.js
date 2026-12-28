@@ -5,6 +5,7 @@
 import { api } from "./api";
 import { onForget } from "./cache";
 import { serviceWorker } from "./device";
+import { alertsAbout } from "./links";
 
 let on = false;
 /** True while pushes reach this browser, so an open page doesn't show the same thing twice. */
@@ -56,8 +57,7 @@ export async function stopPush() {
 
 /** Takes away the notifications about something once the person is looking at it. */
 export async function clearSeen(path) {
-  const chat = path.match(/^\/messages\/([\w-]+)/)?.[1];
-  const about = chat ? (tag) => tag === `chat-${chat}` || tag === `call-${chat}` : path === "/activity" ? (tag) => tag.startsWith("activity-") : null;
+  const about = alertsAbout(path);
   if (!about) return;
   const shown = (await (await serviceWorker())?.getNotifications?.().catch(() => [])) || [];
   shown.filter((n) => about(n.tag)).forEach((n) => n.close());

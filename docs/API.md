@@ -246,13 +246,16 @@ or have a block with the starter. When it's over, the chat gets a `kind: "call"`
 | GET | `/notifications?filter=` | Newest first. `filter`: `all` (default), `unread`, `mentions` (comments, replies, mentions, quotes, tags), `likes` (likes, comment likes, reposts) or `people` (follows, requests, vouches, met, credits) |
 | GET | `/notifications/unread` | `{count, unread, by_filter}`: `count` is new since the list was last opened (the badge); `unread` and `by_filter` count unread items |
 | POST | `/notifications/seen` | The list was opened: clears the badge, leaves items unread |
-| POST | `/notifications/read` | `{ids?, read?}`: marks those (or all, when `ids` is left out) read, or unread with `read: false` |
+| POST | `/notifications/read` | `{ids?, post?, read?}`: marks those, the ones about that post, or all when both are left out read, or unread with `read: false` |
+| POST / DELETE | `/posts/{id}/alerts-off` | Turns notifications about one post off (likes, comments, replies, mentions, quotes) or on again. Posts carry `alerts_off` |
 | DELETE | `/notifications/{id}` | Removes one from your list |
 | POST | `/email/unsubscribe?token=` | Turns the email summary off with the signed token from one, no sign-in needed |
 
-Live: each new notification is pushed on the WebSocket as `{type: "notification", id, kind, actor, post_id, push}`; `push` says whether the person wants a device notification for it right now (their per-kind choice and the pause switch).
+Live: each new notification is pushed on the WebSocket as `{type: "notification", id, kind, actor, post_id, push, others, url, tag}`. `push` says whether a device should show it now, going by the person's choices below. Then `url` is the page to open, `others` how many more people did the same since the list was last opened, and a new alert takes the place of the one with the same `tag`.
 
-Notification preferences are fields of `PATCH /me`: `notify_off` (kinds turned off everywhere), `notify_push_off` (no device pop-up), `notify_email_off` (left out of the email summary), `email_digest` (`off` until the person turns it on, `daily`, `weekly`) and `pause_minutes` (pause pop-ups and emails for up to 30 days; `0` resumes). Privacy adds `mention_policy` (`everyone`, `following`, `none`: whose @mentions notify you) and `show_in_suggestions`.
+Likes, comments, reposts, followers and follow requests pile up: a device buzzes for the first few on a post, then at 5, 10, 25 and so on, until the person opens the list or the post. The list always has all of them.
+
+Notification preferences are fields of `PATCH /me`: `notify_off` (kinds turned off everywhere), `notify_push_off` (no device pop-up), `notify_email_off` (left out of the email summary), `email_digest` (`off` until the person turns it on, `daily`, `weekly`) `pause_minutes` (pause pop-ups and emails for up to 30 days; `0` resumes), `notify_from` (`everyone` or `following`: whose likes, comments, reposts, quotes, mentions, tags and follows pop up) and `quiet_hours` (`{on, from, to, zone}`: no pop-ups between these minutes of the day in that time zone; `{on: false}` turns it off). `GET /me` returns the last as `quiet_from`, `quiet_to` and `quiet_zone`. The pause and quiet hours hold back message alerts too, but not calls. People you muted never pop up. Privacy adds `mention_policy` (`everyone`, `following`, `none`: whose @mentions notify you) and `show_in_suggestions`.
 
 The email summary also names people you follow who posted since your last visit, once you've been away a day. Leave `post` out of it with `notify_email_off`. These stop about 60 days after your last visit. Every summary has a link, and the headers mail apps use for their own Unsubscribe button, that turn summaries off without signing in.
 
@@ -599,7 +602,7 @@ The service worker gets `{title, body, url, tag}`.
 
 ## Push notifications (Android app)
 
-Sent through Firebase Cloud Messaging when the server has a service account (see [Android](ANDROID.md#turn-on-push-notifications)). Every saved notification, every chat message (except in chats the person muted) and every incoming call is pushed to the person's phones. Message pushes say who wrote, never what.
+Sent through Firebase Cloud Messaging when the server has a service account (see [Android](ANDROID.md#turn-on-push-notifications)). Notifications the person wants on a device (see [Notifications](#notifications)), chat messages (except in chats they muted, or while they paused notifications or have quiet hours) and every incoming call are pushed to the person's phones. Message pushes say who wrote, never what.
 
 | Method | Path | Notes |
 | --- | --- | --- |
@@ -608,4 +611,4 @@ Sent through Firebase Cloud Messaging when the server has a service account (see
 | DELETE | `/push/devices/{token}` | Forgets a phone. |
 | POST | `/calls/decline` | `{ticket}`: declines from the phone's ringing screen while the app is closed. The one-time ticket comes with the ring and lasts a minute. No login needed. |
 
-Each push carries `data.url`, the in-app path to open (`/p/{id}`, `/{username}`, `/messages/{id}` or `/activity`).
+Each push carries `data.url`, the in-app path to open (`/p/{id}`, `/{username}`, `/messages/{id}`, `/support/{id}` or `/activity`).

@@ -398,6 +398,109 @@ s, _ = call("PATCH", "/me", {"notify_email_off": ["not_a_kind"]}, A)
 check("unknown notification kinds are refused", s == 400, s)
 call("PATCH", "/me", {"mention_policy": "everyone", "pause_minutes": 0}, A)
 
+# ---------------------------------------------------------------- what makes a device buzz
+quiet_one, stranger = f"quiet_{RUN}", f"stranger_{RUN}"
+Q, S = signup(quiet_one), signup(stranger)
+s, loud = call("POST", "/posts", {"kind": "text", "caption": "Everyone likes this one"}, Q)
+s, other = call("POST", "/posts", {"kind": "text", "caption": "And this one"}, Q)
+likers = [signup(f"liker{i}_{RUN}") for i in range(6)]
+say = lambda token, words, post: call("POST", f"/posts/{post['id']}/comments", {"body": words}, token)[1]
+heard_of = lambda post: [n["kind"] for n in call("GET", "/notifications", token=Q)[1]["items"] if n["post"] and n["post"]["id"] == post["id"]]
+
+
+async def buzz_check():
+    try:
+        import websockets
+    except ImportError:
+        print("skip  device alert check (pip install websockets to run it)")
+        return
+    s, t = call("POST", "/ws/ticket", token=Q)
+    async with websockets.connect(BASE.replace("http", "ws", 1) + f"/api/ws?ticket={t['ticket']}") as ws:
+        async def news(n=1):
+            out = []
+            while len(out) < n:
+                ev = json.loads(await asyncio.wait_for(ws.recv(), 10))
+                if ev["type"] == "notification":
+                    out.append(ev)
+            return out if n > 1 else out[0]
+
+        for x in likers:
+            call("POST", f"/posts/{loud['id']}/like", token=x)
+        got = await news(6)
+        check("a busy post buzzes ever more rarely", [e["push"] for e in got] == [True, True, True, False, True, False], got)
+        check("one alert stands for everyone", [e["others"] for e in got if e["push"]] == [0, 1, 2, 4] and len({e["tag"] for e in got if e["push"]}) == 1, got)
+        call("POST", f"/posts/{other['id']}/like", token=S)
+        e = await news()
+        check("another post has its own alert", e["push"] and other["id"] in e["tag"] and e["url"] == f"/p/{other['id']}", e)
+        call("POST", "/notifications/read", {"post": loud["id"]}, Q)
+        s, r = call("GET", "/notifications?filter=unread", token=Q)
+        check("opening a post reads what's about it, and nothing else", [n["post"]["id"] for n in r["items"]] == [other["id"]], r)
+        call("POST", f"/posts/{loud['id']}/like", token=S)
+        e = await news()
+        check("the next like after looking is news again", e["push"] and e["others"] == 0, e)
+
+        s, me = call("PATCH", "/me", {"notify_from": "following"}, Q)
+        c = say(S, "From a stranger", loud)
+        e = await news()
+        check("strangers can be kept off the device", me["notify_from"] == "following" and not e["push"], e)
+        call("POST", f"/users/{stranger}/follow", token=Q)
+        say(S, "From someone you follow", loud)
+        e = await news()
+        check("people you follow still get through, with the comment to open", e["push"] and e["url"].startswith(f"/p/{loud['id']}?c="), e)
+        call("POST", f"/users/{stranger}/mute", token=Q)
+        say(S, "From someone you muted", other)
+        e = await news()
+        check("muted people don't buzz", not e["push"] and "comment" in heard_of(other), e)
+        call("DELETE", f"/users/{stranger}/mute", token=Q)
+        call("PATCH", "/me", {"notify_from": "everyone", "is_private": True}, Q)
+        call("POST", f"/users/{quiet_one}/follow", token=likers[0])
+        e = await news()
+        check("a follow request opens where it's answered", e["kind"] == "follow_request" and e["url"] == "/activity?f=people", e)
+        call("PATCH", "/me", {"is_private": False}, Q)
+
+        # The whole day but one minute, and then only a minute that's long over.
+        now = time.gmtime()
+        minute = now.tm_hour * 60 + now.tm_min
+        s, me = call("PATCH", "/me", {"quiet_hours": {"on": True, "from": (minute - 5) % 1440, "to": (minute + 60) % 1440, "zone": "UTC"}}, Q)
+        say(S, "In the middle of the night", other)
+        e = await news()
+        check("nothing buzzes in quiet hours", s == 200 and me["quiet_zone"] == "UTC" and not e["push"], (me, e))
+        s, me = call("PATCH", "/me", {"quiet_hours": {"on": True, "from": (minute + 660) % 1440, "to": (minute + 720) % 1440, "zone": "UTC"}}, Q)
+        say(S, "In the morning", other)
+        e = await news()
+        check("and it does after them", e["push"], e)
+        # Eight hours ahead of UTC all year: the same clock time is another moment there.
+        s, me = call("PATCH", "/me", {"quiet_hours": {"on": True, "from": (minute + 475) % 1440, "to": (minute + 540) % 1440, "zone": "Asia/Kuala_Lumpur"}}, Q)
+        say(S, "Night in Malaysia", other)
+        e = await news()
+        check("quiet hours go by the person's own clock", s == 200 and not e["push"], (me, e))
+        s, me = call("PATCH", "/me", {"quiet_hours": {"on": False}}, Q)
+        check("quiet hours can be turned off", s == 200 and me["quiet_from"] is None and me["quiet_zone"] is None, me)
+
+
+asyncio.run(buzz_check())
+for bad in [{"on": True, "from": 60, "to": 60, "zone": "UTC"}, {"on": True, "from": 0, "to": 1440, "zone": "UTC"}, {"on": True, "from": 0, "to": 60, "zone": "Mars/Base"}]:
+    s, r = call("PATCH", "/me", {"quiet_hours": bad}, Q)
+    check("quiet hours that make no sense are refused", s == 400, (bad, r))
+s, r = call("PATCH", "/me", {"notify_from": "nobody"}, Q)
+check("so is an unknown choice of people", s == 400, r)
+
+s, hushed = call("POST", "/posts", {"kind": "text", "caption": "Not another word"}, Q)
+s, r = call("POST", f"/posts/{hushed['id']}/alerts-off", token=Q)
+check("turn off notifications for one post", s == 200 and r["alerts_off"] and call("GET", f"/posts/{hushed['id']}", token=Q)[1]["alerts_off"], r)
+check("which is only for you", not call("GET", f"/posts/{hushed['id']}", token=S)[1]["alerts_off"])
+say(S, f"Hello @{quiet_one}", hushed)
+call("POST", f"/posts/{hushed['id']}/like", token=S)
+call("POST", "/posts", {"kind": "text", "caption": "Look at this", "quote_of": hushed["id"]}, S)
+s, r = call("GET", "/notifications", token=Q)
+check("then nothing about it arrives, quotes included", heard_of(hushed) == [] and not any(n["kind"] == "quote" for n in r["items"]), r)
+call("DELETE", f"/posts/{hushed['id']}/alerts-off", token=Q)
+say(S, "Back again", hushed)
+check("until it's turned on again", heard_of(hushed) == ["comment"], heard_of(hushed))
+s, secret = call("POST", "/posts", {"kind": "text", "caption": "A draft", "draft": True}, Q)
+s, r = call("POST", f"/posts/{secret['id']}/alerts-off", token=S)
+check("not for a post you can't see", s in (403, 404), (s, r))
+
 # ---------------------------------------------------------------- new posts from people you follow
 watcher = f"watcher_{RUN}"
 W = signup(watcher)
