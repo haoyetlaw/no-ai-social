@@ -57,7 +57,7 @@ Saat akun Anda privat:
 - Orang yang sudah mengikuti Anda tetap mengikuti, kecuali Anda menghapusnya.
 - Anda juga bisa memilih siapa yang boleh mengirimi pesan, menandai, atau mengomentari postingan Anda.
 
-=== block-or-mute-someone 66cc3b3d9bf3
+=== block-or-mute-someone b1a90e8cd9e2
 Bagaimana cara memblokir atau membisukan seseorang?
 Buka profilnya, ketuk menu, lalu pilih Bisukan atau Blokir.
 
@@ -65,7 +65,7 @@ Buka profilnya, ketuk menu, lalu pilih Bisukan atau Blokir.
 Membisukan akan menyembunyikan postingan dan cerita seseorang tanpa memberi tahu orang itu. Anda berdua tetap saling mengikuti.
 
 ## Blokir
-Memblokir membuat orang itu tidak bisa melihat profil Anda, mengirimi Anda pesan, atau menemukan Anda di pencarian. Ia tidak diberi tahu.
+Memblokir membuat orang itu tidak bisa melihat profil Anda, mengirimi Anda pesan, atau menemukan Anda di pencarian. Komentar yang Anda berdua tulis di postingan satu sama lain disembunyikan dari semua orang, dan muncul kembali jika Anda membuka blokirnya. Ia tidak diberi tahu.
 
 Anda bisa melihat dan membatalkan keduanya di [Pengaturan](/settings?s=people).
 

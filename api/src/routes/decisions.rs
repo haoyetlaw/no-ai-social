@@ -478,7 +478,7 @@ async fn restore(s: &AppState, target_type: &str, id: Uuid) -> AppResult<()> {
         // author had deleted stays deleted.
         "story" => {
             sqlx::query(
-                "UPDATE stories SET status = 'active', removed_by = NULL, removed_at = NULL WHERE id = $1 AND status = 'removed' AND removed_by IS NULL",
+                "UPDATE stories SET status = 'active', removed_by = NULL, removed_at = NULL WHERE id = $1 AND status = 'removed' AND removed_by IS DISTINCT FROM author_id",
             )
             .bind(id)
             .execute(&s.db)

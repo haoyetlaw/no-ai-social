@@ -66,7 +66,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | GET | `/users/{username}` | Profile with counts and follow state |
 | POST / DELETE | `/users/{username}/follow` | Follow (pending if private) / unfollow |
 | POST / DELETE | `/users/{username}/post-alerts` | Be told each time someone you follow posts (`post` notifications), or stop. `GET /users/{username}` returns `notify_posts` |
-| DELETE | `/users/{username}/follower` | Remove someone who follows you |
+| DELETE | `/users/{username}/follower` | Remove someone who follows you. They're no close friend of yours any more either |
 | GET | `/users/{username}/followers`, `/following` | |
 | GET | `/search/users?q=` | |
 | GET / POST | `/me/invite` | Your invite link: `{code, url, joined, mutual}`. `mutual`: whether you'd follow whoever joins with it by itself. That's only when your account is public and everyone can write to and call you. POST makes a new one and the old one stops working |
@@ -119,7 +119,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | GET | `/me/comments?filter=` | Other people's comments on all your posts, newest first: `all`, `waiting` (you haven't answered) or `hidden`. Items are `{id, comment, post, hidden}`, where `hidden` is `""`, `words` or `author` |
 
 `PATCH /me` takes `hidden_words`: up to 200 words or phrases of at most 50 characters. A new or edited comment on
-your posts with one of them (as a word of its own, in any case) is hidden, and nobody is notified.
+your posts with one of them (as a word of its own, in any case, also with invisible characters in it) is hidden, and nobody is notified.
 | GET | `/gifs/search?q=` | GIPHY when configured, otherwise the built-in set |
 
 ## Stories and highlights
@@ -296,7 +296,7 @@ Metrics for Prometheus are served on a separate port (9100) at `/metrics`, not t
 
 | Method | Path | Notes |
 |---|---|---|
-| POST / DELETE | `/users/{username}/block` | Block or unblock. Blocking removes follows both ways and the notifications between you. |
+| POST / DELETE | `/users/{username}/block` | Block or unblock. Blocking removes follows both ways and the notifications between you, and hides what you two wrote under each other's posts from everyone. Unblocking brings those comments back. |
 | POST / DELETE | `/users/{username}/mute` | Mute or unmute. Muted accounts' posts, reposts and stories leave your feed, tray, reels, explore, tag pages and search. Their name can still be found. |
 | GET | `/me/blocked` | People you've blocked. |
 | GET | `/me/muted` | People you've muted. |

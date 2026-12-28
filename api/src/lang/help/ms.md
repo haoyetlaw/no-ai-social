@@ -57,7 +57,7 @@ Apabila akaun anda peribadi:
 - Orang yang sudah mengikuti anda kekal melainkan anda membuang mereka.
 - Anda juga boleh memilih siapa yang boleh menghantar mesej kepada anda, menandai anda atau memberi komen pada hantaran anda.
 
-=== block-or-mute-someone 66cc3b3d9bf3
+=== block-or-mute-someone b1a90e8cd9e2
 Bagaimanakah cara menyekat atau membisukan seseorang?
 Buka profil mereka, ketik menu dan pilih Bisukan atau Sekat.
 
@@ -65,7 +65,7 @@ Buka profil mereka, ketik menu dan pilih Bisukan atau Sekat.
 Membisukan menyembunyikan hantaran dan cerita seseorang tanpa memberitahu mereka. Anda berdua masih saling mengikuti.
 
 ## Sekat
-Menyekat menghalang mereka daripada melihat profil anda, menghantar mesej kepada anda atau menemui anda dalam carian. Mereka tidak diberitahu.
+Menyekat menghalang mereka daripada melihat profil anda, menghantar mesej kepada anda atau menemui anda dalam carian. Komen yang anda berdua tulis pada hantaran masing-masing disembunyikan daripada semua orang, dan kembali jika anda menyahsekat mereka. Mereka tidak diberitahu.
 
 Anda boleh melihat dan membatalkan kedua-duanya dalam [Tetapan](/settings?s=people).
 

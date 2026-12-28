@@ -136,12 +136,13 @@ impl From<CommentRow> for CommentView {
 /// $1 is the viewer, NULL for visitors.
 const COLUMNS: &str = "c.id, c.post_id, c.parent_id, c.body, c.attachment_type, c.attachment_url, c.duration_ms, c.like_count, \
        COALESCE((SELECT m.variants FROM media m WHERE m.id = c.media_id), '[]') AS variants, \
-       (SELECT count(*) FROM comments r WHERE r.parent_id = c.id AND r.status = 'active' AND (r.hidden = '' OR r.author_id = $1)) AS reply_count, \
+       (SELECT count(*) FROM comments r WHERE r.parent_id = c.id AND r.status = 'active' AND (r.hidden = '' OR r.author_id = $1) \
+         AND r.author_id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id = $1 UNION ALL SELECT blocker_id FROM blocks WHERE blocked_id = $1)) AS reply_count, \
        EXISTS (SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = $1) AS liked, c.created_at, \
        u.id AS a_id, u.username::text AS a_username, u.display_name AS a_display_name, u.avatar_url AS a_avatar_url, u.is_private AS a_is_private, \
        (u.vouched_at IS NOT NULL) AS a_vouched, user_badges(u) AS a_badges, c.typed_live, \
        (SELECT tu.username::text FROM comments t JOIN users tu ON tu.id = t.author_id \
-         WHERE t.id = c.reply_to AND t.status = 'active' AND t.hidden = '' AND tu.status = 'active') AS reply_to_name, \
+         WHERE t.id = c.reply_to AND t.status = 'active' AND t.hidden = '' AND tu.status = 'active' AND NOT is_blocked($1, tu.id)) AS reply_to_name, \
        c.edited_at IS NOT NULL AS edited, c.pinned_at IS NOT NULL AS pinned, \
        EXISTS (SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = p.author_id AND c.author_id <> p.author_id) AS liked_by_author";
 const FROM: &str =
@@ -464,11 +465,12 @@ async fn create(
             .is_some_and(|w| w.typed_live);
     let id = Uuid::now_v7();
     let mut tx = s.db.begin().await?;
-    // Someone can still answer under their own hidden comment. That stays between them and it.
+    // Someone can still answer under their own hidden comment. That stays between them and it. A hidden
+    // word comes first, so the answer stays hidden when the comment is shown again.
     let hidden: String = sqlx::query_scalar(
         "INSERT INTO comments (id, post_id, author_id, parent_id, body, attachment_type, attachment_url, media_id, duration_ms, typed_live, reply_to, hidden) \
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, \
-           CASE WHEN EXISTS (SELECT 1 FROM comments WHERE id = $4 AND hidden <> '') THEN 'parent' WHEN $12 THEN 'words' ELSE '' END) \
+           CASE WHEN $12 THEN 'words' WHEN EXISTS (SELECT 1 FROM comments WHERE id = $4 AND hidden <> '') THEN 'parent' ELSE '' END) \
          RETURNING hidden",
     )
     .bind(id)
@@ -598,7 +600,7 @@ async fn edit(
         .bind(old.typed_live && !body.is_empty() && small_edit(&old.body, &body))
         .execute(&mut *tx)
         .await?;
-        let hide = old.hidden.is_empty()
+        let hide = matches!(old.hidden.as_str(), "" | "parent")
             && old.post_author != user.id
             && words::has_any(&body, &old.hidden_words);
         if hide {
@@ -635,7 +637,8 @@ async fn edit(
     Ok(Json(json!(c)))
 }
 
-/// Hides a comment and its replies from everyone but the people who wrote them.
+/// Hides a comment and its replies from everyone but the people who wrote them. One that was only
+/// hidden along with the comment it answers now stays hidden without it.
 async fn set_hidden(
     db: &mut sqlx::PgConnection,
     id: Uuid,
@@ -643,15 +646,74 @@ async fn set_hidden(
     why: &str,
 ) -> AppResult<()> {
     let n: i64 = sqlx::query_scalar(
-        "WITH x AS (UPDATE comments SET hidden = CASE WHEN id = $1 THEN $2 ELSE 'parent' END, pinned_at = NULL \
-           WHERE (id = $1 OR parent_id = $1) AND hidden = '' RETURNING status) \
-         SELECT count(*) FROM x WHERE status = 'active'",
+        "WITH old AS (SELECT id, status, hidden FROM comments \
+             WHERE (id = $1 AND hidden IN ('', 'parent')) OR (parent_id = $1 AND hidden = '') FOR UPDATE), \
+           x AS (UPDATE comments c SET hidden = CASE WHEN c.id = $1 THEN $2 ELSE 'parent' END, pinned_at = NULL \
+             FROM old WHERE c.id = old.id) \
+         SELECT count(*) FROM old WHERE status = 'active' AND hidden = ''",
     )
     .bind(id)
     .bind(why)
     .fetch_one(&mut *db)
     .await?;
     count(db, post_id, -n).await
+}
+
+/// When two people block one another, what each wrote under the other's posts goes out of sight for
+/// everyone, with the replies to it: neither of them could see it to delete it any more.
+pub async fn on_block(db: &mut sqlx::PgConnection, a: Uuid, b: Uuid) -> AppResult<()> {
+    let hidden: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "UPDATE comments c SET hidden = 'blocked', pinned_at = NULL FROM posts p \
+         WHERE p.id = c.post_id AND c.hidden IN ('', 'parent') \
+           AND ((p.author_id = $1 AND c.author_id = $2) OR (p.author_id = $2 AND c.author_id = $1)) \
+         RETURNING c.id, c.post_id",
+    )
+    .bind(a)
+    .bind(b)
+    .fetch_all(&mut *db)
+    .await?;
+    let (ids, posts): (Vec<Uuid>, Vec<Uuid>) = hidden.into_iter().unzip();
+    sqlx::query("UPDATE comments SET hidden = 'parent' WHERE hidden = '' AND parent_id = ANY($1)")
+        .bind(&ids)
+        .execute(&mut *db)
+        .await?;
+    recount(db, &posts).await
+}
+
+/// Brings back what `on_block` hid, unless the other one blocked them too.
+pub async fn on_unblock(db: &mut sqlx::PgConnection, a: Uuid, b: Uuid) -> AppResult<()> {
+    let back: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "UPDATE comments c SET hidden = CASE WHEN EXISTS (SELECT 1 FROM comments t WHERE t.id = c.parent_id AND t.hidden <> '') \
+             THEN 'parent' ELSE '' END \
+         FROM posts p WHERE p.id = c.post_id AND c.hidden = 'blocked' AND NOT is_blocked($1, $2) \
+           AND ((p.author_id = $1 AND c.author_id = $2) OR (p.author_id = $2 AND c.author_id = $1)) \
+         RETURNING c.id, c.post_id",
+    )
+    .bind(a)
+    .bind(b)
+    .fetch_all(&mut *db)
+    .await?;
+    let (ids, posts): (Vec<Uuid>, Vec<Uuid>) = back.into_iter().unzip();
+    // Answers to those, also ones the same person wrote to themselves.
+    sqlx::query(
+        "UPDATE comments c SET hidden = '' FROM comments t \
+         WHERE c.hidden = 'parent' AND c.parent_id = t.id AND t.id = ANY($1) AND t.hidden = ''",
+    )
+    .bind(&ids)
+    .execute(&mut *db)
+    .await?;
+    recount(db, &posts).await
+}
+
+async fn recount(db: &mut sqlx::PgConnection, posts: &[Uuid]) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE posts p SET comment_count = (SELECT count(*) FROM comments WHERE post_id = p.id AND status = 'active' AND hidden = '') \
+         WHERE id = ANY($1)",
+    )
+    .bind(posts)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// A comment on one of your own posts.
@@ -665,7 +727,7 @@ struct Mine {
 async fn on_mine(s: &AppState, user: &AuthUser, id: Uuid) -> AppResult<Mine> {
     let row: Option<(Uuid, Uuid, Option<Uuid>, String, Uuid)> = sqlx::query_as(
         "SELECT c.post_id, c.author_id, c.parent_id, c.hidden, p.author_id FROM comments c JOIN posts p ON p.id = c.post_id \
-         WHERE c.id = $1 AND c.status = 'active' AND p.status = 'active'",
+         WHERE c.id = $1 AND c.status = 'active' AND p.status = 'active' AND NOT is_blocked(p.author_id, c.author_id)",
     )
     .bind(id)
     .fetch_optional(&s.db)

@@ -21,13 +21,24 @@ pub fn split(term: &str) -> Vec<String> {
     words
 }
 
+/// `text` with single spaces, and without characters nobody sees (zero-width ones, soft hyphens),
+/// which would otherwise split a word without anyone noticing.
+fn plain(text: &str) -> String {
+    let unseen = |c: char| {
+        matches!(c, '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}' | '\u{E0000}'..='\u{E007F}')
+    };
+    let text: String = text.chars().filter(|c| !unseen(*c)).collect();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// Whether `text` has one of `list` (lower case) in it as a word or phrase of its own: "ass" isn't in
 /// "class". Where a script doesn't put spaces between words, being in there at all is enough.
 pub fn has_any(text: &str, list: &[String]) -> bool {
     if list.is_empty() {
         return false;
     }
-    let text = text.to_lowercase();
+    let text = plain(&text.to_lowercase());
     // Two characters belong to one word.
     let joined = |a: Option<char>, b: Option<char>| match (a, b) {
         (Some(a), Some(b)) => {
@@ -35,12 +46,15 @@ pub fn has_any(text: &str, list: &[String]) -> bool {
         }
         _ => false,
     };
-    list.iter().filter(|w| !w.is_empty()).any(|w| {
-        text.match_indices(w.as_str()).any(|(at, _)| {
-            !joined(text[..at].chars().next_back(), w.chars().next())
-                && !joined(w.chars().next_back(), text[at + w.len()..].chars().next())
+    list.iter()
+        .map(|w| plain(w))
+        .filter(|w| !w.is_empty())
+        .any(|w| {
+            text.match_indices(w.as_str()).any(|(at, _)| {
+                !joined(text[..at].chars().next_back(), w.chars().next())
+                    && !joined(w.chars().next_back(), text[at + w.len()..].chars().next())
+            })
         })
-    })
 }
 
 /// `text` as it is, for use inside a LIKE pattern.
@@ -171,6 +185,12 @@ mod tests {
         assert!(has("你是笨蛋吗", "笨蛋"));
         assert!(has("so 🤡🤡", "🤡"));
         assert!(has("#spam", "spam"));
+        // Split by something nobody sees, or by more than a space.
+        assert!(has("bad\u{200B}word", "badword"));
+        assert!(has("bad\u{AD}word", "badword"));
+        assert!(has("shut\n  up", "shut up"));
+        assert!(has("that ❤ again", "❤️"));
+        assert!(!has("bad word", "badword"));
         assert!(!has("fine", ""));
         assert!(!has_any("fine", &[]));
     }

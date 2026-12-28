@@ -15,7 +15,7 @@ use crate::{
     lang,
     models::{Me, Profile, UserSummary, SUMMARY_COLUMNS},
     ratelimit,
-    routes::{auth::load_me, birthday, calls},
+    routes::{auth::load_me, birthday, calls, comments},
     state::AppState,
     validate,
     worker::{self, Picture},
@@ -700,11 +700,19 @@ async fn remove_follower(
     Path(username): Path<String>,
 ) -> AppResult<Json<Value>> {
     let target = find_user(&s, &username).await?;
+    let mut tx = s.db.begin().await?;
     sqlx::query("DELETE FROM follows WHERE follower_id = $1 AND followee_id = $2")
         .bind(target.id)
         .bind(user.id)
-        .execute(&s.db)
+        .execute(&mut *tx)
         .await?;
+    // Or they'd still find your close friends stories on your profile.
+    sqlx::query("DELETE FROM close_friends WHERE owner_id = $2 AND friend_id = $1")
+        .bind(target.id)
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
     Ok(Json(json!({ "removed": true })))
 }
 
@@ -897,6 +905,7 @@ async fn block(
     .bind(target.id)
     .execute(&mut *tx)
     .await?;
+    comments::on_block(&mut tx, user.id, target.id).await?;
     tx.commit().await?;
     calls::end_all(&s, user.id, Some(target.id)).await?;
     Ok(Json(json!({ "blocked": true })))
@@ -908,11 +917,14 @@ async fn unblock(
     Path(username): Path<String>,
 ) -> AppResult<Json<Value>> {
     let target = find_user(&s, &username).await?;
+    let mut tx = s.db.begin().await?;
     sqlx::query("DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2")
         .bind(user.id)
         .bind(target.id)
-        .execute(&s.db)
+        .execute(&mut *tx)
         .await?;
+    comments::on_unblock(&mut tx, user.id, target.id).await?;
+    tx.commit().await?;
     Ok(Json(json!({ "blocked": false })))
 }
 
