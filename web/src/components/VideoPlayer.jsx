@@ -112,6 +112,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
   const [rate, setRate] = useState(prefs.rate);
   const [waiting, setWaiting] = useState(false);
   const [active, setActive] = useState(true);
+  const [keyed, setKeyed] = useState(false); // the keyboard is on one of the controls, so they stay
   const [menu, setMenu] = useState(null); // null | "main" | "speed" | "quality"
   const [full, setFull] = useState(false);
   const [pip, setPip] = useState(false);
@@ -525,7 +526,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
   return (
     <div
       ref={wrap}
-      className={`vp${showControls ? " vp-active" : ""}${full ? " vp-full" : ""}${playing ? " vp-playing" : ""}${theater ? " vp-theater" : ""}`}
+      className={`vp${showControls ? " vp-active" : ""}${keyed ? " vp-keyed" : ""}${full ? " vp-full" : ""}${playing ? " vp-playing" : ""}${theater ? " vp-theater" : ""}`}
       onMouseMove={poke}
       onMouseLeave={() => playing && setActive(false)}
       data-testid="video-player"
@@ -615,7 +616,13 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
       )}
 
       {title && full && <div className="vp-top-title">{title}</div>}
-      <div className="vp-chrome" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="vp-chrome"
+        onClick={(e) => e.stopPropagation()}
+        onFocus={(e) => setKeyed(e.target.matches(":focus-visible"))}
+        onKeyUp={(e) => setKeyed(e.target.matches(":focus-visible"))}
+        onBlur={() => setKeyed(false)}
+      >
         <div
           ref={bar}
           className={`vp-bar${dragging ? " drag" : ""}`}

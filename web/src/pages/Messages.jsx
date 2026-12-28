@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, conversations, newKey } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -759,6 +759,32 @@ const emptied = (m) => ({ ...m, deleted: true, body: "", attachment_url: null, m
 
 const laterThan = (a, b) => !b || new Date(a.created_at) - new Date(b.created_at) > 0 || (a.created_at === b.created_at && a.id > b.id);
 
+/** The messages of a chat. Drawn again only when one of these changes, not for every letter typed below. */
+const MessageList = memo(function MessageList({ items, waiting, chatId, isGroup, me, endToEnd, receiptFor, receipt, canCall, on }) {
+  const byId = new Map(items.map((m) => [m.id, m]));
+  return layout([...items, ...waiting]).map(({ m, pos, breakBefore }) => (
+    <Fragment key={m.id}>
+      {breakBefore && <div className="time-break"><span>{stamp(m.created_at)}</span></div>}
+      <Bubble
+        m={m}
+        pos={pos}
+        mine={m.sender?.id === me.id}
+        showName={isGroup && (pos === "first" || pos === "single")}
+        footer={m.pending ? <OnItsWay entry={m.pending} onRetry={() => tryAgain(me, chatId, m.id).catch(on.failed)} onDelete={() => throwAway(me, chatId, m.id)} /> : m.id === receiptFor ? <div className="receipt tiny muted">{receipt}</div> : null}
+        replySource={m.reply_to ? byId.get(m.reply_to.id) : undefined}
+        e2eeChat={endToEnd}
+        onCall={canCall ? on.call : undefined}
+        onUnsend={on.unsend}
+        onReport={on.report}
+        onReply={on.reply}
+        onJump={on.jump}
+        onReact={on.react}
+        me={me}
+      />
+    </Fragment>
+  ));
+});
+
 function Thread({ conv, onChanged, onPrefs, onLeft }) {
   const { user: me } = useAuth();
   const [items, setItems] = useState([]); // oldest first
@@ -1205,10 +1231,6 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       toast(e.message);
     }
   };
-  const startReply = (m) => {
-    setReplyTo(m);
-    input.current?.focus();
-  };
 
   const unsend = async (m) => {
     try {
@@ -1224,6 +1246,27 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
     toast(tr("Message unsent"), { action: tr("Undo"), onAction: undo });
   };
 
+  // What the messages can do, always the same functions, so typing doesn't draw them all again.
+  const does = useRef(null);
+  useLayoutEffect(() => {
+    does.current = { call, unsend, goTo, react };
+  });
+  const on = useMemo(
+    () => ({
+      call: (kind) => does.current.call(kind),
+      unsend: (m) => does.current.unsend(m),
+      report: setReporting,
+      reply: (m) => {
+        setReplyTo(m);
+        input.current?.focus();
+      },
+      jump: (id) => does.current.goTo(id),
+      react: (m, emoji) => does.current.react(m, emoji),
+      failed: (e) => setError(e.message),
+    }),
+    []
+  );
+
   // Nothing on screen says a message can be held, so say it once.
   const hasMessages = items.length > 0;
   useEffect(() => {
@@ -1233,9 +1276,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   }, [hasMessages]);
 
   const other = others(conv, me)[0];
-  const waiting = outbox.map((x) => ({ id: x.key, sender: me, created_at: x.at, reactions: [], encrypted: !!keys?.end_to_end, e2ee: "ok", ...x.show, pending: x }));
-  const rows = layout([...items, ...waiting]);
-  const byId = new Map(items.map((m) => [m.id, m]));
+  const waiting = useMemo(() => outbox.map((x) => ({ id: x.key, sender: me, created_at: x.at, reactions: [], encrypted: !!keys?.end_to_end, e2ee: "ok", ...x.show, pending: x })), [outbox, me, keys]);
   // "Seen" goes under your latest message, once the others have opened the chat since.
   const lastMine = [...items].reverse().find((m) => m.sender?.id === me.id && !m.deleted);
   const lastMineIsLatest = lastMine && !newer && items.slice(items.indexOf(lastMine) + 1).every((m) => m.kind === "system");
@@ -1286,33 +1327,24 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
             <button type="button" className="btn small" onClick={latest}>{tr("Try again")}</button>
           </div>
         )}
-        {next === null && rows.length === 0 && (
+        {next === null && items.length + waiting.length === 0 && (
           <div className="say-hi">
             <p className="muted small">{tr("No messages yet. Say hello.")}</p>
             <button type="button" className="wave-btn" onClick={() => send({ kind: "sticker", body: "👋" })}><span>👋</span> {tr("Wave")}</button>
           </div>
         )}
-        {rows.map(({ m, pos, breakBefore }) => (
-          <Fragment key={m.id}>
-            {breakBefore && <div className="time-break"><span>{stamp(m.created_at)}</span></div>}
-            <Bubble
-              m={m}
-              pos={pos}
-              mine={m.sender?.id === me.id}
-              showName={conv.is_group && (pos === "first" || pos === "single")}
-              footer={m.pending ? <OnItsWay entry={m.pending} onRetry={() => tryAgain(me, conv.id, m.id).catch((e) => setError(e.message))} onDelete={() => throwAway(me, conv.id, m.id)} /> : m === lastMine && receipt ? <div className="receipt tiny muted">{receipt}</div> : null}
-              replySource={m.reply_to ? byId.get(m.reply_to.id) : undefined}
-              e2eeChat={!!keys?.end_to_end}
-              onCall={!conv.is_group && canCall ? call : undefined}
-              onUnsend={unsend}
-              onReport={setReporting}
-              onReply={startReply}
-              onJump={goTo}
-              onReact={react}
-              me={me}
-            />
-          </Fragment>
-        ))}
+        <MessageList
+          items={items}
+          waiting={waiting}
+          chatId={conv.id}
+          isGroup={conv.is_group}
+          me={me}
+          endToEnd={!!keys?.end_to_end}
+          receiptFor={receipt ? lastMine.id : null}
+          receipt={receipt}
+          canCall={!conv.is_group && canCall}
+          on={on}
+        />
         {typing && (
           <div className="msg pos-single typing-row">
             <Avatar user={typing} size={28} />
