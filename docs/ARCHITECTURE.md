@@ -30,12 +30,19 @@ Videos convert in a background job so an hour of footage doesn't hold a request 
 small JSON file in `/tmp/media-jobs` (so either uvicorn process can answer for it) with its state and
 ffmpeg's progress. `VIDEO_JOBS` (default 1) sets how many convert at once per process; the rest queue.
 A job that stops updating for 5 minutes reads as failed. The API keeps a `media` row in `processing`
-until the job reports back, and the app follows along with `GET /media/{id}`. Videos over 3 minutes
-also get 720p and 480p versions from the same ffmpeg pass, for slow connections.
+until the job reports back, and the app follows along with `GET /media/{id}`. Videos
+also get a 480p version from the same ffmpeg pass, for slow connections, and those over 3 minutes a 720p one.
+Photos get one of at most 800 px.
 
 The web app checks type, size and length before uploading, shrinks big photos in the browser
 (to 2048 px, which also cuts a 12 MB phone photo to well under 1 MB), retries uploads that fail on a
 bad connection, and shows bytes sent, time left and conversion progress.
+
+**Slow connections.** `web/src/boot.js` runs before the app: it shows the first screen, fetches the person's
+language along with the app and tries again when a part doesn't arrive. `lib/data.js` decides when to use less
+data (Settings > Data use), `lib/outbox.js` holds chat messages until there's a connection, `lib/drafts.js`
+keeps unsent words, and `api/src/once.rs` makes sure that something sent twice happens once. The build packs
+scripts and styles with brotli and gzip, and nginx sends those files as they are.
 
 **Storage** is S3-compatible. Locally it is SeaweedFS; in production any S3 service works
 (AWS S3, Cloudflare R2, Backblaze B2) by changing the worker's `S3_*` settings.
