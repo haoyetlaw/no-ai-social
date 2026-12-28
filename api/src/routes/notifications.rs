@@ -124,6 +124,7 @@ async fn save(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target) {
                 "kind": kind,
                 "actor": { "username": username, "display_name": display_name },
                 "post_id": t.post,
+                "comment_id": t.comment,
                 "push": push,
             });
             hub::publish(s, &[user], &event).await;
@@ -301,7 +302,7 @@ async fn list(
          JOIN users u ON u.id = n.actor_id AND u.status = 'active' \
          LEFT JOIN posts p ON p.id = n.post_id AND p.status = 'active' \
            AND EXISTS (SELECT 1 FROM users u WHERE u.id = p.author_id AND {}) AND {} \
-         LEFT JOIN comments c ON c.id = n.comment_id AND c.status = 'active' \
+         LEFT JOIN comments c ON c.id = n.comment_id AND c.status = 'active' AND (c.hidden = '' OR c.author_id = $1) \
          LEFT JOIN support_tickets t ON t.id = n.ticket_id \
          WHERE n.user_id = $1 AND (n.created_at, n.id) < ($2, $3) \
            AND ($5::text[] IS NULL OR n.kind = ANY($5)) AND (NOT $6 OR n.read_at IS NULL) \
@@ -368,7 +369,7 @@ async fn unread(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Val
              JOIN users a ON a.id = n.actor_id AND a.status = 'active' \
              LEFT JOIN posts p ON p.id = n.post_id AND p.status = 'active' AND {} \
              LEFT JOIN users u ON u.id = p.author_id AND {} \
-             LEFT JOIN comments c ON c.id = n.comment_id AND c.status = 'active' \
+             LEFT JOIN comments c ON c.id = n.comment_id AND c.status = 'active' AND (c.hidden = '' OR c.author_id = $1) \
              WHERE (n.post_id IS NULL OR u.id IS NOT NULL) AND (n.comment_id IS NULL OR c.id IS NOT NULL)",
             content::old_enough("$1"),
             content::visible_author("$1")
@@ -582,7 +583,9 @@ const DIGEST_NOTIFICATIONS: &str = "FROM notifications n \
      WHERE n.user_id = u.id AND n.read_at IS NULL AND n.kind <> 'post' AND n.ticket_id IS NULL \
        AND NOT (n.kind = ANY(u.notify_email_off)) \
        AND (n.post_id IS NULL OR EXISTS (SELECT 1 FROM posts p WHERE p.id = n.post_id AND p.status = 'active' \
-         AND (NOT p.adults_only OR p.author_id = u.id OR sees_adult_posts(u.id))))";
+         AND (NOT p.adults_only OR p.author_id = u.id OR sees_adult_posts(u.id)))) \
+       AND (n.comment_id IS NULL OR EXISTS (SELECT 1 FROM comments c WHERE c.id = n.comment_id AND c.status = 'active' \
+         AND (c.hidden = '' OR c.author_id = u.id)))";
 
 /// Posts by people `u` follows and hasn't muted, unless they turned that off. Only for someone
 /// who has been away a day, and only what's newer than their last visit. A session is

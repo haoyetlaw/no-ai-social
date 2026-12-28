@@ -55,6 +55,18 @@
 .comments { display: flex; flex-direction: column; gap: 6px; }
 .comment { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; animation: fade-in .3s var(--ease); }
 .comment.reply { margin-top: 6px; }
+.comment-main { min-width: 0; }
+.comment-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment-text.cut { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.comment.linked { animation: comment-linked 3s var(--ease); border-radius: 12px; }
+@keyframes comment-linked { 0%, 60% { background: var(--fill); box-shadow: 0 0 0 8px var(--fill); } }
+.comment-pinned { display: flex; align-items: center; gap: 4px; margin-bottom: 2px; }
+.author-mark { margin-left: 5px; padding: 1px 7px; border-radius: 999px; background: var(--fill); color: var(--text-2); font-size: 11px; font-weight: 600; }
+.author-liked { position: relative; display: inline-flex; }
+.author-liked .icon { position: absolute; right: -4px; bottom: -3px; color: var(--like); }
+.comment-more { width: 28px; height: 28px; margin: -6px 0; color: var(--text-2); }
+.comment-edit { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }
+.comments > .sort-pick { align-self: flex-start; }
 .comment-meta .btn.link { padding: 0; }
 .comment-meta { display: flex; gap: 16px; align-items: center; margin-top: 3px; color: var(--text-2); font-size: 12px; }
 .comment-img { max-width: 220px; max-height: 220px; border-radius: 14px; margin-top: 6px; display: block; }
@@ -62,9 +74,16 @@
 .audio-row audio { height: 36px; max-width: 240px; }
 .composer { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
 .composer-row { display: flex; gap: 6px; align-items: center; }
-.composer-row input { border-radius: 999px; }
 .post-detail .composer-row { flex-wrap: wrap; }
-.post-detail .composer-row input { flex: 1 1 100%; min-width: 0; }
+.post-detail .composer-row .mention-box { flex: 1 1 100%; min-width: 0; }
+.mention-box { position: relative; flex: 1; min-width: 0; display: flex; }
+.mention-list {
+  position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 20; max-width: 360px; padding: 4px; border-radius: 14px;
+  background: var(--surface); box-shadow: var(--lift-shadow); animation: menu-in .2s var(--spring);
+}
+.mention-pick { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 10px; border-radius: 10px; cursor: pointer; }
+.mention-pick.on, .mention-pick:hover { background: var(--fill); }
+.mention-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attach-preview { display: flex; align-items: center; gap: 8px; }
 .attach-preview img { height: 64px; border-radius: 10px; }
 
@@ -509,7 +528,7 @@ a.quote-embed:hover { border-color: var(--ink); }
   .actions.pills .act-share .act-n, .actions.pills .act-save .act-n { display: none; }
   /* the comment box on phones: words get the full width, buttons go underneath */
   .composer-row { flex-wrap: wrap; }
-  .composer-row input { flex: 1 1 100%; min-width: 0; }
+  .composer-row .mention-box { flex: 1 1 100%; min-width: 0; }
 }
 .report-share { align-items: flex-start; font-size: 14px; }
 .prompt-card, .glass-card, .modal { border-color: var(--line); }

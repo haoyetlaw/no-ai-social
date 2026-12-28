@@ -298,3 +298,25 @@ Jika Anda dalam bahaya, hubungi nomor darurat setempat (999 di Malaysia).
 
 ## Untuk orang tua dan wali
 Periksa pengaturan ini bersama-sama. Untuk melihat, memperbaiki, atau menghapus informasi anak Anda, atau jika Anda khawatir tentang sesuatu, [hubungi kami](/support/new?category=safety).
+
+=== manage-comments 6fdddaee6043
+Bagaimana cara mengelola komentar di postingan saya?
+Sematkan, sembunyikan, atau hapus komentar, sembunyikan kata, dan jawab semua orang dari satu halaman.
+
+Buka **Komentar** di profil Anda untuk melihat komentar terbaru di semua postingan Anda. **Belum dijawab** menampilkan komentar yang belum Anda balas.
+
+## Pada satu komentar
+Buka **Opsi komentar** di sebelahnya.
+- **Sematkan** membuatnya tetap paling atas. Setiap postingan bisa memiliki satu komentar yang disematkan.
+- **Sembunyikan** menghilangkannya dari semua orang kecuali orang yang menulisnya. Orang itu tidak diberi tahu. Anda bisa menampilkannya lagi di **Tersembunyi**.
+- **Hapus** menghapus komentar itu dan balasannya.
+- **Hapus dan blokir** juga mencegah orang itu melihat atau mengomentari postingan Anda.
+
+## Sembunyikan kata
+Di [Pengaturan](/settings?s=privacy&focus=words) Anda bisa mendaftar kata dan frasa. Komentar baru yang memuatnya disembunyikan secara otomatis, dan Anda tidak mendapat notifikasi. Temukan komentar itu di **Tersembunyi**.
+
+## Tentukan siapa yang bisa berkomentar
+Di [Pengaturan](/settings?s=privacy&focus=comments) Anda bisa mengizinkan hanya pengikut Anda yang berkomentar. Saat membagikan postingan, Anda juga bisa mematikan komentar, atau memperlambatnya sehingga setiap orang hanya bisa berkomentar sesekali.
+
+## Komentar Anda sendiri
+Anda bisa mengedit komentar selama 15 menit. Setelah itu tertulis **Diedit**.

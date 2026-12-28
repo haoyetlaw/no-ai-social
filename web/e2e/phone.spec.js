@@ -20,7 +20,7 @@ test("no page slides sideways", async ({ visit }) => {
   await friend.call("POST", `/posts/${post.id}/comments`, { body: LONG });
   const chat = await me.call("POST", "/conversations", { usernames: [friend.username] });
   const page = await visit(me);
-  for (const path of ["/", "/explore", "/search", `/search?q=${me.username}`, "/activity", "/messages", `/messages/${chat.id}`, `/${me.username}`, `/p/${post.id}`, "/settings", "/settings?s=profile", "/settings?s=account", "/settings?s=privacy", "/settings?s=notifications", "/help", "/support/new", "/privacy", "/terms"]) {
+  for (const path of ["/", "/explore", "/search", `/search?q=${me.username}`, "/activity", "/me/comments", "/messages", `/messages/${chat.id}`, `/${me.username}`, `/p/${post.id}`, "/settings", "/settings?s=profile", "/settings?s=account", "/settings?s=privacy", "/settings?s=notifications", "/help", "/support/new", "/privacy", "/terms"]) {
     await test.step(path, async () => {
       await page.goto(path);
       await page.waitForLoadState("networkidle");

@@ -5,6 +5,7 @@ import { glide } from "../lib/a11y";
 import { useAuth } from "../lib/auth";
 import { timeAgo } from "../lib/format";
 import { usePaged, useOnScreen } from "../lib/hooks";
+import { postPath } from "../lib/links";
 import { live } from "../lib/live";
 import { FILTERS, KIND_LABEL, OWN_NEWS, TEXT, actorNames, groupNotifications } from "../lib/notifications";
 import { locale, tr, trn } from "../lib/tr";
@@ -133,7 +134,7 @@ function Row({ row, onRead, onRemove, onMuteKind }) {
   const raw = n.comment?.body || (["mention", "quote", "post"].includes(n.kind) && n.post?.caption) || "";
   // The server sends the first 120 characters; show that it was cut.
   const snippet = raw.length >= 120 ? `${raw.trimEnd()}…` : raw;
-  const link = n.post ? `/p/${n.post.id}` : `/${n.actor.username}`;
+  const link = n.post ? postPath(n.post.id, n.comment?.id) : `/${n.actor.username}`;
   const ids = row.items.map((x) => x.id);
   const [names, others] = actorNames(row.items);
   const people = [...new Map(row.items.map((x) => [x.actor.username, x.actor])).values()];

@@ -54,11 +54,13 @@ test("comment, reply, like, delete and undo", async ({ visit }) => {
   await r.getByRole("button", { name: /View replies \(1\)/ }).click();
   await expect(r.locator(".comment.reply", { hasText: "Which one?" })).toBeVisible();
   const mine = r.locator(".comment:not(.reply)", { hasText: "A book about moss" });
-  await mine.getByRole("button", { name: "Delete" }).first().click();
+  await mine.getByRole("button", { name: "Comment options" }).first().click();
+  await r.getByRole("menuitem", { name: "Delete" }).click();
   await expect(mine).toHaveCount(0);
   await r.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(mine).toBeVisible();
-  await mine.getByRole("button", { name: "Delete" }).first().click();
+  await mine.getByRole("button", { name: "Comment options" }).first().click();
+  await r.getByRole("menuitem", { name: "Delete" }).click();
   await expect(r.getByText("No comments yet.", { exact: false })).toBeVisible();
   await expect(r.locator(".tp-focus .act-comment")).toHaveText("");
 });
@@ -193,6 +195,8 @@ test("search forgives typos and says what it looked for", async ({ visit }) => {
 test("Explore can show the newest posts first", async ({ visit }) => {
   const author = await signUp("wren");
   const words = unique("just now");
+  // More than a page: changing the order must start at the first one.
+  for (let i = 1; i <= 25; i++) await author.words(`Before it ${i}`);
   await author.words(words);
   const page = await visit();
   await page.goto("/explore?type=words");

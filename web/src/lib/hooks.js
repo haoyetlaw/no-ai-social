@@ -26,6 +26,8 @@ export function usePaged(fetchPage, deps, { keep, restore = true, early = null, 
   const [loading, setLoading] = useState(!saved);
   const [error, setError] = useState("");
   const gen = useRef(0);
+  // Set at once, unlike `loading`: a list that just changed must not go on from where the last one was.
+  const busy = useRef(false);
   const restored = useRef(!!saved);
   // Still showing only what the last visit left.
   const [old, setOld] = useState(!saved && !!early?.length);
@@ -38,6 +40,7 @@ export function usePaged(fetchPage, deps, { keep, restore = true, early = null, 
   const load = useCallback(
     async (cursor, reset) => {
       const my = ++gen.current;
+      busy.current = true;
       setLoading(true);
       setError("");
       try {
@@ -50,7 +53,10 @@ export function usePaged(fetchPage, deps, { keep, restore = true, early = null, 
       } catch (e) {
         if (my === gen.current) setError(e.message);
       } finally {
-        if (my === gen.current) setLoading(false);
+        if (my === gen.current) {
+          busy.current = false;
+          setLoading(false);
+        }
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -76,7 +82,7 @@ export function usePaged(fetchPage, deps, { keep, restore = true, early = null, 
   }, [keep, items, next]);
 
   const more = useCallback(() => {
-    if (!loading && !error && next) load(next, false);
+    if (!busy.current && !loading && !error && next) load(next, false);
   }, [loading, error, next, load]);
 
   // After a failure, "Try again" picks up where the list stopped instead of starting over.

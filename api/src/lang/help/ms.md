@@ -298,3 +298,25 @@ Jika anda berada dalam bahaya, hubungi nombor kecemasan tempatan anda (999 di Ma
 
 ## Untuk ibu bapa dan penjaga
 Semak tetapan ini bersama-sama. Untuk melihat, membetulkan atau memadam maklumat anak anda, atau jika anda bimbang tentang sesuatu, [hubungi kami](/support/new?category=safety).
+
+=== manage-comments 6fdddaee6043
+Bagaimanakah cara mengurus komen pada hantaran saya?
+Semat, sembunyikan atau padam komen, sembunyikan perkataan, dan jawab semua orang dari satu halaman.
+
+Buka **Komen** pada profil anda untuk melihat komen terbaharu pada semua hantaran anda. **Belum dijawab** menunjukkan komen yang belum anda balas.
+
+## Pada satu komen
+Buka **Pilihan komen** di sebelahnya.
+- **Semat** mengekalkannya di tempat pertama. Setiap hantaran boleh mempunyai satu komen yang disemat.
+- **Sembunyikan** menghilangkannya daripada semua orang kecuali orang yang menulisnya. Mereka tidak diberitahu. Anda boleh menunjukkannya semula di bawah **Tersembunyi**.
+- **Padam** membuang komen itu dan balasannya.
+- **Padam dan sekat** juga menghalang orang itu daripada melihat atau mengulas hantaran anda.
+
+## Sembunyikan perkataan
+Dalam [Tetapan](/settings?s=privacy&focus=words) anda boleh menyenaraikan perkataan dan frasa. Komen baharu yang mengandunginya disembunyikan secara automatik, dan anda tidak menerima pemberitahuan. Cari komen itu di bawah **Tersembunyi**.
+
+## Tentukan siapa yang boleh memberi komen
+Dalam [Tetapan](/settings?s=privacy&focus=comments) anda boleh membenarkan pengikut anda sahaja memberi komen. Apabila berkongsi hantaran, anda juga boleh mematikan komen, atau memperlahankannya supaya setiap orang hanya boleh memberi komen sekali-sekala.
+
+## Komen anda sendiri
+Anda boleh mengedit komen selama 15 minit. Kemudian ia memaparkan **Diedit**.

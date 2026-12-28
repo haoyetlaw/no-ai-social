@@ -21,6 +21,28 @@ pub fn split(term: &str) -> Vec<String> {
     words
 }
 
+/// Whether `text` has one of `list` (lower case) in it as a word or phrase of its own: "ass" isn't in
+/// "class". Where a script doesn't put spaces between words, being in there at all is enough.
+pub fn has_any(text: &str, list: &[String]) -> bool {
+    if list.is_empty() {
+        return false;
+    }
+    let text = text.to_lowercase();
+    // Two characters belong to one word.
+    let joined = |a: Option<char>, b: Option<char>| match (a, b) {
+        (Some(a), Some(b)) => {
+            a.is_alphanumeric() && b.is_alphanumeric() && !no_spaces(a) && !no_spaces(b)
+        }
+        _ => false,
+    };
+    list.iter().filter(|w| !w.is_empty()).any(|w| {
+        text.match_indices(w.as_str()).any(|(at, _)| {
+            !joined(text[..at].chars().next_back(), w.chars().next())
+                && !joined(w.chars().next_back(), text[at + w.len()..].chars().next())
+        })
+    })
+}
+
 /// `text` as it is, for use inside a LIKE pattern.
 pub fn escape(text: &str) -> String {
     text.replace('\\', "\\\\")
@@ -137,6 +159,20 @@ mod tests {
 
     fn list(words: &[&str]) -> Vec<String> {
         words.iter().map(|w| w.to_string()).collect()
+    }
+
+    #[test]
+    fn hidden_words_are_whole_words() {
+        let has = |text: &str, w: &str| has_any(text, &[w.to_string()]);
+        assert!(has("What an ASS!", "ass"));
+        assert!(!has("First class", "ass"));
+        assert!(has("class ass", "ass"));
+        assert!(has("Buy followers now", "buy followers"));
+        assert!(has("你是笨蛋吗", "笨蛋"));
+        assert!(has("so 🤡🤡", "🤡"));
+        assert!(has("#spam", "spam"));
+        assert!(!has("fine", ""));
+        assert!(!has_any("fine", &[]));
     }
 
     #[test]

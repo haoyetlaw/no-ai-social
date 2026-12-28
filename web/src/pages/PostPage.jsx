@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { count, timeAgo, whenText } from "../lib/format";
 import { useAuth } from "../lib/auth";
@@ -87,7 +87,7 @@ function useLeaveDeleted() {
   };
 }
 
-function Detail({ post }) {
+function Detail({ post, link }) {
   const leave = useLeaveDeleted();
   const a = usePostActions(post);
   const { p } = a;
@@ -115,11 +115,11 @@ function Detail({ post }) {
                 <div className="muted tiny">{timeAgo(p.created_at)}</div></div>
             </div>
           )}
-          {!p.draft && <Comments post={p} onCountChange={(d) => a.setP({ ...p, comment_count: p.comment_count + d })} />}
+          {!p.draft && <Comments post={p} link={link} onCountChange={(d) => a.setP({ ...p, comment_count: p.comment_count + d })} />}
         </div>
         {!p.draft && (
           <>
-            <ActionBar a={a} onComment={() => document.querySelector(".composer input")?.focus()} />
+            <ActionBar a={a} onComment={() => document.querySelector(".composer textarea")?.focus()} />
             <div className="post-body">
               <button className="btn link strong" onClick={() => p.like_count && api(`/posts/${p.id}/likes`).then(setLikers)}>{trn(p.like_count, "{n} like", "{n} likes")}</button>
               <div className="muted tiny">{new Date(p.created_at).toLocaleString(locale)}{p.repost_count ? ` · ${trn(p.repost_count, "{n} repost", "{n} reposts")}` : ""}{p.share_count ? ` · ${trn(p.share_count, "{n} share", "{n} shares")}` : ""}</div>
@@ -179,7 +179,7 @@ function Channel({ p }) {
 }
 
 /** Long videos get a watch page: the player, then title, channel, actions and the conversation. */
-function Watch({ post }) {
+function Watch({ post, link }) {
   const leave = useLeaveDeleted();
   const a = usePostActions(post);
   const { p } = a;
@@ -203,7 +203,7 @@ function Watch({ post }) {
         <div className="watch-bar">
           <Channel p={p} />
           <div className="watch-actions">
-            {!p.draft && <ActionBar a={a} pills onComment={() => document.querySelector(".watch-comments .composer input, .watch-comments .composer textarea")?.focus()} />}
+            {!p.draft && <ActionBar a={a} pills onComment={() => document.querySelector(".watch-comments .composer textarea")?.focus()} />}
             <PostMenu p={p} onDeleted={leave} onChanged={a.setP} />
           </div>
         </div>
@@ -227,7 +227,7 @@ function Watch({ post }) {
         {!p.draft && (
           <div className="watch-comments">
             <h2>{trn(p.comment_count, "{n} comment", "{n} comments")}</h2>
-            <Comments post={p} onCountChange={(d) => a.setP({ ...p, comment_count: p.comment_count + d })} />
+            <Comments post={p} link={link} onCountChange={(d) => a.setP({ ...p, comment_count: p.comment_count + d })} />
           </div>
         )}
       </div>
@@ -237,7 +237,7 @@ function Watch({ post }) {
 }
 
 /** A words post on its own: the words big, the details under, then the replies. */
-function TextDetail({ post }) {
+function TextDetail({ post, link }) {
   const goBack = useGoBack();
   const leave = useLeaveDeleted();
   const a = usePostActions(post);
@@ -281,11 +281,11 @@ function TextDetail({ post }) {
             )}
           </div>
         )}
-        {!p.draft && <ActionBar a={a} compact onComment={() => document.querySelector(".tp-replies .composer input, .tp-replies .composer textarea")?.focus()} />}
+        {!p.draft && <ActionBar a={a} compact onComment={() => document.querySelector(".tp-replies .composer textarea")?.focus()} />}
       </article>
       {!p.draft && (
         <div className="tp-replies">
-          <Comments post={p} onCountChange={(d) => a.setP({ ...p, comment_count: p.comment_count + d })} />
+          <Comments post={p} link={link} onCountChange={(d) => a.setP({ ...p, comment_count: p.comment_count + d })} />
         </div>
       )}
       {likers && (
@@ -300,6 +300,8 @@ function TextDetail({ post }) {
 export default function PostPage() {
   const { id } = useParams();
   const from = useLocation().state?.from;
+  // A link to one comment, such as from a notification.
+  const link = useSearchParams()[0].get("c");
   const [post, setPost] = useState(null);
   const [error, setError] = useState(null);
   const load = useCallback(() => {
@@ -314,11 +316,11 @@ export default function PostPage() {
   if (error && (error.status === 0 || error.status >= 500)) return <div className="page narrow"><LoadError message={error.message} onRetry={load} /></div>;
   if (error) return <NotFound title={tr("This post isn't here")} text={error.status === 403 ? error.message : tr("The link may be broken, or the post may have been removed.")} />;
   if (!post) return <div className="page narrow"><PostSkeleton /></div>;
-  if (post.kind === "reel" && !post.draft) return <ShortsFeed key={post.id} first={post} />;
+  if (post.kind === "reel" && !post.draft) return <ShortsFeed key={post.id} first={post} link={link} />;
   return (
     <div className={post.kind === "video" ? "page wide-page" : post.kind === "text" ? "page narrow-page" : "page"}>
       {post.kind !== "video" && <h1 className="sr-only">{tr("Post by {name}", { name: post.author.display_name || post.author.username })}</h1>}
-      {post.kind === "video" ? <Watch key={post.id} post={post} /> : post.kind === "text" ? <TextDetail key={post.id} post={post} /> : <Detail key={post.id} post={post} />}
+      {post.kind === "video" ? <Watch key={post.id} post={post} link={link} /> : post.kind === "text" ? <TextDetail key={post.id} post={post} link={link} /> : <Detail key={post.id} post={post} link={link} />}
       {!post.draft && <MoreBelow key={`more-${post.id}`} from={from} exclude={post.id} />}
     </div>
   );

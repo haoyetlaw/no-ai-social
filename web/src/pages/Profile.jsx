@@ -217,6 +217,7 @@ export default function Profile() {
               <div className="profile-actions">
                 <Link className="btn" to="/settings">{tr("Edit profile")}</Link>
                 <Link className="btn" to="/me/numbers"><Icon name="poll" size={16} /> {tr("Your numbers")}</Link>
+                <Link className="btn" to="/me/comments"><Icon name="comment" size={16} /> {tr("Comments")}</Link>
                 <button className="btn" onClick={() => setMeeting(true)}><Icon name="handshake" size={16} /> {tr("Met someone")}</button>
               </div>
             ) : (

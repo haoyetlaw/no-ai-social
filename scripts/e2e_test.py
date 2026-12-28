@@ -1393,6 +1393,124 @@ check("the author can turn slow comments off", s == 200 and r["comment_cooldown"
 s, r = call("POST", f"/posts/{slow['id']}/comments", {"body": "second thought"}, W)
 check("then people can comment freely", s == 200, r)
 
+# ---------------------------------------------------------------- managing comments
+ma, fa, ga = f"maker_{RUN}", f"fan_{RUN}", f"guest_{RUN}"
+MA, FA, GA = signup(ma), signup(fa), signup(ga)
+
+
+def comments(token, sort="top", post=None):
+    return call("GET", f"/posts/{post or mp['id']}/comments?sort={sort}", token=token)[1]["items"]
+
+
+def bodies(items):
+    return [c["body"] for c in items]
+
+
+def comment(token, body, **more):
+    status, made = call("POST", f"/posts/{mp['id']}/comments", {"body": body, **more}, token)
+    return made if status == 200 else {"status": status, **made}
+
+
+def comment_count():
+    return call("GET", f"/posts/{mp['id']}", token=MA)[1]["comment_count"]
+
+
+def heard(token, kind):
+    return [n["comment"]["body"] for n in call("GET", "/notifications", token=token)[1]["items"] if n["kind"] == kind]
+
+
+s, mp = call("POST", "/posts", {"kind": "text", "caption": "What should I paint next?"}, MA)
+one, two, three = comment(FA, "A lighthouse"), comment(GA, "A cat"), comment(FA, "The sea")
+call("POST", f"/comments/{two['id']}/like", token=MA)
+check("comments by most likes, newest and oldest", [bodies(comments(FA, o)) for o in ("top", "new", "old")] == [["A cat", "A lighthouse", "The sea"], ["The sea", "A cat", "A lighthouse"], ["A lighthouse", "A cat", "The sea"]], [bodies(comments(FA, o)) for o in ("top", "new", "old")])
+check("only orders that exist", call("GET", f"/posts/{mp['id']}/comments?sort=odd", token=FA)[0] == 400)
+check("a like from the post's author shows", [c["liked_by_author"] for c in comments(None)] == [True, False, False])
+for i in range(31):
+    comment(MA, f"Idea {i}")
+seen = []
+for order in ("top", "new", "old"):
+    cur, got = "", []
+    while cur is not None:
+        s, r = call("GET", f"/posts/{mp['id']}/comments?sort={order}&cursor={cur}", token=GA)
+        got += [c["id"] for c in r["items"]]
+        cur = r["next_cursor"]
+    seen.append(len(got) == len(set(got)) == 34)
+check("every order pages through all of them once", seen == [True] * 3, seen)
+
+s, r = call("POST", f"/comments/{three['id']}/pin", token=FA)
+check("only the post's author can pin", s == 403, r)
+call("POST", f"/comments/{one['id']}/pin", token=MA)
+s, r = call("POST", f"/comments/{three['id']}/pin", token=MA)
+got = comments(GA, "new")
+check("the pinned comment comes first, once, and only one is pinned", s == 200 and got[0]["body"] == "The sea" and [c["pinned"] for c in got].count(True) == 1 and bodies(comments(GA, "old"))[:3] == ["The sea", "A lighthouse", "A cat"], got[:3])
+call("DELETE", f"/comments/{three['id']}/pin", token=MA)
+check("unpinning puts it back in its place", bodies(comments(GA, "old"))[0] == "A lighthouse")
+
+r1 = comment(GA, "Which one?", parent_id=one["id"])
+r2 = comment(MA, "The red one", parent_id=one["id"], reply_to=r1["id"])
+check("a reply can answer another reply", r2["parent_id"] == one["id"] and r2["reply_to_name"] == ga, r2)
+check("and whoever wrote that hears about it", heard(GA, "reply") == ["The red one"] and "The red one" in heard(FA, "reply"), heard(GA, "reply"))
+s, r = call("POST", f"/posts/{mp['id']}/comments", {"body": "x", "parent_id": two["id"], "reply_to": r1["id"]}, FA)
+check("the reply has to be under that comment", s == 400, r)
+s, r = call("GET", f"/comments/{r2['id']}")
+check("a link to a reply brings the comment it's under", s == 200 and r["comment"]["id"] == one["id"] and r["reply"]["id"] == r2["id"], r)
+
+s, r = call("PATCH", f"/comments/{one['id']}", {"body": f"A tall lighthouse @{ga}"}, FA)
+check("you can edit your comment", s == 200 and r["edited"] and r["body"].startswith("A tall"), r)
+check("someone mentioned by an edit hears about it", any("tall" in b for b in heard(GA, "mention")), heard(GA, "mention"))
+call("PATCH", f"/comments/{one['id']}", {"body": f"A very tall lighthouse @{ga}"}, FA)
+check("but only once", len(heard(GA, "mention")) == 1, heard(GA, "mention"))
+check("nobody else can edit it", call("PATCH", f"/comments/{one['id']}", {"body": "x"}, MA)[0] == 404)
+check("an edit can't leave nothing", call("PATCH", f"/comments/{one['id']}", {"body": "  "}, FA)[0] == 400)
+
+n = comment_count()
+s, r = call("POST", f"/comments/{one['id']}/hide", token=GA)
+check("only the post's author can hide", s == 403, r)
+s, r = call("POST", f"/comments/{one['id']}/hide", token=MA)
+check("hiding takes the comment and its replies out of the count", s == 200 and comment_count() == n - 3, comment_count())
+check("strangers don't see it", one["id"] not in [c["id"] for c in comments(GA, "old") + comments(None, "old")] and call("GET", f"/comments/{one['id']}", token=GA)[0] == 404 and call("GET", f"/comments/{r2['id']}")[0] == 404)
+check("nor its replies, or like or answer it", call("GET", f"/comments/{one['id']}/replies", token=FA)[1]["items"] == [] and call("POST", f"/comments/{one['id']}/like", token=GA)[0] == 404 and comment(GA, "x", parent_id=one["id"])["status"] == 400)
+mine = [c for c in comments(FA, "old") if c["id"] == one["id"]]
+check("who wrote it still does, and isn't told", len(mine) == 1 and "hidden" not in mine[0], mine)
+check("notifications about it are gone", heard(GA, "mention") == [] and heard(MA, "comment").count(f"A very tall lighthouse @{ga}") == 0)
+s, r = call("GET", "/me/comments?filter=hidden", token=MA)
+check("the post's author finds it under hidden", [(x["id"], x["hidden"]) for x in r["items"]] == [(one["id"], "author")], r)
+s, r = call("DELETE", f"/comments/{r1['id']}/hide", token=MA)
+check("a reply can't show without its comment", s == 400, r)
+s, r = call("DELETE", f"/comments/{one['id']}", token=MA)
+check("deleting a hidden comment doesn't count twice", s == 200 and comment_count() == n - 3, comment_count())
+call("POST", f"/comments/{one['id']}/restore", token=MA)
+check("nor does undoing that", comment_count() == n - 3, comment_count())
+s, r = call("DELETE", f"/comments/{one['id']}/hide", token=MA)
+check("showing it brings back the replies and the count", s == 200 and comment_count() == n and len(call("GET", f"/comments/{one['id']}/replies")[1]["items"]) == 2, comment_count())
+own = comment(MA, "Thank you all")
+check("you can't hide your own", call("POST", f"/comments/{own['id']}/hide", token=MA)[0] == 400)
+
+s, r = call("PATCH", "/me", {"hidden_words": ["  Buy   Followers ", "buy followers", "笨蛋", "ass"]}, MA)
+check("hidden words are tidied", s == 200 and r["hidden_words"] == ["buy followers", "笨蛋", "ass"], r)
+check("and have limits", call("PATCH", "/me", {"hidden_words": ["x" * 51]}, MA)[0] == 400 and call("PATCH", "/me", {"hidden_words": [f"w{i}" for i in range(201)]}, MA)[0] == 400)
+n = comment_count()
+bad = comment(FA, f"BUY followers here @{ga}")
+comment(FA, "你是笨蛋吗")
+check("a comment with a hidden word is hidden", "id" in bad and comment_count() == n and bad["id"] not in [c["id"] for c in comments(GA, "new")] and bad["id"] in [c["id"] for c in comments(FA, "new")], bad)
+check("and nobody is notified", not any("BUY" in b for b in heard(MA, "comment") + heard(GA, "mention")))
+fine = comment(FA, "First class")
+check("part of a word is fine", comment_count() == n + 1)
+call("PATCH", f"/comments/{fine['id']}", {"body": "What an ass"}, FA)
+check("an edit can't get around it", comment_count() == n and fine["id"] not in [c["id"] for c in comments(GA, "new")])
+check("your own words don't hide your comments", comment(MA, "buy followers? never")["body"] and comment_count() == n + 1)
+s, r = call("GET", "/me/comments?filter=hidden", token=MA)
+check("they wait under hidden", [x["hidden"] for x in r["items"]] == ["words"] * 3, r)
+
+ask1 = comment(GA, "Do you sell these?")
+waiting = lambda: [x["comment"]["body"] for x in call("GET", "/me/comments?filter=waiting", token=MA)[1]["items"]]  # noqa: E731
+check("a new comment waits for an answer", waiting()[0] == "Do you sell these?" and "A very tall" not in str(waiting()), waiting())
+comment(MA, "Yes, write to me", parent_id=ask1["id"])
+check("until you answer", "Do you sell these?" not in waiting(), waiting())
+check("your page has only other people's comments", all(x["comment"]["author"]["username"] != ma for x in call("GET", "/me/comments", token=MA)[1]["items"]))
+check("and only on your posts", call("GET", "/me/comments", token=FA)[1]["items"] == [])
+check("and is for people with an account", call("GET", "/me/comments")[0] == 401)
+
 # ---------------------------------------------------------------- long videos, mixed feeds, search
 s, lv = upload(W, fixture("clip.mp4"), "talk.mp4", "video/mp4")
 s, r = call("POST", "/posts", {"kind": "video", "media_ids": [lv["id"]], "caption": "no title"}, W)

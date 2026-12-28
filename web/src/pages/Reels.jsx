@@ -41,7 +41,7 @@ const fmtS = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart
  * `ahead`: this one may load before it's watched. `poster`: its picture may. What has loaded stays
  * while it's `close`, so going back to it is instant.
  */
-function Short({ post, active, ahead, poster, close, muted, setMuted, idx, onActive, onPlays }) {
+function Short({ post, active, ahead, poster, close, muted, setMuted, idx, onActive, onPlays, link }) {
   const a = usePostActions(post);
   const { p } = a;
   const { user } = useAuth();
@@ -55,7 +55,7 @@ function Short({ post, active, ahead, poster, close, muted, setMuted, idx, onAct
   const [progress, setProgress] = useState(0);
   const [scrub, setScrub] = useState(null);
   const [hearts, setHearts] = useState([]);
-  const [comments, setComments] = useState(false);
+  const [comments, setComments] = useState(!!link);
   const [more, setMore] = useState(false);
   const [reporting, setReporting] = useState(false);
   const own = p.author.id === user?.id;
@@ -67,6 +67,10 @@ function Short({ post, active, ahead, poster, close, muted, setMuted, idx, onAct
   const [waiting, setWaiting] = useState(true);
   const played = usePlayed(p.id);
   const line = useSubtitles(video, { postId: p.id, media: m, ready: active });
+
+  useEffect(() => {
+    if (link) setComments(true);
+  }, [link]);
 
   // Tell the feed which short fills the screen.
   useEffect(() => {
@@ -261,13 +265,13 @@ function Short({ post, active, ahead, poster, close, muted, setMuted, idx, onAct
         />
       </div>
 
-      {comments && <CommentSheet p={p} onClose={() => setComments(false)} onCountChange={(d) => a.setP({ ...p, comment_count: p.comment_count + d })} />}
+      {comments && <CommentSheet p={p} link={link} onClose={() => setComments(false)} onCountChange={(d) => a.setP({ ...p, comment_count: p.comment_count + d })} />}
       {reporting && <ReportModal who={p.author} targetType="post" targetId={p.id} onClose={() => setReporting(false)} />}
     </section>
   );
 }
 
-function CommentSheet({ p, onClose, onCountChange }) {
+function CommentSheet({ p, link, onClose, onCountChange }) {
   const box = useDialog(onClose);
   return createPortal(
     <div className="short-sheet-wrap" onMouseDown={onClose}>
@@ -277,7 +281,7 @@ function CommentSheet({ p, onClose, onCountChange }) {
           <button className="icon-btn" onClick={onClose} aria-label={tr("Close")}><Icon name="close" size={20} /></button>
         </div>
         <div className="short-sheet-body">
-          <Comments post={p} onCountChange={onCountChange} />
+          <Comments post={p} link={link} onCountChange={onCountChange} />
         </div>
       </aside>
     </div>,
@@ -328,8 +332,8 @@ function AdShort({ ad, idx, onActive }) {
   return <section ref={ref} className="short" data-idx={idx} aria-label={tr("Ad from {advertiser}", { advertiser: ad.advertiser })}><div className="short-stage ad-stage"><AdCard ad={ad} variant="reel" /></div></section>;
 }
 
-/** The vertical feed. `first` puts one short at the top (when opened from a link). */
-export function ShortsFeed({ first }) {
+/** The vertical feed. `first` puts one short at the top (when opened from a link), and `link` opens a comment on it. */
+export function ShortsFeed({ first, link }) {
   const feed = usePaged(async (offset) => {
     const r = await api(`/reels?offset=${offset || 0}`);
     return { items: r.items, next: r.next_offset };
@@ -406,6 +410,7 @@ export function ShortsFeed({ first }) {
           <Short
             key={r.key}
             post={r.post}
+            link={r.post === first ? link : null}
             idx={idx}
             active={idx === active}
             ahead={idx > active && idx <= active + (less ? 1 : 2) && (plays === active || rows[active]?.kind !== "post")}

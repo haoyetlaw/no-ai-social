@@ -80,6 +80,7 @@ struct UpdateMe {
     pronouns: Option<String>,
     dm_policy: Option<String>,
     comment_policy: Option<String>,
+    hidden_words: Option<Vec<String>>,
     tag_policy: Option<String>,
     hide_like_counts: Option<bool>,
     notify_off: Option<Vec<String>>,
@@ -95,6 +96,35 @@ struct UpdateMe {
     /// "" goes by the device.
     language: Option<String>,
     device_language: Option<String>,
+}
+
+const MAX_HIDDEN_WORDS: usize = 200;
+const MAX_HIDDEN_WORD: usize = 50;
+
+/// Hidden words as they're compared: lower case, single spaces, each once.
+fn hidden_words(list: &[String]) -> AppResult<Vec<String>> {
+    let mut out: Vec<String> = vec![];
+    for w in list {
+        let w = w
+            .to_lowercase()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if w.chars().count() > MAX_HIDDEN_WORD {
+            return Err(AppError::BadRequest(format!(
+                "Hidden words can be at most {MAX_HIDDEN_WORD} characters each"
+            )));
+        }
+        if !w.is_empty() && !out.contains(&w) {
+            out.push(w);
+        }
+    }
+    if out.len() > MAX_HIDDEN_WORDS {
+        return Err(AppError::BadRequest(format!(
+            "You can hide up to {MAX_HIDDEN_WORDS} words"
+        )));
+    }
+    Ok(out)
 }
 
 const NOTIFY_KINDS: &[&str] = &[
@@ -210,6 +240,7 @@ async fn update_me(
         ));
     }
 
+    let hidden = b.hidden_words.as_deref().map(hidden_words).transpose()?;
     let mut tx = s.db.begin().await?;
     sqlx::query(
         "UPDATE users SET username = COALESCE($2, username), display_name = COALESCE($3, display_name), \
@@ -221,7 +252,7 @@ async fn update_me(
          email_digest = COALESCE($16, email_digest), mention_policy = COALESCE($17, mention_policy), \
          show_in_suggestions = COALESCE($18, show_in_suggestions), \
          language = COALESCE($20, language), device_language = COALESCE($21, device_language), \
-         call_policy = COALESCE($22, call_policy), \
+         call_policy = COALESCE($22, call_policy), hidden_words = COALESCE($23, hidden_words), \
          notify_paused_until = CASE WHEN $19::bigint IS NULL THEN notify_paused_until \
                                     WHEN $19 = 0 THEN NULL ELSE now() + make_interval(mins => $19::int) END, \
          updated_at = now() WHERE id = $1",
@@ -248,6 +279,7 @@ async fn update_me(
     .bind(&b.language)
     .bind(&b.device_language)
     .bind(&b.call_policy)
+    .bind(&hidden)
     .execute(&mut *tx)
     .await?;
     // Going public accepts everyone who was waiting.

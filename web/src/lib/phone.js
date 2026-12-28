@@ -9,6 +9,7 @@
 import { useSyncExternalStore } from "react";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { api } from "./api";
+import { postPath } from "./links";
 import { TEXT } from "./notifications";
 import { tr } from "./tr";
 
@@ -131,7 +132,7 @@ export async function notifyFromLive(ev, me) {
   if (!standbyOn() || !document.hidden) return;
   if (ev.type === "notification" && ev.push) {
     const who = ev.actor?.username ? `@${ev.actor.username}` : tr("Someone");
-    const url = ev.post_id ? `/p/${ev.post_id}` : ev.kind?.startsWith("support_") ? "/support" : ev.kind?.startsWith("follow") && ev.actor?.username ? `/${ev.actor.username}` : "/activity";
+    const url = ev.post_id ? postPath(ev.post_id, ev.comment_id) : ev.kind?.startsWith("support_") ? "/support" : ev.kind?.startsWith("follow") && ev.actor?.username ? `/${ev.actor.username}` : "/activity";
     return quietly(Phone.showNotification({ channel: "activity", tag: `activity-${ev.kind}`, title: "Human", body: `${who} ${(TEXT[ev.kind] || tr("has something new for you.")).replace(/:$/, ".")}`, url }));
   }
   const m = ev.type === "message" && ev.message;

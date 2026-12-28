@@ -21,6 +21,8 @@ pub struct Me {
     pub pronouns: String,
     pub dm_policy: String,
     pub comment_policy: String,
+    /// New comments with one of these are hidden on their posts.
+    pub hidden_words: Vec<String>,
     pub tag_policy: String,
     pub hide_like_counts: bool,
     pub notify_off: Vec<String>,
@@ -55,7 +57,7 @@ pub struct Me {
 
 pub const ME_COLUMNS: &str = "id, username::text AS username, display_name, bio, avatar_url, email::text AS email, phone, \
      is_private, role, (password_hash IS NOT NULL) AS has_password, (google_sub IS NOT NULL) AS google_linked, created_at, \
-     website, pronouns, dm_policy, comment_policy, tag_policy, hide_like_counts, notify_off, gender, \
+     website, pronouns, dm_policy, comment_policy, hidden_words, tag_policy, hide_like_counts, notify_off, gender, \
      notify_push_off, notify_email_off, email_digest, notify_paused_until, mention_policy, show_in_suggestions, call_policy, language, device_language, \
      (email_verified_at IS NOT NULL) AS email_verified, \
      EXISTS (SELECT 1 FROM second_steps WHERE user_id = users.id) AS second_step, \

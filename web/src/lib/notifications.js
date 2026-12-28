@@ -1,4 +1,5 @@
 import { pushing, startPush, stopPush } from "./webPush";
+import { postPath } from "./links";
 import { tr } from "./tr";
 
 // What each kind of notification says, how the list groups them, and device notifications.
@@ -119,7 +120,7 @@ export function showDeviceNotification(ev, navigate) {
     const n = new Notification("Human", { body, tag: ev.id, icon: "/icons/icon-192.png" });
     n.onclick = () => {
       window.focus();
-      navigate(ev.post_id ? `/p/${ev.post_id}` : ev.actor?.username ? `/${ev.actor.username}` : "/activity");
+      navigate(ev.post_id ? postPath(ev.post_id, ev.comment_id) : ev.actor?.username ? `/${ev.actor.username}` : "/activity");
       n.close();
     };
   } catch {

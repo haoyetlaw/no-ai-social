@@ -71,3 +71,11 @@
 }
 /* Faint grey is too faint on the page's own background. */
 .series-list :is(.video-row-by, .video-row-stats) { opacity: 1; color: var(--text-2); }
+
+/* comments on all your posts */
+.inbox-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.inbox-row { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.inbox-post { display: flex; align-items: center; gap: 10px; min-width: 0; margin-bottom: 4px; color: var(--text-2); font-size: 13px; }
+.inbox-post .pill { flex: none; }
+.inbox-thumb { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 7px; overflow: hidden; background: var(--fill); font-size: 18px; }
+.inbox-thumb img { width: 100%; height: 100%; object-fit: cover; }

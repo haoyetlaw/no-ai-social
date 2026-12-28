@@ -16,7 +16,7 @@ import {
 } from "@phosphor-icons/react";
 import { Bluetooth, DeviceMobileSpeaker, Headphones } from "@phosphor-icons/react";
 import { BookOpen, CaretDown, Clock, Devices, Lifebuoy, Note, Question, ThumbsDown, ThumbsUp, Ticket, Tray, User } from "@phosphor-icons/react";
-import { CellSignalHigh, CellSignalSlash, ClosedCaptioning, PersonArmsSpread, Playlist } from "@phosphor-icons/react";
+import { CellSignalHigh, CellSignalSlash, ClosedCaptioning, PersonArmsSpread, EyeSlash, Playlist } from "@phosphor-icons/react";
 
 // name -> [component, always filled?]
 const MAP = {
@@ -46,7 +46,7 @@ const MAP = {
   book: [BookOpen], thumbUp: [ThumbsUp], thumbDown: [ThumbsDown], clock: [Clock],
   // settings
   devices: [Devices], copy: [Copy], user: [User], globe: [Globe], access: [PersonArmsSpread], cc: [ClosedCaptioning],
-  signal: [CellSignalHigh], noSignal: [CellSignalSlash],
+  signal: [CellSignalHigh], noSignal: [CellSignalSlash], eyeOff: [EyeSlash],
 };
 
 /**
