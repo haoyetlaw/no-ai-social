@@ -109,3 +109,24 @@ test("bring a subtitle file to a video that's already up, and take it away", asy
   await expect(player.locator(".subs")).toHaveCount(0);
   await expect(cc).toHaveCount(0);
 });
+
+test("going back in a video just as it ends doesn't go on to the next one", async ({ visit }) => {
+  const dana = await signUp("dana");
+  await video(dana, { kind: "video", title: "Fixing a table" });
+  const post = await video(dana, { kind: "video", title: "Fixing a chair" });
+  const page = await visit(dana);
+  await page.goto(`/p/${post.id}`);
+  const player = page.getByTestId("video-player");
+  const el = player.locator("video.vp-video");
+  // It starts by itself. Stop it on the way.
+  await el.evaluate((v) => new Promise((ok) => {
+    const stop = () => (v.currentTime > 0 ? ok(v.pause()) : requestAnimationFrame(stop));
+    stop();
+  }));
+  await page.keyboard.press("5");
+  await expect(page.getByText("Up next", { exact: true }).first()).toBeVisible(); // the list beside it
+  // A busy phone says it ended only now.
+  await el.evaluate((v) => v.dispatchEvent(new Event("ended")));
+  await page.waitForTimeout(300);
+  expect(await player.locator(".vp-end").count()).toBe(0);
+});

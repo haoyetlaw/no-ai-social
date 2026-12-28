@@ -177,8 +177,8 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
     const d = el.duration || dur;
     el.currentTime = Math.max(0, Math.min(d ? d - 0.05 : t, t));
     setTime(el.currentTime);
-    if (ended && t < d - 0.5) { setEnded(false); setCountdown(null); }
-  }, [dur, ended]);
+    if (t < d - 0.5) { setEnded(false); setCountdown(null); }
+  }, [dur]);
 
   const skip = useCallback((s) => {
     const el = v();
@@ -318,6 +318,8 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
     setBuffered(end);
   };
   const onEnded = () => {
+    // Someone went back in it just before this arrived.
+    if (!v()?.ended) return;
     setEnded(true);
     setPlaying(false);
     remember(v()?.duration || 0, true);

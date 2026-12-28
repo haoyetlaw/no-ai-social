@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { announce, playsItself } from "../lib/a11y";
 import { rightSize, useRightSize } from "../lib/data";
+import { onForget } from "../lib/cache";
 import { replyToStory } from "../lib/chat";
 import { timeAgo } from "../lib/format";
 import Avatar from "./Avatar";
@@ -26,6 +27,11 @@ const firstNew = (group) => Math.max(0, group?.stories.findIndex((s) => !s.seen)
 
 /** After a failed load: whether there's nothing to show any more, and not just no connection. */
 export const isGone = (e) => e.status === 403 || e.status === 404;
+
+/** Stories watched here. A list can load before the server has heard about the last one. */
+const seenHere = new Set();
+onForget(() => seenHere.clear());
+const withSeen = (stories) => stories.map((s) => (seenHere.has(s.id) ? { ...s, seen: true } : s));
 
 const watchHidden = (fn) => {
   document.addEventListener("visibilitychange", fn);
@@ -105,6 +111,7 @@ export function StoryViewer({ groups: given, startGroup = 0, startStory, onClose
     if (me && !story.seen && group.user.id !== me.id) {
       api(`/stories/${story.id}/view`, { method: "POST" }).catch(() => {});
       story.seen = true;
+      seenHere.add(story.id);
       onSeen?.(group.user.id, story.id);
     }
   }, [story, arrived, group, me, onSeen]);
@@ -491,7 +498,10 @@ export function StoryTray({ onCreate }) {
   const { user } = useAuth();
   const [tray, setTray] = useState(null);
   const [open, setOpen] = useState(null);
-  const load = useCallback(() => api("/stories/feed").then(setTray).catch(() => {}), []); // without a connection, what's there stays
+  const load = useCallback(() => api("/stories/feed").then((all) => setTray(all.map((t) => {
+    const stories = withSeen(t.stories);
+    return { ...t, stories, has_unseen: stories.some((s) => !s.seen) };
+  }))).catch(() => {}), []); // without a connection, what's there stays
   useEffect(() => {
     load();
     window.addEventListener("stories-changed", load);
@@ -539,7 +549,7 @@ export function StoryAvatar({ user, size }) {
   const [open, setOpen] = useState(false);
   const { username, can_view: canView } = user;
   const load = useCallback(() => {
-    if (canView) api(`/users/${username}/stories`).then(setStories).catch((e) => isGone(e) && setStories([]));
+    if (canView) api(`/users/${username}/stories`).then((all) => setStories(withSeen(all))).catch((e) => isGone(e) && setStories([]));
     else setStories([]);
   }, [username, canView]);
   useEffect(() => {

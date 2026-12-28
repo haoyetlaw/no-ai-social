@@ -356,3 +356,25 @@ test("on a small phone with large text, every reaction and the highlight's stori
   await make.getByRole("button", { name: "Story 1, the cover" }).click();
   await expect(make.getByRole("button", { name: "Take out" })).toBeVisible();
 });
+
+test("a watched story counts as seen before the server has heard", async ({ visit }) => {
+  const [mia, noa] = await pair("One");
+  const page = await visit(noa);
+  let send;
+  const heard = new Promise((go) => (send = go));
+  await page.route("**/stories/*/view", async (route) => {
+    await heard;
+    return route.continue();
+  });
+  const told = page.waitForRequest("**/stories/*/view");
+  await watch(page, mia);
+  await told;
+  const loaded = page.waitForResponse(/stories\/feed/);
+  await page.keyboard.press("Escape");
+  await loaded;
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("button", { name: `${mia.username}'s story`, exact: true })).toBeVisible();
+  const saved = page.waitForResponse("**/stories/*/view");
+  send();
+  await saved;
+});
