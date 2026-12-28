@@ -54,6 +54,8 @@
   position: absolute; bottom: 146px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
   border-radius: 999px; background: rgba(0, 0, 0, .6); color: #fff; font-size: 12.5px; font-weight: 600; white-space: nowrap; pointer-events: none;
 }
+.story-wait { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; pointer-events: none; opacity: 0; animation: short-late .2s .6s forwards; }
+.story-wait .spinner { width: 34px; height: 34px; border-width: 3px; }
 .story-paused {
   position: absolute; inset: 0; display: grid; place-items: center; color: rgba(255, 255, 255, .85); animation: pop-in .25s var(--spring);
   pointer-events: none;

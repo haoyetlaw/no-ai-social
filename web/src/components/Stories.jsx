@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { announce, playsItself } from "../lib/a11y";
+import { rightSize, useRightSize } from "../lib/data";
 import { replyToStory } from "../lib/chat";
 import { timeAgo } from "../lib/format";
 import Avatar from "./Avatar";
@@ -39,6 +40,9 @@ export function StoryViewer({ groups, startGroup = 0, onClose, onSeen, onDeleteH
   const box = useDialog(onClose);
   const group = groups[g];
   const story = group?.stories[i];
+  const address = useRightSize(story);
+  const [there, setThere] = useState(null); // the address of what has loaded
+  const arrived = there === address;
 
   const next = useCallback(() => {
     setProgress(0);
@@ -74,9 +78,15 @@ export function StoryViewer({ groups, startGroup = 0, onClose, onSeen, onDeleteH
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [story?.id]);
 
-  // Photos advance on a timer; videos advance when they end.
+  // The next photo comes in while this one is watched.
   useEffect(() => {
-    if (!story || story.media_type === "video" || paused || held || panel) return;
+    const after = group?.stories[i + 1];
+    if (arrived && after && after.media_type !== "video") new Image().src = rightSize(after);
+  }, [arrived, group, i]);
+
+  // Photos advance on a timer, which waits for the photo; videos advance when they end.
+  useEffect(() => {
+    if (!story || story.media_type === "video" || !arrived || paused || held || panel) return;
     const t0 = Date.now() - progress * PHOTO_MS;
     const t = setInterval(() => {
       const p = (Date.now() - t0) / PHOTO_MS;
@@ -85,7 +95,7 @@ export function StoryViewer({ groups, startGroup = 0, onClose, onSeen, onDeleteH
     }, 50);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [story, paused, held, panel, next]);
+  }, [story, arrived, paused, held, panel, next]);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -235,19 +245,24 @@ export function StoryViewer({ groups, startGroup = 0, onClose, onSeen, onDeleteH
           {story.media_type === "video" ? (
             <video
               ref={videoRef}
-              src={story.url}
+              src={address}
               autoPlay={!paused}
               aria-label={tr("Video in {name}'s story", { name: group.user.username })}
               playsInline
               muted={muted}
+              onWaiting={() => setThere(null)}
+              onPlaying={() => setThere(address)}
+              onLoadedData={() => setThere(address)}
+              onError={() => setThere(address)}
               onTimeUpdate={(e) => setProgress(e.target.currentTime / (e.target.duration || 1))}
               onEnded={next}
             />
           ) : (
-            <img src={story.url} alt={tr("Photo in {name}'s story", { name: group.user.username })} draggable={false} />
+            <img src={address} onLoad={() => setThere(address)} onError={() => setThere(address)} alt={tr("Photo in {name}'s story", { name: group.user.username })} draggable={false} />
           )}
           {story.ai_label === "edited" && <div className="story-ai"><Icon name="flag" size={13} /> {tr("Edited with AI")}</div>}
           {story.caption && <div className="story-caption">{story.caption}</div>}
+          {!arrived && !held && <div className="story-wait" role="img" aria-label={tr("Loading")}><span className="spinner" /></div>}
           {held && <div className="story-paused" aria-hidden="true"><Icon name="pause" size={36} /></div>}
         </div>
         <div className="story-bottom">

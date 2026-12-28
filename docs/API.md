@@ -518,6 +518,14 @@ Profiles return `met_count` and `met_by_me`.
 |---|---|---|
 | GET | `/posts/{id}/quotes` | Up to 50 posts quoting it, newest first |
 
+## Trying again after a lost answer
+
+A signed-in `POST` can carry `X-Request-Key`, a new UUID for each thing someone does. When the answer gets
+lost on a bad connection, send the same request with the same key again: it's done once, and the later tries
+get the first one's answer. Keys count per person and address, for two hours. A request that failed frees its
+key. While the first try is still running, a second one waits up to 10 seconds for its answer and then
+gets 503.
+
 ## Uploads
 
 - The API streams each upload to the media worker as it arrives, so a 1 GB video never sits in memory.
@@ -528,9 +536,11 @@ Profiles return `met_count` and `met_by_me`.
 - Only ready media can go into a post, story, comment or message; others are refused with a message saying
   the video is still processing or couldn't be processed.
 - Send the camera's `capture` field before `file`, so the ticket is checked before the upload.
-- Media items carry `variants`: smaller versions of videos longer than 3 minutes, as
+- Media items carry `variants`: smaller versions for slow connections, as
   `[{"height": 720, "url": ...}, {"height": 480, "url": ...}]`, largest first (only sizes below the
-  original's). `height` is the "p" size, the video's short side. Empty for everything else.
+  original's). `height` is the "p" size, the short side. Every video gets 480p, one longer than 3 minutes
+  720p too, and a photo gets one of at most 800 pixels wide or high. Empty when it's that small already, and
+  for uploads from before there were smaller versions.
 - Videos are kept at up to 1080p on their short side.
 - **Editing before posting.** The composer's photo editor (crop, turn, straighten, flip, filters, light) works in
   the browser and uploads the result as a normal photo. The video editor trims and crops on the server with

@@ -14,9 +14,21 @@
     <meta name="apple-mobile-web-app-title" content="Human" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="description" content="A social network where everything is made by a person." />
+    <!-- The first screen. It has its own few styles, so it's there before anything else has loaded.
+         React replaces it. The words under the name come from src/boot.js. -->
+    <style>
+      .boot { min-height: 100vh; display: grid; place-content: center; justify-items: center; font-family: system-ui, sans-serif; color: #26282c; background: #f6f5f2; }
+      .boot b { font-size: 40px; letter-spacing: -.02em; line-height: 1; }
+      .boot i { width: 96px; height: 3px; margin-top: 14px; border-radius: 3px; background: #4b7a6d; animation: boot 1.6s ease-in-out infinite; }
+      .boot p { min-height: 5em; margin: 22px 24px 0; font-size: 15px; line-height: 1.5; text-align: center; color: #686b70; }
+      .boot button { margin-top: 12px; padding: 10px 18px; font: inherit; font-weight: 600; color: #fff; background: #3f6a5e; border: 0; border-radius: 10px; }
+      @keyframes boot { 50% { opacity: .25; transform: scaleX(.6); } }
+      @media (prefers-color-scheme: dark) { .boot { color: #ececea; background: #16181b; } .boot p { color: #a3a6ab; } }
+      @media (prefers-reduced-motion: reduce) { .boot i { animation: none; } }
+    </style>
   </head>
-  <body>
-    <div id="root"></div>
+  <body style="margin: 0">
+    <div id="root"><div class="boot"><b>Human</b><i></i><p role="status"></p></div></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
-import { playsItself } from "../lib/a11y";
+import { feedPlaysItself, rightSize } from "../lib/data";
 import { useAuth } from "../lib/auth";
 import { count, describePost, duration, timeAgo, nameOf } from "../lib/format";
 import { isTeam } from "../lib/moderation";
@@ -514,12 +514,12 @@ function VideoCard({ a, onDeleted }) {
       <Link
         to={`/p/${p.id}`}
         className="vc-thumb plain"
-        onMouseEnter={() => setPeek(playsItself())}
+        onMouseEnter={() => setPeek(feedPlaysItself())}
         onMouseLeave={() => setPeek(false)}
         aria-label={`${tr("Watch {title}", { title: p.title || tr("video") })}${dur > 0 ? `, ${duration(m.duration_ms)}` : ""}`}
       >
         <img src={m?.thumb_url || ""} alt="" loading="lazy" />
-        {peek && m && <video className="vc-peek" src={m.url} muted autoPlay playsInline loop preload="auto" />}
+        {peek && m && <video className="vc-peek" src={rightSize(m, true)} muted autoPlay playsInline loop preload="auto" />}
         <span className="vc-play" aria-hidden="true"><Icon name="play" size={26} /></span>
         {dur > 0 && <span className="vc-len">{duration(m.duration_ms)}</span>}
         {seen > 0.02 && <span className="vc-seen"><span style={{ width: `${seen * 100}%` }} /></span>}

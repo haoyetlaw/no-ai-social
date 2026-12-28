@@ -192,11 +192,12 @@ try {
   // ---- trouble on the way
   await ann.page.route("**/messages", (r) => (r.request().method() === "POST" ? r.abort() : r.continue()));
   await type(ann, "Do not lose this");
-  await ann.page.locator(".error", { hasText: "Can't reach the server" }).waitFor();
-  check("a message that fails to send stays in the box", (await ann.page.inputValue(".composer-input")) === "Do not lose this");
+  await ann.page.getByText("Waiting for a connection").waitFor();
+  check("a message waits in the chat while there's no connection", await ann.page.locator(".bubble", { hasText: "Do not lose this" }).isVisible());
   await ann.page.unroute("**/messages");
-  await ann.page.press(".composer-input", "Enter");
-  await sees(bo, "Do not lose this");
+  await bo.page.locator(".bubble", { hasText: "Do not lose this" }).first().waitFor({ timeout: 25_000 });
+  await ann.page.getByText("Waiting for a connection").waitFor({ state: "detached" });
+  check("and goes out by itself, once", (await bo.page.locator(".bubble", { hasText: "Do not lose this" }).count()) === 1);
 
   // ---- reports: the reporter can share what only they can see
   await bo.page.locator(".msg", { has: bo.page.locator(".voice") }).first().hover();

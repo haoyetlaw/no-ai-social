@@ -95,7 +95,7 @@ function Detail({ post }) {
   const seen = useSeen(p.id, !p.draft);
   return (
     <div ref={seen} className={p.kind === "text" ? "post-detail text" : "post-detail"}>
-      <div className="detail-media"><PostMedia post={p} onDoubleTap={a.likeOnly} /><ShotStamp p={p} /><TypedStamp p={p} /></div>
+      <div className="detail-media"><PostMedia post={p} full onDoubleTap={a.likeOnly} /><ShotStamp p={p} /><TypedStamp p={p} /></div>
       <div className="detail-side">
         <PostHeader p={p} onDeleted={leave} onChanged={a.setP} />
         {p.draft && <DraftBar p={p} onPublished={a.setP} />}

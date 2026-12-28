@@ -34,12 +34,13 @@ pub struct MediaView {
     /// Has subtitles. The lines themselves come from `/posts/{id}/subtitles`, when a video is played.
     #[sqlx(default)]
     pub subtitles: bool,
-    /// Smaller versions of a long video, for slow connections: 720p and 480p, largest first.
+    /// Smaller versions, for slow connections, largest first: 480p of a video, 720p too of a long
+    /// one, and a photo at most 800 pixels wide or high.
     #[sqlx(default)]
     pub variants: sqlx::types::Json<Vec<Variant>>,
 }
 
-/// One smaller version of a video. `height` is its size in "p" (its short side).
+/// One smaller version of a video or photo. `height` is its size in "p" (its short side).
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 pub struct Variant {
     pub height: i32,

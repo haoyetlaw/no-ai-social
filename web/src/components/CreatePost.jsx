@@ -130,7 +130,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const [error, setError] = useState("");
   const [camera, setCamera] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [poll, setPoll] = useState(null);
+  const [poll, setPoll] = useState(unfinished?.poll || null);
   const [alt, setAlt] = useState(unfinished?.alt || []);
   const [subtitling, setSubtitling] = useState(null); // key of the video whose subtitles are open
   const [editing, setEditing] = useState(null); // {key, tab}: the photo or video open in an editor
@@ -367,7 +367,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const pickUpRef = useRef(pickUp);
   pickUpRef.current = pickUp;
   const listed = (f) => ({ key: f.key, name: f.name, isVideo: f.isVideo, live: f.live, note: f.note, subs: f.subs, mediaId: f.media?.id, originId: f.origin?.id });
-  const making = { type, caption, title, tagged, credits, commentsOff, cooldown, adults, alt, when, later: when !== null, series, files: files.map(listed), steps: steps.map(listed) };
+  const making = { type, caption, title, tagged, credits, commentsOff, cooldown, adults, alt, poll, when, later: when !== null, series, files: files.map(listed), steps: steps.map(listed) };
   const mark = JSON.stringify([making, files.map((f) => [f.file.size, f.file.lastModified, f.vedit])]);
   const keepNow = useRef(null);
   keepNow.current = () => {
@@ -457,7 +457,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     setError("");
     try {
       if (type === "story") {
-        await api("/stories", { method: "POST", body: { media_id: files[0].media.id, caption } });
+        await api("/stories", { method: "POST", once: true, body: { media_id: files[0].media.id, caption } });
         close();
         toast(tr("Added to your story"));
         navigate("/");
@@ -468,6 +468,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       const kind = type === "text" ? "text" : type === "reel" ? "reel" : type === "video" ? "video" : files.length > 1 ? "carousel" : files[0].isVideo ? "reel" : "photo";
       const post = await api("/posts", {
         method: "POST",
+        once: true,
         body: {
           kind,
           caption,

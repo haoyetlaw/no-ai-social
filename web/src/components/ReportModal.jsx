@@ -47,7 +47,7 @@ export default function ReportModal({ targetType, targetId, onClose, who, shared
     try {
       const media = share && !messageKey && sharedFile ? await uploadMedia(await sharedFile()) : null;
       const shown = share ? { message_key: messageKey, shared_text: sharedText || undefined, media_id: media?.id } : {};
-      await api("/reports", { method: "POST", body: { target_type: targetType, target_id: targetId, reason, details, ...shown, context: around ? before : undefined } });
+      await api("/reports", { method: "POST", once: true, body: { target_type: targetType, target_id: targetId, reason, details, ...shown, context: around ? before : undefined } });
       setDone(true);
     } catch (e) {
       setError(e.message);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useOnScreen } from "../lib/hooks";
-import { byKeyboard, glide, playsItself } from "../lib/a11y";
+import { byKeyboard, glide } from "../lib/a11y";
+import { feedPlaysItself, useRightSize } from "../lib/data";
 import { duration, whenText } from "../lib/format";
 import { tr } from "../lib/tr";
 import RichText from "./RichText";
@@ -11,19 +12,29 @@ import { usePlayed } from "../lib/views";
 import { AltBadge } from "./HumanSignals";
 import VideoPlayer from "./VideoPlayer";
 
-/** Plays when on screen, pauses when not. Tap toggles sound. Waits for Play when videos shouldn't start by themselves. */
+/**
+ * Plays when on screen, pauses when not, and loads nothing before it's close. Tap toggles sound.
+ * Waits for Play when videos shouldn't start by themselves.
+ */
 export function AutoVideo({ media, postId, index, className, loop = true, controls = false, onEnded, counted }) {
   const ref = useRef(null);
   const [muted, setMuted] = useState(true);
-  const [stopped, setStopped] = useState(() => !playsItself());
+  const [stopped, setStopped] = useState(() => !feedPlaysItself());
   const held = useRef(stopped);
+  const [near, setNear] = useState(false);
   const [seen, setSeen] = useState(false);
+  // A video that waits for Play has no address yet: Safari fetches it whatever `preload` says.
+  const wanted = useRef(false);
+  wanted.current ||= near && !(stopped && media.thumb_url);
+  const src = useRightSize(media, wanted.current);
+  const tapped = useRef(false);
   const line = useSubtitles(ref, { postId, index, media, ready: seen });
   const played = usePlayed(counted && postId);
   const toggle = () => {
     held.current = !stopped;
     setStopped(!stopped);
-    if (stopped) ref.current.play().catch(() => {});
+    tapped.current = stopped;
+    if (stopped && src) ref.current.play().catch(() => {});
     else ref.current.pause();
   };
   useEffect(() => {
@@ -35,14 +46,31 @@ export function AutoVideo({ media, postId, index, className, loop = true, contro
       else v.pause();
     }, { threshold: [0, 0.6, 1] });
     io.observe(v);
-    return () => io.disconnect();
+    const ahead = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return;
+      setNear(true);
+      ahead.disconnect();
+    }, { rootMargin: "600px" });
+    ahead.observe(v);
+    return () => {
+      io.disconnect();
+      ahead.disconnect();
+    };
   }, []);
+  // It can be on the screen before it has its address: the first post of a page, or after Play.
+  useEffect(() => {
+    const v = ref.current;
+    if (!src || held.current) return;
+    const r = v.getBoundingClientRect();
+    const shown = Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0);
+    if (tapped.current || (r.height && shown / r.height > 0.6)) v.play().catch(() => {});
+  }, [src]);
   return (
     <div className={`video-wrap ${className || ""}`}>
       <video
         ref={ref}
-        src={media.url}
-        poster={media.thumb_url || undefined}
+        src={src}
+        poster={(near && media.thumb_url) || undefined}
         muted={muted}
         loop={loop}
         playsInline
@@ -69,12 +97,18 @@ export function AutoVideo({ media, postId, index, className, loop = true, contro
   );
 }
 
-function Item({ m, postId, index, counted }) {
-  if (m.media_type === "video") return <AutoVideo media={m} postId={postId} index={index} counted={counted} />;
-  return <img src={m.url} alt={m.alt || tr("Photo without a description")} loading="lazy" draggable={false} />;
+/** `full`: someone opened the post to look at it, so the photo comes in its full size. */
+function Photo({ m, full }) {
+  const right = useRightSize(m);
+  return <img src={full ? m.url : right} alt={m.alt || tr("Photo without a description")} loading="lazy" draggable={false} />;
 }
 
-export default function PostMedia({ post, onDoubleTap, playerProps }) {
+function Item({ m, postId, index, counted, full }) {
+  if (m.media_type === "video") return <AutoVideo media={m} postId={postId} index={index} counted={counted} />;
+  return <Photo m={m} full={full} />;
+}
+
+export default function PostMedia({ post, onDoubleTap, playerProps, full }) {
   const [i, setI] = useState(0);
   const track = useRef(null);
   const last = useRef(0);
@@ -120,7 +154,7 @@ export default function PostMedia({ post, onDoubleTap, playerProps }) {
       >
         <div className="pm-track" ref={track} onScroll={media.length > 1 ? onScroll : undefined} tabIndex={media.length > 1 ? 0 : undefined} onKeyDown={media.length > 1 ? onKey : undefined} role={media.length > 1 ? "group" : undefined} aria-label={media.length > 1 ? tr("Photo {i} of {n}", { i: i + 1, n: media.length }) : undefined}>
           {media.map((m, k) => (
-            <div className="slide" key={m.id}><Item m={m} postId={post.id} index={k} counted={post.kind === "reel" && !post.draft} /><AltBadge m={m} /></div>
+            <div className="slide" key={m.id}><Item m={m} postId={post.id} index={k} full={full} counted={post.kind === "reel" && !post.draft} /><AltBadge m={m} /></div>
           ))}
         </div>
         {media.length > 1 && (

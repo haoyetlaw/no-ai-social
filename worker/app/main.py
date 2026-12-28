@@ -99,6 +99,9 @@ def _store(result: media.Output, size: int) -> dict:
     for p, path in result.variants or []:
         key = result.key.replace(".mp4", f"_{p}.mp4")
         variants.append({"height": p, "url": storage.put_file(key, path, result.content_type)})
+    if result.small:
+        p, jpeg = result.small
+        variants.append({"height": p, "url": storage.put(result.key.replace(".jpg", "_s.jpg"), jpeg, "image/jpeg")})
     log.info("stored %s %s (%d bytes in, %d smaller versions)", result.media_type, result.key, size, len(variants))
     return {**result.meta(), "url": url, "thumb_url": thumb_url, "variants": variants}
 

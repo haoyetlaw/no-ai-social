@@ -1,6 +1,6 @@
 /**
- * The post being made, kept on this device while it has photos or videos, so it isn't lost when
- * the app closes halfway through an upload. components/UnfinishedPost.jsx offers it again, and
+ * The post being made, kept on this device, so it isn't lost when the app closes halfway through
+ * an upload or a sentence. components/UnfinishedPost.jsx offers it again, and
  * lib/pieces.js sends only what the server doesn't have yet.
  *
  * Posting it, discarding it or logging out deletes it.
@@ -53,9 +53,12 @@ async function fits(files) {
   return !quota || files.reduce((n, f) => n + f.file.size, 0) < (quota - usage) / 3;
 }
 
+/** The first words of a post, from wherever it has some. */
+export const wordsOf = (post) => [post.title, post.caption, ...(post.poll?.options || [])].map((w) => w?.trim()).find(Boolean) || "";
+
 async function write(owner, { files, steps, ...post }) {
   const all = [...files, ...steps];
-  if (!all.length || !(await fits(all))) return store.clear();
+  if (!(all.length || wordsOf(post)) || !(await fits(all))) return store.clear();
   const there = new Set(await store.keys());
   const wanted = new Set(all.map(fileKey));
   for (const key of there) if (key !== POST && !wanted.has(key)) await store.remove(key);
@@ -67,7 +70,8 @@ async function write(owner, { files, steps, ...post }) {
 /**
  * Keeps what the open composer has. Only one composer at a time does, over all tabs.
  * save(post) replaces what's kept, drop() deletes it, and stop() ends it. An earlier post stays
- * until this one has something to keep, unless it is that post (`same`).
+ * until this one has something to keep, unless it is that post (`same`). Words alone don't push
+ * out a post with photos or videos.
  */
 export function keepUnfinished(owner, same) {
   let ours = same;
@@ -93,10 +97,14 @@ export function keepUnfinished(owner, same) {
     }));
   return {
     save(post) {
-      ours ||= post.files.length + post.steps.length > 0;
-      if (ours && !over) next(() => write(owner, post));
+      if (over) return;
+      next(async () => {
+        const files = post.files.length + post.steps.length > 0;
+        ours ||= files || (!!wordsOf(post) && !(await store.get(POST))?.files.length);
+        if (ours) await write(owner, post);
+      });
     },
-    drop: () => ours && next(() => store.clear()),
+    drop: () => next(async () => ours && store.clear()),
     stop() {
       over = true;
       last.then(() => release());
@@ -134,5 +142,5 @@ export async function loadUnfinished(owner) {
   }
   const withFiles = async (list) => (await Promise.all(list.map(async (f) => ({ ...f, file: await getFile(f.stored) })))).filter((f) => f.file);
   const files = await withFiles(post.files);
-  return files.length ? { ...post, files, steps: await withFiles(post.steps) } : null;
+  return files.length || wordsOf(post) ? { ...post, files, steps: await withFiles(post.steps) } : null;
 }

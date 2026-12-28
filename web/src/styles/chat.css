@@ -331,6 +331,7 @@ button.pending-error { border: none; cursor: pointer; width: 100%; height: 100%;
 .bubble.jumbo .pre { letter-spacing: 2px; }
 .msg-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 .receipt { padding: 3px 6px 0; font-size: 11.5px; animation: fade-in .4s ease backwards; }
+.receipt.late { animation-delay: 1s; }
 
 /* typing: three dots, in the list, the header and as a bubble */
 .typing-dots { display: inline-flex; gap: 3px; align-items: center; }
@@ -492,6 +493,7 @@ button.pending-error { border: none; cursor: pointer; width: 100%; height: 100%;
 .chat-info .e2ee-note { max-width: none; margin: 0; }
 
 /* Encrypted attachments */
+.sealed-voice { display: block; }
 .sealed-wait { display: block; background-color: var(--fill); }
 .sealed-progress { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .sealed-failed {

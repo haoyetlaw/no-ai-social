@@ -25,6 +25,7 @@ import LoadError from "../components/LoadError";
 import { SubtitlesButton, SubtitleText } from "../components/Subtitles";
 import { useSubtitles } from "../lib/subtitles";
 import { usePlayed } from "../lib/views";
+import { useRightSize, useUsesLess } from "../lib/data";
 
 /*
  * Shorts: one vertical video per screen, swipe or scroll to move on.
@@ -36,7 +37,11 @@ const SOUND_KEY = "human:shorts-sound";
 
 const fmtS = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
-function Short({ post, active, near, muted, setMuted, idx, onActive }) {
+/**
+ * `ahead`: this one may load before it's watched. `poster`: its picture may. What has loaded stays
+ * while it's `close`, so going back to it is instant.
+ */
+function Short({ post, active, ahead, poster, close, muted, setMuted, idx, onActive, onPlays }) {
   const a = usePostActions(post);
   const { p } = a;
   const { user } = useAuth();
@@ -56,6 +61,10 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
   const own = p.author.id === user?.id;
   const [follow, doFollow] = useFollow(p.author.username, active && !own);
   const m = p.media[0];
+  const loaded = useRef(false);
+  loaded.current = active || ahead || (loaded.current && close);
+  const src = useRightSize(m, loaded.current);
+  const [waiting, setWaiting] = useState(true);
   const played = usePlayed(p.id);
   const line = useSubtitles(video, { postId: p.id, media: m, ready: active });
 
@@ -151,13 +160,17 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
         <video
           ref={video}
           className={m.width && m.height && m.width / m.height > 0.7 ? "short-video contain" : "short-video"}
-          src={near ? m.url : undefined}
-          poster={m.thumb_url || undefined}
+          src={src}
+          poster={((poster || loaded.current) && m.thumb_url) || undefined}
           muted={muted}
           loop
           playsInline
-          preload={active ? "auto" : near ? "metadata" : "none"}
+          preload={active ? "auto" : src ? "metadata" : "none"}
           aria-label={m.alt || tr("Short")}
+          onWaiting={() => setWaiting(true)}
+          onPlaying={() => { setWaiting(false); if (active) onPlays(idx); }}
+          onCanPlay={() => { setWaiting(false); if (active) onPlays(idx); }}
+          onError={() => active && onPlays(idx)}
           onTimeUpdate={(e) => {
             const v = e.currentTarget;
             if (v.duration) setProgress(v.currentTime / v.duration);
@@ -165,6 +178,7 @@ function Short({ post, active, near, muted, setMuted, idx, onActive }) {
           }}
         />
         <div className="short-tap" onClick={onTap} />
+        {waiting && active && !paused && <div className="short-wait" role="img" aria-label={tr("Loading")}><span className="spinner" /></div>}
         {paused && active && <div className="short-paused" aria-hidden="true"><Icon name="play" size={56} /></div>}
         {hearts.map((h) => (
           <span key={h.id} className="short-heart" style={{ left: h.x, top: h.y, "--r": `${h.r}deg` }} aria-hidden="true"><Icon name="heartFill" size={96} /></span>
@@ -322,6 +336,9 @@ export function ShortsFeed({ first }) {
   }, []);
   const box = useRef(null);
   const [active, setActive] = useState(0);
+  // The next ones wait until this one plays, or on a slow connection they'd all crawl along together.
+  const [plays, setPlays] = useState(-1);
+  const less = useUsesLess();
   const [muted, setMutedState] = useState(() => sessionStorage.getItem(SOUND_KEY) !== "on");
   const setMuted = useCallback((m) => {
     setMutedState(m);
@@ -391,7 +408,10 @@ export function ShortsFeed({ first }) {
             post={r.post}
             idx={idx}
             active={idx === active}
-            near={Math.abs(idx - active) <= 2}
+            ahead={idx > active && idx <= active + (less ? 1 : 2) && (plays === active || rows[active]?.kind !== "post")}
+            poster={Math.abs(idx - active) <= 1}
+            close={Math.abs(idx - active) <= 2}
+            onPlays={setPlays}
             muted={muted}
             setMuted={setMuted}
             onActive={setActive}

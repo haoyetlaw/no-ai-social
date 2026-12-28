@@ -1,15 +1,14 @@
 import { useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "./lib/auth";
+import { dataUse, whenQuiet } from "./lib/data";
 import { lazyPage } from "./lib/lazyPage";
 import Layout from "./components/Layout";
 import { BirthdayGate } from "./components/Birthday";
-import AuthPage from "./pages/AuthPage";
 import Explore from "./pages/Explore";
 import Home from "./pages/Home";
 import Search from "./pages/Search";
 import { ResetPasswordPage, UnsubscribePage, VerifyEmailPage } from "./pages/EmailPages";
-import { LinkDevicePage } from "./components/LinkDevice";
 import { AppealPage, MyDecisions } from "./pages/Decisions";
 import NotFound from "./pages/NotFound";
 import { PageTitles, ScrollToTop } from "./lib/nav";
@@ -19,6 +18,7 @@ import { rememberReturnPath, takeReturnPath } from "./lib/join";
 import { SplashSkeleton } from "./components/Skeleton";
 
 // Opened less often: their code loads on first visit.
+const AuthPage = lazyPage(() => import("./pages/AuthPage"));
 const Admin = lazyPage(() => import("./pages/Admin"));
 const Numbers = lazyPage(() => import("./pages/Numbers"));
 const SeriesPage = lazyPage(() => import("./pages/SeriesPage"));
@@ -34,6 +34,7 @@ const Welcome = lazyPage(() => import("./pages/Welcome"));
 const Invite = lazyPage(() => import("./pages/Invite"));
 const AppSignIn = lazyPage(() => import("./pages/AppSignIn"));
 const oneOf = (load, name) => lazyPage(() => load().then((m) => ({ default: m[name] })));
+const LinkDevicePage = oneOf(() => import("./components/LinkDevice"), "LinkDevicePage");
 const help = () => import("./pages/Help");
 const HelpArticle = oneOf(help, "HelpArticle");
 const HelpHome = oneOf(help, "HelpHome");
@@ -68,9 +69,20 @@ function BannedSignIn() {
   return null;
 }
 
+/** Where people go from Home, so it opens at once. Not when every kilobyte counts. */
+const NEXT = { member: [PostPage, Profile, Reels, Messages, Activity], visitor: [AuthPage, PostPage, Profile, Reels] };
+
 function Pages() {
   const { user, loading } = useAuth();
   const { pathname } = useLocation();
+  const who = loading ? null : user ? "member" : "visitor";
+  useEffect(() => {
+    if (!who) return;
+    return whenQuiet(async () => {
+      if (dataUse() === "less" || navigator.connection?.saveData) return;
+      for (const page of NEXT[who]) await page.preload();
+    }, 3000);
+  }, [who]);
   if (loading) return <SplashSkeleton />;
 
   if (!user) {

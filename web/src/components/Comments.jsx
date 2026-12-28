@@ -15,6 +15,7 @@ import HumanBadge from "./HumanBadge";
 import RichText from "./RichText";
 import { cooldownLabel } from "./Credits";
 import { insertAfter } from "../lib/cache";
+import { draftOf, keepDraft } from "../lib/drafts";
 import { useWritingLog } from "./HumanSignals";
 import { needAccount, signedIn } from "../lib/join";
 import { tr, trn } from "../lib/tr";
@@ -131,15 +132,38 @@ export function CommentComposer({ post, replyTo, clearReply, onPosted }) {
     if (replyTo) input.current?.focus();
   }, [replyTo]);
 
+  // Words nobody posted yet are there again next time. They count as pasted, not typed.
+  const draft = `comment:${post.id}`;
+  const me = user?.id;
+  const type = (words) => {
+    writing.record(words);
+    setBody(words);
+    keepDraft(draft, me, words.trim() ? words : null);
+  };
+  const { markPaste, record } = writing;
+  useEffect(() => {
+    if (!me) return;
+    let live = true;
+    draftOf(draft, me).then((words) => {
+      if (!live || !words || input.current?.value) return;
+      markPaste();
+      record(words);
+      setBody(words);
+    });
+    return () => (live = false);
+  }, [draft, me, markPaste, record]);
+
   const submit = async (extra = {}) => {
     setBusy(true);
     setError("");
     try {
       const c = await api(`/posts/${post.id}/comments`, {
         method: "POST",
+        once: true,
         body: { body, parent_id: replyTo?.id, gif_url: gif || undefined, media_id: media?.id, writing: body.trim() ? writing.events() || undefined : undefined, ...extra },
       });
       setBody("");
+      if (extra.body === undefined) keepDraft(draft, me, null);
       writing.reset();
       setGif(null);
       setMedia(null);
@@ -178,7 +202,7 @@ export function CommentComposer({ post, replyTo, clearReply, onPosted }) {
       )}
       {picker && <GifPicker onPick={(u) => { setGif(u); setMedia(null); setPicker(false); }} onClose={() => setPicker(false)} />}
       <form className="composer-row" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-        <input ref={input} aria-label={replyTo ? tr("Reply to {name}", { name: replyTo.author.username }) : tr("Add a comment")} placeholder={tr("Add a comment…")} value={body} onChange={(e) => { writing.record(e.target.value); setBody(e.target.value); }} onPaste={writing.markPaste} onDrop={writing.markPaste} maxLength={2200} />
+        <input ref={input} aria-label={replyTo ? tr("Reply to {name}", { name: replyTo.author.username }) : tr("Add a comment")} placeholder={tr("Add a comment…")} value={body} onChange={(e) => type(e.target.value)} onPaste={writing.markPaste} onDrop={writing.markPaste} maxLength={2200} />
         <button type="button" className="btn small" aria-expanded={picker} aria-label={tr("Add a GIF")} onClick={() => setPicker(!picker)}>{tr("GIF")}</button>
         <UploadButton accept="image/*" label={<Icon name="image" size={20} />} title={tr("Add a photo")} className="icon-btn" onUploaded={(m) => { setMedia(m); setGif(null); }} />
         <VoiceRecorder maxMs={60000} onDone={(m) => submit({ media_id: m.id, gif_url: undefined, body: "" })} />

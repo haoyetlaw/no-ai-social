@@ -82,6 +82,13 @@ export function usePaged(fetchPage, deps, { keep, restore = true, early = null, 
   // After a failure, "Try again" picks up where the list stopped instead of starting over.
   const retry = useCallback(() => load(next || undefined, !next), [load, next]);
 
+  // Nobody has to press it when the connection comes back by itself.
+  useEffect(() => {
+    if (!error) return;
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [error, retry]);
+
   return { items, setItems, loading, error, old, hasMore: next !== null, more, retry, reload: () => load(undefined, true) };
 }
 

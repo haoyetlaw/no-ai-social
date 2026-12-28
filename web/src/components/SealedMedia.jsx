@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { duration } from "../lib/format";
-import { openFile } from "../lib/sealedFiles";
+import { usesLess } from "../lib/data";
+import { isOpen, openFile } from "../lib/sealedFiles";
 import { formatBytes } from "../lib/upload";
 import { tr } from "../lib/tr";
 import { Lightbox, VoicePlayer } from "./Chat";
@@ -37,6 +38,26 @@ function useSealedFile(m, auto) {
   return { ...state, on, start: () => (state.error ? setAttempt((n) => n + 1) : setOn(true)) };
 }
 
+/** Above this, a photo waits for a tap when the app uses less data. */
+const SMALL = 100 * 1024;
+
+/** An encrypted photo or voice message is downloaded once it's nearly on screen, not with the chat. */
+function useSeenFile(m, waits = false) {
+  const ref = useRef(null);
+  const [tap] = useState(() => waits && usesLess() && (m.media?.size || 0) > SMALL && !isOpen(m));
+  const file = useSealedFile(m, isOpen(m));
+  const { on, start } = file;
+  const go = useRef(start);
+  go.current = start;
+  useEffect(() => {
+    if (on || tap || !ref.current) return;
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && go.current(), { rootMargin: "400px" });
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, [on, tap]);
+  return { ...file, ref, tap };
+}
+
 const cover = (media) => (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(media?.cover || "") ? media.cover : undefined);
 
 /** The size it will have, so the chat doesn't jump when the file opens. */
@@ -57,13 +78,16 @@ function Failed({ error, onRetry }) {
 
 /** An encrypted photo in a chat bubble. */
 export function SealedPhoto({ m, caption }) {
-  const file = useSealedFile(m, true);
+  const file = useSeenFile(m, true);
   const [open, setOpen] = useState(false);
   if (file.error) return <Failed error={file.error} onRetry={file.start} />;
+  const waits = file.tap && !file.on;
   return (
     <>
-      <button type="button" className="media-open" onClick={() => file.url && setOpen(true)} aria-label={tr("Open photo")} aria-busy={!file.url}>
-        {file.url ? <img src={file.url} alt="" className="msg-img" style={box(m.media)} /> : <span className="msg-img skeleton sealed-wait" style={box(m.media)} />}
+      <button type="button" ref={file.ref} className="media-open" onClick={() => (file.url ? setOpen(true) : file.start())} aria-label={waits ? tr("Load photo, {size}", { size: formatBytes(m.media.size) }) : tr("Open photo")} aria-busy={!file.url && !waits}>
+        {file.url ? <img src={file.url} alt="" className="msg-img" style={box(m.media)} /> : <span className={waits ? "msg-img sealed-wait" : "msg-img skeleton sealed-wait"} style={box(m.media)} />}
+        {waits && <span className="media-play"><Icon name="download" size={22} /></span>}
+        {waits && <span className="media-len">{formatBytes(m.media.size)}</span>}
       </button>
       {open && <Lightbox src={file.url} type={m.media.type} caption={caption} onClose={() => setOpen(false)} />}
     </>
@@ -91,10 +115,10 @@ export function SealedVideo({ m, caption }) {
 
 /** An encrypted voice message. Its waveform came with the message. */
 export function SealedVoice({ m }) {
-  const file = useSealedFile(m, true);
+  const file = useSeenFile(m);
   if (file.error) return <Failed error={file.error} onRetry={file.start} />;
   const peaks = Array.isArray(m.media?.peaks) ? m.media.peaks.slice(0, 60).map((p) => Math.min(1, Math.max(0.08, Number(p) || 0))) : undefined;
-  return <VoicePlayer src={file.url || undefined} durationMs={m.media?.ms} peaks={peaks} />;
+  return <span ref={file.ref} className="sealed-voice"><VoicePlayer src={file.url || undefined} durationMs={m.media?.ms} peaks={peaks} /></span>;
 }
 
 /** One square in "Shared photos and videos". */
