@@ -37,6 +37,8 @@ const MAX_PINNED: i64 = 5;
 const UNDO_UNSEND_SECONDS: i32 = 30;
 /// Chats one post can be sent to at once.
 const MAX_SHARE: usize = 50;
+/// Shared posts and stories the app looks up at once.
+const MAX_SHARED_LOOKUP: usize = 200;
 /// An encrypted message carries a sealed copy for every device of everyone in the chat.
 const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 
@@ -65,6 +67,7 @@ pub fn router() -> Router<AppState> {
             "/messages/{id}/reaction",
             put(react_to_message).delete(unreact_message),
         )
+        .route("/messages/shared", post(shared_things))
         .route("/posts/{id}/share", post(share_post))
         .route("/ws/ticket", post(ws_ticket))
         .route("/stories/{id}/reply", post(reply_to_story))
@@ -95,7 +98,8 @@ pub struct MessageView {
     story: Option<Value>,
     /// The earlier message this one replies to: {id, sender, kind, body, deleted}.
     reply_to: Option<Value>,
-    /// Who reacted with what: [{user_id, username, emoji}].
+    /// Who reacted with what: [{user_id, username, emoji}]. In an encrypted chat `emoji` is
+    /// empty and the reaction has `encrypted`, `sender_key` and the viewer's `envelopes`.
     reactions: Vec<Value>,
     created_at: DateTime<Utc>,
     deleted: bool,
@@ -150,32 +154,58 @@ struct MessageRow {
 
 const MSG_COLS: &str = "id, conversation_id, sender_id, kind, body, attachment_url, duration_ms, post_id, story_id, reply_to, created_at, deleted_at, encrypted, sender_device, sealed_nonce, sealed_body";
 
-/// Reactions on these messages, grouped by message id.
-async fn reactions_for(
-    s: &AppState,
-    ids: &[Uuid],
-) -> AppResult<std::collections::HashMap<Uuid, Vec<Value>>> {
-    let rows: Vec<(Uuid, Uuid, String, String)> = sqlx::query_as(
-        "SELECT r.message_id, r.user_id, u.username::text, r.emoji FROM message_reactions r \
-         JOIN users u ON u.id = r.user_id WHERE r.message_id = ANY($1) ORDER BY r.created_at",
+/// Reactions by the person looking at them and the message they're on.
+type ReactionsFor = HashMap<(Uuid, Uuid), Vec<Value>>;
+
+/// Reactions on these messages, as each of these people gets them: a sealed one comes only
+/// with the envelopes for their own devices.
+async fn reactions_for(s: &AppState, viewers: &[Uuid], ids: &[Uuid]) -> AppResult<ReactionsFor> {
+    /// message, who reacted, their name, the emoji, and the key it was sealed with instead.
+    type Row = (Uuid, Uuid, String, Option<String>, Option<String>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT r.message_id, r.user_id, u.username::text, r.emoji, d.public_key FROM message_reactions r \
+         JOIN users u ON u.id = r.user_id LEFT JOIN e2ee_devices d ON d.id = r.sender_device \
+         WHERE r.message_id = ANY($1) ORDER BY r.created_at",
     )
     .bind(ids)
     .fetch_all(&s.db)
     .await?;
-    let mut map: std::collections::HashMap<Uuid, Vec<Value>> = Default::default();
-    for (mid, uid, name, emoji) in rows {
-        map.entry(mid)
-            .or_default()
-            .push(json!({ "user_id": uid, "username": name, "emoji": emoji }));
+    let mut envelopes: HashMap<(Uuid, Uuid, Uuid), Vec<Value>> = HashMap::new();
+    if rows.iter().any(|r| r.4.is_some()) {
+        let sealed: Vec<(Uuid, Uuid, Uuid, Uuid, String, String)> = sqlx::query_as(
+            "SELECT d.user_id, e.message_id, e.user_id, e.device_id, e.nonce, e.ciphertext FROM reaction_envelopes e \
+             JOIN e2ee_devices d ON d.id = e.device_id WHERE e.message_id = ANY($1) AND d.user_id = ANY($2)",
+        )
+        .bind(ids)
+        .bind(viewers)
+        .fetch_all(&s.db)
+        .await?;
+        for (viewer, mid, by, device, nonce, ct) in sealed {
+            envelopes
+                .entry((viewer, mid, by))
+                .or_default()
+                .push(json!({ "device_id": device, "nonce": nonce, "ciphertext": ct }));
+        }
+    }
+    let mut map = ReactionsFor::new();
+    for viewer in viewers {
+        for (mid, by, name, emoji, key) in &rows {
+            let mut item =
+                json!({ "user_id": by, "username": name, "emoji": emoji.as_deref().unwrap_or("") });
+            if let Some(key) = key {
+                item["encrypted"] = json!(true);
+                item["sender_key"] = json!(key);
+                item["envelopes"] =
+                    json!(envelopes.remove(&(*viewer, *mid, *by)).unwrap_or_default());
+            }
+            map.entry((*viewer, *mid)).or_default().push(item);
+        }
     }
     Ok(map)
 }
 
 /// Short previews of the messages being replied to.
-async fn reply_previews(
-    s: &AppState,
-    ids: &[Uuid],
-) -> AppResult<std::collections::HashMap<Uuid, Value>> {
+async fn reply_previews(s: &AppState, ids: &[Uuid]) -> AppResult<HashMap<Uuid, Value>> {
     if ids.is_empty() {
         return Ok(Default::default());
     }
@@ -209,6 +239,66 @@ async fn summaries(s: &AppState, ids: &[Uuid]) -> AppResult<Vec<UserSummary>> {
     )
 }
 
+/// id, url, thumbnail, media type, author, expired.
+type StoryRow = (Uuid, String, Option<String>, String, String, bool);
+
+/// The stories out of these that the viewer may still see, for showing next to a reply. The same
+/// rule as for watching one: a reply isn't a way to keep someone's photo after its 24 hours, or
+/// after they blocked you or went private.
+async fn stories_for(s: &AppState, viewer: Uuid, ids: &[Uuid]) -> AppResult<Vec<StoryRow>> {
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    Ok(sqlx::query_as(
+        "SELECT st.id, m.url, m.thumb_url, m.media_type, u.username::text, st.expires_at < now() \
+         FROM stories st JOIN media m ON m.id = st.media_id JOIN users u ON u.id = st.author_id \
+         WHERE st.id = ANY($1) AND st.status = 'active' AND (st.author_id = $2 OR (can_see($2, st.author_id) \
+           AND (st.expires_at > now() OR EXISTS (SELECT 1 FROM highlight_items h WHERE h.story_id = st.id))))",
+    )
+    .bind(ids)
+    .bind(viewer)
+    .fetch_all(&s.db)
+    .await?)
+}
+
+fn story_view(stories: &[StoryRow], id: Uuid) -> Value {
+    match stories.iter().find(|x| x.0 == id) {
+        Some((id, url, thumb, kind, author, expired)) => json!({
+            "id": id, "url": url, "thumb_url": thumb, "media_type": kind,
+            "author": author, "expired": expired,
+        }),
+        None => json!({ "id": id, "expired": true, "unavailable": true }),
+    }
+}
+
+#[derive(Deserialize)]
+struct SharedThings {
+    #[serde(default)]
+    posts: Vec<Uuid>,
+    #[serde(default)]
+    stories: Vec<Uuid>,
+}
+
+/// The posts and stories named inside encrypted messages. Only the app can read which ones they
+/// are, so it asks for them here, and gets what this person may see. Nothing about it is kept.
+/// It's a POST so that the ids stay out of the web server's log.
+async fn shared_things(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Json(b): Json<SharedThings>,
+) -> AppResult<Json<Value>> {
+    ratelimit::check(&s, &format!("sharedthings:{}", user.id), 3000, 3600).await?;
+    if b.posts.len() + b.stories.len() > MAX_SHARED_LOOKUP {
+        return Err(AppError::BadRequest(format!(
+            "Ask for up to {MAX_SHARED_LOOKUP} at once"
+        )));
+    }
+    let posts = content::hydrate(&s, Some(user.id), &b.posts).await?;
+    let found = stories_for(&s, user.id, &b.stories).await?;
+    let stories: Vec<Value> = b.stories.iter().map(|id| story_view(&found, *id)).collect();
+    Ok(Json(json!({ "posts": posts, "stories": stories })))
+}
+
 async fn to_views(
     s: &AppState,
     viewer: Uuid,
@@ -225,7 +315,7 @@ async fn to_views(
         .collect();
     let posts = content::hydrate(s, Some(viewer), &post_ids).await?;
     let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
-    let mut reactions = reactions_for(s, &ids).await?;
+    let mut reactions = reactions_for(s, &[viewer], &ids).await?;
     let reply_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.reply_to).collect();
     let replies = reply_previews(s, &reply_ids).await?;
     let sealed: Vec<Uuid> = rows
@@ -235,7 +325,7 @@ async fn to_views(
         .collect();
     let mut envelopes = e2ee::envelopes_for(s, viewer, &sealed).await?;
     let device_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.sender_device).collect();
-    let keys: std::collections::HashMap<Uuid, String> = if device_ids.is_empty() {
+    let keys: HashMap<Uuid, String> = if device_ids.is_empty() {
         Default::default()
     } else {
         sqlx::query_as::<_, (Uuid, String)>(
@@ -248,23 +338,7 @@ async fn to_views(
         .collect()
     };
     let story_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.story_id).collect();
-    let stories: Vec<(Uuid, String, Option<String>, String, String, bool)> = if story_ids.is_empty()
-    {
-        vec![]
-    } else {
-        // The same rule as for watching it: a reply isn't a way to keep someone's photo after
-        // its 24 hours, or after they blocked you or went private.
-        sqlx::query_as(
-            "SELECT st.id, m.url, m.thumb_url, m.media_type, u.username::text, st.expires_at < now() \
-             FROM stories st JOIN media m ON m.id = st.media_id JOIN users u ON u.id = st.author_id \
-             WHERE st.id = ANY($1) AND st.status = 'active' AND (st.author_id = $2 OR (can_see($2, st.author_id) \
-               AND (st.expires_at > now() OR EXISTS (SELECT 1 FROM highlight_items h WHERE h.story_id = st.id))))",
-        )
-        .bind(&story_ids)
-        .bind(viewer)
-        .fetch_all(&s.db)
-        .await?
-    };
+    let stories = stories_for(s, viewer, &story_ids).await?;
     Ok(rows
         .into_iter()
         .map(|r| {
@@ -287,15 +361,10 @@ async fn to_views(
                 duration_ms: r.duration_ms,
                 post_unavailable: r.kind == "post" && post.is_none() && !deleted,
                 post,
-                story: r.story_id.filter(|_| !deleted).map(|sid| {
-                    match stories.iter().find(|x| x.0 == sid) {
-                        Some((id, url, thumb, kind, author, expired)) => json!({
-                            "id": id, "url": url, "thumb_url": thumb, "media_type": kind,
-                            "author": author, "expired": expired,
-                        }),
-                        None => json!({ "id": sid, "expired": true, "unavailable": true }),
-                    }
-                }),
+                story: r
+                    .story_id
+                    .filter(|_| !deleted)
+                    .map(|sid| story_view(&stories, sid)),
                 reply_to: r
                     .reply_to
                     .filter(|_| !deleted)
@@ -303,7 +372,7 @@ async fn to_views(
                 reactions: if deleted {
                     vec![]
                 } else {
-                    reactions.remove(&r.id).unwrap_or_default()
+                    reactions.remove(&(viewer, r.id)).unwrap_or_default()
                 },
                 created_at: r.created_at,
                 deleted,
@@ -943,7 +1012,7 @@ pub struct NewMessage {
 /// one; nothing may name its content in the clear.
 fn check_sealed_shape(m: &NewMessage, is_group: bool) -> Result<(), &'static str> {
     let has_file = matches!(m.kind.as_str(), "image" | "video" | "voice");
-    if !has_file && !matches!(m.kind.as_str(), "text" | "sticker" | "gif") {
+    if !has_file && !matches!(m.kind.as_str(), "text" | "sticker" | "gif" | "post") {
         return Err("That kind of message can't be end-to-end encrypted");
     }
     if !m.body.trim().is_empty()
@@ -1161,7 +1230,7 @@ pub async fn deliver(
 }
 
 /// Pushes a message to every member, as a new one ("message") or one that's back ("restore").
-/// Sealed messages carry only the envelopes that member's own devices can open.
+/// Sealed messages and reactions carry only the envelopes that member's own devices can open.
 async fn publish_message(
     s: &AppState,
     event: &str,
@@ -1169,7 +1238,7 @@ async fn publish_message(
     conv: Uuid,
     view: &MessageView,
 ) -> AppResult<()> {
-    if !view.encrypted {
+    if !view.encrypted && view.reactions.is_empty() {
         hub::publish(
             s,
             members,
@@ -1178,10 +1247,20 @@ async fn publish_message(
         .await;
         return Ok(());
     }
-    let mut envelopes = e2ee::envelopes_by_member(s, view.id).await?;
+    let mut envelopes = if view.encrypted {
+        e2ee::envelopes_by_member(s, view.id).await?
+    } else {
+        HashMap::new()
+    };
+    let mut reactions = if view.reactions.is_empty() {
+        HashMap::new()
+    } else {
+        reactions_for(s, members, &[view.id]).await?
+    };
     for member in members {
         let mut v = view.clone();
         v.envelopes = envelopes.remove(member).unwrap_or_default();
+        v.reactions = reactions.remove(&(*member, view.id)).unwrap_or_default();
         hub::publish(
             s,
             &[*member],
@@ -1381,7 +1460,8 @@ pub async fn purge_unsent(s: &AppState) -> AppResult<()> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "WITH due AS (UPDATE messages SET undo_until = NULL, sealed_nonce = NULL, sealed_body = NULL \
            WHERE undo_until <= now() RETURNING id), \
-         keys AS (DELETE FROM message_envelopes WHERE message_id IN (SELECT id FROM due)) \
+         keys AS (DELETE FROM message_envelopes WHERE message_id IN (SELECT id FROM due)), \
+         reactions AS (DELETE FROM message_reactions WHERE message_id IN (SELECT id FROM due)) \
          SELECT id FROM due",
     )
     .fetch_all(&s.db)
@@ -1405,6 +1485,10 @@ pub async fn take_down(s: &AppState, id: Uuid) -> AppResult<()> {
         return Ok(());
     };
     sqlx::query("DELETE FROM message_envelopes WHERE message_id = $1")
+        .bind(id)
+        .execute(&s.db)
+        .await?;
+    sqlx::query("DELETE FROM message_reactions WHERE message_id = $1")
         .bind(id)
         .execute(&s.db)
         .await?;
@@ -1646,9 +1730,13 @@ async fn reply_to_story(
     Ok(Json(deliver(&s, user.id, conv, msg).await?))
 }
 
+/// Either a readable `emoji`, or one sealed for everyone's devices as a message key is.
 #[derive(Deserialize)]
 struct Reaction {
+    #[serde(default)]
     emoji: String,
+    sender_device: Option<Uuid>,
+    envelopes: Option<Vec<e2ee::Envelope>>,
 }
 
 /// Finds the chat a live, non-system message belongs to, checking the user is in it.
@@ -1666,23 +1754,29 @@ async fn reactable(s: &AppState, user: Uuid, message: Uuid) -> AppResult<(Uuid, 
     Ok((conv, members))
 }
 
+/// Tells everyone in the chat, and returns the list as `user` sees it.
 async fn publish_reactions(
     s: &AppState,
+    user: Uuid,
     conv: Uuid,
     members: &[Uuid],
     message: Uuid,
 ) -> AppResult<Vec<Value>> {
-    let list = reactions_for(s, &[message])
-        .await?
-        .remove(&message)
-        .unwrap_or_default();
-    hub::publish(
-        s,
-        members,
-        &json!({ "type": "reaction", "conversation_id": conv, "message_id": message, "reactions": list }),
-    )
-    .await;
-    Ok(list)
+    let mut lists = reactions_for(s, members, &[message]).await?;
+    let mut mine = vec![];
+    for member in members {
+        let list = lists.remove(&(*member, message)).unwrap_or_default();
+        hub::publish(
+            s,
+            &[*member],
+            &json!({ "type": "reaction", "conversation_id": conv, "message_id": message, "reactions": list }),
+        )
+        .await;
+        if *member == user {
+            mine = list;
+        }
+    }
+    Ok(mine)
 }
 
 /// Sets your reaction on a message, replacing any earlier one.
@@ -1692,7 +1786,12 @@ async fn react_to_message(
     Path(id): Path<Uuid>,
     Json(b): Json<Reaction>,
 ) -> AppResult<Json<Value>> {
-    if !is_emoji(&b.emoji) {
+    if b.envelopes.is_some() && !b.emoji.is_empty() {
+        return Err(AppError::BadRequest(
+            "An encrypted message can't also carry readable content".into(),
+        ));
+    }
+    if b.envelopes.is_none() && !is_emoji(&b.emoji) {
         return Err(AppError::BadRequest("That reaction isn't available".into()));
     }
     ratelimit::check(&s, &format!("react:{}", user.id), 300, 600).await?;
@@ -1700,16 +1799,56 @@ async fn react_to_message(
     if is_blocked_chat(&s, conv, user.id).await? {
         return Err(AppError::Forbidden("You can't message this account".into()));
     }
+    let device = match &b.envelopes {
+        Some(list) => {
+            let is_group: bool =
+                sqlx::query_scalar("SELECT is_group FROM conversations WHERE id = $1")
+                    .bind(conv)
+                    .fetch_one(&s.db)
+                    .await?;
+            Some(
+                e2ee::check_envelopes(&s, user.id, conv, &members, is_group, b.sender_device, list)
+                    .await?,
+            )
+        }
+        None => None,
+    };
+    let mut tx = s.db.begin().await?;
     sqlx::query(
-        "INSERT INTO message_reactions (message_id, user_id, emoji) VALUES ($1, $2, $3) \
-         ON CONFLICT (message_id, user_id) DO UPDATE SET emoji = EXCLUDED.emoji, created_at = now()",
+        "INSERT INTO message_reactions (message_id, user_id, emoji, sender_device, sealed_in) VALUES ($1, $2, $3, $4, $5) \
+         ON CONFLICT (message_id, user_id) DO UPDATE SET emoji = EXCLUDED.emoji, \
+         sender_device = EXCLUDED.sender_device, sealed_in = EXCLUDED.sealed_in, created_at = now()",
     )
     .bind(id)
     .bind(user.id)
-    .bind(&b.emoji)
-    .execute(&s.db)
+    .bind(device.is_none().then_some(&b.emoji))
+    .bind(device)
+    .bind(device.map(|_| conv))
+    .execute(&mut *tx)
     .await?;
-    let list = publish_reactions(&s, conv, &members, id).await?;
+    sqlx::query("DELETE FROM reaction_envelopes WHERE message_id = $1 AND user_id = $2")
+        .bind(id)
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
+    if let Some(list) = &b.envelopes {
+        let devices: Vec<Uuid> = list.iter().map(|e| e.device_id).collect();
+        let nonces: Vec<&str> = list.iter().map(|e| e.nonce.as_str()).collect();
+        let cts: Vec<&str> = list.iter().map(|e| e.ciphertext.as_str()).collect();
+        sqlx::query(
+            "INSERT INTO reaction_envelopes (message_id, user_id, device_id, nonce, ciphertext) \
+             SELECT $1, $2, * FROM UNNEST($3::uuid[], $4::text[], $5::text[])",
+        )
+        .bind(id)
+        .bind(user.id)
+        .bind(&devices)
+        .bind(&nonces)
+        .bind(&cts)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    let list = publish_reactions(&s, user.id, conv, &members, id).await?;
     Ok(Json(json!({ "reactions": list })))
 }
 
@@ -1724,7 +1863,7 @@ async fn unreact_message(
         .bind(user.id)
         .execute(&s.db)
         .await?;
-    let list = publish_reactions(&s, conv, &members, id).await?;
+    let list = publish_reactions(&s, user.id, conv, &members, id).await?;
     Ok(Json(json!({ "reactions": list })))
 }
 
@@ -1762,13 +1901,18 @@ mod emoji_tests {
         assert!(check_sealed_shape(&msg("voice", true, true), true).is_ok());
         assert!(check_sealed_shape(&msg("image", true, false), false).is_err());
         assert!(check_sealed_shape(&msg("text", true, true), false).is_err());
-        assert!(check_sealed_shape(&msg("post", true, false), false).is_err());
+        assert!(check_sealed_shape(&msg("post", true, false), true).is_ok());
+        assert!(check_sealed_shape(&msg("post", false, false), false).is_err());
+        assert!(check_sealed_shape(&msg("call", true, false), false).is_err());
         // The older format only works for one-to-one text.
         assert!(check_sealed_shape(&msg("text", false, false), false).is_ok());
         assert!(check_sealed_shape(&msg("text", false, false), true).is_err());
         assert!(check_sealed_shape(&msg("image", false, true), false).is_err());
         let mut leaky = msg("gif", true, false);
         leaky.gif_url = Some("/media/gifs/lol.gif".into());
+        assert!(check_sealed_shape(&leaky, false).is_err());
+        let mut leaky = msg("post", true, false);
+        leaky.post_id = Some(Uuid::nil());
         assert!(check_sealed_shape(&leaky, false).is_err());
     }
 

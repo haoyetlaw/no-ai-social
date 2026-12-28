@@ -1,7 +1,7 @@
 // "Download your data" puts one file together here rather than on the server, because messages
 // in encrypted chats can only be read on this device.
 import { api } from "./api";
-import { openMessages } from "./e2ee";
+import { openInFull } from "./chat";
 
 function readable(m) {
   const out = { sent_at: m.created_at, from: m.sender?.username ?? null, kind: m.kind };
@@ -26,7 +26,7 @@ export async function collectData(user, onProgress) {
     do {
       const page = await api(`/me/export/chats/${chat.id}?before=${before}`);
       const kept = page.items.filter((m) => !m.deleted);
-      await openMessages(user, kept);
+      await openInFull(user, kept);
       messages.push(...kept.map(readable));
       before = page.next_cursor;
     } while (before);

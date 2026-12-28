@@ -140,6 +140,31 @@ check("plain messages still work in an encrypted chat", s == 200 and not r["encr
 s, reply = call("POST", f"/conversations/{dm['id']}/messages", {"kind": "text", "body": "", "reply_to": m["id"], "sender_device": b1["id"], "envelopes": seal_for(all_devices)}, B)
 check("reply to a sealed message, sealed", s == 200 and reply["reply_to"]["encrypted"] and reply["reply_to"]["body"] == "", reply)
 
+# Reactions are sealed as well.
+like = f"/messages/{reply['id']}/reaction"
+renv = seal_for(all_devices)
+s, r = call("PUT", like, {"sender_device": a1["id"], "envelopes": renv}, A)
+check("send a sealed reaction", s == 200 and r["reactions"][0]["encrypted"] and r["reactions"][0]["emoji"] == "", r)
+check("you get back only your own copy of it", [e["device_id"] for e in r["reactions"][0]["envelopes"]] == [a1["id"]], r)
+s, hist = call("GET", f"/conversations/{dm['id']}/messages", token=B)
+got = next(x for x in hist["items"] if x["id"] == reply["id"])["reactions"]
+check("the other person gets theirs, with the key to open it", sorted(e["device_id"] for e in got[0]["envelopes"]) == sorted([b1["id"], b2["id"]]) and got[0]["sender_key"], got)
+s, r = call("PUT", like, {"emoji": "👍", "sender_device": a1["id"], "envelopes": seal_for(all_devices)}, A)
+check("a sealed reaction can't also name its emoji", s == 400, r)
+s, r = call("PUT", like, {"sender_device": a1["id"], "envelopes": seal_for([a1["id"], b1["id"]])}, A)
+check("a reaction sealed for too few devices is refused", s == 409 and r["error"] == "keys_changed", r)
+s, r = call("PUT", like, {"sender_device": b1["id"], "envelopes": seal_for(all_devices)}, A)
+check("nor from someone else's device", s == 409, r)
+s, r = call("PUT", like, {"emoji": "👍"}, A)
+check("an older app's readable reaction replaces the sealed one", s == 200 and [(x["emoji"], "encrypted" in x) for x in r["reactions"]] == [("👍", False)], r)
+s, r = call("PUT", like, {"sender_device": a1["id"], "envelopes": seal_for(all_devices)}, A)
+check("and the other way round", s == 200 and len(r["reactions"]) == 1 and r["reactions"][0]["emoji"] == "" and len(r["reactions"][0]["envelopes"]) == 1, r)
+s, r = call("DELETE", f"/messages/{reply['id']}", token=B)
+s, r = call("POST", f"/messages/{reply['id']}/restore", token=B)
+check("undoing an unsend brings the reaction back", s == 200 and len(r["reactions"]) == 1 and r["reactions"][0]["envelopes"], r)
+s, r = call("DELETE", like, token=A)
+check("take a sealed reaction back", s == 200 and r["reactions"] == [], r)
+
 # A removed device stops getting new messages.
 s, r = call("DELETE", f"/e2ee/devices/{b2['id']}", token=B)
 check("remove a device key", s == 200, r)
@@ -206,6 +231,34 @@ gone = [m for m in r["members"] if m.get("former")]
 check("someone who left keeps only past keys, so their messages still open", len(gone) == 1 and gone[0]["devices"] == [] and [d["id"] for d in gone[0]["past_devices"]] == [d1["id"]], r)
 s, r = call("POST", f"{G}/messages", sealed("text", trio + [d1["id"]], a1["id"]), A)
 check("sealing for someone who left is refused", s == 409, r)
+
+# People who left keep their past keys, also when all they did was react.
+erin = f"ee_{RUN}"
+E = signup(erin)
+call("POST", f"{G}/members", {"usernames": [erin]}, A)
+s, e1 = call("POST", "/e2ee/devices", {"public_key": b64(32)}, E)
+s, r = call("PUT", f"/messages/{gm['id']}/reaction", {"sender_device": e1["id"], "envelopes": seal_for(trio + [e1["id"]])}, E)
+check("react in a group", s == 200, r)
+call("DELETE", f"{G}/members/{erin}", token=A)
+s, r = call("GET", f"{G}/keys", token=A)
+check("someone who only reacted and left keeps past keys too", any(m.get("former") and [d["id"] for d in m["past_devices"]] == [e1["id"]] for m in r["members"]), r)
+
+# ---------------------------------------------------------------- shared posts
+s, post = call("POST", "/posts", {"kind": "text", "caption": "Rye, day three", "media_ids": []}, B)
+s, r = call("POST", f"{G}/messages", sealed("post", trio, a1["id"], post_id=post["id"]), A)
+check("a sealed shared post can't name the post in the clear", s == 400, r)
+s, r = call("POST", f"{G}/messages", sealed("post", trio, a1["id"]), A)
+check("send a sealed shared post", s == 200 and r["encrypted"] and r["post"] is None and post["id"] not in json.dumps(r), r)
+s, r = call("POST", "/messages/shared", {"posts": [post["id"]], "stories": []}, C)
+check("the reader's app looks the post up", s == 200 and [p["caption"] for p in r["posts"]] == ["Rye, day three"], r)
+s, r = call("POST", "/messages/shared", {"stories": [post["id"]]}, C)
+check("a story that isn't there is said to be unavailable", s == 200 and r["stories"] == [{"id": post["id"], "expired": True, "unavailable": True}], r)
+call("PATCH", "/me", {"is_private": True}, B)
+s, r = call("POST", "/messages/shared", {"posts": [post["id"]]}, C)
+check("sharing a post doesn't get around a private account", s == 200 and r["posts"] == [], r)
+call("PATCH", "/me", {"is_private": False}, B)
+s, r = call("POST", "/messages/shared", {"posts": [str(uuid.uuid4()) for _ in range(201)]}, C)
+check("not too many at once", s == 400, r)
 
 # ---------------------------------------------------------------- encrypted files
 def upload_sealed(data, token):

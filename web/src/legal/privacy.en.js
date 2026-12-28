@@ -2,7 +2,7 @@
 // A section is [title, ...blocks]; a block is a paragraph, or a list when it's an array.
 export default {
   title: "Privacy policy",
-  updated: "27 December 2026",
+  updated: "28 December 2026",
   intro: "The short version: we collect what the app needs to work, we don't sell it, and we can't read your encrypted chats.",
   sections: [
     ["Who we are",
@@ -24,7 +24,9 @@ export default {
       ],
       "Your phone writes places and camera details into photos and videos. We remove them before anyone else sees the file."],
     ["Your messages",
-      "Messages in encrypted chats are locked on your device, and only the people in the chat can open them. We can't. We do see who talks to whom, when, group names, the kind and size of each message, and reactions, because we need that to deliver them. Shared posts and chats that say they aren't encrypted can be read by our server.",
+      "Messages in encrypted chats are locked on your device, and only the people in the chat can open them. We can't. We do see who talks to whom, when, group names, when messages are read, the kind and size of each message, which message a reply or reaction belongs to, and when you call and for how long, because we need that to deliver them. We can't see which emoji you react with, or which post or story a message is about.",
+      "To show you a shared post, or a story someone replied to, the app asks our server for it, and we count how often each post is shared. We don't record which chat that was for.",
+      "Our server can read chats that say they aren't encrypted, and messages with an open lock. Those were sent before the chat was encrypted, or from an older app. Reactions and shared posts from before 28 December 2026 aren't encrypted either.",
       "If someone reports a message, they can choose to send us what it says. We keep that while we check the report, and for 30 days after.",
       "Calls usually go straight between your devices, so the person you call may be able to see your IP address. We don't record calls."],
     ["Why we use it",

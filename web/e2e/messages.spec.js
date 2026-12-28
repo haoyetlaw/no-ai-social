@@ -1,4 +1,5 @@
-import { expect, signUp, test } from "./support.js";
+import { readFileSync } from "node:fs";
+import { expect, PHOTO, signUp, test } from "./support.js";
 
 const bubble = (page, text) => page.locator(".bubble", { hasText: text }).first();
 const send = async (page, text) => {
@@ -158,4 +159,97 @@ test("Enter that picks a word on a Chinese keyboard doesn't send the message", a
   await box.press("Enter");
   await expect(bubble(a, "你好")).toBeVisible();
   await expect(box).toHaveValue("");
+});
+
+/** Two people in a chat that is already encrypted: both have opened Messages. */
+async function encryptedChat(visit) {
+  const [ada, bob] = await Promise.all([signUp("ada"), signUp("bob")]);
+  const chat = await ada.call("POST", "/conversations", { usernames: [bob.username] });
+  const pages = [];
+  for (const p of [ada, bob]) {
+    const page = await visit(p);
+    const made = page.waitForResponse((r) => r.url().endsWith("/api/e2ee/devices") && r.request().method() === "POST");
+    await page.goto("/messages");
+    await made;
+    pages.push(page);
+  }
+  return { ada, bob, chat, a: pages[0], b: pages[1] };
+}
+
+test("a post shared into an encrypted chat is sealed, and opens for the other person", async ({ visit }) => {
+  const { ada, bob, chat, a, b } = await encryptedChat(visit);
+  const post = await ada.words("Rye bread, day three");
+  await b.goto(`/messages/${chat.id}`);
+  await a.goto(`/p/${post.id}`);
+  await a.getByRole("button", { name: "Share", exact: true }).first().click();
+  const sheet = a.getByRole("dialog", { name: "Share" });
+  await sheet.getByPlaceholder("Search people").fill(bob.username);
+  await sheet.locator(".share-person", { hasText: "Bob" }).click();
+  await sheet.getByPlaceholder("Add a message…").fill("Look at this crust");
+  await sheet.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(b.locator(".shared-post")).toContainText("Rye bread, day three");
+  await expect(bubble(b, "Look at this crust")).toBeVisible();
+  await expect(b.locator(".not-e2ee")).toHaveCount(0);
+
+  const { items } = await bob.call("GET", `/conversations/${chat.id}/messages`);
+  expect(items.map((m) => [m.kind, m.encrypted])).toEqual([["text", true], ["post", true]]);
+  expect(JSON.stringify(items)).not.toContain(post.id);
+  expect((await ada.call("GET", `/posts/${post.id}`)).share_count).toBe(1);
+
+  // The sender's own copy opens after a reload too, and a deleted post is gone from the chat.
+  await a.goto(`/messages/${chat.id}`);
+  await expect(a.locator(".shared-post")).toContainText("Rye bread, day three");
+  await ada.call("DELETE", `/posts/${post.id}`);
+  await b.reload();
+  await expect(b.getByText("This post is unavailable")).toBeVisible();
+});
+
+test("reactions in an encrypted chat are sealed, next to readable ones from before", async ({ visit }) => {
+  const { ada, bob, chat, a, b } = await encryptedChat(visit);
+  const old = await ada.call("POST", `/conversations/${chat.id}/messages`, { kind: "text", body: "From before" });
+  await bob.call("PUT", `/messages/${old.id}/reaction`, { emoji: "🔥" });
+  await a.goto(`/messages/${chat.id}`);
+  await b.goto(`/messages/${chat.id}`);
+  await expect(a.locator(`#msg-${old.id} .reaction-chip`)).toHaveText("🔥");
+  await send(a, "Dinner at eight?");
+  await bubble(b, "Dinner at eight?").dblclick();
+  const chip = (page) => page.locator(".msg", { hasText: "Dinner at eight?" }).locator(".reaction-chip");
+  await expect(chip(b)).toHaveText("❤️");
+  await expect(chip(a)).toHaveText("❤️");
+
+  const { items } = await ada.call("GET", `/conversations/${chat.id}/messages`);
+  const [r] = items[0].reactions;
+  expect([r.username, r.emoji, r.encrypted]).toEqual([bob.username, "", true]);
+
+  await a.reload();
+  await expect(chip(a)).toHaveText("❤️");
+  await chip(b).click();
+  await expect(chip(a)).toHaveCount(0);
+});
+
+test("a reply to a story doesn't tell the server which story", async ({ visit }) => {
+  const { ada, bob, chat, a, b } = await encryptedChat(visit);
+  await ada.follow(bob);
+  const form = new FormData();
+  form.append("file", new Blob([readFileSync(PHOTO)], { type: "image/jpeg" }), "photo.jpg");
+  const media = await bob.call("POST", "/media", form);
+  await bob.call("POST", "/stories", { media_id: media.id });
+  await a.goto("/");
+  await a.getByRole("button", { name: new RegExp(bob.username) }).first().click();
+  await a.locator(".story-viewer input").fill("Where is this?");
+  await a.locator(".story-viewer input").press("Enter");
+  await b.goto(`/messages/${chat.id}`);
+  await expect(bubble(b, "Where is this?")).toBeVisible();
+  await expect(b.locator(".story-ref img")).toBeVisible();
+  await expect(b.locator(".story-ref")).toContainText("Replied to your story");
+  const { items } = await bob.call("GET", `/conversations/${chat.id}/messages`);
+  expect(items.map((m) => [m.encrypted, m.story])).toEqual([[true, null]]);
+});
+
+test("the chat's details say what the server can still see", async ({ visit }) => {
+  const { chat, a } = await encryptedChat(visit);
+  await a.goto(`/messages/${chat.id}`);
+  await a.getByRole("button", { name: "Chat details" }).last().click();
+  await a.getByText("What our server can still see").click();
+  await expect(a.getByText("Which message someone replies or reacts to.")).toBeVisible();
 });

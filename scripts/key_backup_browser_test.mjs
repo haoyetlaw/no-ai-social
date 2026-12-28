@@ -72,6 +72,16 @@ try {
   await sees(boPage, "behind the old mill");
   await type(boPage, "Bring the green umbrella");
   await sees(annOld, "green umbrella");
+  // A shared post and a reaction are sealed too, so a new browser needs the backup for them as well.
+  const rye = await call("POST", "/posts", { kind: "text", caption: "Rye bread, day three", media_ids: [] }, ann.token);
+  await boPage.goto(`${BASE}/p/${rye.id}`);
+  await boPage.getByRole("button", { name: "Share", exact: true }).first().click();
+  await boPage.locator(".share-person", { hasText: "Ann" }).click();
+  await boPage.locator(".share-send").click();
+  await annOld.locator(".shared-post", { hasText: "day three" }).waitFor();
+  await boPage.goto(`${BASE}/messages/${dm.id}`);
+  await bubble(boPage, "behind the old mill").dblclick();
+  await annOld.locator(".reaction-chip", { hasText: "❤️" }).waitFor();
 
   // ---- turning it on
   await nudge(annOld).getByRole("button", { name: "Turn on message backup" }).click();
@@ -97,6 +107,7 @@ try {
   await annNew.goto(`${BASE}/messages/${dm.id}`);
   await annNew.locator(".e2ee-failed").first().waitFor();
   check("a new browser can't read older messages", !(await annNew.locator(".thread").innerText()).includes("umbrella"));
+  check("or see which post was shared, or the reaction", (await annNew.locator(".shared-post, .reaction-chip").count()) === 0);
   await annNew.getByPlaceholder("Search chats and messages").fill("umbrella");
   await annNew.locator(".hits-missing", { hasText: "2 messages" }).waitFor();
   check("search says which ones it can't look in", (await annNew.locator(".hit").count()) === 0);
@@ -117,6 +128,8 @@ try {
   await shot(annNew, "enter-code");
   await restore(annNew, ` ${code.toLowerCase().replaceAll("-", " ").replaceAll("0", "o").replaceAll("1", "l")} `);
   await Promise.all([sees(annNew, "behind the old mill"), sees(annNew, "green umbrella")]);
+  await Promise.all([annNew.locator(".shared-post", { hasText: "day three" }).waitFor(), annNew.locator(".reaction-chip", { hasText: "❤️" }).waitFor()]);
+  check("and so do the shared post and the reaction", true);
   check("with the code, older messages open without a reload", (await annNew.locator(".e2ee-failed").count()) === 0);
   await shot(annNew, "restored");
   await annNew.reload();

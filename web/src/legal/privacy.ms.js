@@ -1,7 +1,7 @@
 // The same as privacy.en.js, in Bahasa Malaysia. Change both together.
 export default {
   title: "Dasar privasi",
-  updated: "27 Disember 2026",
+  updated: "28 Disember 2026",
   intro: "Ringkasnya: kami mengumpul apa yang diperlukan oleh aplikasi untuk berfungsi, kami tidak menjualnya, dan kami tidak boleh membaca sembang anda yang disulitkan.",
   sections: [
     ["Siapa kami",
@@ -23,7 +23,9 @@ export default {
       ],
       "Telefon anda menyimpan lokasi dan butiran kamera di dalam gambar dan video. Kami membuangnya sebelum orang lain melihat fail itu."],
     ["Mesej anda",
-      "Mesej dalam sembang yang disulitkan dikunci pada peranti anda, dan hanya orang dalam sembang itu boleh membukanya. Kami tidak boleh. Kami dapat melihat siapa yang bersembang dengan siapa, bila, nama kumpulan, jenis dan saiz setiap mesej, serta reaksi, kerana kami memerlukannya untuk menghantar mesej. Hantaran yang dikongsi dan sembang yang dinyatakan tidak disulitkan boleh dibaca oleh pelayan kami.",
+      "Mesej dalam sembang yang disulitkan dikunci pada peranti anda, dan hanya orang dalam sembang itu boleh membukanya. Kami tidak boleh. Kami dapat melihat siapa yang bersembang dengan siapa, bila, nama kumpulan, bila mesej dibaca, jenis dan saiz setiap mesej, mesej mana yang dibalas atau diberi reaksi, serta bila anda membuat panggilan dan berapa lama, kerana kami memerlukannya untuk menghantar mesej. Kami tidak dapat melihat emoji yang anda gunakan sebagai reaksi, atau hantaran atau cerita yang berkaitan dengan sesuatu mesej.",
+      "Untuk menunjukkan hantaran yang dikongsi, atau cerita yang dibalas, aplikasi memintanya daripada pelayan kami, dan kami mengira berapa kali setiap hantaran dikongsi. Kami tidak merekodkan sembang mana yang terlibat.",
+      "Pelayan kami boleh membaca sembang yang dinyatakan tidak disulitkan, dan mesej yang bertanda mangga terbuka. Mesej itu dihantar sebelum sembang disulitkan, atau daripada aplikasi yang lebih lama. Reaksi dan hantaran yang dikongsi sebelum 28 Disember 2026 juga tidak disulitkan.",
       "Jika seseorang melaporkan mesej, dia boleh memilih untuk menghantar kandungannya kepada kami. Kami menyimpannya sementara kami menyemak laporan itu, dan selama 30 hari selepasnya.",
       "Panggilan biasanya terus antara peranti anda, jadi orang yang anda hubungi mungkin dapat melihat alamat IP anda. Kami tidak merakam panggilan."],
     ["Mengapa kami menggunakannya",

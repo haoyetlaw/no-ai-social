@@ -170,7 +170,8 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
 
 **What is end-to-end encrypted**
 
-- Text, emoji, photos, videos, voice messages, GIFs, stickers, captions and story replies, in
+- Text, emoji, photos, videos, voice messages, GIFs, stickers, captions, shared posts, story replies
+  (with which story they answer) and reactions, in
   one-to-one chats and groups, once everyone in the chat has opened an up-to-date app. Each
   browser makes its own key pair with [libsodium](https://doc.libsodium.org/). The private key
   stays in that browser's IndexedDB.
@@ -201,12 +202,30 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
 
 **What is not**
 
-- Shared posts. The server fetches the post for each reader, so it knows which one was sent. They
-  carry an open-lock mark. A note sent along with one is encrypted.
-- Metadata: who talks to whom and when, group names and members, what kind each message is, file
-  sizes, reactions, read receipts, typing, and
-  call times and lengths. These are needed to deliver messages and stay visible to the server.
-- Messages sent before everyone had a key.
+- Metadata: who talks to whom and when, group names and members, what kind each message is (a shared
+  post shows as "post"), file sizes, which message a reply or reaction belongs to and who reacted (not
+  the emoji), read receipts, typing, and call times and lengths. The server needs these to deliver
+  messages. Group names stay readable because notifications and calls show them.
+- Messages sent before everyone had a key. Shared posts, story links and reactions sent before
+  28 December 2026, or from an app that hasn't reloaded since, stay readable too. Readable messages
+  carry an open-lock mark; old reactions don't.
+
+**What the server could still work out about shared posts and stories**
+
+The id of a shared post or story is inside the sealed message, and nothing stored links the two. But each
+reader's app asks for it (`POST /messages/shared`, which isn't recorded), then loads its pictures, and the
+sender's app reports one share so the post's count goes up (nginx keeps that address out of its log). Someone watching the server's traffic at that
+moment, or matching the times of these requests, could guess which post was sent. Sending the
+post itself inside the message would avoid that, but would keep showing posts that were deleted, made
+private or removed by a moderator. Loading a GIF or sticker can be seen in the same way, by GIPHY for its
+GIFs.
+
+**Reactions**
+
+A reaction is sealed for each current device in the chat (`crypto_box`, like a message key) and names the
+chat and the message, so the server can't move it to another one. All emoji come out the same length. The
+server can still hide a reaction or bring back an earlier one by the same person on the same message.
+People who join a group later don't see reactions from before.
 
 **Limits, said plainly**
 

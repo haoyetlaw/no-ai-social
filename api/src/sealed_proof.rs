@@ -41,6 +41,7 @@ pub fn evidence(inner: &Value) -> Value {
         "kind": inner["kind"],
         "body": inner["body"].as_str().unwrap_or(""),
         "gif": inner["url"].as_str(),
+        "post": inner["post"].as_str().and_then(|id| id.parse::<Uuid>().ok()),
         "media": media.is_object().then(|| json!({
             "key": media["key"], "type": media["type"], "size": media["size"],
             "ms": media["ms"], "w": media["w"], "h": media["h"],
@@ -72,6 +73,12 @@ mod tests {
         let (key, nonce) = (B64.encode(KEY), B64.encode(NONCE));
         let inner = open(&nonce, &sealed, &key, chat, "text").unwrap();
         assert_eq!(evidence(&inner)["body"], "go away");
+        assert_eq!(evidence(&inner)["post"], Value::Null);
+        // A shared post comes as its id, and nothing else a sender puts there gets through.
+        let post = json!({ "kind": "post", "post": chat });
+        assert_eq!(evidence(&post)["post"], json!(chat));
+        let odd = json!({ "kind": "post", "post": "../admin" });
+        assert_eq!(evidence(&odd)["post"], Value::Null);
         assert!(open(&nonce, &sealed, &B64.encode([8; 32]), chat, "text").is_none());
         assert!(open(&nonce, &sealed, "not a key", chat, "text").is_none());
         // Changed on the way, moved to another chat, or passed off as another kind.

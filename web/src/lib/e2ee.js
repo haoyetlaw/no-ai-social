@@ -237,12 +237,12 @@ export async function openLarge(user, convId, { sealed, ...rest }) {
 const PAD = 160; // lengths are rounded up to this, so the server can't tell "yes" from "no"
 
 /**
- * Encrypts one message: { kind, reply_to, body, url, media }. `media` describes an encrypted
- * file, key included. Resolves to what the API stores, or null when it can't be sealed.
+ * Encrypts one message: { kind, reply_to, body, url, media, post, story }. `media` describes an
+ * encrypted file, key included. `post` and `story` are ids: what was shared or answered. Resolves to what the API stores, or null when it can't be sealed.
  */
-export async function sealMessage(user, convId, { kind, reply_to, body = "", url, media }, opts) {
+export async function sealMessage(user, convId, { kind, reply_to, body = "", url, media, post, story }, opts) {
   const s = await sodium();
-  const inner = JSON.stringify({ c: convId, kind, r: reply_to || null, body, url, media });
+  const inner = JSON.stringify({ c: convId, kind, r: reply_to || null, body, url, media, post, story });
   const key = s.randombytes_buf(s.crypto_secretbox_KEYBYTES);
   const nonce = s.randombytes_buf(s.crypto_secretbox_NONCEBYTES);
   const box = s.crypto_secretbox_easy(s.pad(s.from_string(inner), PAD), nonce, key);
@@ -271,8 +271,11 @@ async function openMessage(user, m) {
   }
   if (p.c !== m.conversation_id || p.kind !== m.kind) throw fail("unknown_key");
   // The key stays with the message: whoever reports it can prove what it said.
-  return { body: String(p.body ?? ""), url: safeUrl(p.kind, p.url), media: p.media, replyTo: p.r, key: env.k };
+  return { body: String(p.body ?? ""), url: safeUrl(p.kind, p.url), media: p.media, post: idOnly(p.post), story: idOnly(p.story), replyTo: p.r, key: env.k };
 }
+
+/** The id of a post or story someone put in a message, or undefined if it's anything else. */
+const idOnly = (id) => (/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/.test(id) ? id : undefined);
 
 /**
  * The address of a GIF or sticker someone sent. The server can't check these for us, so only
@@ -284,7 +287,7 @@ export function safeUrl(kind, url) {
   return kind === "gif" && /^https:\/\/(i|media\d*)\.giphy\.com\//.test(url) ? url : undefined;
 }
 
-const opened = new Map(); // message id -> what was inside, or { failed }
+const opened = new Map(); // message id -> what was inside, or { failed }; reactions have longer ids
 
 /** Opens everything again next time: other keys arrived, or someone else signed in. */
 export const forgetOpened = () => opened.clear();
@@ -318,6 +321,8 @@ export async function openMessages(user, list, { keep = true } = {}) {
       m.body = r.body ?? "";
       if (r.url) m.attachment_url = r.url;
       m.media = r.media;
+      m.sharedPost = r.post;
+      m.sharedStory = r.story;
       m.messageKey = r.key;
       if (r.media?.ms) m.duration_ms = r.media.ms;
       // The server can't change which message a reply answers.
@@ -333,8 +338,50 @@ export async function openMessages(user, list, { keep = true } = {}) {
 }
 
 /** Remembers what we sent, so our own message shows at once. */
-export function rememberSent(id, { body = "", url, media }) {
-  opened.set(id, { body, url, media });
+export function rememberSent(id, { body = "", url, media, post, story }) {
+  opened.set(id, { body, url, media, post, story });
+}
+
+/* ---------- Reactions ---------- */
+
+const EMOJI_BYTES = 64; // as long as the longest emoji the server takes
+
+/** Seals a reaction to a message. Every emoji comes out the same length. Null when it can't be sealed. */
+export function sealReaction(user, convId, messageId, emoji) {
+  const p = " ".repeat(Math.max(0, EMOJI_BYTES - new TextEncoder().encode(emoji).length));
+  return seal(user, convId, { v: "reaction", c: convId, m: messageId, e: emoji, p });
+}
+
+/** One emoji and no words: the server can't check that for us. The same rule as is_emoji in the API. */
+function isEmoji(e) {
+  const chars = typeof e === "string" ? [...e] : [];
+  return chars.length > 0 && chars.length <= 16 && !/[\p{L}\s]/u.test(e) && chars.every((c) => c > "\x7f" || /[#*\d]/.test(c)) && chars.some((c) => c.codePointAt(0) >= 0x2100 || c === "©" || c === "®");
+}
+
+/**
+ * The reactions on a message with the sealed ones opened. Those this browser can't open are left
+ * out, such as from before someone joined the group.
+ */
+export async function openReactions(user, convId, messageId, list) {
+  const all = await Promise.all(
+    (list || []).map(async (r) => {
+      if (!r.encrypted) return r;
+      const id = `${messageId} ${r.user_id} ${r.envelopes[0]?.ciphertext}`;
+      let emoji = opened.get(id);
+      if (!emoji) {
+        try {
+          const p = await open(user, convId, { senderId: r.user_id, senderKey: r.sender_key, envelopes: r.envelopes });
+          if (p.v !== "reaction" || p.c !== convId || p.m !== messageId || !isEmoji(p.e)) return null;
+          emoji = p.e;
+        } catch {
+          return null;
+        }
+        opened.set(id, emoji);
+      }
+      return { user_id: r.user_id, username: r.username, emoji };
+    })
+  );
+  return all.filter(Boolean);
 }
 
 /* ---------- Never quietly turning encryption off ---------- */

@@ -239,6 +239,7 @@ function Words({ r }) {
       <div className="small report-proof"><span className={`pill ${cls}`}><Icon name={icon} size={13} /> {label}</span> <span className="muted">{why}</span></div>
       {e?.body && <div className="report-preview" tabIndex={0}>{e.body}</div>}
       {picture && <img src={picture} alt={e.kind === "gif" ? "The GIF" : "The sticker"} className="report-sticker" loading="lazy" />}
+      {e?.kind === "post" && e.post && <a className="small" href={`/p/${e.post}`} target="_blank" rel="noreferrer">Open the shared post</a>}
       {file && (!file.attachment_url ? <div className="muted small">The file was deleted 30 days after this was settled.</div> : file.kind === "image" ? <SealedPhoto m={file} /> : file.kind === "video" ? <SealedVideo m={file} /> : <SealedVoice m={file} />)}
       {r.evidence_url && !file && <a className="small" href={r.evidence_url} target="_blank" rel="noreferrer">Open the {{ image: "photo", video: "video", audio: "voice message" }[r.evidence_type]} the reporter uploaded</a>}
     </div>

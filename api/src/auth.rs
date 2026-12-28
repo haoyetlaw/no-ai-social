@@ -260,6 +260,8 @@ fn open_to_suspended(method: &Method, path: &str) -> bool {
             // Their keys, so they can still read their chats on this and other devices.
             | ["e2ee", ..]
             | ["conversations", _, "read" | "prefs"]
+            // Looking up a post or story that was shared in one.
+            | ["messages", "shared"]
             | ["users", _, "block" | "mute"]
             | ["stories", _, "view"]
             | ["views"]
@@ -361,6 +363,7 @@ mod tests {
         assert!(can(Method::POST, "/api/me/decisions/1/appeal"));
         assert!(can(Method::POST, "/api/users/ana/block"));
         assert!(can(Method::POST, "/api/conversations/1/read"));
+        assert!(can(Method::POST, "/api/messages/shared"));
         for path in [
             "/api/posts",
             "/api/posts/1/comments",

@@ -24,8 +24,8 @@ import Icon from "../components/Icon";
 import RichText from "../components/RichText";
 import { composing, isEnter } from "../lib/keys";
 import { ask } from "../components/Dialogs";
-import { changedKeys, chatKeys, forgetAllKeys, forgetChatKeys, myDevice, openMessages, safetyNumber, setVerified, verifiedNumber, withoutKeys } from "../lib/e2ee";
-import { sendMessage, shouldEncrypt } from "../lib/chat";
+import { changedKeys, chatKeys, forgetAllKeys, forgetChatKeys, myDevice, openMessages, openReactions, safetyNumber, setVerified, verifiedNumber, withoutKeys } from "../lib/e2ee";
+import { openInFull, reactTo, sendMessage, shouldEncrypt } from "../lib/chat";
 import { onRestored } from "../lib/keyBackup";
 import { BackupNudge } from "../components/KeyBackup";
 import MessageHits, { ChatSearch } from "../components/MessageSearch";
@@ -590,7 +590,7 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
         {m.post.caption && <div className="small ellipsis2">{m.post.caption}</div>}
       </Link>
     ) : (
-      <span className="muted small">{tr("This post is unavailable")}</span>
+      <span className="muted small">{m.postFailed ? tr("Couldn't load this post") : tr("This post is unavailable")}</span>
     )
   ) : null;
   const unread = m.encrypted && m.e2ee !== "ok";
@@ -635,7 +635,7 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
             {body}
             {caption && <div className="msg-caption pre">{caption}</div>}
             {e2eeChat && !m.deleted && !m.encrypted && (
-              <span className="not-e2ee" title={m.kind === "post" ? tr("Not end-to-end encrypted. Our server fetches shared posts, so it knows which post this is.") : tr("Not end-to-end encrypted. This was sent before encryption was on, or from an older app.")} aria-label={tr("Not end-to-end encrypted")}><Icon name="unlocked" size={11} /></span>
+              <span className="not-e2ee" title={tr("Not end-to-end encrypted. This was sent before encryption was on, or from an older app.")} aria-label={tr("Not end-to-end encrypted")}><Icon name="unlocked" size={11} /></span>
             )}
           </div>
           {allEmoji && (
@@ -810,16 +810,26 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   /** A message that was unsent and brought back takes its place again. */
   const putBack = useCallback(
     (m) =>
-      openMessages(me, [m])
+      openInFull(me, [m])
         .catch(() => {})
         .then(() => setItems((old) => old.map((x) => (x.id === m.id ? m : x)))),
     [me]
   );
+  // Opening sealed reactions takes a moment: a list that's older than one on its way is dropped.
+  const reactionTurns = useRef(new Map());
+  const reactionTurn = useCallback((id) => {
+    const turn = (reactionTurns.current.get(id) || 0) + 1;
+    reactionTurns.current.set(id, turn);
+    return turn;
+  }, []);
+  const showReactions = useCallback((id, turn, reactions) => {
+    if (reactionTurns.current.get(id) === turn) setItems((old) => old.map((x) => (x.id === id ? { ...x, reactions } : x)));
+  }, []);
   /** Gets a page: { before }, { after }, { around: message id }, or the newest. */
   const fetchPage = useCallback(
     async (where) => {
       const r = await api(`/conversations/${conv.id}/messages?${new URLSearchParams(where)}`);
-      await openMessages(me, r.items).catch(() => {});
+      await openInFull(me, r.items).catch(() => {});
       return r;
     },
     [conv.id, me]
@@ -950,7 +960,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
         if (ev.type === "message") {
           const counted = !laterThan(ev.message, newest.current);
           if (!counted) newest.current = ev.message;
-          openMessages(me, [ev.message])
+          openInFull(me, [ev.message])
             .catch(() => {})
             // With an older part on screen it would leave a hole; it loads when you scroll down.
             .then(() => {
@@ -962,7 +972,10 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
           if (!stick.current && !counted && ev.message.sender?.id !== me.id) setFresh((n) => n + 1);
           if (ev.message.sender?.id !== me.id) markRead();
         }
-        if (ev.type === "reaction") setItems((old) => old.map((m) => (m.id === ev.message_id ? { ...m, reactions: ev.reactions } : m)));
+        if (ev.type === "reaction") {
+          const turn = reactionTurn(ev.message_id);
+          openReactions(me, conv.id, ev.message_id, ev.reactions).then((list) => showReactions(ev.message_id, turn, list));
+        }
         if (ev.type === "unsend") setItems((old) => old.map((m) => (m.id === ev.message_id ? emptied(m) : m)));
         if (ev.type === "restore") putBack(ev.message);
         if (ev.type === "typing" && ev.user_id !== me.id) {
@@ -971,7 +984,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
           setTyping.t = setTimeout(() => setTyping(null), 4000);
         }
       }),
-    [conv.id, conv.members, me, latest, countMissed, markRead, putBack]
+    [conv.id, conv.members, me, latest, countMissed, markRead, putBack, reactionTurn, showReactions]
   );
 
   useLayoutEffect(() => {
@@ -1018,7 +1031,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
     setReplyTo(null);
     try {
       const m = await sendMessage(me, conv.id, reply ? { ...msg, reply_to: reply.id } : msg);
-      await openMessages(me, [m]);
+      await openInFull(me, [m]);
       if (newerRef.current) await toBottom();
       else setItems((old) => (old.some((x) => x.id === m.id) ? old : [...old, m]));
       onChanged();
@@ -1112,8 +1125,8 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
 
   const react = async (m, emoji) => {
     try {
-      const r = await api(`/messages/${m.id}/reaction`, emoji ? { method: "PUT", body: { emoji } } : { method: "DELETE" });
-      setItems((old) => old.map((x) => (x.id === m.id ? { ...x, reactions: r.reactions } : x)));
+      const list = await reactTo(me, m, emoji);
+      showReactions(m.id, reactionTurn(m.id), list);
     } catch (e) {
       toast(e.message);
     }
@@ -1321,6 +1334,23 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   );
 }
 
+/** What encryption doesn't hide, said where people check whether a chat is encrypted. */
+function StillVisible({ group }) {
+  return (
+    <details className="still-visible small">
+      <summary>{tr("What our server can still see")}</summary>
+      <ul className="muted">
+        <li>{tr("Who is in the chat, and when each message is sent and read.")}</li>
+        {group && <li>{tr("The group's name.")}</li>}
+        <li>{tr("Whether a message is text, a photo, a voice message or a shared post, and how big it is. Not what's in it.")}</li>
+        <li>{tr("Which message someone replies or reacts to. Not what they say, or the emoji.")}</li>
+        <li>{tr("When you call, and for how long.")}</li>
+      </ul>
+      <p className="muted">{tr("To show you a shared post, a story someone replied to, a GIF or a sticker, the app has to load it. Whoever stores it can see that, but we don't save it with the chat.")}</p>
+    </details>
+  );
+}
+
 /** The safety number for a one-to-one chat, and a local "verified" mark. */
 function Encryption({ conv, keys, me }) {
   const other = others(conv, me)[0];
@@ -1334,6 +1364,7 @@ function Encryption({ conv, keys, me }) {
       <section>
         <div className="info-label">{tr("Encryption")}</div>
         <E2eeNote conv={conv} keys={keys} />
+        {keys?.end_to_end && <StillVisible group />}
         {keys?.end_to_end && <p className="tiny muted">{tr("New people can't read what was sent before they joined, and people who leave can't read what comes after. To check that someone is who they say they are, compare safety numbers in your one-to-one chat with them.")}</p>}
       </section>
     );
@@ -1357,7 +1388,8 @@ function Encryption({ conv, keys, me }) {
   return (
     <section>
       <div className="info-label">{tr("Encryption")}</div>
-      <p className="e2ee-note on"><Icon name="e2ee" size={14} /> {tr("Messages and calls with @{name} are end-to-end encrypted: only your devices and theirs can open them. That covers photos, videos, voice messages and GIFs. Shared posts aren't covered.", { name: other.username })}</p>
+      <p className="e2ee-note on"><Icon name="e2ee" size={14} /> {tr("Messages and calls with @{name} are end-to-end encrypted: only your devices and theirs can open them. That covers photos, videos, voice messages, GIFs, shared posts and reactions.", { name: other.username })}</p>
+      <StillVisible />
       <div className="safety">
         <div className="tiny muted">{tr("Safety number")}{devices > 1 ? ` · ${tr("they use {devices} devices", { devices })}` : ""}</div>
         <code className="safety-number">{number || "…"}</code>
