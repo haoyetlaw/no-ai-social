@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { composing, isEnter } from "../lib/keys";
 import { DevLink, EmailStatus } from "./EmailPages";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
@@ -152,8 +153,8 @@ export default function Settings() {
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && results[0]) go(results[0][0], results[0][1]);
-                if (e.key === "Escape") setQ("");
+                if (isEnter(e) && results[0]) go(results[0][0], results[0][1]);
+                if (e.key === "Escape" && !composing(e)) setQ("");
               }}
             />
           </div>

@@ -69,7 +69,7 @@ const numbers = new Intl.NumberFormat(locale, { notation: "compact", maximumFrac
 export function count(n) {
   if (n < 1000) return String(n);
   if (language !== "en") return numbers.format(n);
-  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0).replace(/\.0$/, "")}K`;
+  if (n < 999_500) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0).replace(/\.0$/, "")}K`;
   return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
 }
 

@@ -142,3 +142,20 @@ test("a reply typed in a phone's notification is sent encrypted, without the app
   expect(items[0].encrypted).toBe(true);
   expect(items[0].body).toBe("");
 });
+
+test("Enter that picks a word on a Chinese keyboard doesn't send the message", async ({ visit }) => {
+  const [ada, bob] = await Promise.all([signUp("ada"), signUp("bob")]);
+  const chat = await ada.call("POST", "/conversations", { usernames: [bob.username] });
+  const a = await visit(ada);
+  await a.goto(`/messages/${chat.id}`);
+  const box = a.locator(".composer-input");
+  await box.fill("ni hao");
+  await box.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  await box.dispatchEvent("keydown", { key: "Enter", keyCode: 229 }); // Safari
+  await expect(box).toHaveValue("ni hao");
+  await expect(a.locator(".bubble")).toHaveCount(0);
+  await box.fill("你好");
+  await box.press("Enter");
+  await expect(bubble(a, "你好")).toBeVisible();
+  await expect(box).toHaveValue("");
+});

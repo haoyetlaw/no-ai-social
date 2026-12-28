@@ -334,8 +334,8 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
   // Up-next countdown.
   useEffect(() => {
     if (countdown == null) return;
-    // Someone editing the post or writing a report stays here: moving on would lose their work.
-    if (document.body.classList.contains("no-scroll")) return setCountdown(null);
+    // Someone editing the post, or writing a comment or a report, stays here: moving on would lose their work.
+    if (document.body.classList.contains("no-scroll") || typing(document.activeElement)) return setCountdown(null);
     if (countdown <= 0) {
       document.getElementById("vp-next-link")?.click();
       return;

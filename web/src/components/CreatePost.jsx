@@ -120,8 +120,9 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const [cooldown, setCooldown] = useState(unfinished?.cooldown || 0);
   const [credits, setCredits] = useState(unfinished?.credits || []);
   const [steps, setSteps] = useState([]);
-  // Later than now, on this device's clock ("2027-01-05T18:00"), or "" for right away.
-  const [when, setWhen] = useState(() => (unfinished?.when && new Date(unfinished.when) > new Date() ? unfinished.when : ""));
+  // Later than now, on this device's clock ("2027-01-05T18:00"), "" while no time is picked, or null
+  // for right away. A post kept until after its time needs a new one: it must not go out at once.
+  const [when, setWhen] = useState(() => (unfinished?.when && new Date(unfinished.when) > new Date() ? unfinished.when : unfinished?.when || unfinished?.later ? "" : null));
   const [series, setSeries] = useState(unfinished?.series || null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -364,7 +365,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const pickUpRef = useRef(pickUp);
   pickUpRef.current = pickUp;
   const listed = (f) => ({ key: f.key, name: f.name, isVideo: f.isVideo, live: f.live, note: f.note, subs: f.subs, mediaId: f.media?.id, originId: f.origin?.id });
-  const making = { type, caption, title, tagged, credits, commentsOff, cooldown, alt, when, series, files: files.map(listed), steps: steps.map(listed) };
+  const making = { type, caption, title, tagged, credits, commentsOff, cooldown, alt, when, later: when !== null, series, files: files.map(listed), steps: steps.map(listed) };
   const mark = JSON.stringify([making, files.map((f) => [f.file.size, f.file.lastModified, f.vedit])]);
   const keepNow = useRef(null);
   keepNow.current = () => {
@@ -441,6 +442,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const canShare =
     !busy &&
     ready &&
+    (type === "story" || when !== "") &&
     credits.every((c) => c.role.trim()) &&
     (type !== "text" || pollReady(poll)) &&
     !(prompt && type === "text" && !writing.stats(caption).live) &&
@@ -460,7 +462,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
         window.dispatchEvent(new Event("stories-changed"));
         return;
       }
-      const goesLater = when && !draft;
+      const goesLater = when !== null && !draft;
       const kind = type === "text" ? "text" : type === "reel" ? "reel" : type === "video" ? "video" : files.length > 1 ? "carousel" : files[0].isVideo ? "reel" : "photo";
       const post = await api("/posts", {
         method: "POST",
@@ -554,7 +556,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
             </Section>
           )}
           {type === "video" && <Section title={tr("Series")} hint={series ? series.title : tr("videos that belong together")}><SeriesPicker value={series} onChange={setSeries} /></Section>}
-          {!prompt && <Section title={tr("When to post")} hint={when ? whenText(when) : tr("now")} open={!!when}><WhenPicker value={when} onChange={setWhen} /></Section>}
+          {!prompt && <Section title={tr("When to post")} hint={when === null ? tr("now") : when && whenText(when)} open={when !== null}><WhenPicker value={when} onChange={setWhen} /></Section>}
           <Section title={tr("Comments")} hint={commentsOff ? tr("off") : cooldown ? tr("slow") : tr("everyone")}>
             <label className="row gap small check"><input type="checkbox" checked={commentsOff} onChange={(e) => setCommentsOff(e.target.checked)} /> {tr("Turn off comments")}</label>
             {!commentsOff && <CooldownPicker value={cooldown} onChange={setCooldown} />}
@@ -793,12 +795,12 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
           <b className="cr-title">{quote ? tr("Quote") : prompt ? tr("Answer today's prompt") : type === "video" && files.length ? tr("Upload video") : capital(tr("New {label}", { label: mode.label.toLowerCase() }))}</b>
           <span className="grow" />
           {error && (type === "text" || files.length > 0) && <span role="alert" className="error small cr-err">{error}</span>}
-          {type !== "story" && !prompt && !when && (type === "text" || files.length > 0) && (
+          {type !== "story" && !prompt && when === null && (type === "text" || files.length > 0) && (
             <button className="btn" disabled={!canShare} onClick={() => share(true)}>{tr("Save draft")}</button>
           )}
           {(type === "text" || files.length > 0) && (
             <button className="btn primary" disabled={!canShare} onClick={() => share()}>
-              {busy ? tr("Sharing…") : when && type !== "story" ? tr("Schedule|verb") : type === "video" ? tr("Publish") : type === "text" ? tr("Post|verb") : tr("Share")}
+              {busy ? tr("Sharing…") : when !== null && type !== "story" ? tr("Schedule|verb") : type === "video" ? tr("Publish") : type === "text" ? tr("Post|verb") : tr("Share")}
             </button>
           )}
         </div>

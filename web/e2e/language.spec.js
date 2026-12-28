@@ -1,4 +1,4 @@
-import { call, expect, PASSWORD, signUp, test, unique } from "./support.js";
+import { call, card, expect, PASSWORD, signUp, test, unique } from "./support.js";
 
 const malay = { locale: "ms-MY" };
 
@@ -98,4 +98,30 @@ test("the language in Settings follows the account to other devices", async ({ v
   await page.getByRole("radio", { name: "English", exact: true }).check();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await expect(page.getByRole("heading", { name: "Language", exact: true })).toBeVisible();
+});
+
+test("tags and names work in Chinese, which has no spaces around them", async ({ visit }) => {
+  const [ann, bo] = [await signUp("ann"), await signUp("bo")];
+  const tag = unique("风筝");
+  await ann.words(`今天放#${tag}，真开心`);
+  await ann.words(`谢谢@${bo.username}你好`);
+  const page = await visit(ann);
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: `@${bo.username}`, exact: true })).toHaveAttribute("href", `/${bo.username}`);
+  await card(page, "真开心").getByRole("link", { name: `#${tag}`, exact: true }).click();
+  await expect(page).toHaveURL(/\/tags\//);
+  await expect(page.locator("main").getByText("真开心").first()).toBeVisible();
+  // Two words with a space between them, which aren't next to each other in the post.
+  const { items } = await ann.call("GET", `/search/posts?q=${encodeURIComponent(`${tag} 开心`)}`);
+  expect(items).toHaveLength(1);
+});
+
+test("a full stop after a tag isn't part of it", async ({ visit }) => {
+  const ann = await signUp("ann");
+  const tag = unique("kite");
+  await ann.words(`Out with my #${tag}. Mail me@${ann.username}`);
+  const page = await visit(ann);
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: `#${tag}`, exact: true })).toHaveAttribute("href", `/tags/${tag}`);
+  await expect(page.locator("main").getByRole("link", { name: `@${ann.username}`, exact: true })).toHaveCount(0);
 });
