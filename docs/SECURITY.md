@@ -16,6 +16,31 @@ worker and the Docker setup.
 | Rate limits | Redis limits on sign-up, login, codes, posts, comments, likes, messages, uploads, reports and more, plus nginx limits per address. |
 | Secrets | Nothing secret is in the code. The API and worker refuse to start outside test mode with sample or weak secrets, and in test mode on a public https address. Internal ports listen on 127.0.0.1 only. |
 
+## Fixed on 28 December 2026, second round
+
+Comments, hidden words, Stories with close friends, the photo and video editor, and smaller versions of older
+photos, together with blocking, private accounts and under-18s. `scripts/security_test.py` covers these, and
+`worker/tests/test_media.py` the last one.
+
+1. **Comments of someone you blocked stayed on your posts.** Everyone else still saw them, while you couldn't see,
+   hide or delete them. Now what two people wrote under each other's posts is hidden from everyone while one
+   of them blocks the other, with the replies to it. The update does this for existing blocks too.
+2. **A follower you removed could stay a close friend.** On a public account they still found close friends
+   stories on the profile. Removing a follower takes them off that list.
+3. **Hidden words could be slipped past** with an invisible character inside a word, or two spaces or a new line in
+   a phrase. And showing a hidden comment again also showed replies that had a hidden word.
+4. **Hidden comments could be noticed.** The Commented tab on the writer's profile listed the post for everyone.
+5. **People who blocked you could be noticed.** Their replies were counted for you, and their name was shown on
+   answers to them.
+6. **Stories deleted by an admin outside a report** gave their author no notice and no way to appeal. Moderators
+   also saw a reported story as removed after 24 hours, though it still played in a highlight.
+7. **Text comments inside a JPEG file were kept** in the photo we store. Place, device and other details were
+   already dropped. Photos uploaded before this keep theirs.
+
+Nothing was found that shows a story to someone outside its audience, apart from 2. Checked for strangers, visitors,
+blocked people and close friends who don't follow an under-18: the bar on Home, profiles, highlights and their
+covers, replies in chats, and the archive.
+
 ## Fixed on 28 December 2026
 
 How the newest features work together: search, accounts for under-18s, posts for adults, sharing in encrypted

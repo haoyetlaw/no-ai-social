@@ -1622,9 +1622,11 @@ async fn user_posts(
             "SELECT p.id, p.created_at FROM post_credits c JOIN posts p ON p.id = c.post_id \
              WHERE c.user_id = $1 AND c.accepted_at IS NOT NULL AND p.status = 'active' AND (p.created_at, p.id) < ($2, $3) {tail}"
         ),
+        // A comment only its writer sees doesn't tell others that it's there.
         "commented" => format!(
-            "SELECT post_id, at FROM (SELECT post_id, max(created_at) AS at FROM comments WHERE author_id = $1 AND status = 'active' GROUP BY post_id) c \
-             WHERE (at, post_id) < ($2, $3) {tail}"
+            "SELECT post_id, at FROM (SELECT post_id, max(created_at) AS at FROM comments WHERE author_id = $1 AND status = 'active' {} GROUP BY post_id) c \
+             WHERE (at, post_id) < ($2, $3) {tail}",
+            if viewer == Some(uid) { "" } else { "AND hidden = ''" }
         ),
         _ => return Err(AppError::BadRequest("Unknown tab".into())),
     };

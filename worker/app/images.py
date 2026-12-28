@@ -35,14 +35,17 @@ def open_image(data: bytes) -> Image.Image:
         img.load()
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as e:
         raise BadImage("That file isn't a photo we can read") from e
-    # Respect phone camera rotation, then drop metadata such as GPS location.
+    # Respect phone camera rotation, then drop metadata such as GPS location and comments (at the end).
     img = _in_srgb(ImageOps.exif_transpose(img))
     if img.mode not in ("RGB", "L"):
         background = Image.new("RGB", img.size, (255, 255, 255))
         rgba = img.convert("RGBA")
         background.paste(rgba, mask=rgba.split()[-1])
         img = background
-    return img.convert("RGB")
+    img = img.convert("RGB")
+    # Saving a JPEG writes the original's comment into it again, unless it's forgotten here.
+    img.info = {}
+    return img
 
 
 def make_avatar(data: bytes) -> tuple[str, bytes]:

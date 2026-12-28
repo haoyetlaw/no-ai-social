@@ -171,6 +171,21 @@ test("chats that can't load say so, instead of that there are none", async ({ vi
   await expect(bubbles(page, "First")).toBeVisible();
 });
 
+test("a post the server was too busy for isn't called gone", async ({ visit }) => {
+  const ada = await signUp("ada");
+  const post = await ada.words("Still here");
+  const page = await visit(ada);
+  let busy = true;
+  await page.route(`**/api/posts/${post.id}`, (route) => (busy ? route.fulfill({ status: 429, body: "" }) : route.continue()));
+  await page.goto(`/p/${post.id}`);
+  const again = page.getByRole("button", { name: "Try again" });
+  await expect(again).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("This post isn't here")).toHaveCount(0);
+  busy = false;
+  await again.click();
+  await expect(page.getByRole("main").getByText("Still here")).toBeVisible();
+});
+
 test("a search that can't load says so, instead of that nothing matches", async ({ visit }) => {
   const [ada, bob] = await Promise.all([signUp("ada"), signUp("bob")]);
   const page = await visit(ada);

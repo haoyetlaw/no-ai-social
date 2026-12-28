@@ -71,6 +71,8 @@ test("the Home Screen app has its own way back and no install card", async ({ vi
   await expect(page).toHaveURL(/\/$/);
   // Opened straight from a notification, there's nothing to go back to: Home it is.
   await page.goto(`/p/${post.id}`);
+  await expect(page.getByRole("article").getByText("Back in a minute")).toBeVisible();
+  await expect(back).toHaveCount(1);
   await back.tap();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("complementary", { name: "Install Human" })).toBeHidden();

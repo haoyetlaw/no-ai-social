@@ -5,6 +5,7 @@ import { useAuth } from "../lib/auth";
 import { count } from "../lib/format";
 import { usePaged, useOnScreen, useScrollMemory } from "../lib/hooks";
 import { useTitle } from "../lib/nav";
+import { retryable } from "../lib/sending";
 import { followCache, forgetLists } from "../lib/cache";
 import LoadError from "../components/LoadError";
 import NotFound from "./NotFound";
@@ -143,7 +144,7 @@ export default function Profile() {
 
   useTitle(p && (p.display_name ? `${p.display_name} (@${p.username})` : `@${p.username}`));
 
-  if (error && (error.status === 0 || error.status >= 500)) return <div className="page"><LoadError message={error.message} onRetry={load} /></div>;
+  if (error && retryable(error)) return <div className="page"><LoadError message={error.message} onRetry={load} /></div>;
   if (error) return <NotFound title={error.status === 404 ? tr("That account doesn't exist") : error.message} text={tr("Check the spelling, or it may have been renamed or deleted.")} />;
   if (!p) return <div className="page"><ProfileSkeleton /></div>;
 

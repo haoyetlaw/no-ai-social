@@ -77,6 +77,10 @@ function watch(page, problems) {
   page.on("response", (r) => r.status() >= 500 && problems.push(`${r.request().method()} ${r.url()} answered ${r.status()}`));
 }
 
+// Everyone in the tests is at an address of their own, as people are, so a busy run doesn't use up
+// one visitor's share of nginx's limits. It believes this only where TRUSTED_PROXIES allows it.
+const address = () => `198.18.${Math.floor(Math.random() * 256)}.${1 + Math.floor(Math.random() * 254)}`;
+
 /**
  * `visit(person)` opens a separate browser signed in as them (or as a visitor when left out).
  * Every page fails the test if it throws, logs an error, breaks the content security policy or
@@ -96,7 +100,7 @@ export const test = base.extend({
   visit: async ({ browser, problems, contextOptions }, use, info) => {
     const open = [];
     await use(async (person) => {
-      const context = await browser.newContext({ ...info.project.use, ...contextOptions });
+      const context = await browser.newContext({ ...info.project.use, ...contextOptions, extraHTTPHeaders: { "X-Forwarded-For": address() } });
       open.push(context);
       // Only on the first load, so logging out in a test stays logged out.
       if (person) await context.addInitScript((t) => {

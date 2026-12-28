@@ -349,16 +349,20 @@ async fn remove(
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
     let author = story_author(&s, id).await?;
-    if author != user.id && user.role != "admin" {
+    if author != user.id && !user.is_team() {
         return Err(AppError::Forbidden("You can't delete this story".into()));
     }
-    sqlx::query(
+    let gone = sqlx::query(
         "UPDATE stories SET status = 'removed', removed_by = $2, removed_at = now() WHERE id = $1 AND status = 'active'",
     )
     .bind(id)
     .bind(user.id)
     .execute(&s.db)
-    .await?;
+    .await?
+    .rows_affected();
+    if author != user.id && gone > 0 {
+        decisions::record(&s, decisions::removal(author, "story", id, user.id)).await?;
+    }
     Ok(Json(json!({ "deleted": true })))
 }
 

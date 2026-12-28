@@ -86,3 +86,7 @@ body, .shell, .sk-splash, .auth { min-height: 100dvh; }
 .pull.busy .icon { animation: pull-spin .8s linear infinite; }
 @keyframes pull-spin { to { transform: rotate(360deg); } }
 .topbar-back { margin-left: -10px; }
+/* A words post has its own way back in the page. On a phone the top bar's is enough. */
+@media (max-width: 760px) {
+  body:has(.topbar-back) .tp-detail-top .icon-btn { display: none; }
+}

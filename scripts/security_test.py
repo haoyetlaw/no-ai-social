@@ -697,6 +697,153 @@ r = found(f"/me/suggestions?tags={tag}", TEEN2)
 check("nor get its author suggested for the tag", not [u for u in r if u["username"] == artist and u["tag_matches"]], r)
 check("under-18s aren't told about new posts they can't see", found(f"/feed/new?since={since.replace('+', '%2B')}", TEEN)["count"] == 0)
 
+# ---------------------------------------------------------------- comments, blocking and hidden words
+host, HOST = signup("shost")
+pest, PEST = signup("spest")
+fan, FAN = signup("sfan")
+wall = post(HOST, "an open post")
+
+
+def say(token, body, on=wall, **more):
+    s, r = call("POST", f"/posts/{on['id']}/comments", {"body": body, **more}, token)
+    assert s == 200, r
+    return r
+
+
+def thread(token, on=wall):
+    """The comments and replies someone sees under a post, and how many it says there are."""
+    out = []
+    for c in call("GET", f"/posts/{on['id']}/comments", token=token)[1]["items"]:
+        out += [c, *call("GET", f"/comments/{c['id']}/replies", token=token)[1]["items"]]
+    return [c["body"] for c in out], call("GET", f"/posts/{on['id']}", token=token)[1]["comment_count"]
+
+
+kind = say(FAN, "kind words")
+rude = say(PEST, "rude words")
+say(PEST, "rude reply", parent_id=kind["id"])
+say(FAN, "leave them alone", parent_id=rude["id"])
+theirs = post(PEST, "the pest's post")
+say(HOST, "please stop", on=theirs)
+call("POST", f"/comments/{rude['id']}/pin", token=HOST)
+call("POST", f"/users/{pest}/block", token=HOST)
+for who, tok in (("the one who blocked them", HOST), ("others", FAN), ("visitors", None)):
+    check(f"comments of someone you blocked leave your posts, for {who}", thread(tok) == (["kind words"], 1), thread(tok))
+check("your comments leave their posts too", thread(FAN, theirs) == ([], 0), thread(FAN, theirs))
+check("a blocked comment can't be put back by itself", call("DELETE", f"/comments/{rude['id']}/hide", token=HOST)[0] == 404)
+s, r = call("GET", f"/comments/{rude['id']}", token=FAN)
+check("nor opened by its link", s == 404, r)
+call("POST", f"/comments/{kind['id']}/hide", token=HOST)
+call("DELETE", f"/comments/{kind['id']}/hide", token=HOST)
+check("hiding and showing a comment doesn't bring a blocked reply back", thread(FAN) == (["kind words"], 1), thread(FAN))
+call("POST", f"/comments/{kind['id']}/hide", token=HOST)
+call("DELETE", f"/users/{pest}/block", token=HOST)
+check("unblocking brings comments back, except under a hidden one", thread(None) == (["rude words", "leave them alone"], 2), thread(None))
+call("DELETE", f"/comments/{kind['id']}/hide", token=HOST)
+check("and the rest with that one", thread(None) == (["kind words", "rude reply", "rude words", "leave them alone"], 4), thread(None))
+check("on both sides", thread(None, theirs) == (["please stop"], 1), thread(None, theirs))
+
+# Two people who blocked each other, under someone else's post.
+say(FAN, "to the reply", parent_id=kind["id"], reply_to=call("GET", f"/comments/{kind['id']}/replies")[1]["items"][0]["id"])
+call("POST", f"/users/{bob}/block", token=PEST)
+s, r = call("GET", f"/posts/{wall['id']}/comments", token=B)
+mine = next(c for c in r["items"] if c["id"] == kind["id"])
+check("replies by someone who blocked you aren't counted for you", mine["reply_count"] == 1, mine)
+s, r = call("GET", f"/comments/{kind['id']}/replies", token=B)
+check("nor is their name on an answer to them", [c["reply_to_name"] for c in r["items"]] == [None], r)
+s, r = call("GET", f"/comments/{kind['id']}/replies", token=FAN)
+check("others see who it answers", [c["reply_to_name"] for c in r["items"]] == [None, pest], r)
+
+call("PATCH", "/me", {"hidden_words": ["badword", "shut up"]}, HOST)
+for text in ("a BadWord here", "bad\u200bword", "bad\u00adword", "shut  up", "shut\nup"):
+    c = say(PEST, text)
+    check(f"a hidden word hides {text!r}", text not in thread(None)[0], thread(None))
+under = say(PEST, "fine by itself")
+call("POST", f"/comments/{under['id']}/hide", token=HOST)
+say(PEST, "badword below", parent_id=under["id"])
+later = say(PEST, "harmless", parent_id=under["id"])
+call("PATCH", f"/comments/{later['id']}", {"body": "now badword"}, PEST)
+call("DELETE", f"/comments/{under['id']}/hide", token=HOST)
+seen = thread(None)
+check("showing a comment doesn't show replies with a hidden word", "fine by itself" in seen[0] and not [b for b in seen[0] if "badword" in b], seen)
+check("and the count agrees", seen[1] == len(seen[0]), seen)
+
+lone = post(HOST, "only a hidden comment here")
+c = say(PEST, "badword", on=lone)
+s, r = call("GET", f"/users/{pest}/posts?tab=commented", token=FAN)
+check("a hidden comment doesn't put the post under Commented for others", lone["id"] not in [i["post"]["id"] for i in r["items"]], r)
+s, r = call("GET", f"/users/{pest}/posts?tab=commented", token=PEST)
+check("its writer still finds it there", lone["id"] in [i["post"]["id"] for i in r["items"]], r)
+
+# ---------------------------------------------------------------- stories, close friends and highlights
+def story(token, **more):
+    s, r = call("POST", "/stories", {"media_id": upload(token)[1]["id"], **more}, token)
+    assert s == 200, r
+    return r["id"]
+
+
+def sees(token, name, sid, hid):
+    """The ways someone can get at a story."""
+    lists = [call("GET", p, token=token)[1] for p in ("/stories/feed", f"/users/{name}/stories", f"/highlights/{hid}", f"/users/{name}/highlights")]
+    out = [k for k, r in zip(("tray", "profile", "highlight"), lists) if sid in json.dumps(r)]
+    out += ["highlights"] if hid in json.dumps(lists[3]) else []
+    out += ["view"] if token and call("POST", f"/stories/{sid}/view", token=token)[0] == 200 else []
+    out += ["shared"] if token and "url" in call("POST", "/messages/shared", {"stories": [sid]}, token)[1]["stories"][0] else []
+    return out
+
+
+follow(FAN, host)
+ids = {n: call("GET", "/me", token=t)[1]["id"] for n, t in ((fan, FAN), (host, HOST), (pest, PEST), (adult, ADULT), (teen, TEEN))}
+call("PATCH", "/me/close-friends", {"add": [ids[fan]]}, HOST)
+close = story(HOST, close_friends=True)
+s, hl = call("POST", "/highlights", {"title": "Close", "story_ids": [close]}, HOST)
+everywhere = ["tray", "profile", "highlight", "highlights", "view", "shared"]
+check("a close friend sees the story", sees(FAN, host, close, hl["id"]) == everywhere, sees(FAN, host, close, hl["id"]))
+call("DELETE", f"/users/{fan}/follower", token=HOST)
+check("a follower you remove is no close friend any more", sees(FAN, host, close, hl["id"]) == [], sees(FAN, host, close, hl["id"]))
+s, r = call("GET", "/me/close-friends", token=HOST)
+check("and is off the list", r == [], r)
+
+# An under-18 starts private.
+call("PATCH", "/me/close-friends", {"add": [ids[adult], ids[fan]]}, TEEN)
+day = story(TEEN)
+secret_day = story(TEEN, close_friends=True)
+s, thl = call("POST", "/highlights", {"title": "Mine", "story_ids": [day, secret_day]}, TEEN)
+for who, tok in (("a stranger", STRANGER), ("a visitor", None), ("a close friend who doesn't follow them", ADULT)):
+    for which in (day, secret_day):
+        check(f"{who} sees nothing of an under-18's stories", sees(tok, teen, which, thl["id"]) == [], sees(tok, teen, which, thl["id"]))
+follow(ADULT, teen)
+call("POST", f"/me/follow-requests/{adult}/accept", token=TEEN)
+s, r = call("GET", f"/users/{teen}/stories", token=ADULT)
+check("an accepted follower does", [x["id"] for x in r] == [day, secret_day], r)
+s, r = call("POST", f"/stories/{day}/reply", {"body": "hi"}, ADULT)
+check("but can't write to them by answering a story", s == 403, r)
+s, r = call("POST", f"/stories/{day}/reply", {"reaction": "🔥"}, ADULT)
+check("nor with a reaction", s == 403, r)
+call("POST", f"/users/{adult}/block", token=TEEN)
+check("blocking takes the stories away", sees(ADULT, teen, day, thl["id"]) == [], sees(ADULT, teen, day, thl["id"]))
+call("DELETE", f"/users/{adult}/block", token=TEEN)
+s, r = call("GET", "/me/close-friends", token=TEEN)
+check("and unblocking doesn't make someone a close friend again", [u["username"] for u in r] == [fan], r)
+
+# What the team takes down.
+kept = story(PEST)
+call("POST", "/highlights", {"title": "Kept", "story_ids": [kept]}, PEST)
+call("POST", "/reports", {"target_type": "story", "target_id": kept, "reason": "spam"}, FAN)
+s, r = call("GET", "/admin/reports?type=story", token=ADMIN)
+check("moderators see a reported story", [x["target_state"] for x in r if x["target_id"] == kept] == ["live"], r)
+call("DELETE", f"/stories/{kept}", token=PEST)
+pub = story(PEST)
+s, r = call("DELETE", f"/stories/{pub}", token=ADMIN)
+s2, r = call("GET", "/me/decisions", token=PEST)
+told = [d for d in r if d["target_type"] == "story"]
+check("someone whose story the team deletes is told, and can appeal", s == 200 and len(told) == 1 and told[0]["can_appeal"], r)
+check("they can't undo it", call("POST", f"/stories/{pub}/restore", token=PEST)[0] == 404)
+if told:
+    call("POST", f"/me/decisions/{told[0]['id']}/appeal", {"text": "It's a photo I took myself."}, PEST)
+    s, r = call("POST", f"/admin/appeals/{told[0]['id']}", {"outcome": "reversed"}, ADMIN)
+    s2, r2 = call("GET", f"/users/{pest}/stories", token=FAN)
+    check("winning the appeal brings it back", s == 200 and [x["id"] for x in r2] == [pub], [r, r2])
+
 # ---------------------------------------------------------------- live connections
 async def live_checks():
     try:

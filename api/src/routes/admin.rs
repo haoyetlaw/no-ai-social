@@ -876,7 +876,7 @@ async fn reports(
            COALESCE(p.created_at, c.created_at, st.created_at, m.created_at, CASE WHEN r.target_type = 'user' THEN o.created_at END) AS target_at, \
            CASE WHEN r.target_type = 'user' THEN CASE WHEN o.status = 'banned' THEN 'banned' WHEN o.id IS NOT NULL THEN 'live' END \
              WHEN m.id IS NOT NULL THEN CASE WHEN m.deleted_at IS NULL THEN 'live' ELSE 'removed' END \
-             WHEN st.id IS NOT NULL THEN CASE WHEN st.status = 'active' AND st.expires_at > now() THEN 'live' ELSE 'removed' END \
+             WHEN st.id IS NOT NULL THEN CASE WHEN st.status = 'active' AND (st.expires_at > now() OR EXISTS (SELECT 1 FROM highlight_items h WHERE h.story_id = st.id)) THEN 'live' ELSE 'removed' END \
              WHEN COALESCE(p.status, c.status) = 'active' THEN 'live' \
              WHEN COALESCE(p.id, c.id) IS NOT NULL THEN 'removed' END AS target_state, \
            c.post_id, e.evidence, e.proof, \

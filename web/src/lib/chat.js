@@ -10,7 +10,9 @@ import { tr } from "./tr";
  * unattended: nobody is there to ask, so the answer is no.
  */
 export async function shouldEncrypt(me, convId, { unattended, ...opts } = {}) {
-  const keys = await chatKeys(convId, opts);
+  let keys = await chatKeys(convId, opts);
+  // "Not yet" may be out of date, and what's sent now would stay readable: ask again first.
+  if (!keys.end_to_end) keys = await chatKeys(convId, { maxAge: 1000 });
   if (keys.end_to_end) {
     noteEncrypted(me.id, convId);
     return true;

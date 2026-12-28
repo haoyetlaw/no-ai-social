@@ -44,6 +44,17 @@ def test_photo_gets_a_smaller_version_when_that_saves_data():
     assert "small" not in out.meta()
 
 
+def test_photo_forgets_what_was_written_into_it():
+    exif = Image.Exif()
+    exif[0x010E] = "SECRET exif"
+    raw = io.BytesIO()
+    Image.effect_noise((1600, 1200), 60).convert("RGB").save(raw, "JPEG", exif=exif, xmp=b"SECRET xmp", comment=b"SECRET comment")
+    assert raw.getvalue().count(b"SECRET") == 3
+    out = media.process_image(raw.getvalue())
+    pictures = [out.data, out.thumb, out.small[1], images.make_avatar(raw.getvalue())[1], images.make_cover(raw.getvalue())[1]]
+    assert not [p for p in pictures if b"SECRET" in p]
+
+
 def test_small_photo_stays_as_it_is():
     assert media.process_image(_img_bytes(size=(800, 600))).small is None
 
