@@ -4,6 +4,7 @@ import Icon from "./Icon";
 import { aiLabel, refuseGenerated } from "../lib/aiLabel";
 import { useDialog } from "../lib/layers";
 import { tr } from "../lib/tr";
+import { BLANK, exportPhoto, loadImage } from "../lib/photoEdit";
 import { drawTexts, fontsFor, written } from "../lib/photoText";
 import { useUndo } from "../lib/useUndo";
 import PhotoEditor from "./PhotoEditor";
@@ -91,6 +92,16 @@ async function grabFrame(video, crop, { turn, flip, texts }) {
   await fontsFor(texts);
   drawTexts(ctx, canvas.width, canvas.height, texts);
   return new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.9));
+}
+
+/** Where the server takes the automatic cover from, in ms (process_video in worker/app/media.py). */
+const automaticAt = (dur) => (dur < 180_000 ? Math.min(1000, dur / 2) : Math.min(30_000, dur / 10));
+
+/** A cover picture cropped again if the video got another shape after it was picked. */
+async function inShape({ blob, url }, ratio) {
+  const img = await loadImage(url);
+  if (Math.abs(img.naturalWidth / img.naturalHeight / ratio - 1) < 0.02) return blob;
+  return exportPhoto(img, BLANK, { name: "cover.jpg", ratio, maxSide: COVER_MAX_SIDE });
 }
 
 /**
@@ -220,9 +231,8 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
     const v = video.current;
     if (!v) return;
     const t = v.currentTime * 1000;
-    if (t >= end - 30 || t < start - 250) {
-      v.currentTime = start / 1000;
-    }
+    // Paused, it may stand at the very end: that's where the handle was dragged to.
+    if (!v.paused && (t >= end - 30 || t < start - 250)) v.currentTime = start / 1000;
     setNow(v.currentTime * 1000);
   };
   const toggle = () => {
@@ -349,10 +359,10 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
     }
   };
   const coverRatio = crop && pic ? (crop.w * pic.w) / (crop.h * pic.h) : pic ? pic.w / pic.h : 16 / 9;
-  const frameNow = async () => {
+  const frameNow = async (at = coverAt) => {
     const v = video.current;
     v.pause();
-    await seekTo(v, (start + coverAt) / 1000);
+    await seekTo(v, (start + at) / 1000);
     const blob = await grabFrame(v, crop, edit);
     if (!blob) throw new Error(tr("Couldn't take that frame. Try another one"));
     return blob;
@@ -372,16 +382,7 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
     setSaving(true);
     setError("");
     try {
-      let cover = { ...edit.cover, at: coverAt };
-      if (cover.mode === "frame") {
-        const blob = await frameNow();
-        cover = { ...cover, label: "", blob, url: URL.createObjectURL(blob) };
-      } else if (cover.mode === "auto") {
-        cover = { mode: "auto", at: coverAt };
-      } else if (cover.mode === "image" && !cover.blob) {
-        cover = { mode: "auto", at: coverAt };
-      }
-      onSave({
+      const done = {
         ...edit,
         start,
         end: end >= dur - 50 ? null : end,
@@ -389,8 +390,24 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
         crop,
         texts: written(edit.texts),
         size: { w: pic.w * (crop?.w ?? 1), h: pic.h * (crop?.h ?? 1) },
-        cover,
-      });
+      };
+      // `replaced`: the upload may have had another cover than its own since it was sent.
+      let cover = { ...edit.cover, at: coverAt, replaced: !!(initial?.cover?.blob || initial?.cover?.replaced) };
+      if (cover.mode === "frame") {
+        const blob = await frameNow();
+        cover = { ...cover, label: "", blob, url: URL.createObjectURL(blob) };
+      } else if (cover.mode === "image" && cover.blob) {
+        const blob = await inShape(cover, coverRatio);
+        if (blob !== cover.blob) cover = { ...cover, blob, url: URL.createObjectURL(blob) };
+      } else {
+        cover = { mode: "auto", at: coverAt, replaced: cover.replaced };
+        // A changed video gets a cover of its own. The upload itself needs its first one back.
+        if (cover.replaced && !reshapes(done)) {
+          const blob = await frameNow(automaticAt(dur));
+          cover = { ...cover, label: "", blob, url: URL.createObjectURL(blob) };
+        }
+      }
+      onSave({ ...done, cover });
     } catch (e) {
       setError(e.message || tr("Couldn't save the edits"));
       setSaving(false);
@@ -523,10 +540,10 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
                     </div>
                   </div>
                   <div className="row gap">
-                    <button className="btn small" onClick={() => setEdit((x) => ({ ...x, turn: (x.turn + 270) % 360, center: { x: 0.5, y: 0.5 } }))}>
+                    <button className="btn small" onClick={() => setEdit((x) => ({ ...x, turn: (x.turn + (x.flip ? 90 : 270)) % 360, center: { x: 0.5, y: 0.5 } }))}>
                       <Icon name="rotate" size={16} /> {tr("Rotate")}
                     </button>
-                    <button className={edit.flip ? "btn small on" : "btn small"} aria-pressed={edit.flip} onClick={() => setEdit((x) => ({ ...x, flip: !x.flip }))}>
+                    <button className={edit.flip ? "btn small on" : "btn small"} aria-pressed={edit.flip} onClick={() => setEdit((x) => ({ ...x, flip: !x.flip, center: { x: 1 - x.center.x, y: x.center.y } }))}>
                       <Icon name="flip" size={16} /> {tr("Flip")}
                     </button>
                   </div>

@@ -415,4 +415,4 @@ def test_only_uploads_can_be_deleted(monkeypatch):
     client = TestClient(main.app)  # no lifespan: storage isn't touched
     r = client.post("/files/delete", json={"urls": [f"/media/{k}" for k in uploads] + others})
     assert r.status_code == 200 and r.json() == {"deleted": len(uploads)}
-    assert deleted == uploads
+    assert sorted(deleted) == sorted([*uploads, f"images/{name}_s.jpg"])

@@ -98,6 +98,9 @@ function covers(w, h, g, pan) {
   return true;
 }
 
+/** Mirrors what's in the frame, however the photo was turned and moved before. */
+export const mirrored = (e) => ({ flip: !e.flip, rotate: (360 - e.rotate) % 360, straighten: -e.straighten || 0, pan: { x: -e.pan.x || 0, y: e.pan.y } });
+
 /** Keeps the photo covering the frame: moves pan back toward the middle as little as needed. */
 export function clampPan(w, h, e, ratio = null) {
   const g = geometry(w, h, e, ratio);

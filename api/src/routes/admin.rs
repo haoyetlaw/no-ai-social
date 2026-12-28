@@ -1049,7 +1049,7 @@ async fn settle(s: &AppState, actor: &AuthUser, id: Uuid, r: &Ruling) -> AppResu
                 None => usual_reason(s, &target_type, target_id).await?,
             };
             let changed = sqlx::query(
-                "UPDATE posts SET adults_only = true, adults_only_by_team = true \
+                "UPDATE posts SET adults_only_by_author = adults_only, adults_only = true, adults_only_by_team = true \
                  WHERE id = $1 AND status = 'active' AND NOT adults_only_by_team",
             )
             .bind(target_id)

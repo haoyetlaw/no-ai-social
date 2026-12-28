@@ -107,3 +107,112 @@ test("turn a video, silence it, write on it, and share before it's ready", async
   const [m] = await posted(mo, page);
   expect(m.width / m.height).toBeCloseTo(1 / was, 1);
 });
+
+test("flip mirrors a turned photo, instead of standing it on its head", async ({ visit }) => {
+  const page = await visit(await signUp("fay"));
+  const box = await make(page, null, PHOTO);
+  await box.getByRole("button", { name: "Edit", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Edit photo" });
+  // The photo has a red bar on the left and a light blue one on the right.
+  const ends = () => editor.locator(".ed-canvas canvas").evaluate((c) => {
+    const at = (x, y) => (c.getContext("2d").getImageData(Math.floor(c.width * x), Math.floor(c.height * y), 1, 1).data[0] > 128 ? "red" : "blue");
+    return c.width > c.height ? `${at(0.05, 0.8)} to ${at(0.95, 0.8)}` : `${at(0.2, 0.05)} over ${at(0.2, 0.95)}`;
+  });
+  await expect.poll(ends).toBe("red to blue");
+  await editor.getByRole("button", { name: "Rotate" }).click();
+  await expect.poll(ends).toBe("blue over red");
+  await editor.getByRole("button", { name: "Flip" }).click();
+  await page.waitForTimeout(500); // drawn again a moment later
+  expect(await ends()).toBe("blue over red");
+  await editor.getByRole("button", { name: "Rotate" }).click();
+  await expect.poll(ends).toBe("blue to red");
+});
+
+test("a photo's description stays with it when another is taken out", async ({ visit }) => {
+  const alma = await signUp("alma");
+  const page = await visit(alma);
+  const box = await make(page, null, [PHOTO, PHOTO, PHOTO]);
+  await box.getByText("Describe your photos").click();
+  // Only the last one gets words.
+  await box.getByLabel("Description of item 3").fill("Bars of color");
+  await box.locator(".cr-thumb").first().hover();
+  await box.getByRole("button", { name: "Remove item 1" }).click();
+  await expect(box.getByLabel("Description of item 2")).toHaveValue("Bars of color");
+  await expect(box.getByLabel("Description of item 1")).toHaveValue("");
+});
+
+test("an edit made while a look goes onto all photos is the one that stays", async ({ visit }) => {
+  const nia = await signUp("nia");
+  const page = await visit(nia);
+  // Making a photo takes a moment, as a big one does on a phone.
+  await page.addInitScript(() => {
+    const real = HTMLCanvasElement.prototype.toBlob;
+    window.slow = 0;
+    HTMLCanvasElement.prototype.toBlob = function (done, ...rest) {
+      const wait = window.slow;
+      return real.call(this, (b) => setTimeout(() => done(b), wait), ...rest);
+    };
+  });
+  const box = await make(page, null, [PHOTO, PHOTO]);
+  const open = () => box.getByRole("button", { name: /^Edit(ed)?$/ }).click();
+  const editor = page.getByRole("dialog", { name: "Edit photo" });
+  await open();
+  await editor.getByRole("button", { name: "9:16" }).click();
+  await editor.getByLabel(/on all photos/).check();
+  await editor.getByRole("button", { name: "Done" }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(box.locator(".cr-thumb-edited")).toHaveCount(2);
+  // The next look is still on its way to the second photo when that one is edited.
+  await page.evaluate(() => (window.slow = 2000));
+  await open();
+  await editor.getByRole("button", { name: "Square" }).click();
+  await editor.getByLabel(/on all photos/).check();
+  await editor.getByRole("button", { name: "Done" }).click();
+  await expect(editor).toHaveCount(0);
+  await page.evaluate(() => (window.slow = 0));
+  await box.locator(".cr-thumb").nth(1).click();
+  await open();
+  await editor.getByRole("button", { name: "4:5" }).click();
+  await editor.getByRole("button", { name: "Done" }).click();
+  await expect(editor).toHaveCount(0);
+  await page.waitForTimeout(2500);
+  await share(box).click();
+  await expect(page).toHaveURL(/\/p\//);
+  const media = await posted(nia, page);
+  expect(media[0].width / media[0].height).toBeCloseTo(1, 1);
+  expect(media[1].width / media[1].height).toBeCloseTo(4 / 5, 1);
+});
+
+test("the end of a video stays in view, and its first cover comes back", async ({ visit }) => {
+  const vic = await signUp("vic");
+  const page = await visit(vic);
+  const box = await make(page, "Short", CLIP);
+  const covers = [];
+  page.on("request", (r) => /\/api\/media\/[^/]+\/cover/.test(r.url()) && covers.push(r.url()));
+  await box.getByRole("button", { name: "Edit", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Edit video" });
+  const end = editor.getByRole("slider", { name: "End" });
+  await expect(editor.locator(".ve-strip img")).toHaveCount(10);
+  // Dragging the end shows the last frame that's kept, and it stays there.
+  const track = await editor.locator(".ve-track").boundingBox();
+  const grip = await end.boundingBox();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(track.x + track.width * 0.75, grip.y + grip.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(600);
+  expect(await editor.locator("video").evaluate((v) => v.currentTime)).toBeCloseTo(1.5, 1);
+  await editor.getByRole("button", { name: "Keep it all" }).click();
+  await editor.getByRole("tab", { name: "Cover" }).click();
+  await editor.getByRole("radio", { name: /Pick a frame/ }).click();
+  await editor.getByRole("button", { name: "Done" }).click();
+  await expect(box.getByText("A frame you picked")).toBeVisible();
+  await expect.poll(() => covers.length, { timeout: 30_000 }).toBe(1);
+  await box.getByRole("button", { name: "Change" }).click();
+  await editor.getByRole("radio", { name: /Automatic/ }).click();
+  await editor.getByRole("button", { name: "Done" }).click();
+  await expect(box.getByText("Picked automatically")).toBeVisible();
+  await expect.poll(() => covers.length, { timeout: 30_000 }).toBe(2);
+  await share(box).click();
+  await expect(page).toHaveURL(/\/p\//, { timeout: 30_000 });
+});

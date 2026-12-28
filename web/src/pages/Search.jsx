@@ -54,7 +54,8 @@ const closeNames = (people, term) => people?.[0]?.similar && <p className="searc
  * "Top" results, grouped by format so a video never looks like a note:
  * video rows, a shelf of shorts, a wall of photos, then words on paper.
  */
-function TopResults({ term, people, tags, series, onTab }) {
+/** `failed`: why some of it couldn't load. Then it doesn't say that nothing matches. */
+function TopResults({ term, people, tags, series, failed, onFail, onRetry, onTab }) {
   const [found, setFound] = useState(null);
   useEffect(() => {
     let live = true;
@@ -63,9 +64,13 @@ function TopResults({ term, people, tags, series, onTab }) {
       corrected: r.corrected,
       some: r.match === "some",
     });
-    api(`/search/top?q=${encodeURIComponent(term)}`).then(show).catch(() => show({ items: [] }));
+    api(`/search/top?q=${encodeURIComponent(term)}`).then(show).catch((e) => {
+      if (!live) return;
+      show({ items: [] });
+      onFail(e.message);
+    });
     return () => (live = false);
-  }, [term]);
+  }, [term, onFail]);
   const from = (kind) => ({ type: "search", q: term, kind });
   const more = (k, shown) => (found[k].length > shown ? () => onTab(k) : null);
   const none = found && KINDS.every((k) => !found[k].length);
@@ -125,14 +130,15 @@ function TopResults({ term, people, tags, series, onTab }) {
           <div className="reading-grid">{found.words.slice(0, 3).map((p) => <WordsCard key={p.id} p={p} from={from("words")} />)}</div>
         </section>
       )}
-      {none && !waiting && !people.length && !series.items.length && (
+      {failed && !waiting && <LoadError message={failed} onRetry={onRetry} />}
+      {none && !failed && !waiting && !people.length && !series.items.length && (
         <div className="empty">
           <div className="empty-icon"><Icon name="search" size={40} stroke={1.4} /></div>
           <p className="strong">{tr("Nothing matches “{term}”", { term })}</p>
           <p className="muted">{tr("Try fewer words, a name, or a #tag.")}</p>
         </div>
       )}
-      {none && !waiting && (people.length > 0 || series.items.length > 0) && <p className="muted center">{tr("No posts match “{term}”.", { term })}</p>}
+      {none && !failed && !waiting && (people.length > 0 || series.items.length > 0) && <p className="muted center">{tr("No posts match “{term}”.", { term })}</p>}
     </div>
   );
 }
@@ -194,18 +200,32 @@ export function SearchResults({ term }) {
   const [people, setPeople] = useState(null);
   const [tags, setTags] = useState(null);
   const [series, setSeries] = useState(null);
+  const [failed, setFailed] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const plain = term.replace(/^#/, "");
+  const again = () => {
+    setFailed("");
+    setPeople(null);
+    setTags(null);
+    setSeries(null);
+    setAttempt((n) => n + 1);
+  };
 
   useEffect(() => {
     if (!term) return;
     let live = true;
     const none = { items: [] };
-    if (plain) api(`/search/series?q=${encodeURIComponent(plain)}`).then((r) => live && setSeries(r)).catch(() => live && setSeries(none));
+    const empty = (put, nothing) => (e) => {
+      if (!live) return;
+      put(nothing);
+      setFailed(e.message);
+    };
+    if (plain) api(`/search/series?q=${encodeURIComponent(plain)}`).then((r) => live && setSeries(r)).catch(empty(setSeries, none));
     else setSeries(none);
-    api(`/search/users?q=${encodeURIComponent(term)}`).then((r) => live && setPeople(r)).catch(() => live && setPeople([]));
-    api(`/search/tags?q=${encodeURIComponent(term)}`).then((r) => live && setTags(r)).catch(() => live && setTags([]));
+    api(`/search/users?q=${encodeURIComponent(term)}`).then((r) => live && setPeople(r)).catch(empty(setPeople, []));
+    api(`/search/tags?q=${encodeURIComponent(term)}`).then((r) => live && setTags(r)).catch(empty(setTags, []));
     return () => (live = false);
-  }, [term, plain]);
+  }, [term, plain, attempt]);
 
   // Remember a search once it has settled for a moment, newest first.
   useEffect(() => {
@@ -218,7 +238,7 @@ export function SearchResults({ term }) {
   }, [term]);
 
   const peopleList = (list) =>
-    list === null ? <RowsSkeleton count={4} /> : list.length ? list.map((u) => <PersonRow key={u.id} user={u} />) : <p className="muted">{tr("No accounts found.")}</p>;
+    list === null ? <RowsSkeleton count={4} /> : list.length ? list.map((u) => <PersonRow key={u.id} user={u} />) : failed ? <LoadError message={failed} onRetry={again} /> : <p className="muted">{tr("No accounts found.")}</p>;
 
   return (
     <div className="search-results">
@@ -229,7 +249,7 @@ export function SearchResults({ term }) {
           </button>
         ))}
       </div>
-      {tab === "top" && <TopResults term={plain} people={people} tags={tags} series={series} onTab={setTab} />}
+      {tab === "top" && <TopResults key={attempt} term={plain} failed={failed} onFail={setFailed} onRetry={again} people={people} tags={tags} series={series} onTab={setTab} />}
       {tab === "people" && closeNames(people, term)}
       {tab === "people" && <div className="card list-card">{peopleList(people)}</div>}
       {KINDS.includes(tab) && <PostResults key={tab} term={plain} type={tab} />}
@@ -245,6 +265,8 @@ export function SearchResults({ term }) {
                 <div><div className="strong">#{t.tag}</div><div className="muted small">{trn(t.post_count, "{n} post", "{n} posts")}</div></div>
               </Link>
             ))
+          ) : failed ? (
+            <LoadError message={failed} onRetry={again} />
           ) : (
             <p className="muted">{tr("No tags found.")}</p>
           )}

@@ -4,7 +4,7 @@ import Icon from "./Icon";
 import Slider from "./Slider";
 import { TextHandles, TextPanel, useFonts } from "./TextTool";
 import { useDialog } from "../lib/layers";
-import { ADJUSTMENTS, ASPECTS, BLANK, FILTERS, clampPan, exportPhoto, geometry, isBlank, loadImage, render, smaller } from "../lib/photoEdit";
+import { ADJUSTMENTS, ASPECTS, BLANK, FILTERS, clampPan, exportPhoto, geometry, isBlank, loadImage, mirrored, render, smaller } from "../lib/photoEdit";
 import { written } from "../lib/photoText";
 import { useUndo } from "../lib/useUndo";
 import { tr } from "../lib/tr";
@@ -237,7 +237,7 @@ export default function PhotoEditor({ file, initial, ratio = null, title = tr("E
                     <button className="btn small" onClick={() => change({ rotate: (edit.rotate + 270) % 360, pan: { x: 0, y: 0 } })}>
                       <Icon name="rotate" size={16} /> {tr("Rotate")}
                     </button>
-                    <button className={edit.flip ? "btn small on" : "btn small"} aria-pressed={edit.flip} onClick={() => change({ flip: !edit.flip })}>
+                    <button className={edit.flip ? "btn small on" : "btn small"} aria-pressed={edit.flip} onClick={() => change(mirrored(edit))}>
                       <Icon name="flip" size={16} /> {tr("Flip")}
                     </button>
                   </div>

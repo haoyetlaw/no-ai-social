@@ -1454,7 +1454,7 @@ async fn reels(
     Query(q): Query<OffsetQuery>,
 ) -> AppResult<Json<Value>> {
     let viewer = user.as_ref().map(|u| u.id);
-    let offset = q.offset.max(0);
+    let offset = q.offset.clamp(0, content::LAST_OFFSET);
     let (ids, more) = Popular::load(&s, viewer)
         .await?
         .page("shorts", false, offset, 10);
@@ -1484,11 +1484,13 @@ async fn explore(
     let kf = kind_filter(q.kind.as_deref())?; // refuses unknown kinds
     match q.sort.as_deref() {
         None | Some("" | "popular") => {}
-        Some("new") => return newest(&s, viewer, kf, q.offset.max(0)).await,
+        Some("new") => {
+            return newest(&s, viewer, kf, q.offset.clamp(0, content::LAST_OFFSET)).await
+        }
         _ => return Err(AppError::BadRequest("Unknown order".into())),
     }
     let popular = Popular::load(&s, viewer).await?;
-    let offset = q.offset.max(0);
+    let offset = q.offset.clamp(0, content::LAST_OFFSET);
     let (ids, next) = match q.kind.as_deref() {
         None | Some("" | "all") => balanced(&popular, offset),
         Some(kind) => {

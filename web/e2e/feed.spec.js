@@ -196,9 +196,15 @@ test("Explore can show the newest posts first", async ({ visit }) => {
   const author = await signUp("wren");
   const words = unique("just now");
   await author.words(words);
+  // More than a page, so there's a place in the popular list that mustn't be used in the new one.
+  for (let i = 0; i < 25; i++) await author.words(`${words} ${i}`);
   const page = await visit();
+  const asked = [];
+  page.on("request", (r) => r.url().includes("/api/explore") && r.url().includes("sort=new") && asked.push(new URL(r.url()).searchParams.get("offset")));
   await page.goto("/explore?type=words");
+  await expect(page.locator(".words-card").first()).toBeVisible();
   await page.getByRole("button", { name: "Newest" }).click();
   await expect(page).toHaveURL(/sort=new/);
   await expect(page.locator(".words-grid")).toContainText(words);
+  expect(asked[0]).toBe("0");
 });
