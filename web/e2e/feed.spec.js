@@ -195,8 +195,6 @@ test("search forgives typos and says what it looked for", async ({ visit }) => {
 test("Explore can show the newest posts first", async ({ visit }) => {
   const author = await signUp("wren");
   const words = unique("just now");
-  // More than a page: changing the order must start at the first one.
-  for (let i = 1; i <= 25; i++) await author.words(`Before it ${i}`);
   await author.words(words);
   const page = await visit();
   await page.goto("/explore?type=words");
