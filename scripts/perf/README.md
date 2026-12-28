@@ -11,6 +11,9 @@ against the real site:** it fills the database with made-up people and signs in 
    DATABASE_URL=postgres://social:social@localhost:5432/social python scripts/perf/seed.py 10000
    ```
 
+   It ends with answers to comments, likes on them, series, views, close friends and highlights. A database filled
+   before those existed gets them with `python scripts/perf/seed.py extras`.
+
 3. Measure, with Node 22 or newer. `--json=file` also saves the numbers, to compare before and after a change.
 
    ```sh
@@ -40,3 +43,21 @@ follows, 3 million messages.
 | 2,000 people at once | | half within 25 ms, 95% within 216 ms |
 | 2,500 people at once | | too many: half within 4.3 s |
 | Live connections through nginx | 2,044 | 6,000 or more |
+
+### Again after the features of late December
+
+The same machine and database, one request at a time, and then many people at once. "Before" has all the new
+features; the search page looks for people, posts and series together since then, so searching does more.
+
+| | Before | After |
+| --- | --- | --- |
+| Search, first page | 81 ms | 49 ms |
+| Search, misspelled | 199 ms | 93 ms |
+| Search posts | 65 ms | 42 ms |
+| Search series | 54 ms | 23 ms |
+| Explore, newest posts, far down | 547 ms | 12 ms |
+| All comments on your posts, with 48,000 of them | 76 ms | 6 ms |
+| 1,500 people at once | half within 12 ms, 95% within 398 ms | half within 4 ms, 95% within 34 ms |
+
+What helped is looking up the authors of the posts that were found one at a time. Postgres can't guess how many
+people a "not blocked, not muted" condition leaves, and read all 100,000 accounts to be safe.
