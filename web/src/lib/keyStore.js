@@ -33,14 +33,20 @@ async function store(mode, fn) {
     const tx = db.transaction(STORE, mode);
     const req = fn(tx.objectStore(STORE));
     tx.oncomplete = () => resolve(req?.result);
-    tx.onerror = () => reject(tx.error);
+    // Without onabort, a full disk would leave everyone waiting forever.
+    tx.onerror = tx.onabort = () => reject(tx.error);
   });
 }
 
 /** Null or undefined when there is nothing. */
 export async function load(key) {
+  const look = () => store("readonly", (s) => s.get(key));
   try {
-    return await store("readonly", (s) => s.get(key));
+    // Browsers sometimes fail to read once, Safari above all. That isn't the same as having no key.
+    return await look().catch((e) => {
+      if (!window.indexedDB) throw e;
+      return new Promise((r) => setTimeout(r, 300)).then(look);
+    });
   } catch {
     return memory.get(key);
   }
@@ -48,12 +54,25 @@ export async function load(key) {
 
 /** Resolves to false when it could only be kept in memory. */
 export async function save(key, value) {
+  return (await change(key, () => value)).saved;
+}
+
+/**
+ * Replaces what's there with fn(what's there), in one go, so nothing that couldn't be read a moment
+ * ago is written over. Resolves to { value, saved }: saved is false when it's only kept in memory.
+ */
+export async function change(key, fn) {
+  let value;
   try {
-    await store("readwrite", (s) => s.put(value, key));
-    return true;
+    await store("readwrite", (s) => {
+      const req = s.get(key);
+      req.onsuccess = () => s.put((value = fn(req.result)), key);
+    });
+    return { value, saved: true };
   } catch {
+    value = fn(memory.get(key));
     memory.set(key, value);
-    return false;
+    return { value, saved: false };
   }
 }
 
@@ -68,6 +87,14 @@ export async function forget(key) {
 
 /** Two tabs opened at once must not each make a key: the second would replace the first. */
 export const oneAtATime = (name, fn) => (navigator.locks ? navigator.locks.request(name, fn) : fn());
+
+/* ---------- Other tabs ---------- */
+
+const NEWS = "e2ee-keys-news";
+/** Tells this browser's other tabs that the keys here changed. `restored`: older messages can be read. */
+export const tellTabs = (restored = false) => localStorage.setItem(NEWS, `${restored ? "restored" : "changed"} ${Date.now()} ${Math.random()}`);
+/** Calls fn({ restored }) when another tab changed the keys. */
+export const onOtherTab = (fn) => window.addEventListener("storage", (e) => e.key === NEWS && e.newValue && fn({ restored: e.newValue.startsWith("restored") }));
 
 export const enc = (s, bytes) => s.to_base64(bytes, s.base64_variants.ORIGINAL);
 export const dec = (s, text) => s.from_base64(text, s.base64_variants.ORIGINAL);

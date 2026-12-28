@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { api, conversations } from "../lib/api";
+import { api, conversations, newKey } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { copyText } from "../lib/clipboard";
 import { duration, timeAgo } from "../lib/format";
@@ -1154,13 +1154,16 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       if (last) restore();
     });
   };
+  const recorded = useRef(new WeakMap()); // recording → what was made of it, for when sending it failed
   /** Voice messages: encrypted when the chat is, otherwise converted by the server. */
   const sendVoice = async (recording, about) => {
-    let msg;
-    if (await shouldEncrypt(me, conv.id)) {
-      const file = await uploadSealed(recording, { voice: about });
-      msg = { kind: "voice", file };
-    } else msg = { kind: "voice", media_id: (await upload(recording)).id };
+    const sealed = await shouldEncrypt(me, conv.id);
+    let msg = recorded.current.get(recording);
+    if (!msg || !!msg.file !== sealed) {
+      const made = sealed ? { file: await uploadSealed(recording, { voice: about }) } : { media_id: (await upload(recording)).id };
+      msg = { kind: "voice", key: msg?.key || newKey(), ...made };
+      recorded.current.set(recording, msg);
+    }
     // The recorder keeps the recording until it's there, so it doesn't need to wait in the chat.
     const reply = replyTo;
     arrived(await sendMessage(me, conv.id, reply ? { ...msg, reply_to: reply.id } : msg));

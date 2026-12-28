@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { timeAgo } from "../lib/format";
 import { myDevice, resetDevice } from "../lib/e2ee";
+import { toast } from "../lib/toast";
 import { tr } from "../lib/tr";
 import { ask } from "./Dialogs";
 import Icon from "./Icon";
@@ -27,7 +28,12 @@ export default function E2eeDevices() {
       danger: true,
     });
     if (!ok) return;
-    await api(`/e2ee/devices/${d.id}`, { method: "DELETE" }).catch(() => {});
+    try {
+      await api(`/e2ee/devices/${d.id}`, { method: "DELETE" });
+    } catch (e) {
+      // Gone already is fine. Otherwise it still gets messages, so this browser must keep its key.
+      if (e.status !== 404) return toast(e.message);
+    }
     if (here) await resetDevice(user);
     load();
   };

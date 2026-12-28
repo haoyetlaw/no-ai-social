@@ -92,7 +92,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | POST | `/posts/{id}/restore` | Undo deleting your own post, within 2 minutes. Returns the post. |
 | POST / DELETE | `/posts/{id}/like`, `/save`, `/repost` | |
 | GET | `/posts/{id}/likes` | |
-| POST | `/posts/{id}/share` | `{method: "dm" or "link", usernames?, conversation_ids?, note?}` |
+| POST | `/posts/{id}/share` | `{method: "dm" or "link", usernames?, conversation_ids?, note?}`. 409 `keys_changed` when one of the chats is encrypted: then nothing is sent, and the app seals the post for each chat itself |
 | GET | `/feed` | People you follow, plus reposts, with ads mixed in (`type: "post"` or `"ad"`). Logged out: the newest posts from public accounts, no reposts or ads |
 | GET | `/feed/new?since=` | `{ "count": n }`: posts and reposts by others since a feed page's `as_of`, up to 50. Takes `type` like `/feed` |
 | GET | `/reels`, `/explore` | Ranked; reels also carry ads. `/feed` and `/explore` take `?type=all/videos/shorts/photos/words`; `/explore` also `?sort=popular` (default) or `new` |
@@ -173,11 +173,11 @@ Messages are encrypted in the browser with libsodium, in one-to-one chats and gr
 | POST | `/e2ee/links/{id}/offer` | `{device_id, public_key, mac}` from the new device, after it scanned an "old" code. Once |
 | POST | `/e2ee/links/{id}/keys` | `{sealed, mac}` from the old device. Once |
 | GET | `/messages/searchable` | Text, photo and video messages from all your chats, newest first, for searching on the device. `?conversation=` for one chat, `?before=` for the next page. Up to 300 messages or about 2 MB a page |
-| GET | `/conversations/{id}/keys` | `{end_to_end, is_group, members: [{user_id, devices, past_devices, former?}]}`, each device `{id, public_key}`. `end_to_end` is true once everyone has a device; a group that has started stays true. `former` marks people who left |
+| GET | `/conversations/{id}/keys` | `{end_to_end, was_encrypted, is_group, members: [{user_id, devices, past_devices, former?}]}`, each device `{id, public_key}`. `end_to_end` is true once everyone has a device; a group that has started stays true. `was_encrypted` without `end_to_end`: ask before sending anything readable. `former` marks people who left |
 | POST | `/media/sealed` | Multipart `file`, already encrypted, up to 101 MB. Returns `{id, url}`. Use it in a message within a day |
-| POST | `/conversations/{id}/messages` | Sealed: `{kind, body: "", sender_device, sealed: {nonce, ciphertext}, envelopes: [{device_id, nonce, ciphertext}], file_id?}`. `kind` is text, sticker, gif, post, image, video or voice; the last three need `file_id`. One envelope per current device of everyone in the chat. 409 `keys_changed` means that set changed; fetch keys and seal again |
+| POST | `/conversations/{id}/messages` | Sealed: `{kind, body: "", sender_device, sealed: {nonce, ciphertext}, envelopes: [{device_id, nonce, ciphertext}], file_id?}`. `kind` is text, sticker, gif, post, image, video or voice; the last three need `file_id`. One envelope per current device of everyone in the chat. 409 `keys_changed` means that set changed; fetch keys and seal again. A readable message gets the same answer in a chat that is encrypted. With an `X-Request-Key` (a UUID), the same key again is the same message, however much later |
 | POST | `/messages/shared` | `{posts?: [id], stories?: [id]}`, up to 200 together: the posts and stories named inside sealed messages. Returns `{posts, stories}` with what you may see. A story you can't see any more comes as `{id, expired: true, unavailable: true}`; a post is left out |
-| PUT | `/messages/{id}/reaction` | Sealed: `{sender_device, envelopes}` instead of `{emoji}`, for the same devices as a message. 409 `keys_changed` as above |
+| PUT | `/messages/{id}/reaction` | Sealed: `{sender_device, envelopes}` instead of `{emoji}`, for the same devices as a message. 409 `keys_changed` as above, also for an `{emoji}` in an encrypted chat |
 | POST | `/stories/{id}/reply` | `{message: <sealed text or sticker>}` instead of `{body}` or `{reaction}`. For older apps: it tells the server which story it answers. Now the app sends a normal sealed message with `story` inside |
 
 Encrypted messages come back with `encrypted: true`, an empty `body`, `sender_device`,

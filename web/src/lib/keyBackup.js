@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { heldKeys, holdKeys, myDevice } from "./e2ee";
-import { dec, enc, forget, load, save, sodium } from "./keyStore";
+import { dec, enc, forget, load, onOtherTab, save, sodium, tellTabs } from "./keyStore";
 import { live } from "./live";
 import { tr } from "./tr";
 
@@ -81,7 +81,12 @@ function openKey(s, user, keys, entry) {
 /* ---------- Turning it on, restoring, keeping it current ---------- */
 
 const CHANGED = "e2ee-backup"; // window event: { detail: { restored } }
-const changed = (detail = {}) => window.dispatchEvent(new CustomEvent(CHANGED, { detail }));
+const show = (detail) => window.dispatchEvent(new CustomEvent(CHANGED, { detail }));
+function changed({ restored = false } = {}) {
+  show({ restored });
+  tellTabs(restored);
+}
+onOtherTab(({ restored }) => restored && show({ restored }));
 
 /** Calls fn when this browser got keys for older messages. Returns a function that stops it. */
 export function onRestored(fn) {

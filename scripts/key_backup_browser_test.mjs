@@ -9,6 +9,10 @@
  */
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
+const sodium = createRequire(new URL("../web/package.json", import.meta.url))("libsodium-wrappers");
+await sodium.ready;
+const b64 = (bytes) => sodium.to_base64(bytes, sodium.base64_variants.ORIGINAL);
+const unb64 = (text) => sodium.from_base64(text, sodium.base64_variants.ORIGINAL);
 
 const BASE = (process.argv[2] || "http://localhost:8080").replace(/\/$/, "");
 // The API itself, past the limits nginx has for one address: all the browsers here share it.
@@ -28,6 +32,22 @@ async function call(method, path, body, token) {
     return call(method, path, body, token);
   }
   return { status: r.status, ...(await r.json().catch(() => ({}))) };
+}
+
+/** Another device of this person that seals many messages quickly, the way apps from before group chats did. */
+async function sender(p, conv) {
+  const pair = sodium.crypto_box_keypair();
+  const device = await call("POST", "/e2ee/devices", { public_key: b64(pair.publicKey), label: "Sender" }, p.token);
+  const { members } = await call("GET", `/conversations/${conv}/keys`, null, p.token);
+  return async (body) => {
+    const plain = sodium.from_string(JSON.stringify({ c: conv, body }));
+    const envelopes = members.flatMap((m) => m.devices).map((d) => {
+      const nonce = sodium.randombytes_buf(sodium.crypto_box_NONCEBYTES);
+      return { device_id: d.id, nonce: b64(nonce), ciphertext: b64(sodium.crypto_box_easy(plain, nonce, unb64(d.public_key), pair.privateKey)) };
+    });
+    const r = await call("POST", `/conversations/${conv}/messages`, { kind: "text", body: "", sender_device: device.id, envelopes }, p.token);
+    if (r.status !== 200) throw new Error(`Sending "${body}" answered ${r.status}: ${r.error}`);
+  };
 }
 
 const browser = await chromium.launch();
@@ -126,8 +146,14 @@ try {
   await annNew.locator(".modal .error", { hasText: "has 24" }).waitFor();
   check("a cut-off code too", true);
   await shot(annNew, "enter-code");
+  const annTab = await annNew.context().newPage();
+  await annTab.goto(`${BASE}/messages/${dm.id}`);
+  await annTab.locator(".e2ee-failed").first().waitFor();
   await restore(annNew, ` ${code.toLowerCase().replaceAll("-", " ").replaceAll("0", "o").replaceAll("1", "l")} `);
   await Promise.all([sees(annNew, "behind the old mill"), sees(annNew, "green umbrella")]);
+  await sees(annTab, "green umbrella");
+  check("another tab that was open can read them too", (await annTab.locator(".e2ee-failed").count()) === 0);
+  await annTab.close();
   await Promise.all([annNew.locator(".shared-post", { hasText: "day three" }).waitFor(), annNew.locator(".reaction-chip", { hasText: "❤️" }).waitFor()]);
   check("and so do the shared post and the reaction", true);
   check("with the code, older messages open without a reload", (await annNew.locator(".e2ee-failed").count()) === 0);
@@ -194,7 +220,8 @@ try {
   check("a browser whose key was removed keeps the messages it had", (await annOld.locator(".e2ee-failed").count()) === 0);
 
   // ---- search
-  for (let i = 0; i < 420; i++) await call("POST", `/conversations/${dm.id}/messages`, { kind: "text", body: `filler ${i}` }, i % 3 ? ann.token : bo.token);
+  const boSends = await sender(bo, dm.id);
+  for (let i = 0; i < 420; i++) await boSends(`filler ${i}`);
   await annNew.waitForTimeout(4000); // let the per-address limit refill
   // The live connection stays away until a message has been missed.
   let connect;
@@ -217,12 +244,12 @@ try {
   await onScreen(annNew, "behind the old mill");
   check("opening it shows it in the chat", (await bubble(annNew, "filler 419").count()) === 0);
   await shot(annNew, "opened-at-message");
-  await call("POST", `/conversations/${dm.id}/messages`, { kind: "text", body: "sent while reading back" }, bo.token);
+  await boSends("sent while reading back");
   connect();
   await annNew.locator(".jump-latest", { hasText: /^1 new$/ }).waitFor();
   check("a message missed without a connection is counted when it returns", true);
   check("a new message doesn't cut into the old part", (await bubble(annNew, "sent while reading back").count()) === 0);
-  await call("POST", `/conversations/${dm.id}/messages`, { kind: "text", body: "and one more" }, bo.token);
+  await boSends("and one more");
   await annNew.locator(".jump-latest", { hasText: /^2 new$/ }).waitFor();
   check("and so is one that arrives live, once each", true);
   for (let i = 0; i < 40 && !(await bubble(annNew, "sent while reading back").count()); i++) {

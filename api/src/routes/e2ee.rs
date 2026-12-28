@@ -280,6 +280,8 @@ async fn conversation_keys(
     let has_key = |uid: &Uuid| rows.iter().any(|d| d.user_id == *uid && d.active);
     Ok(Json(json!({
         "end_to_end": is_encrypted(is_group, started, ids.len(), ids.iter().all(has_key)),
+        // Not any more, if `end_to_end` is false: the app then asks before it sends anything readable.
+        "was_encrypted": started,
         "is_group": is_group,
         "members": list,
     })))
@@ -294,6 +296,33 @@ fn is_encrypted(is_group: bool, started: bool, members: usize, all_have_keys: bo
     } else {
         members == 2 && all_have_keys
     }
+}
+
+/// Refuses something readable for a chat that's end-to-end encrypted. The app may have looked just
+/// before the last person got their key; it fetches the keys again and seals what it was sending.
+pub async fn refuse_readable(
+    s: &AppState,
+    conv: Uuid,
+    members: &[Uuid],
+    is_group: bool,
+) -> AppResult<()> {
+    let (started, with_keys): (bool, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT e2ee_since IS NOT NULL, (SELECT count(DISTINCT user_id) FROM e2ee_devices \
+         WHERE user_id = ANY($2) AND {ACTIVE}) FROM conversations WHERE id = $1"
+    )))
+    .bind(conv)
+    .bind(members)
+    .fetch_one(&s.db)
+    .await?;
+    if is_encrypted(
+        is_group,
+        started,
+        members.len(),
+        with_keys == members.len() as i64,
+    ) {
+        return Err(AppError::Conflict("keys_changed".into()));
+    }
+    Ok(())
 }
 
 #[derive(Deserialize, Clone)]

@@ -26,6 +26,11 @@ let stop = new AbortController();
 const watching = new Set();
 const sentBy = new Set();
 
+/** Held while a message is being sent, so that other tabs know it isn't stuck. */
+const busyName = (key) => `out:${key}`;
+const holding = (key, job) => (navigator.locks ? navigator.locks.request(busyName(key), job) : job());
+const heldNames = async () => new Set(((await navigator.locks?.query())?.held || []).map((l) => l.name));
+
 const boxOf = (chat) => boxes.get(chat) || NONE;
 function change(chat, list) {
   boxes = new Map(boxes).set(chat, list);
@@ -100,7 +105,8 @@ async function deliver(me, chat, key) {
 }
 
 function lineUp(me, chat, key) {
-  const job = (lines.get(chat) || Promise.resolve()).then(() => deliver(me, chat, key));
+  const before = lines.get(chat) || Promise.resolve();
+  const job = holding(key, () => before.then(() => deliver(me, chat, key)));
   lines.set(chat, job.catch(() => {}));
   return job;
 }
@@ -130,8 +136,11 @@ export async function findUnsent(me) {
   if (looked === me.id) return;
   looked = me.id;
   const { signal } = stop;
-  for (const name of await draftsNamed(KEPT)) {
+  const names = await draftsNamed(KEPT);
+  const busy = await heldNames();
+  for (const name of names) {
     const key = name.slice(KEPT.length);
+    if (busy.has(busyName(key))) continue; // another tab is sending it
     const kept = await draftOf(name, me.id);
     if (signal.aborted) return;
     if (!kept || boxOf(kept.chat).some((x) => x.key === key)) continue;
