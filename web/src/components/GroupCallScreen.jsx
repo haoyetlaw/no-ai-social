@@ -136,7 +136,7 @@ export default function GroupCallScreen() {
       {live && call.ringing.length > 0 && !small && <div className="group-call-ringing small">{tr("Ringing {ringing}", { ringing: names(call.ringing) })}</div>}
       {live && (
         <div className="call-controls">
-          <button type="button" className={s.mic ? "call-btn" : "call-btn off"} onClick={toggleGroupMic} aria-label={s.mic ? tr("Mute") : tr("Unmute")} title={s.mic ? tr("Mute") : tr("Unmute")}><Icon name={s.mic ? "mic" : "micOff"} /></button>
+          <button type="button" className={s.mic ? "call-btn" : "call-btn off"} onClick={act(toggleGroupMic)} aria-label={s.mic ? tr("Mute") : tr("Unmute")} title={s.mic ? tr("Mute") : tr("Unmute")}><Icon name={s.mic ? "mic" : "micOff"} /></button>
           <button type="button" className={s.cam ? "call-btn" : "call-btn off"} onClick={act(toggleGroupCam)} aria-label={s.cam ? tr("Turn camera off") : tr("Turn camera on")} title={s.cam ? tr("Camera off") : tr("Camera on")}><Icon name={s.cam ? "videoCam" : "videoOff"} /></button>
           {s.cam && isHandheld && <button type="button" className="call-btn" onClick={act(flipGroupCamera)} aria-label={tr("Switch camera")}><Icon name="flipCam" /></button>}
           {s.phase === "in" && <CallSoundButton video={call.kind === "video"} />}

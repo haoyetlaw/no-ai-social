@@ -202,13 +202,13 @@ TURN logins; audio and video go between the browsers, or through the TURN server
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/calls/ice-servers` | `{ice_servers, ttl}` for `RTCPeerConnection`: STUN, plus TURN with a login valid 12 hours (coturn REST-API format) |
-| POST | `/conversations/{id}/calls` | `{kind: audio or video, client_id}` starts ringing. 409 if they don't take calls from you (`call_policy`), or if either side is already in a call ("busy" is logged as missed) |
+| POST | `/conversations/{id}/calls` | `{kind: audio or video, client_id}` starts ringing. If they are calling you at that moment, it answers their call instead: you get that one back, `active`. Asking again with the same `client_id` gives the same call. 409 if they don't take calls from you (`call_policy`), or if either side is already in a call ("busy" is logged as missed) |
 | GET | `/calls/active` | The call ringing or going on for you, if any |
 | GET | `/calls/{id}` | One call |
-| POST | `/calls/{id}/accept` | `{client_id}`, the person being called. Other tabs stop ringing |
+| POST | `/calls/{id}/accept` | `{client_id}`, the person being called. Other tabs stop ringing. Fine to repeat with the same `client_id` |
 | POST | `/calls/{id}/decline`, `/calls/{id}/end` | Decline (callee) or hang up (either side). Unanswered calls end as missed after 45 seconds |
-| POST | `/calls/{id}/alive` | Each side checks in every 30 seconds. An active call nobody checks in on for 90 seconds is over |
-| POST | `/calls/{id}/signal` | `{client_id, data}` relayed to the other side's tab. The web app sends `{kind: sealed, sender_device, envelopes, sealed}` for offers and answers (sealed like messages, for the other person's devices only), `{kind: ice, candidate}` and `{kind: media, mic, cam}` |
+| POST | `/calls/{id}/alive` | Each side checks in every 30 seconds. An active call nobody checks in on for 90 seconds is over. `{active: false}` means it ended |
+| POST | `/calls/{id}/signal` | `{client_id, data}` relayed to the other side's tab. The web app sends `{kind: sealed, sender_device, envelopes, sealed}` for offers and answers (sealed like messages, for the other person's devices only), `{kind: ice, n, candidate}` and `{kind: media, mic, cam}`. `n` numbers the caller's offers, so that one can be sent again when it or its answer got lost |
 
 Live events have `type: "call"` and `event`: `ring` (with `call`), `accepted` (with `call`),
 `signal` (`call_id`, `to_client`, `data`) and `ended` (`call_id`, `status`: ended, missed or

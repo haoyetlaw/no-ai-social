@@ -4,11 +4,31 @@
  */
 import { api, WEB_HEADERS } from "./api";
 import { chatKeys, openLarge, sealLarge } from "./e2ee";
+import { toast } from "./toast";
 import { tr } from "./tr";
 
 /** Tells the server something while the tab closes, when normal requests are cut off. */
 export const lastWords = (path, body = {}) =>
   void fetch(`/api${path}`, { method: "POST", keepalive: true, headers: { ...WEB_HEADERS, "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
+
+const passing = (e) => e.status === 0 || e.status === 429 || e.status >= 500;
+
+/**
+ * POSTs something a call depends on, a few times when the connection fails, as it does for a
+ * moment when a phone moves from Wi-Fi to mobile data. Only for things that are fine to do twice.
+ * Stops trying when it's no longer `wanted`.
+ */
+export async function insist(path, body = {}, wanted = () => true) {
+  for (let i = 0; ; i++) {
+    try {
+      return await api(path, { method: "POST", body });
+    } catch (e) {
+      if (i === 3 || !passing(e)) throw e;
+      await new Promise((r) => setTimeout(r, 400 * 2 ** i));
+      if (!wanted()) throw e;
+    }
+  }
+}
 
 /* ---------- One call at a time ---------- */
 
@@ -101,6 +121,57 @@ export async function getMedia({ audio = true, video = false }) {
   }
 }
 
+/** The microphone, and the camera when it's wanted and works: no camera shouldn't keep anyone out. */
+export async function getCallMedia(camera, isOver) {
+  try {
+    return { stream: await getMedia({ video: camera }) };
+  } catch (e) {
+    if (!camera || isOver()) throw e;
+    const stream = await getMedia({}).catch(() => Promise.reject(e));
+    return { stream, note: tr("Joined without your camera, because it couldn't be started") };
+  }
+}
+
+/** Gives a connection the microphone and camera in `stream`. */
+export const giveTracks = (pc, stream) =>
+  Promise.all(
+    pc.getTransceivers().map((t) => {
+      if (t.direction !== "sendrecv") t.direction = "sendrecv";
+      return t.sender.replaceTrack(stream?.getTracks().find((x) => x.kind === t.receiver.track.kind) || null);
+    })
+  );
+
+/**
+ * Notices when a microphone or camera in `stream` is unplugged or taken away. For a microphone it
+ * looks for another one first. `give()` hands the stream to the call again, `lost(kind)` says
+ * that there's nothing left to send, and `isOver()` that the call ended.
+ */
+export function watchDevices(stream, { mic, give, lost, isOver }) {
+  for (const track of stream.getTracks()) {
+    if (track.watched) continue;
+    track.watched = true;
+    // Browsers don't fire this for tracks we stop ourselves.
+    track.addEventListener("ended", async () => {
+      if (isOver() || !stream.getTracks().includes(track)) return;
+      stream.removeTrack(track);
+      if (track.kind === "audio") {
+        const next = (await getMedia({}).catch(() => null))?.getAudioTracks()[0];
+        // It ended, or Unmute found a microphone meanwhile.
+        if (isOver() || stream.getAudioTracks().length) return next?.stop();
+        if (next) {
+          next.enabled = mic();
+          stream.addTrack(next);
+          watchDevices(stream, { mic, give, lost, isOver });
+          return give();
+        }
+      }
+      give();
+      lost(track.kind);
+      toast(track.kind === "audio" ? tr("Your microphone stopped working") : tr("Your camera stopped working"));
+    });
+  }
+}
+
 /**
  * Switches `stream` between the front and back camera. `give(track)` hands the new one to
  * the call; `isOver()` says the call ended meanwhile. Resolves to which way the camera faces.
@@ -150,7 +221,11 @@ export async function loadIceServers() {
  * Resolves to what to send. `sealed` is false when they have no key to seal for.
  */
 export async function wrapDescription(user, convId, to, payload) {
-  const box = await sealLarge(user, convId, payload, { to }).catch(() => null);
+  const box = await sealLarge(user, convId, payload, { to }).catch((e) => {
+    // Only a bad connection right now: that's no reason to send it unsealed. The caller tries again.
+    if (passing(e)) throw e;
+    return null;
+  });
   return box ? { sealed: true, data: { kind: "sealed", ...box } } : { sealed: false, data: { kind: "description", ...payload } };
 }
 

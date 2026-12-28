@@ -7,6 +7,7 @@ import { announce } from "../lib/a11y";
 import { useAuth } from "../lib/auth";
 import { useHoldFocus } from "../lib/layers";
 import { accept, decline, flipCamera, hangUp, toggleCam, toggleMic, useCall } from "../lib/calls";
+import { toast } from "../lib/toast";
 import { tr } from "../lib/tr";
 
 export function Media({ stream, version, muted, mirror, className, audioOnly }) {
@@ -96,6 +97,7 @@ export default function CallScreen() {
   const sealed = c.sealedIn && c.sealedOut;
   const showRemoteVideo = video && c.phase === "connected" && c.remoteCam !== false;
   const live = c.phase !== "ended";
+  const act = (job) => () => job().catch((e) => toast(e.message));
 
   return (
     <div className={`call-screen${small ? " small" : ""}${video ? " is-video" : ""}`} key="call" ref={box} tabIndex={-1} role="dialog" aria-label={tr("Call with {name}", { name })}>
@@ -123,9 +125,9 @@ export default function CallScreen() {
       )}
       {live && (
         <div className="call-controls">
-          <button type="button" className={c.mic ? "call-btn" : "call-btn off"} onClick={toggleMic} aria-label={c.mic ? tr("Mute") : tr("Unmute")} title={c.mic ? tr("Mute") : tr("Unmute")}><Icon name={c.mic ? "mic" : "micOff"} /></button>
-          {video && <button type="button" className={c.cam ? "call-btn" : "call-btn off"} onClick={toggleCam} aria-label={c.cam ? tr("Turn camera off") : tr("Turn camera on")} title={c.cam ? tr("Camera off") : tr("Camera on")}><Icon name={c.cam ? "videoCam" : "videoOff"} /></button>}
-          {video && isHandheld && <button type="button" className="call-btn" onClick={flipCamera} aria-label={tr("Switch camera")}><Icon name="flipCam" /></button>}
+          <button type="button" className={c.mic ? "call-btn" : "call-btn off"} onClick={act(toggleMic)} aria-label={c.mic ? tr("Mute") : tr("Unmute")} title={c.mic ? tr("Mute") : tr("Unmute")}><Icon name={c.mic ? "mic" : "micOff"} /></button>
+          {video && <button type="button" className={c.cam ? "call-btn" : "call-btn off"} onClick={act(toggleCam)} aria-label={c.cam ? tr("Turn camera off") : tr("Turn camera on")} title={c.cam ? tr("Camera off") : tr("Camera on")}><Icon name={c.cam ? "videoCam" : "videoOff"} /></button>}
+          {video && isHandheld && <button type="button" className="call-btn" onClick={act(flipCamera)} aria-label={tr("Switch camera")}><Icon name="flipCam" /></button>}
           {c.localStream && <CallSoundButton video={video} />}
           <button type="button" className="call-btn desktop-only" onClick={() => setSmall(!small)} aria-label={small ? tr("Full screen") : tr("Shrink")} title={small ? tr("Full screen") : tr("Shrink")}><Icon name={small ? "expand" : "shrink"} /></button>
           <button type="button" className="call-btn end" onClick={() => hangUp()} aria-label={tr("End call")} title={tr("End call")}><Icon name="phoneOff" /></button>
