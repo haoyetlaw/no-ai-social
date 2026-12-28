@@ -23,7 +23,7 @@ use crate::{
 const PAGE: i64 = 30;
 /// Whether the viewer (a bind such as `$3`, NULL for visitors) and `u` blocked each other. Read
 /// once per query, instead of the `is_blocked` function once per person.
-fn not_blocked(viewer: &str) -> String {
+pub fn not_blocked(viewer: &str) -> String {
     format!(
         "u.id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id = {viewer} \
                       UNION ALL SELECT blocker_id FROM blocks WHERE blocked_id = {viewer})"
@@ -58,7 +58,6 @@ pub fn router() -> Router<AppState> {
             post(post_alerts_on).delete(post_alerts_off),
         )
         .route("/users/{username}/follower", delete(remove_follower))
-        .route("/search/users", get(search_users))
         .route("/me/suggestions", get(suggestions))
         .route("/users/{username}/block", post(block).delete(unblock))
         .route("/users/{username}/mute", post(mute).delete(unmute))
@@ -724,79 +723,6 @@ async fn decline_request(
     .execute(&s.db)
     .await?;
     Ok(Json(json!({ "declined": true })))
-}
-
-#[derive(Deserialize)]
-struct SearchQuery {
-    q: String,
-}
-
-/// A search result with enough to decide whether it's the right person.
-#[derive(Serialize, sqlx::FromRow)]
-struct PersonResult {
-    #[sqlx(flatten)]
-    #[serde(flatten)]
-    user: UserSummary,
-    bio: String,
-    followers_count: i64,
-    /// "none", "pending" or "accepted": whether the viewer follows them.
-    follow_status: String,
-    follows_you: bool,
-    /// How many people the viewer follows also follow them.
-    mutual_count: i64,
-}
-
-async fn search_users(
-    State(s): State<AppState>,
-    MaybeUser(viewer): MaybeUser,
-    Query(q): Query<SearchQuery>,
-) -> AppResult<Json<Vec<PersonResult>>> {
-    let term = q.q.trim().trim_start_matches('@');
-    if term.is_empty() {
-        return Ok(Json(vec![]));
-    }
-    let escaped = term
-        .to_lowercase()
-        .replace('\\', "\\\\")
-        .replace('%', "\\%")
-        .replace('_', "\\_");
-    // One or two letters are in nearly every name, so those only find names that start with them.
-    // In scripts such as Chinese, two characters can be a whole name.
-    let short = term.is_ascii() && term.len() < 3;
-    let matches = if short {
-        "(lower(u.username::text) LIKE $4 OR lower(u.display_name) LIKE $4)"
-    } else {
-        "(u.username::text ILIKE $1 OR u.display_name ILIKE $1)"
-    };
-    // Exact username first, then people you follow, people your friends follow,
-    // and well-followed accounts, then the closest spelling. Friends in common take a while to
-    // count, so only for the best matches so far.
-    let list = sqlx::query_as::<_, PersonResult>(sqlx::AssertSqlSafe(format!(
-        "WITH best AS (SELECT u.id, (u.username = $2) AS exact, (u.username::text ILIKE $4 OR u.display_name ILIKE $4) AS starts, \
-             u.id IN (SELECT followee_id FROM follows WHERE follower_id = $3 AND status = 'accepted') AS followed \
-           FROM users u WHERE u.status = 'active' AND {matches} AND {} \
-           ORDER BY 2 DESC, 3 DESC, 4 DESC, u.follower_count DESC LIMIT 30), \
-         mine AS (SELECT followee_id FROM follows WHERE follower_id = $3 AND status = 'accepted' ORDER BY created_at DESC LIMIT 500) \
-         SELECT * FROM (SELECT {SUMMARY_COLUMNS}, best.exact, best.starts, left(u.bio, 120) AS bio, \
-           u.follower_count::bigint AS followers_count, \
-           COALESCE((SELECT f.status FROM follows f WHERE f.follower_id = $3 AND f.followee_id = u.id), 'none') AS follow_status, \
-           EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = u.id AND f.followee_id = $3 AND f.status = 'accepted') AS follows_you, \
-           (SELECT count(*) FROM mine JOIN follows b ON b.follower_id = mine.followee_id \
-              WHERE b.followee_id = u.id AND b.status = 'accepted') AS mutual_count \
-         FROM best JOIN users u ON u.id = best.id) x \
-         ORDER BY x.exact DESC, x.starts DESC, \
-           (follow_status = 'accepted') DESC, mutual_count DESC, followers_count DESC, \
-           similarity(x.username, $2) DESC LIMIT 25",
-        not_blocked("$3")
-    )))
-    .persistent(false) // planned for these very letters, which may be common or rare
-    .bind(format!("%{escaped}%"))
-    .bind(term)
-    .bind(viewer.map(|v| v.id))
-    .bind(format!("{escaped}%"))
-    .fetch_all(&s.db)
-    .await?;
-    Ok(Json(list))
 }
 
 #[derive(Serialize, sqlx::FromRow)]

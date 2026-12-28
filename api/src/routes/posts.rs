@@ -31,7 +31,7 @@ const MAX_VIDEO_MS: i32 = 3_600_000;
 const MAX_TITLE: usize = 100;
 
 /// The `type` filter the app sends: all, videos, shorts, photos or words.
-fn kind_filter(t: Option<&str>) -> AppResult<&'static str> {
+pub fn kind_filter(t: Option<&str>) -> AppResult<&'static str> {
     Ok(match t.unwrap_or("all") {
         "all" | "" => "TRUE",
         "videos" => "p.kind = 'video'",
@@ -44,7 +44,6 @@ fn kind_filter(t: Option<&str>) -> AppResult<&'static str> {
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/search/posts", get(search_posts))
         .route("/capture/ticket", post(capture_ticket))
         .route("/posts", post(create_post))
         .route(
@@ -75,7 +74,6 @@ pub fn router() -> Router<AppState> {
         .route("/users/{username}/posts", get(user_posts))
         .route("/me/saved", get(saved_posts))
         .route("/tags/{tag}/posts", get(tag_posts))
-        .route("/search/tags", get(search_tags))
         .route("/tags/trending", get(trending_tags))
 }
 
@@ -1344,6 +1342,8 @@ pub struct OffsetQuery {
     offset: i64,
     #[serde(rename = "type")]
     kind: Option<String>,
+    /// Explore only: "popular" (or nothing) or "new".
+    sort: Option<String>,
 }
 
 /// Popular posts of one kind that the viewer may see and hasn't muted, best first. `new_people`
@@ -1465,7 +1465,12 @@ async fn explore(
     Query(q): Query<OffsetQuery>,
 ) -> AppResult<Json<Value>> {
     let viewer = user.map(|u| u.id);
-    kind_filter(q.kind.as_deref())?; // refuses unknown kinds
+    let kf = kind_filter(q.kind.as_deref())?; // refuses unknown kinds
+    match q.sort.as_deref() {
+        None | Some("" | "popular") => {}
+        Some("new") => return newest(&s, viewer, kf, q.offset.max(0)).await,
+        _ => return Err(AppError::BadRequest("Unknown order".into())),
+    }
     let popular = Popular::load(&s, viewer).await?;
     let offset = q.offset.max(0);
     let (ids, next) = match q.kind.as_deref() {
@@ -1477,6 +1482,44 @@ async fn explore(
     };
     let posts = content::hydrate(&s, viewer, &ids).await?;
     Ok(Json(json!({ "items": posts, "next_offset": next })))
+}
+
+/// Explore, newest first: public posts by people the viewer doesn't follow and hasn't muted. As in
+/// the popular order, it falls back to people they follow when there's nobody else.
+async fn newest(
+    s: &AppState,
+    viewer: Option<Uuid>,
+    kind: &str,
+    offset: i64,
+) -> AppResult<Json<Value>> {
+    const EACH: usize = 24;
+    const DEEPEST: i64 = 2000;
+    let new_people =
+        "u.id NOT IN (SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted')";
+    let mut ids: Vec<Uuid> = vec![];
+    for who in [new_people, "TRUE"] {
+        ids = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT p.id FROM posts p JOIN users u ON u.id = p.author_id \
+             WHERE p.status = 'active' AND {kind} AND {} AND {} AND u.id IS DISTINCT FROM $1 AND {who} \
+             ORDER BY p.created_at DESC, p.id DESC LIMIT $2 OFFSET $3",
+            content::visible_author("$1"),
+            content::not_muted("$1"),
+        )))
+        .bind(viewer)
+        .bind(EACH as i64 + 1)
+        .bind(offset.min(DEEPEST))
+        .fetch_all(&s.db)
+        .await?;
+        if !ids.is_empty() || offset > 0 {
+            break;
+        }
+    }
+    let more = ids.len() > EACH && offset < DEEPEST;
+    ids.truncate(EACH);
+    let posts = content::hydrate(s, viewer, &ids).await?;
+    Ok(Json(
+        json!({ "items": posts, "next_offset": more.then_some(offset + EACH as i64) }),
+    ))
 }
 
 /// "All" on Explore: an even share of long videos, shorts, photos and words,
@@ -1595,9 +1638,10 @@ async fn tag_posts(
     let (at, after) = decode_cursor(q.cursor.as_deref())?;
     let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT p.id, p.created_at FROM post_hashtags h JOIN posts p ON p.id = h.post_id JOIN users u ON u.id = p.author_id \
-         WHERE h.tag = $1 AND p.status = 'active' AND {} AND (p.created_at, p.id) < ($2, $3) \
+         WHERE h.tag = $1 AND p.status = 'active' AND {} AND {} AND (p.created_at, p.id) < ($2, $3) \
          ORDER BY 2 DESC, 1 DESC LIMIT $4",
-        content::visible_author("$5")
+        content::visible_author("$5"),
+        content::not_muted("$5")
     )))
     .bind(&tag)
     .bind(at)
@@ -1614,8 +1658,9 @@ async fn tag_posts(
     } else {
         sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT count(*) FROM post_hashtags h JOIN posts p ON p.id = h.post_id JOIN users u ON u.id = p.author_id \
-         WHERE h.tag = $1 AND p.status = 'active' AND {}",
-        content::visible_author("$2")
+         WHERE h.tag = $1 AND p.status = 'active' AND {} AND {}",
+        content::visible_author("$2"),
+        content::not_muted("$2")
     )))
     .bind(&tag)
     .bind(viewer)
@@ -1632,11 +1677,6 @@ async fn tag_posts(
     ))
 }
 
-#[derive(Deserialize)]
-struct SearchQuery {
-    q: String,
-}
-
 /// Tags used most in the last week by public accounts.
 async fn trending_tags(State(s): State<AppState>) -> AppResult<Json<Value>> {
     let tags = shared::tags(&s).await?;
@@ -1645,42 +1685,9 @@ async fn trending_tags(State(s): State<AppState>) -> AppResult<Json<Value>> {
     )))
 }
 
-fn tag_list<'a>(tags: impl Iterator<Item = (&'a str, i64)>) -> Value {
+pub fn tag_list<'a>(tags: impl Iterator<Item = (&'a str, i64)>) -> Value {
     tags.map(|(tag, n)| json!({ "tag": tag, "post_count": n }))
         .collect()
-}
-
-async fn search_tags(
-    State(s): State<AppState>,
-    MaybeUser(user): MaybeUser,
-    Query(q): Query<SearchQuery>,
-) -> AppResult<Json<Value>> {
-    let term = q.q.trim().trim_start_matches('#').to_lowercase();
-    if term.is_empty() {
-        return Ok(Json(json!([])));
-    }
-    let tags = shared::tags(&s).await?;
-    let mut found = tags.starting_with(&term, 20);
-    // The shared counts leave out private accounts, so people with one get their own tags added.
-    let own: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT lower(h.tag::text), count(*) FROM posts p JOIN users u ON u.id = p.author_id \
-         JOIN post_hashtags h ON h.post_id = p.id \
-         WHERE p.author_id = $1 AND u.is_private AND p.status = 'active' AND starts_with(lower(h.tag::text), $2) \
-         GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 20",
-    )
-    .bind(user.map(|u| u.id))
-    .bind(&term)
-    .fetch_all(&s.db)
-    .await?;
-    for (tag, n) in &own {
-        match found.iter_mut().find(|(t, _)| t == tag) {
-            Some(both) => both.1 += n,
-            None => found.push((tag, *n)),
-        }
-    }
-    found.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
-    found.truncate(20);
-    Ok(Json(tag_list(found.into_iter())))
 }
 
 /// A one-time ticket the in-app camera asks for right before it takes a photo.
@@ -1693,87 +1700,6 @@ async fn capture_ticket(State(s): State<AppState>, user: AuthUser) -> AppResult<
         redis::AsyncCommands::set_ex(&mut r, format!("capture:{ticket}"), user.id.to_string(), 90)
             .await?;
     Ok(Json(json!({ "ticket": ticket, "expires_in": 90 })))
-}
-
-#[derive(Deserialize)]
-struct PostSearch {
-    #[serde(default)]
-    q: String,
-    #[serde(rename = "type")]
-    kind: Option<String>,
-    #[serde(default)]
-    offset: i64,
-}
-
-/// How many of the newest matches a search ranks.
-const SEARCH_DEPTH: i64 = 400;
-
-/// Searches titles and captions, best matches first, filtered by type.
-async fn search_posts(
-    State(s): State<AppState>,
-    MaybeUser(user): MaybeUser,
-    Query(q): Query<PostSearch>,
-) -> AppResult<Json<Value>> {
-    let viewer = user.map(|u| u.id);
-    let term = q.q.trim();
-    if term.is_empty() {
-        return Ok(Json(json!({ "items": [], "next_offset": null })));
-    }
-    let kf = kind_filter(q.kind.as_deref())?;
-    let like = |words: &str| {
-        format!(
-            "%{}%",
-            words
-                .replace('\\', "\\\\")
-                .replace('%', "\\%")
-                .replace('_', "\\_")
-        )
-    };
-    let words: Vec<String> = term.split_whitespace().map(like).collect();
-    let visible = content::visible_author("$1");
-    // The index of letters needs three in a row. Shorter ones ("ai", or two Chinese characters)
-    // are looked for in the newest posts only, instead of reading every post there is.
-    // So are separate words in a language that writes them together: the index of words can't tell
-    // where those begin.
-    let apart = term.contains(char::is_whitespace) && term.chars().any(content::no_spaces);
-    let from = if apart || term.chars().count() < 3 {
-        "(SELECT * FROM posts WHERE status = 'active' ORDER BY created_at DESC, id DESC LIMIT 20000)"
-    } else {
-        "posts"
-    };
-    // One plain word is found by its letters. More words may also stand apart, in any order.
-    let matches = if apart {
-        "NOT EXISTS (SELECT 1 FROM unnest($5::text[]) w WHERE NOT (p.title ILIKE w OR p.caption ILIKE w))"
-    } else if term.chars().all(char::is_alphanumeric) {
-        "(p.title ILIKE $3 OR p.caption ILIKE $3)"
-    } else {
-        "(to_tsvector('simple', p.title || ' ' || p.caption) @@ plainto_tsquery('simple', $2) \
-          OR p.title ILIKE $3 OR p.caption ILIKE $3)"
-    };
-    // Ranks the newest matches: a common word is in more posts than anyone looks through.
-    let ids: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT x.id FROM (SELECT p.id, p.title, p.caption, p.like_count, p.created_at, p.author_id FROM {from} p \
-           WHERE p.status = 'active' AND {kf} AND {matches} AND $5::text[] IS NOT NULL \
-           ORDER BY p.created_at DESC, p.id DESC LIMIT {SEARCH_DEPTH}) x \
-         JOIN users u ON u.id = x.author_id WHERE {visible} \
-         ORDER BY ts_rank(to_tsvector('simple', x.title || ' ' || x.caption), plainto_tsquery('simple', $2)) DESC, \
-           x.like_count DESC, x.created_at DESC \
-         LIMIT 24 OFFSET $4"
-    )))
-    // Planned for these very words: the best way to find a rare word is the worst for a common one.
-    .persistent(false)
-    .bind(viewer)
-    .bind(term)
-    .bind(like(term))
-    .bind(q.offset.max(0))
-    .bind(words)
-    .fetch_all(&s.db)
-    .await?;
-    let n = ids.len() as i64;
-    let posts = content::hydrate(&s, viewer, &ids).await?;
-    Ok(Json(
-        json!({ "items": posts, "next_offset": if n == 24 { Some(q.offset + n) } else { None::<i64> } }),
-    ))
 }
 
 /// Posts that quote this one, newest first.

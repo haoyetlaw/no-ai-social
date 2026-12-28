@@ -8,7 +8,7 @@ use axum::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::PgConnection;
+use sqlx::{FromRow, PgConnection, Row};
 use uuid::Uuid;
 
 use crate::{
@@ -18,6 +18,7 @@ use crate::{
     models::{UserSummary, SUMMARY_COLUMNS},
     ratelimit,
     state::AppState,
+    words,
 };
 
 const MAX_TITLE: usize = 100;
@@ -34,7 +35,7 @@ pub fn router() -> Router<AppState> {
 }
 
 #[derive(Serialize, sqlx::FromRow)]
-struct SeriesView {
+pub struct SeriesView {
     id: Uuid,
     title: String,
     description: String,
@@ -69,6 +70,53 @@ async fn view(s: &AppState, viewer: Option<Uuid>, id: Uuid) -> AppResult<SeriesV
     .fetch_optional(&s.db)
     .await?
     .ok_or_else(gone)
+}
+
+/// Series whose name and description together have all the words, best fit first, with who made
+/// them. Leaves out empty ones, and ones by people the viewer can't see or has muted.
+pub async fn search(
+    s: &AppState,
+    viewer: Option<Uuid>,
+    term: &str,
+    offset: i64,
+    limit: i64,
+) -> AppResult<Vec<(SeriesView, UserSummary)>> {
+    let patterns: Vec<String> = term.split_whitespace().map(words::contains).collect();
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT x.author_id, {} FROM series x JOIN users u ON u.id = x.author_id \
+         WHERE (x.title ILIKE $3 OR x.description ILIKE $3 \
+                OR NOT EXISTS (SELECT 1 FROM unnest($4::text[]) w WHERE NOT (x.title ILIKE w OR x.description ILIKE w))) \
+           AND EXISTS (SELECT 1 FROM series_posts sp JOIN posts p ON p.id = sp.post_id WHERE sp.series_id = x.id AND p.status = 'active') \
+           AND {} AND {} \
+         ORDER BY (x.title ILIKE $2) DESC, (x.title ILIKE $3) DESC, (SELECT bool_and(x.title ILIKE w) FROM unnest($4::text[]) w) DESC, \
+           u.follower_count DESC, x.updated_at DESC, x.id LIMIT $5 OFFSET $6",
+        columns("$1"),
+        content::visible_author("$1"),
+        content::not_muted("$1"),
+    )))
+    .bind(viewer)
+    .bind(format!("{}%", words::escape(term)))
+    .bind(words::contains(term))
+    .bind(patterns)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&s.db)
+    .await?;
+    let found: Vec<(Uuid, SeriesView)> = rows
+        .iter()
+        .map(|r| Ok((r.try_get("author_id")?, SeriesView::from_row(r)?)))
+        .collect::<Result<_, sqlx::Error>>()?;
+    let ids: Vec<Uuid> = found.iter().map(|(id, _)| *id).collect();
+    let authors: Vec<UserSummary> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {SUMMARY_COLUMNS} FROM users u WHERE u.id = ANY($1)"
+    )))
+    .bind(ids)
+    .fetch_all(&s.db)
+    .await?;
+    Ok(found
+        .into_iter()
+        .filter_map(|(id, series)| Some((series, authors.iter().find(|a| a.id == id)?.clone())))
+        .collect())
 }
 
 fn gone() -> AppError {

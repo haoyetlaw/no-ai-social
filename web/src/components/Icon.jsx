@@ -16,7 +16,7 @@ import {
 } from "@phosphor-icons/react";
 import { Bluetooth, DeviceMobileSpeaker, Headphones } from "@phosphor-icons/react";
 import { BookOpen, CaretDown, Clock, Devices, Lifebuoy, Note, Question, ThumbsDown, ThumbsUp, Ticket, Tray, User } from "@phosphor-icons/react";
-import { ClosedCaptioning, PersonArmsSpread } from "@phosphor-icons/react";
+import { ClosedCaptioning, PersonArmsSpread, Playlist } from "@phosphor-icons/react";
 
 // name -> [component, always filled?]
 const MAP = {
@@ -29,7 +29,7 @@ const MAP = {
   lock: [Lock], volume: [SpeakerHigh], mute: [SpeakerSlash], grid: [GridFour], tag: [UserSquare], check: [Check], mic: [Microphone],
   image: [Image], plus: [Plus], logout: [SignOut], hash: [Hash], shield: [ShieldCheck], flag: [Flag], trash: [Trash],
   download: [DownloadSimple], sticker: [Sticker], users: [Users], at: [At], bell: [Bell], clip: [Paperclip],
-  video: [PlayCircle], keyboard: [Keyboard], poll: [ChartBar], sun: [Sun], flame: [Flame], replay: [ArrowCounterClockwise],
+  video: [PlayCircle], playlist: [Playlist], keyboard: [Keyboard], poll: [ChartBar], sun: [Sun], flame: [Flame], replay: [ArrowCounterClockwise],
   handshake: [Handshake], quote: [Quotes], bellOff: [BellSlash], pinOff: [PushPinSlash], down: [ArrowDown], sparkles: [Sparkle],
   trending: [TrendUp], pen: [PenNib], hammer: [Hammer], music: [MusicNote], food: [ForkKnife], mountain: [Mountains],
   palette: [Palette], shuffle: [Shuffle], mail: [Envelope], alert: [Warning], key: [Key], shieldAlert: [ShieldWarning],

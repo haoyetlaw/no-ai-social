@@ -12,6 +12,7 @@ import { SearchField, SearchResults } from "./Search";
 import { signedIn } from "../lib/join";
 import { tr, trn } from "../lib/tr";
 import LoadError from "../components/LoadError";
+import SortPick from "../components/SortPick";
 import { toast } from "../components/PostCard";
 import { TileSkeleton } from "../components/Skeleton";
 
@@ -400,7 +401,6 @@ function Discover({ onShown, onType }) {
           <Shelf>{data.people.map((u) => <PersonCard key={u.id} u={u} />)}</Shelf>
         </section>
       )}
-      <div className="ex-head fresh-head"><h2><Icon name="sparkles" size={18} /> {tr("Everything new")}</h2></div>
     </>
   );
 }
@@ -419,12 +419,16 @@ function FormatBanner({ fmt }) {
   );
 }
 
+const ORDERS = [["popular", tr("Popular")], ["new", tr("Newest")]];
+
 export default function Explore() {
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get("q") || "");
   const type = TYPES.some(([k]) => k === params.get("type")) ? params.get("type") : "all";
+  const sort = params.get("sort") === "new" ? "new" : "popular";
+  const go = (t, s) => setParams({ ...(t !== "all" && { type: t }), ...(s === "new" && { sort: s }) }, { replace: true });
   const setType = (t) => {
-    setParams(t === "all" ? {} : { type: t }, { replace: true });
+    go(t, sort);
     window.scrollTo({ top: 0, behavior: glide() });
   };
   const term = useDebounced(q.trim());
@@ -438,15 +442,15 @@ export default function Explore() {
     }, { replace: true });
   }, [term, setParams]);
   const feed = usePaged(async (offset) => {
-    const r = await api(`/explore?offset=${offset || 0}&type=${type}`);
+    const r = await api(`/explore?offset=${offset || 0}&type=${type}&sort=${sort}`);
     return { items: r.items, next: r.next_offset };
-  }, [type], { keep: `explore:${type}` });
-  useScrollMemory(`explore:${type}`, feed.items.length > 0);
+  }, [type, sort], { keep: `explore:${type}:${sort}` });
+  useScrollMemory(`explore:${type}:${sort}`, feed.items.length > 0);
   const sentinel = useOnScreen(() => !term && feed.hasMore && feed.more());
-  const from = { type: "explore", kind: type };
+  const from = { type: "explore", kind: type, sort };
   const [shown, setShown] = useState([]);
-  // Whatever the shelves above already show stays out of the grid below.
-  const posts = type === "all" ? feed.items.filter((p) => !shown.includes(p.id)) : feed.items;
+  // Whatever the shelves above already show stays out of the grid below, unless that's in order of time.
+  const posts = type === "all" && sort === "popular" ? feed.items.filter((p) => !shown.includes(p.id)) : feed.items;
   return (
     <div className="page wide-page explore">
       {!term && (
@@ -464,6 +468,10 @@ export default function Explore() {
       ) : (
         <>
           {type === "all" ? <Discover onShown={setShown} onType={setType} /> : <FormatBanner fmt={type} />}
+          <div className="ex-head fresh-head">
+            <h2><Icon name="sparkles" size={18} /> {sort === "new" ? tr("Everything new") : tr("More to explore")}</h2>
+            <SortPick value={sort} options={ORDERS} onChange={(s) => go(type, s)} />
+          </div>
           <MixedGrid posts={posts} type={type} from={from} />
           {feed.loading && <TileSkeleton count={feed.items.length ? 4 : 8} />}
           {feed.error && <LoadError message={feed.error} onRetry={feed.retry} />}

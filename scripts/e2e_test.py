@@ -1409,6 +1409,98 @@ check("search can show only videos", s == 200 and [p["id"] for p in r["items"]] 
 s, r = call("GET", "/search/posts?q=restoring%201970s", token=X)
 check("search matches titles", s == 200 and video["id"] in [p["id"] for p in r["items"]], r)
 
+# ---------------------------------------------------------------- finding things
+letters = RUN.translate(str.maketrans("0123456789", "ghijklmnop"))  # a word only this run has
+sook, tamu = f"sook_{RUN}", f"tamu_{RUN}"
+S, T = signup(sook), signup(tamu)
+call("PATCH", "/me", {"display_name": f"José {letters.title()} Ooi"}, S)
+
+
+def search(kind, q, token=None, more=""):
+    s, r = call("GET", f"/search/{kind}?q={urllib.parse.quote(q)}{more}", token=token)
+    return r
+
+
+def ids(r):
+    return [x["id"] for x in r["items"]]
+
+
+names = lambda q, token=T: [(u["username"], u["similar"]) for u in search("users", q, token)]
+check("people are found by their names in any order", names(f"ooi {letters}") == [(sook, False)], names(f"ooi {letters}"))
+check("names are found without their accents", names(f"jose {letters}") == [(sook, False)], names(f"jose {letters}"))
+slip = letters[0] + letters[2] + letters[1] + letters[3:] if letters[1] != letters[2] else letters[:-1] + "z"
+check("a misspelled name finds close ones, and says so", names(f"jose {slip}") == [(sook, True)], names(f"jose {slip}"))
+
+laksa = f"laksa{letters}"
+s, whole = call("POST", "/posts", {"kind": "text", "caption": f"Steaming {laksa} at the harbour #pasar{letters}"}, S)
+s, partly = call("POST", "/posts", {"kind": "text", "caption": f"{laksa}s everywhere"}, S)
+call("POST", f"/posts/{partly['id']}/like", token=T)
+r = search("posts", f"harb {laksa}", T)
+check("words are found in any order, also half typed", ids(r) == [whole["id"]] and r["match"] == "all", r)
+r = search("posts", laksa, T)
+check("whole words come before parts of words", ids(r) == [whole["id"], partly["id"]], r)
+r = search("posts", laksa, T, "&sort=new")
+check("or the newest comes first", ids(r) == [partly["id"], whole["id"]], r)
+check("unknown orders are refused", call("GET", "/search/posts?q=a&sort=odd")[0] == 400 and call("GET", "/explore?sort=odd")[0] == 400)
+for kind in ("posts", "top"):
+    r = search(kind, laksa.replace("ks", "sk"), T)
+    check(f"a misspelled word is put right ({kind})", r["corrected"] == laksa and whole["id"] in ids(r), r)
+    r = search(kind, f"harbour {laksa} qqqqqqqq wwwwwwww", T)
+    check(f"posts with some of the words come up when none has all ({kind})", ids(r) == [whole["id"]] and r["match"] == "some", r)
+r = search("posts", laksa, T, "&type=photos")
+check("a kind with nothing in it stays empty", not r["items"] and r["match"] == "all" and not r["corrected"], r)
+r = search("tags", letters, T)
+check("tags are found by a part of them", [t["tag"] for t in r] == [f"pasar{letters}"], r)
+r = search("tags", f"pasar {letters}", T)
+check("tags are found when typed with a space", r[0]["tag"] == f"pasar{letters}", r)
+r = search("tags", f"psaar{letters}", T)
+check("a misspelled tag finds the right one", r and r[0]["tag"] == f"pasar{letters}", r)
+
+han = "".join(chr(0x4E00 + int(RUN[i : i + 2], 16) * 16 + i) for i in (0, 2, 4))
+s, zh = call("POST", "/posts", {"kind": "text", "caption": f"今天去吃{han[:2]}的{han[1:]}，很开心"}, S)
+r = search("posts", han[:2], T)
+check("two Chinese characters are enough", ids(r) == [zh["id"]] and r["match"] == "all", r)
+r = search("posts", han, T)
+check("Chinese is found when the characters stand apart", ids(r) == [zh["id"]] and r["match"] == "some", r)
+
+s, food = call("POST", "/series", {"title": f"Hawker {laksa} tour"}, S)
+check("series without videos aren't found", not search("series", laksa, T)["items"])
+s, clip = upload(S, fixture("clip.mp4"), "tour.mp4", "video/mp4")
+s, tour = call("POST", "/posts", {"kind": "video", "title": "Part one", "media_ids": [clip["id"]], "series_id": food["id"]}, S)
+r = search("series", f"tour {laksa}", T)
+check("series are found by name", ids(r) == [food["id"]] and r["items"][0]["author"]["username"] == sook and r["items"][0]["count"] == 1, r)
+r = search("series", f"hawker {laksa.replace('ks', 'sk')}", T)
+check("also when misspelled", ids(r) == [food["id"]] and r["corrected"] == f"hawker {laksa}", r)
+
+newest = [p["id"] for p in call("GET", "/explore?sort=new", token=T)[1]["items"]]
+check("Explore can show the newest first", newest and newest[0] == tour["id"] and newest.index(zh["id"]) < newest.index(whole["id"]), newest)
+
+
+def hidden(name, token):
+    """Nothing by sook, wherever this person looks and whichever way the search is read."""
+    found = [search("posts", q, token)["items"] for q in (laksa, laksa.replace("ks", "sk"), f"harbour {laksa} qqqqqqqq", han[:2], han)]
+    found += [search("top", laksa, token)["items"], search("series", laksa, token)["items"], call("GET", f"/tags/pasar{letters}/posts", token=token)[1]["items"]]
+    found.append([p for p in call("GET", "/explore?sort=new", token=token)[1]["items"] if p["author"]["username"] == sook])
+    check(f"{name}: nothing of theirs comes up", not any(found), found)
+
+
+call("POST", f"/users/{sook}/mute", token=T)
+hidden("someone you muted", T)
+check("a muted person can still be found by name", names(f"ooi {letters}") == [(sook, False)])
+call("DELETE", f"/users/{sook}/mute", token=T)
+call("POST", f"/users/{sook}/block", token=T)
+hidden("someone you blocked", T)
+check("nor can they, also when misspelled", not names(f"ooi {letters}") and not names(f"jose {slip}"))
+call("DELETE", f"/users/{sook}/block", token=T)
+call("PATCH", "/me", {"is_private": True}, S)
+hidden("a private account", T)
+hidden("a private account, for a visitor", None)
+check("its tags aren't given away either", not search("tags", f"pasar{letters}", T) and not search("tags", f"psaar{letters}", T))
+call("PATCH", "/me", {"is_private": False}, S)
+for p in (whole, partly, zh, tour):
+    call("DELETE", f"/posts/{p['id']}", token=S)
+hidden("deleted posts", T)
+
 # ---------------------------------------------------------------- account settings
 yan, zed = f"yan_{RUN}", f"zed_{RUN}"
 Y, Z = signup(yan), signup(zed)

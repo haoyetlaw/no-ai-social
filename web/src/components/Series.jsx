@@ -6,6 +6,7 @@ import { duration } from "../lib/format";
 import { isEnter } from "../lib/keys";
 import { toast } from "../lib/toast";
 import { tr, trn } from "../lib/tr";
+import HumanBadge from "./HumanBadge";
 import Icon from "./Icon";
 import LoadError from "./LoadError";
 import Modal from "./Modal";
@@ -143,6 +144,20 @@ export function EditSeries({ series, onClose, onSaved }) {
   );
 }
 
+/** A series in a grid. `author` says whose it is, where that isn't clear. */
+export function SeriesCard({ series: x, author }) {
+  return (
+    <Link to={`/series/${x.id}`} className="series-card plain">
+      <span className="series-cover">
+        {x.cover_url ? <img src={x.cover_url} alt="" loading="lazy" /> : <Icon name="video" size={30} />}
+        <span className="thumb-len">{trn(x.count, "{n} video", "{n} videos")}</span>
+      </span>
+      <span className="strong series-name">{x.title}</span>
+      {author && <span className="muted small">{author.username} <HumanBadge user={author} size={11} /></span>}
+    </Link>
+  );
+}
+
 /** The Series tab of a profile. */
 export function SeriesTab({ username, mine }) {
   const { list, error, load } = useSeriesOf(username);
@@ -161,13 +176,7 @@ export function SeriesTab({ username, mine }) {
       )}
       <div className="series-grid">
         {list.map((x) => (
-          <Link key={x.id} to={`/series/${x.id}`} className="series-card plain">
-            <span className="series-cover">
-              {x.cover_url ? <img src={x.cover_url} alt="" loading="lazy" /> : <Icon name="video" size={30} />}
-              <span className="thumb-len">{trn(x.count, "{n} video", "{n} videos")}</span>
-            </span>
-            <span className="strong series-name">{x.title}</span>
-          </Link>
+          <SeriesCard key={x.id} series={x} />
         ))}
       </div>
       {making && <EditSeries onClose={() => setMaking(false)} onSaved={load} />}

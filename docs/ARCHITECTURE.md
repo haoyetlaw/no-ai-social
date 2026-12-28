@@ -15,7 +15,7 @@ to the API, and serves `/media` read-only from storage. It sets the security hea
 (Content-Security-Policy, frame and referrer rules) and a first layer of per-address rate limits.
 
 **API (`api/`, Rust + Axum)** owns all data and rules. Each file in `src/routes/` is one area:
-`auth`, `users`, `posts` (posts, feeds, explore, tags), `comments`, `stories` (and highlights),
+`auth`, `users`, `posts` (posts, feeds, explore, tags), `search`, `comments`, `stories` (and highlights),
 `messages` (chats and the WebSocket), `gifs`, `admin` (reports, moderation, ads).
 `content.rs` loads posts with their media, tags and the viewer's like/save/repost state in a
 fixed number of queries. `ads.rs` decides ad positions. `hub.rs` delivers chat events.
@@ -109,6 +109,14 @@ the `users` row by a trigger on `follows`, so lists don't count follows again. `
 fills a test database with 100,000 people and measures the app under load; use it before and after changing
 a list query. Lists read a bounded number of rows however large the network gets: Home takes the newest page
 of each person you follow, search ranks the newest 400 matches, and unread notifications count to 200.
+
+**Search** (`routes/search.rs`, `words.rs`). A post fits when its title and caption have every word typed, or
+the start of it; a person when every word is in their name or username. Best match puts posts with the words in the
+title and as whole words first, then goes by likes, comments and age. When nothing fits, it says so and tries
+again: with misspelled words replaced by the closest word in recent public posts, then with posts that have at least
+half of the words. Chinese and other text without spaces is compared in pairs of characters for that. Names only
+fall back to nearly the same spelling. Muted people's posts and series are left out, but the people themselves can
+still be found by name, so they can be unmuted.
 
 **Answers everyone shares.** Which posts and tags are popular is the same question for everybody, so
 `shared.rs` works it out once and keeps it in memory, for longer when it took longer (at most 10 minutes). The
