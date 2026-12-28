@@ -23,17 +23,18 @@ Ketuk Buat, pilih foto, video, atau teks, tambahkan keterangan, lalu bagikan.
 
 Anda juga bisa menyimpan postingan sebagai draf dan menyelesaikannya nanti dari tab Draf di profil Anda.
 
-=== why-was-my-post-flagged-as-ai 189b4ae01943
+=== why-was-my-post-flagged-as-ai 986162274b64
 Mengapa postingan saya ditandai mungkin buatan AI?
-Orang bisa menandai postingan yang menurut mereka dibuat dengan AI. Anda bisa membantahnya.
+Beberapa anggota menganggapnya mungkin buatan AI. Anda bisa menjelaskan cara membuatnya, dan moderator yang memutuskan.
 
-Saat beberapa orang menandai sebuah postingan sebagai buatan AI, sebuah pemberitahuan muncul di sana selama tim kami meninjaunya.
+Saat cukup banyak anggota lama menandai sebuah postingan sebagai buatan AI, postingan itu tampil sebagai **Dipertanyakan** sampai moderator memeriksanya. Anda mendapat notifikasi. Satu orang saja tidak bisa menyebabkannya, dan tanda dari akun baru tidak dihitung.
 
 ## Yang bisa Anda lakukan
-- Buka postingan itu dan bantah tandanya.
-- Jelaskan cara Anda membuatnya. Foto proses, draf, atau hasil dari kamera dalam aplikasi sangat membantu.
+- Buka postingan itu dan pilih **Jelaskan cara Anda membuatnya**. Semua orang yang melihat postingan itu bisa membaca jawaban Anda.
+- Sebutkan kamera, alat, atau langkah yang Anda pakai, dan tawarkan draf atau berkas asli jika ada.
 
-Tim kami memeriksa setiap bantahan dan menghapus pemberitahuan itu jika postingan tersebut memang karya Anda.
+## Yang terjadi selanjutnya
+Moderator melihat postingan dan jawaban Anda. Jika tidak menemukan tanda AI, pemberitahuan itu hilang dan postingan tidak bisa ditandai lagi. Jika mereka memutuskan itu buatan AI, postingan dihapus dan Anda bisa [mengajukan banding](/support/decisions).
 
 === reset-your-password 363e4c374358
 Saya lupa kata sandi
@@ -101,14 +102,16 @@ Saat moderator menghapus sesuatu milik Anda, atau memberi peringatan, menangguhk
 ## Jika itu keliru
 Pilih **Ajukan banding** di samping keputusan tersebut dan jelaskan alasannya. Setiap keputusan bisa diajukan banding satu kali, dalam 180 hari. Seorang anggota tim kami membacanya dan menjawab di tempat yang sama. Jika Anda benar, kami membatalkan keputusan itu. Kami tidak bisa memulihkan pesan, karena pesan terhapus permanen saat dihapus.
 
-=== get-the-vouched-badge 33b4d73ace56
+=== get-the-vouched-badge 88e3fd41e4bd
 Bagaimana cara mendapatkan lencana manusia terjamin?
-Orang yang pernah bertemu langsung dengan Anda bisa menjamin bahwa Anda nyata.
+Tiga anggota terjamin yang mengenal Anda bisa menjamin bahwa Anda orang nyata.
 
-Lencana terjamin menunjukkan bahwa orang yang sudah dipercaya di Human memastikan Anda orang nyata.
+Lencana **Manusia terjamin** menunjukkan bahwa orang yang sudah dipercaya di Human menyatakan Anda orang nyata yang mereka kenal.
 
-- Temui seseorang secara langsung dan gunakan **Pernah bertemu langsung** dengan kode pertemuan Anda.
-- Minta orang yang mengenal Anda untuk menjamin dari profil Anda.
+- Saling mengikuti, lalu minta mereka membuka profil Anda dan memilih **Jamin** di bawah **Opsi lainnya**. Hanya anggota terjamin yang bisa menjamin.
+- Dengan 3 jaminan, lencana itu muncul. Lencana hilang jika jaminan ditarik, atau jika penjaminnya diblokir permanen.
+
+**Pernah bertemu langsung** adalah hal terpisah. Itu menunjukkan dengan siapa Anda pernah bertukar kode, dan tidak dihitung sebagai jaminan.
 
 Lencana ini tidak bisa dibeli.
 
@@ -241,3 +244,23 @@ Seri Anda ada di profil, di bawah **Lainnya**, lalu **Seri**. Buka salah satunya
 
 ## Bagi penonton
 Di samping video dalam seri ada daftar bagiannya, dan bagian berikutnya diputar saat satu bagian berakhir.
+
+=== how-we-know ea4553534fe9
+Bagaimana saya tahu sebuah postingan dibuat oleh manusia?
+Apa yang ditunjukkan tanda pada postingan, dan apa yang tidak bisa dibuktikannya.
+
+Tidak ada aplikasi yang bisa membuktikan dengan pasti bahwa seseorang membuat sesuatu. Human menunjukkan apa yang diketahuinya agar Anda bisa menilai sendiri. Buka **Opsi lainnya** di postingan mana pun dan pilih **Yang kami ketahui tentang postingan ini**.
+
+## Arti tanda-tandanya
+- **Diambil di Human:** foto berasal dari kamera di dalam aplikasi, sesaat setelah diambil. Tanda ini tidak bisa mengetahui ke mana kamera diarahkan, misalnya ke gambar di layar lain.
+- **Diketik sendiri:** kata-katanya diketik di aplikasi, hampir tanpa tempelan, dan Anda bisa melihatnya ditulis. Tanda ini tidak bisa mengetahui apakah kata-kata itu disalin dari tempat lain.
+- **Proses pembuatannya:** sketsa, draf, dan rekaman yang ditambahkan orang itu. Tidak ada yang memeriksanya, jadi lihatlah sendiri.
+- **Diedit dengan AI:** berkasnya sendiri menyatakan bahwa alat AI mengubah sebagian isinya.
+- **Manusia terjamin:** sedikitnya 3 anggota terjamin, atau tim kami, menyatakan mereka tahu ini orang nyata. Ini tentang orangnya, bukan setiap postingan.
+- **Diperiksa moderator:** seseorang di tim kami telah melihatnya dan tidak menemukan tanda AI. Mereka bisa keliru.
+
+## Berkas yang menyatakan dibuat oleh AI
+Banyak alat AI menulis label ke dalam berkasnya. Human menolak berkas seperti itu di postingan, cerita, dan komentar. Label itu mudah hilang, misalnya pada tangkapan layar, jadi berkas tanpa label tetap mungkin dibuat oleh AI.
+
+## Postingan tanpa tanda
+Kebanyakan postingan tidak punya tanda. Itu tidak berarti AI yang membuatnya. Jika ada yang terlihat buatan AI, pilih **Terlihat buatan AI…** di bawah **Opsi lainnya**.

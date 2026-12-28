@@ -66,19 +66,22 @@ def check(name, cond, detail=""):
     print(f"ok    {name}")
 
 
-def png(color=(255, 0, 0), w=40, h=30):
+def png(color=(255, 0, 0), w=40, h=30, says=""):
     def chunk(t, d):
         return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
     row = b"\x00" + bytes(color) * w
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + (chunk(b"tEXt", b"Source\0" + says.encode()) if says else b"")
             + chunk(b"IDAT", zlib.compress(row * h)) + chunk(b"IEND", b""))
 
 
-def upload(token, content, filename, mime, capture=None, query=""):
+def upload(token, content, filename, mime, capture=None, query="", label=None):
     boundary = uuid.uuid4().hex
     body = io.BytesIO()
     if capture is not None:
         body.write(f"--{boundary}\r\nContent-Disposition: form-data; name=\"capture\"\r\n\r\n{capture}\r\n".encode())
+    if label is not None:
+        body.write(f"--{boundary}\r\nContent-Disposition: form-data; name=\"ai_label\"\r\n\r\n{label}\r\n".encode())
     body.write(f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n"
                f"Content-Type: {mime}\r\n\r\n".encode())
     body.write(content)
@@ -1188,12 +1191,17 @@ s, r = call("POST", f"/posts/{vpost['id']}/ai-flag", {"reason": "deepfake"}, D)
 check("three flags mark it disputed", r["ai_status"] == "disputed" and r["ai_flag_count"] == 3, r)
 s, r = call("GET", f"/posts/{vpost['id']}", token=E)
 check("everyone sees the dispute", r["ai_status"] == "disputed" and not r["ai_flagged"], r)
+news = lambda t: [n["kind"] for n in call("GET", "/notifications", token=t)[1]["items"] if (n["post"] or {}).get("id") == vpost["id"]]
+check("the creator hears about the dispute, once", news(V).count("ai_disputed") == 1, news(V))
+s, r = call("GET", "/notifications", token=V)
+check("without learning who flagged it", next(n for n in r["items"] if n["kind"] == "ai_disputed")["actor"]["username"] == vic, r["items"][:1])
 s, r = call("POST", f"/posts/{vpost['id']}/ai-response", {"note": "Gouache on paper, 3 hours. Happy to share the sketch."}, V)
 check("the creator can answer", s == 200 and r["ai_response"].startswith("Gouache"), r)
 s, r = call("POST", f"/posts/{vpost['id']}/ai-response", {"note": "not mine"}, B)
 check("only the creator can answer", s == 404, r)
 s, r = call("DELETE", f"/posts/{vpost['id']}/ai-flag", token=B)
 check("withdrawing a flag can lift the dispute", r["ai_status"] == "none" and r["ai_flag_count"] == 2, r)
+check("and the notification goes with it", "ai_disputed" not in news(V), news(V))
 call("POST", f"/posts/{vpost['id']}/ai-flag", {"reason": "image"}, B)
 s, r = call("GET", "/admin/ai-disputes", token=B)
 check("only admins see disputes", s == 403, r)
@@ -1202,7 +1210,8 @@ d = [x for x in r if x["post"]["id"] == vpost["id"]]
 check("admins see disputes with reasons", d and d[0]["reasons"] == {"image": 2, "deepfake": 1}, r)
 s, r = call("POST", f"/admin/posts/{vpost['id']}/ai-verdict", {"verdict": "human"}, ADMIN)
 s, r = call("GET", f"/posts/{vpost['id']}", token=E)
-check("a moderator can clear it as made by a person", r["ai_status"] == "cleared", r)
+check("a moderator can clear it", r["ai_status"] == "cleared", r)
+check("the creator hears that too", "ai_cleared" in news(V) and "ai_disputed" not in news(V), news(V))
 call("POST", f"/posts/{vpost['id']}/ai-flag", {"reason": "image"}, E)
 s, r = call("GET", f"/posts/{vpost['id']}", token=E)
 check("cleared posts stay cleared", r["ai_status"] == "cleared", r)
@@ -1212,8 +1221,37 @@ for t in (A, B, D):
 s, r = call("POST", f"/admin/posts/{fake['id']}/ai-verdict", {"verdict": "ai", "note": "generated"}, ADMIN)
 s, r = call("GET", f"/posts/{fake['id']}", token=E)
 check("a moderator can remove an AI-made post", s == 404, r)
+call("POST", f"/admin/posts/{fake['id']}/restore", token=ADMIN)
+s, r = call("GET", f"/posts/{fake['id']}", token=E)
+check("put back after all, it isn't disputed any more", s == 200 and r["ai_status"] == "cleared", r)
+s, r = call("PATCH", f"/posts/{fake['id']}", {"caption": "Quite different words"}, V)
+check("changing the words undoes a moderator's check", s == 200 and r["ai_status"] == "none" and r["ai_flag_count"] == 0, r)
+s, r = call("POST", f"/posts/{fake['id']}/ai-flag", {"reason": "text"}, A)
+check("so it can be flagged again, from zero", s == 200 and r["ai_flag_count"] == 1 and r["ai_status"] == "none", r)
 s, r = call("GET", "/admin/actions", token=ADMIN)
 check("verdicts are in the audit log", {"ai_verdict_human", "ai_verdict_ai", "grant_vouched"} <= {a["action"] for a in r}, [a["action"] for a in r][:10])
+
+# ---------------------------------------------------------------- files that say AI made them
+SOURCE = "http://cv.iptc.org/newscodes/digitalsourcetype/"
+s, made = upload(V, png(says=SOURCE + "trainedAlgorithmicMedia"), "made.png", "image/png")
+check("a file that says AI made it is recognized", s == 200 and made["ai_label"] == "generated", made)
+s, r = call("POST", "/posts", {"kind": "photo", "caption": "My painting", "media_ids": [made["id"]]}, V)
+check("it can't be posted", s == 400 and "AI made it" in r["error"], r)
+s, own = upload(V, png((9, 9, 9)), "own.png", "image/png")
+check("other files say nothing", own["ai_label"] == "", own)
+s, r = call("POST", "/posts", {"kind": "photo", "caption": "Mine", "media_ids": [own["id"]], "process": [{"media_id": made["id"], "note": "sketch"}]}, V)
+check("nor be a step in how something was made", s == 400 and "AI made it" in r["error"], r)
+s, r = call("POST", "/stories", {"media_id": made["id"]}, V)
+check("nor a story", s == 400 and "AI made it" in r["error"], r)
+s, r = call("POST", f"/posts/{vpost['id']}/comments", {"body": "", "media_id": made["id"]}, V)
+check("nor a comment", s == 400 and "AI made it" in r["error"], r)
+s, touched = upload(V, png(says=SOURCE + "compositeWithTrainedAlgorithmicMedia"), "touched.png", "image/png")
+s, r = call("POST", "/posts", {"kind": "photo", "caption": "Tidied up", "media_ids": [touched["id"]]}, V)
+check("one that says it was edited with AI can, and shows it", s == 200 and r["media"][0]["ai_label"] == "edited", r)
+s, r = upload(V, png(), "smaller.png", "image/png", label="generated")
+check("the app passes on what the original said", s == 200 and r["ai_label"] == "generated", r)
+s, r = upload(V, png(says=SOURCE + "trainedAlgorithmicMedia"), "claims.png", "image/png", label="")
+check("but can't talk a label away", s == 200 and r["ai_label"] == "generated", r)
 
 # ---------------------------------------------------------------- shot on human + process posts
 s, r = call("POST", "/capture/ticket", token=V)

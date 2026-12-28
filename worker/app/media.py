@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass
 
 from PIL import Image
 
+from . import ai_label
 from .images import BadImage, open_image
 
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
@@ -98,6 +99,8 @@ class Output:
     path: str | None = None
     # Smaller versions of a long video: (p, path on disk), largest first.
     variants: list[tuple[int, str]] | None = None
+    # What the file said about AI before that was taken out; see ai_label.py.
+    ai_label: str = ""
 
     def meta(self) -> dict:
         d = asdict(self)
@@ -391,23 +394,24 @@ def converted(
     try:
         path = os.path.join(work, "input")
         shutil.copyfile(src_path, path)
+        label = ai_label.read(path)
         if edit is not None:
             if kind != "video":
                 raise BadMedia("Only videos can be trimmed")
-            yield process_video(path, progress, edit)
+            out = process_video(path, progress, edit)
         elif kind == "image":
             with open(path, "rb") as f:
-                yield process_image(f.read())
+                out = process_image(f.read())
         elif kind == "video":
             # A "video" with only sound (some recorders label voice notes that way) is audio.
             streams = probe(path).get("streams", [])
             kinds = {st.get("codec_type") for st in streams}
-            if "video" not in kinds and "audio" in kinds:
-                yield process_audio(path)
-            else:
-                yield process_video(path, progress)
+            only_sound = "video" not in kinds and "audio" in kinds
+            out = process_audio(path) if only_sound else process_video(path, progress)
         else:
-            yield process_audio(path)
+            out = process_audio(path)
+        out.ai_label = label
+        yield out
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

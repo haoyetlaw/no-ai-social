@@ -445,6 +445,20 @@ call("POST", f"/admin/posts/{work['id']}/ai-verdict", {"verdict": "human"}, ADMI
 s, r = call("DELETE", f"/posts/{work['id']}/ai-flag", token=new[1][1])
 check("a flag a moderator overruled stays on record", s == 400, r)
 
+# ---------------------------------------------------------------- badges that rest on a banned member
+vouchers = [signup(f"sv{i}") for i in range(3)]
+friend, F = signup("sfriend")
+for _, tok in vouchers:
+    call("POST", f"/admin/users/{call('GET', '/me', token=tok)[1]['id']}/vouched", token=ADMIN)
+    call("POST", f"/users/{friend}/follow", token=tok)
+    call("POST", f"/users/{friend}/vouch", {}, tok)
+check("three vouches give the badge", call("GET", f"/users/{friend}", token=E)[1]["vouched"])
+bad = call("GET", "/me", token=vouchers[0][1])[1]["id"]
+call("PATCH", f"/admin/users/{bad}", {"status": "banned"}, ADMIN)
+check("it goes when one of them is banned", not call("GET", f"/users/{friend}", token=E)[1]["vouched"])
+call("PATCH", f"/admin/users/{bad}", {"status": "active"}, ADMIN)
+check("and comes back with them", call("GET", f"/users/{friend}", token=E)[1]["vouched"])
+
 # ---------------------------------------------------------------- moderators and their own things
 mod, MOD = signup("smod")
 mod_id = call("GET", "/me", token=MOD)[1]["id"]

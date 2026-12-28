@@ -77,6 +77,29 @@ struct Processed {
     duration_ms: Option<i32>,
     #[serde(default)]
     variants: Vec<Variant>,
+    /// See `MediaView::ai_label`.
+    #[serde(default)]
+    ai_label: String,
+}
+
+/// The stronger of two AI labels.
+fn stronger(a: &str, b: &str) -> &'static str {
+    match (a, b) {
+        ("generated", _) | (_, "generated") => "generated",
+        ("edited", _) | (_, "edited") => "edited",
+        _ => "",
+    }
+}
+
+/// Refuses files that say themselves that AI made them. Called where something is shown to
+/// others as someone's own work. Reports and support tickets still take them, as evidence.
+pub fn refuse_generated(media: &[MediaView]) -> AppResult<()> {
+    if media.iter().any(|m| m.ai_label == "generated") {
+        return Err(AppError::BadRequest(
+            "This file says AI made it, and Human is for things people made. If that's wrong, write to us from Help".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// The worker's answer to a job question.
@@ -221,7 +244,7 @@ async fn ask_job(s: &AppState, job: &str) -> AppResult<Job> {
 }
 
 const COLUMNS: &str =
-    "id, media_type, url, thumb_url, width, height, duration_ms, captured_live, variants";
+    "id, media_type, url, thumb_url, width, height, duration_ms, captured_live, ai_label, variants";
 
 #[derive(sqlx::FromRow)]
 struct Row {
@@ -236,7 +259,8 @@ struct Row {
 async fn finish(s: &AppState, id: Uuid, p: &Processed) -> AppResult<()> {
     sqlx::query(
         "UPDATE media SET status = 'ready', job_id = NULL, media_type = $2, url = $3, thumb_url = $4, \
-         width = $5, height = $6, duration_ms = $7, variants = $8 WHERE id = $1",
+         width = $5, height = $6, duration_ms = $7, variants = $8, \
+         ai_label = CASE WHEN $9 = '' THEN ai_label ELSE $9 END WHERE id = $1",
     )
     .bind(id)
     .bind(&p.media_type)
@@ -246,6 +270,7 @@ async fn finish(s: &AppState, id: Uuid, p: &Processed) -> AppResult<()> {
     .bind(p.height)
     .bind(p.duration_ms)
     .bind(sqlx::types::Json(&p.variants))
+    .bind(stronger(&p.ai_label, ""))
     .execute(&s.db)
     .await?;
     Ok(())
@@ -284,6 +309,7 @@ async fn refresh(s: &AppState, row: &mut Row) -> AppResult<f32> {
             row.media.height = p.height;
             row.media.duration_ms = p.duration_ms;
             row.media.variants = sqlx::types::Json(p.variants);
+            row.media.ai_label = stronger(&p.ai_label, &row.media.ai_label).into();
             Ok(1.0)
         }
         ("failed", _) | ("done", None) => {
@@ -328,6 +354,7 @@ pub struct UploadQuery {
 }
 
 /// Uploads one photo, video or audio clip. Send `capture` (a camera ticket) before `file`.
+/// `ai_label` is what the original said, when the app made the photo smaller before sending it.
 async fn upload_media(
     State(s): State<AppState>,
     user: AuthUser,
@@ -336,6 +363,7 @@ async fn upload_media(
 ) -> AppResult<Json<UploadView>> {
     ratelimit::check(&s, &format!("upload:{}", user.id), 200, 3600).await?;
     let mut captured_live = false;
+    let mut label = String::new();
     let mut answer: Option<(Value, u64)> = None;
     while let Some(field) = form
         .next_field()
@@ -346,6 +374,7 @@ async fn upload_media(
             Some("file") if answer.is_none() => {
                 answer = Some(stream_to_worker(&s, field, "/media/process", MAX_FILE_BYTES).await?)
             }
+            Some("ai_label") => label = field.text().await.unwrap_or_default(),
             Some("capture") => {
                 let ticket = field.text().await.unwrap_or_default();
                 if !ticket.is_empty() {
@@ -359,7 +388,7 @@ async fn upload_media(
     }
     let (body, size) =
         answer.ok_or_else(|| AppError::BadRequest("Choose a file to upload".into()))?;
-    let id = save(&s, user.id, body, size, captured_live).await?;
+    let id = save(&s, user.id, body, size, captured_live, &label).await?;
     Ok(Json(settle(&s, user.id, id, &q).await?))
 }
 
@@ -370,6 +399,7 @@ pub async fn save(
     body: Value,
     size: u64,
     captured_live: bool,
+    label: &str,
 ) -> AppResult<Uuid> {
     let id = Uuid::now_v7();
 
@@ -381,8 +411,8 @@ pub async fn save(
             return Err(AppError::BadRequest("The camera only takes photos".into()));
         }
         sqlx::query(
-            "INSERT INTO media (id, owner_id, media_type, url, thumb_url, width, height, duration_ms, captured_live, size_bytes) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+            "INSERT INTO media (id, owner_id, media_type, url, thumb_url, width, height, duration_ms, captured_live, size_bytes, ai_label) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
         )
         .bind(id)
         .bind(owner)
@@ -394,6 +424,7 @@ pub async fn save(
         .bind(p.duration_ms)
         .bind(captured_live)
         .bind(size as i64)
+        .bind(stronger(&p.ai_label, label))
         .execute(&s.db)
         .await?;
         return Ok(id);
@@ -403,13 +434,14 @@ pub async fn save(
         return Err(AppError::BadRequest("The camera only takes photos".into()));
     }
     sqlx::query(
-        "INSERT INTO media (id, owner_id, media_type, url, status, job_id, size_bytes) \
-         VALUES ($1, $2, 'video', '', 'processing', $3, $4)",
+        "INSERT INTO media (id, owner_id, media_type, url, status, job_id, size_bytes, ai_label) \
+         VALUES ($1, $2, 'video', '', 'processing', $3, $4, $5)",
     )
     .bind(id)
     .bind(owner)
     .bind(&job)
     .bind(size as i64)
+    .bind(stronger(label, ""))
     .execute(&s.db)
     .await?;
     Ok(id)
@@ -515,12 +547,14 @@ async fn edit_video(
         .ok_or_else(|| AppError::Internal(anyhow::anyhow!("worker gave no job")))?;
     let new_id = Uuid::now_v7();
     sqlx::query(
-        "INSERT INTO media (id, owner_id, media_type, url, status, job_id) \
-         VALUES ($1, $2, 'video', '', 'processing', $3)",
+        "INSERT INTO media (id, owner_id, media_type, url, status, job_id, ai_label) \
+         VALUES ($1, $2, 'video', '', 'processing', $3, $4)",
     )
     .bind(new_id)
     .bind(user.id)
     .bind(&job)
+    // The edited copy no longer says it itself.
+    .bind(&source.media.ai_label)
     .execute(&s.db)
     .await?;
     let wait = q.wait.map_or(Duration::from_secs(3), |w| {
@@ -642,6 +676,14 @@ mod tests {
             end_ms,
             crop: crop.map(|(x, y, w, h)| Crop { x, y, w, h }),
         }
+    }
+
+    #[test]
+    fn the_stronger_label_wins() {
+        assert_eq!(stronger("", ""), "");
+        assert_eq!(stronger("edited", ""), "edited");
+        assert_eq!(stronger("edited", "generated"), "generated");
+        assert_eq!(stronger("", "anything else"), "");
     }
 
     #[test]

@@ -50,6 +50,10 @@
   position: absolute; bottom: 84px; left: 18px; right: 18px; color: #fff; text-align: center; font-size: 19px; font-weight: 600;
   text-shadow: 0 1px 8px rgba(0, 0, 0, .6);
 }
+.story-ai {
+  position: absolute; bottom: 146px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+  border-radius: 999px; background: rgba(0, 0, 0, .6); color: #fff; font-size: 12.5px; font-weight: 600; white-space: nowrap; pointer-events: none;
+}
 .story-paused {
   position: absolute; inset: 0; display: grid; place-items: center; color: rgba(255, 255, 255, .85); animation: pop-in .25s var(--spring);
   pointer-events: none;

@@ -5,8 +5,8 @@ import { tr } from "../lib/tr";
 export const BADGES = {
   creator: { label: tr("Verified creator"), about: tr("A creator, celebrity or public figure. Human checked it's really them.") },
   brand: { label: tr("Verified brand"), about: tr("The official account of a company or organization. Human checked it.") },
-  vouched: { label: tr("Vouched human"), about: tr("Real people on Human vouch for this person.") },
-  human: { label: "Human", about: tr("Confirmed they're a person, not a bot.") },
+  vouched: { label: tr("Vouched human"), about: tr("Vouched members, or our team, say this is a real person.") },
+  human: { label: tr("Says they're human"), about: tr("They said so themselves. Nobody has checked it.") },
   beta: { label: tr("Beta"), about: tr("Joined during the beta.") },
 };
 
@@ -44,11 +44,11 @@ export function BadgeMark({ badge, size = 15, pill = false }) {
 }
 
 /**
- * The badges shown beside a name: the ones that say who someone is. Beta only says when they
- * joined, so it's left to their profile.
+ * The badges shown beside a name: the ones that someone else stands behind. Beta only says when they
+ * joined and "Says they're human" is their own word, so those are left to their profile.
  */
 export default function HumanBadge({ user, size = 15 }) {
-  const list = badgesOf(user).filter((b) => b !== "beta");
+  const list = badgesOf(user).filter((b) => b !== "beta" && b !== "human");
   if (!list.length) return null;
   return (
     <span className="badge-row">

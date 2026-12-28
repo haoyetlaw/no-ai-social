@@ -6,7 +6,7 @@ import { useAuth } from "../lib/auth";
 import { timeAgo } from "../lib/format";
 import { usePaged, useOnScreen } from "../lib/hooks";
 import { live } from "../lib/live";
-import { FILTERS, KIND_LABEL, TEXT, actorNames, groupNotifications } from "../lib/notifications";
+import { FILTERS, KIND_LABEL, OWN_NEWS, TEXT, actorNames, groupNotifications } from "../lib/notifications";
 import { locale, tr, trn } from "../lib/tr";
 import Avatar from "../components/Avatar";
 import Icon from "../components/Icon";
@@ -95,11 +95,39 @@ function SupportRow({ n, onRead, onRemove }) {
   );
 }
 
+/** Members dispute your post, or a moderator has checked it. */
+function OwnPostRow({ n, onRead, onRemove }) {
+  const read = () => !n.read && onRead([n.id], true);
+  const to = `/p/${n.post.id}`;
+  return (
+    <div className={n.read ? "notif" : "notif unread"}>
+      <Link to={to} className="notif-avatar support-avatar plain" aria-hidden tabIndex={-1} onClick={read}><Icon name={n.kind === "ai_cleared" ? "shield" : "flag"} size={22} /></Link>
+      <div className="notif-text">
+        <Link to={to} className="plain" onClick={read}>{TEXT[n.kind]} <span className="muted">{timeAgo(n.created_at)}</span></Link>
+      </div>
+      <div className="notif-end">
+        {n.post.thumb_url
+          ? <Link to={to} onClick={read}><img className="notif-thumb" src={n.post.thumb_url} alt="" /></Link>
+          : <Link to={to} className="notif-thumb text" onClick={read}>{(n.post.caption || "").slice(0, 30)}</Link>}
+        <Menu
+          label={tr("Notification options")}
+          triggerClass="icon-btn notif-menu"
+          items={[
+            { label: n.read ? tr("Mark as unread") : tr("Mark as read"), icon: "check", onClick: () => onRead([n.id], !n.read) },
+            { label: tr("Remove"), icon: "trash", onClick: () => onRemove([n.id]) },
+          ]}
+        />
+      </div>
+    </div>
+  );
+}
+
 /** One row: a single notification, or several people doing the same thing. */
 function Row({ row, onRead, onRemove, onMuteKind }) {
   const [open, setOpen] = useState(false);
   const n = row.items[0];
   if (n.ticket) return <SupportRow n={n} onRead={onRead} onRemove={onRemove} />;
+  if (OWN_NEWS.includes(n.kind) && n.post) return <OwnPostRow n={n} onRead={onRead} onRemove={onRemove} />;
   const many = row.items.length > 1;
   const unread = row.items.some((x) => !x.read);
   const raw = n.comment?.body || (["mention", "quote", "post"].includes(n.kind) && n.post?.caption) || "";

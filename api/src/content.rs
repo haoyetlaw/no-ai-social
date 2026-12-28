@@ -24,6 +24,10 @@ pub struct MediaView {
     /// Taken with Human's own camera, proven by a one-time capture ticket.
     #[sqlx(default)]
     pub captured_live: bool,
+    /// What the file said about itself when it was uploaded: "generated" by AI, "edited" with AI, or
+    /// "" when it didn't say, which proves nothing (see `ai_label.py` in the worker).
+    #[sqlx(default)]
+    pub ai_label: String,
     /// What the photo or video shows, written by the person who posted it.
     #[sqlx(default)]
     pub alt: String,
@@ -277,7 +281,7 @@ async fn hydrate_level(
 
     let found: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
     let media = sqlx::query_as::<_, PostMediaRow>(
-        "SELECT pm.post_id, m.id, m.media_type, m.url, m.thumb_url, m.width, m.height, m.duration_ms, m.captured_live, m.variants, pm.alt, \
+        "SELECT pm.post_id, m.id, m.media_type, m.url, m.thumb_url, m.width, m.height, m.duration_ms, m.captured_live, m.ai_label, m.variants, pm.alt, \
            pm.subtitles IS NOT NULL AS subtitles \
          FROM post_media pm JOIN media m ON m.id = pm.media_id WHERE pm.post_id = ANY($1) ORDER BY pm.position",
     )
@@ -316,7 +320,7 @@ async fn hydrate_level(
     }
 
     let process = sqlx::query_as::<_, ProcessRow>(
-        "SELECT pp.post_id, pp.note, m.id, m.media_type, m.url, m.thumb_url, m.width, m.height, m.duration_ms, m.captured_live, m.variants \
+        "SELECT pp.post_id, pp.note, m.id, m.media_type, m.url, m.thumb_url, m.width, m.height, m.duration_ms, m.captured_live, m.ai_label, m.variants \
          FROM post_process pp JOIN media m ON m.id = pp.media_id WHERE pp.post_id = ANY($1) ORDER BY pp.position",
     )
     .bind(&found)

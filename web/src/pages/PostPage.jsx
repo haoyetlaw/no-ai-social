@@ -13,6 +13,7 @@ import { ActionBar, AiNotice, PostHeader, PostMenu, usePostActions } from "../co
 import HumanBadge from "../components/HumanBadge";
 import { useFollow } from "../components/useFollow";
 import { ShortsFeed } from "./Reels";
+import { AiEditedNote } from "../components/Proof";
 import { ProcessStrip, ShotStamp } from "../components/Provenance";
 import { CreditRequest, CreditsLine } from "../components/Credits";
 import RichText from "../components/RichText";
@@ -104,6 +105,7 @@ function Detail({ post }) {
           <Poll p={p} onChanged={a.setP} />
           <QuoteEmbed p={p} />
           <CreditsLine p={p} />
+          <AiEditedNote p={p} />
           <ProcessStrip p={p} />
           {p.kind !== "text" && p.caption && (
             <div className="comment">
@@ -214,6 +216,7 @@ function Watch({ post }) {
           </div>
           {p.caption && <div className="watch-caption"><RichText text={p.caption} /></div>}
           <CreditsLine p={p} />
+          <AiEditedNote p={p} />
           <ProcessStrip p={p} />
           {longDesc && (more
             ? <button className="btn link small" onClick={(e) => { e.stopPropagation(); setMore(false); }}>{tr("Show less")}</button>
