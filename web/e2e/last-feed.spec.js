@@ -184,6 +184,8 @@ test("a tab of someone else doesn't go on as the new person", async ({ visit }) 
   const page = await old.context().newPage();
   await page.goto("/settings");
   await logOut(page);
+  // The page starts over by itself first.
+  await expect(page.getByRole("link", { name: "Log in" }).first()).toBeVisible();
   await page.goto("/login");
   await page.getByLabel("Username or email").fill(leo.username);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
