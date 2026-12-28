@@ -3,6 +3,7 @@
 It only listens on the private Docker network; the API is the only caller.
 """
 
+import base64
 import logging
 import os
 import re
@@ -325,21 +326,31 @@ class Crop(BaseModel):
 
 
 class EditRequest(BaseModel):
-    """Trim and crop one of our own stored videos. Times are in ms of the original."""
+    """Trims, turns and crops one of our own stored videos. Times are in ms of the original."""
 
     url: str
     start_ms: int = Field(default=0, ge=0)
     end_ms: int | None = Field(default=None, ge=0)
     crop: Crop | None = None
+    turn: int = 0
+    flip: bool = False
+    mute: bool = False
+    # A see-through PNG with the person's words, in base64.
+    overlay: str | None = Field(default=None, max_length=media.MAX_OVERLAY_BYTES * 4 // 3 + 4)
 
 
 @app.post("/media/edit")
 def edit(req: EditRequest):
-    """Makes a new video from a stored one, trimmed and cropped. Answers {"job": id} like an upload."""
+    """Makes a new video from a stored one, changed as asked. Answers {"job": id} like an upload."""
     key = storage.key_of(req.url)
     if not _VIDEO_KEY.match(key):
         raise HTTPException(400, "Only uploaded videos can be edited")
-    change = media.Edit(req.start_ms, req.end_ms, (req.crop.x, req.crop.y, req.crop.w, req.crop.h) if req.crop else None)
+    try:
+        overlay = base64.b64decode(req.overlay, validate=True) if req.overlay else None
+    except ValueError as e:
+        raise HTTPException(400, "We couldn't put the text on that video") from e
+    crop = (req.crop.x, req.crop.y, req.crop.w, req.crop.h) if req.crop else None
+    change = media.Edit(req.start_ms, req.end_ms, crop, req.turn, req.flip, req.mute, overlay)
     try:
         change.check()
     except media.BadMedia as e:

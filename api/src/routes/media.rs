@@ -43,7 +43,10 @@ pub fn router() -> Router<AppState> {
                 .layer(map_request(in_turns)),
         )
         .route("/media/{id}", get(media_status))
-        .route("/media/{id}/edit", post(edit_video))
+        .route(
+            "/media/{id}/edit",
+            post(edit_video).layer(DefaultBodyLimit::max(MAX_OVERLAY_CHARS + 64 * 1024)),
+        )
         .route(
             "/media/{id}/cover",
             post(set_cover).layer(DefaultBodyLimit::max(MAX_COVER_BYTES + 64 * 1024)),
@@ -52,6 +55,9 @@ pub fn router() -> Router<AppState> {
 
 /// A video's own cover picture (a frame the person picked, or a photo).
 const MAX_COVER_BYTES: usize = 8 * 1024 * 1024;
+
+/// The words someone put on a video: a see-through PNG of at most 3 MB, in base64.
+const MAX_OVERLAY_CHARS: usize = 4 * 1024 * 1024;
 
 /// An upload and where it is in processing.
 #[derive(Serialize)]
@@ -486,6 +492,16 @@ struct EditBody {
     start_ms: i64,
     end_ms: Option<i64>,
     crop: Option<Crop>,
+    /// Clockwise degrees: 0, 90, 180 or 270. Comes before the flip and the crop.
+    #[serde(default)]
+    turn: i32,
+    #[serde(default)]
+    flip: bool,
+    /// Leaves the sound out.
+    #[serde(default)]
+    mute: bool,
+    /// A see-through PNG in base64 with the person's words, laid over the finished picture.
+    overlay: Option<String>,
 }
 
 /// Checks an edit before the worker is asked. Returns a message for the person if it's wrong.
@@ -493,6 +509,15 @@ fn check_edit(e: &EditBody, duration_ms: Option<i32>) -> Result<(), &'static str
     let end = e.end_ms.or(duration_ms.map(i64::from)).unwrap_or(i64::MAX);
     if e.start_ms < 0 || end - e.start_ms < 500 {
         return Err("Keep at least half a second of the video");
+    }
+    if ![0, 90, 180, 270].contains(&e.turn) {
+        return Err("Videos turn in quarters");
+    }
+    if e.overlay
+        .as_ref()
+        .is_some_and(|o| o.len() > MAX_OVERLAY_CHARS)
+    {
+        return Err("We couldn't put the text on that video");
     }
     if let Some(c) = e.crop {
         let fits = [c.x, c.y, c.w, c.h].iter().all(|v| v.is_finite())
@@ -509,7 +534,7 @@ fn check_edit(e: &EditBody, duration_ms: Option<i32>) -> Result<(), &'static str
     Ok(())
 }
 
-/// Trims and crops one of your uploaded videos. The answer is a new upload, converting in the
+/// Trims, turns, crops, mutes or writes on one of your uploaded videos. The answer is a new upload, converting in the
 /// background like any video; the original stays as it was, so the editor can start over from it.
 async fn edit_video(
     State(s): State<AppState>,
@@ -537,6 +562,10 @@ async fn edit_video(
             "start_ms": body.start_ms,
             "end_ms": body.end_ms,
             "crop": body.crop,
+            "turn": body.turn,
+            "flip": body.flip,
+            "mute": body.mute,
+            "overlay": body.overlay,
         }))
         .timeout(Duration::from_secs(20))
         .send()
@@ -692,6 +721,10 @@ mod tests {
             start_ms,
             end_ms,
             crop: crop.map(|(x, y, w, h)| Crop { x, y, w, h }),
+            turn: 0,
+            flip: false,
+            mute: false,
+            overlay: None,
         }
     }
 
@@ -712,6 +745,12 @@ mod tests {
         assert!(check_edit(&edit(0, None, Some((0.5, 0.0, 0.28, 1.0))), Some(5000)).is_ok());
         assert!(check_edit(&edit(0, None, Some((0.5, 0.0, 0.6, 1.0))), Some(5000)).is_err());
         assert!(check_edit(&edit(0, None, Some((0.0, 0.0, 0.01, 1.0))), None).is_err());
+        let turned = |turn| EditBody {
+            turn,
+            ..edit(0, None, None)
+        };
+        assert!(check_edit(&turned(270), None).is_ok());
+        assert!(check_edit(&turned(45), None).is_err());
         assert!(check_edit(&edit(0, None, Some((f64::NAN, 0.0, 0.5, 1.0))), None).is_err());
     }
 }

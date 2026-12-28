@@ -261,9 +261,60 @@ def test_edit_only_trims(tmp_path):
         assert 800 <= out.duration_ms <= 1200
 
 
+def test_edit_turns_mutes_and_writes(tmp_path):
+    # Red on the left, blue on the right, with sound.
+    src = _ffmpeg(
+        tmp_path,
+        ["-f", "lavfi", "-i", "color=red:size=320x360:duration=2,pad=640:360:0:0:blue"]
+        + ["-f", "lavfi", "-i", "sine=duration=2", "-shortest", "-c:v", "libx264"],
+        "wide.mp4",
+    )
+    words = Image.new("RGBA", (180, 320), (0, 0, 0, 0))
+    words.paste((255, 255, 255, 255), (0, 0, 180, 80))
+    png = io.BytesIO()
+    words.save(png, "PNG")
+    edit = media.Edit(turn=90, mute=True, overlay=png.getvalue())
+    with media.converted(src, "video/mp4", "wide.mp4", edit=edit) as out:
+        assert (out.width, out.height) == (360, 640)
+        assert all(s["codec_type"] != "audio" for s in media.probe(out.path)["streams"])
+        frame = Image.open(io.BytesIO(out.thumb)).convert("RGB")
+        assert min(frame.getpixel((180, 80))) > 200  # the words, at the top
+        assert frame.getpixel((180, 250))[0] > 180  # what was left is up after a clockwise turn
+        assert frame.getpixel((180, 560))[2] > 180
+    with media.converted(src, "video/mp4", "wide.mp4", edit=media.Edit(flip=True)) as out:
+        frame = Image.open(io.BytesIO(out.thumb)).convert("RGB")
+        assert frame.getpixel((100, 180))[2] > 180 and frame.getpixel((540, 180))[0] > 180
+
+
+def test_an_overlay_must_be_a_png(tmp_path):
+    src = _ffmpeg(tmp_path, ["-f", "lavfi", "-i", "testsrc=duration=1:size=320x240:rate=10", "-c:v", "libx264"], "a.mp4")
+    for bad in (b"not a picture", _img_bytes("JPEG")):
+        with pytest.raises(media.BadMedia), media.converted(src, "video/mp4", "a.mp4", edit=media.Edit(overlay=bad)):
+            pass
+
+
+def test_photos_keep_their_colours():
+    """A photo saved in another colour space looks the same once its profile is gone."""
+    from PIL import ImageCms
+
+    # sRGB with red and green swapped, so what the file calls red is green on a screen.
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    swapped = profile.replace(b"rXYZ", b"?XYZ").replace(b"gXYZ", b"rXYZ").replace(b"?XYZ", b"gXYZ")
+
+    def opened(icc):
+        out = io.BytesIO()
+        Image.new("RGB", (50, 50), (220, 30, 30)).save(out, "PNG", icc_profile=icc)
+        return images.open_image(out.getvalue()).getpixel((5, 5))
+
+    r, g, _ = opened(swapped)
+    assert g > 180 and r < 80
+    assert opened(b"nonsense") == (220, 30, 30)
+
+
 @pytest.mark.parametrize(
     "edit",
     [
+        media.Edit(turn=45),
         media.Edit(1000, 1200),  # too short
         media.Edit(0, None, (0.5, 0, 0.8, 1)),  # past the right edge
         media.Edit(0, None, (0, 0, 0.01, 1)),  # too thin
@@ -294,6 +345,8 @@ def test_edit_endpoint_checks_the_video(monkeypatch, tmp_path):
     assert client.post("/media/edit", json={"url": "http://evil/videos/x.mp4"}).status_code == 400
     bad = client.post("/media/edit", json={"url": f"/media/videos/{'a' * 32}.mp4", "start_ms": 1000, "end_ms": 1100})
     assert bad.status_code == 400 and "half a second" in bad.json()["detail"]
+    words = client.post("/media/edit", json={"url": f"/media/videos/{'a' * 32}.mp4", "overlay": "%%%"})
+    assert words.status_code == 400
     assert len(started) == 1
 
 

@@ -1,3 +1,4 @@
+import { drawTexts, fontsFor, written } from "./photoText";
 import { tr } from "./tr";
 /**
  * The photo editor's darkroom: crop, turn, straighten and classic light and color changes,
@@ -53,12 +54,13 @@ export const BLANK = {
   filter: "none",
   strength: 100, // how much of the filter, 0 to 100
   adjust: {},
+  texts: [], // see lib/photoText.js
 };
 
 export const isBlank = (e) =>
   !e ||
   (e.aspect === "original" && !e.rotate && !e.straighten && !e.flip && e.zoom === 1 && (e.filter === "none" || !e.strength) &&
-    !Object.values(e.adjust || {}).some(Boolean));
+    !Object.values(e.adjust || {}).some(Boolean) && !written(e.texts).length);
 
 /** The frame (in the photo's own pixels) and the turn and scale that fill it. */
 export function geometry(w, h, e, ratio = null) {
@@ -216,6 +218,7 @@ export function render(canvas, img, e, width, ratio = null) {
     applyLight(px.data, canvas.width, canvas.height, e);
     ctx.putImageData(px, 0, 0);
   }
+  drawTexts(ctx, canvas.width, canvas.height, e.texts);
   return g;
 }
 
@@ -226,10 +229,28 @@ export async function exportPhoto(img, e, { name = "photo.jpg", maxSide = 2048, 
   const g = geometry(w, h, e, ratio);
   const width = g.fw * Math.min(1, maxSide / Math.max(g.fw, g.fh));
   const canvas = document.createElement("canvas");
+  await fontsFor(e.texts);
   render(canvas, img, e, width, ratio);
   const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", quality));
   if (!blob) throw new Error(tr("Couldn't save the photo"));
   return new File([blob], name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg", lastModified: Date.now() });
+}
+
+/** A copy at most maxSide long, which is much quicker to draw from while something is being dragged. */
+export function smaller(img, maxSide) {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const k = maxSide / Math.max(w, h);
+  if (k >= 1) return img;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(w * k);
+  canvas.height = Math.round(h * k);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas;
 }
 
 /** Loads a file as an image element, upright (phone rotation applied). */

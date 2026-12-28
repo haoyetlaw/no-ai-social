@@ -25,7 +25,8 @@ import { AltEditor, PollEditor, pollReady, QuoteEmbed, TypingMeter, useWritingLo
 import PhotoEditor from "./PhotoEditor";
 import { toIso, WhenPicker } from "./Schedule";
 import { SeriesPicker } from "./Series";
-import { isBlank } from "../lib/photoEdit";
+import { BLANK, exportPhoto, isBlank, loadImage } from "../lib/photoEdit";
+import { textLayer } from "../lib/photoText";
 import { tr } from "../lib/tr";
 import VideoEditor, { reshapes } from "./VideoEditor";
 
@@ -97,6 +98,9 @@ function Section({ title, hint, children, open: initial = false }) {
 const plainEdit = (ed) => ed && { ...ed, cover: ed.cover?.blob ? { ...ed.cover, url: undefined } : ed.cover };
 const usableEdit = (ed) => ed && { ...ed, cover: ed.cover?.blob ? { ...ed.cover, url: URL.createObjectURL(ed.cover.blob) } : ed.cover };
 
+/** iPhones show a video that isn't playing as black until it has been moved. */
+const showFirst = (e) => e.currentTarget.paused && (e.currentTarget.currentTime = 0.01);
+
 /** Nothing to drag from or paste with on a phone. */
 const TOUCH = window.matchMedia("(pointer: coarse)").matches;
 
@@ -128,6 +132,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const [series, setSeries] = useState(unfinished?.series || null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [waiting, setWaiting] = useState(false); // to share by itself once the files are there
   const [camera, setCamera] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [poll, setPoll] = useState(unfinished?.poll || null);
@@ -171,6 +176,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const asking = useRef(false);
   const requestClose = useCallback(async () => {
     if (asking.current) return;
+    setWaiting(false);
     if (unsaved.current) {
       asking.current = true;
       const discard = await ask(tr("Discard this post?"), { body: canDraft.current ? tr("What you've added so far will be lost. You can save it as a draft instead.") : tr("What you've added so far will be lost."), confirm: tr("Discard"), cancel: tr("Keep editing"), danger: true });
@@ -243,7 +249,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     const patch = patcher(setList, key);
     let m = origin;
     if (reshapes(ed)) {
-      m = await editVideo(origin.id, { start_ms: ed.start, end_ms: ed.end ?? undefined, crop: ed.crop ?? undefined }, { signal, onUpdate: (u) => patch({ u }) });
+      m = await editVideo(origin.id, { start_ms: ed.start, end_ms: ed.end ?? undefined, crop: ed.crop ?? undefined, turn: ed.turn, flip: ed.flip, mute: ed.mute, overlay: await textLayer(ed.size?.w, ed.size?.h, ed.texts) }, { signal, onUpdate: (u) => patch({ u }) });
     }
     if (ed.cover?.blob) {
       patch({ u: { phase: "cover" } });
@@ -290,9 +296,42 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       return finishVideo(setFiles, entry.key, entry.origin, ed, signal);
     });
   };
+  /** Photos that can be changed: not the live shots, and not one that couldn't be used. */
+  const editable = (f) => !f.isVideo && !f.live && !(f.error && !f.origin);
+  /** Gives the other photos of a carousel the shape, filter and light of this one. */
+  const sameLook = (from, { aspect, filter, strength, adjust }) => {
+    let turn = Promise.resolve(); // one at a time: a phone has little room for several big photos
+    for (const entry of files.filter((f) => f.key !== from.key && editable(f))) {
+      const was = { ...BLANK, ...entry.pedit };
+      const pedit = { ...was, aspect, filter, strength, adjust, ...(aspect !== was.aspect && { pan: BLANK.pan, zoom: 1 }) };
+      track(setFiles, entry.key, async (signal, patch) => {
+        patch({ media: null, error: "", u: { phase: "preparing", progress: 0 } });
+        const source = entry.source || entry.file;
+        const url = URL.createObjectURL(source);
+        const work = turn.then(async () => {
+          signal.throwIfAborted();
+          return isBlank(pedit) ? source : exportPhoto(await loadImage(url), pedit, { name: source.name });
+        });
+        turn = work.catch(() => {});
+        let next = entry;
+        try {
+          const file = await work;
+          next = { ...entry, source, file, pedit: isBlank(pedit) ? null : pedit, preview: URL.createObjectURL(file) };
+        } catch (e) {
+          if (signal.aborted) throw e;
+          setError(tr("{name} stayed as it was. {why}", { name: entry.name, why: e.message }));
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+        setFiles((old) => old.map((x) => (x.key === entry.key ? next : x)));
+        runUpload(setFiles, next);
+      });
+    }
+  };
   /** A photo came back from the editor: send the edited version instead. */
-  const applyPhotoEdit = (entry, file, pedit) => {
+  const applyPhotoEdit = (entry, file, pedit, forAll) => {
     setEditing(null);
+    if (forAll) sameLook(entry, pedit);
     if (file === entry.file) return;
     const next = { ...entry, source: entry.source || entry.file, file, pedit: isBlank(pedit) ? null : pedit, preview: URL.createObjectURL(file) };
     setFiles((old) => old.map((x) => (x.key === entry.key ? next : x)));
@@ -429,21 +468,27 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const move = (i, d) => {
     const j = i + d;
     if (j < 0 || j >= files.length) return;
-    const copy = [...files];
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-    const a2 = [...alt];
-    [a2[i], a2[j]] = [a2[j], a2[i]];
-    setAlt(a2);
-    setFiles(copy);
+    const moved = (list) => {
+      const copy = files.map((_, k) => list[k]);
+      copy.splice(j, 0, ...copy.splice(i, 1));
+      return copy;
+    };
+    setAlt(moved(alt));
+    setFiles(moved(files));
     setActive(j);
   };
+  const reorder = (i, d) => {
+    move(i, d);
+    announce(tr("Moved to place {n} of {n2}", { n: Math.min(files.length, Math.max(1, i + d + 1)), n2: files.length }));
+  };
+  const dragged = useRef(null); // the thumbnail being dragged with a mouse
 
   const all = [...files, ...steps];
   const ready = all.every((f) => f.media) && !all.some((f) => f.error);
   const longVideo = type === "video" && files[0]?.media?.duration_ms > 180000;
-  const canShare =
+  const complete =
     !busy &&
-    ready &&
+    !all.some((f) => f.error) &&
     (type === "story" || when !== "") &&
     credits.every((c) => c.role.trim()) &&
     (type !== "text" || pollReady(poll)) &&
@@ -451,6 +496,19 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     (type === "text" ? caption.trim().length > 0 && caption.length <= MAX_WORDS : files.length > 0) &&
     !(type === "video" && !title.trim()) &&
     !(type === "reel" && files[0]?.media?.duration_ms > SHORT_MS);
+  const canShare = complete && ready;
+
+  // Share can be tapped before the files are there: then it goes out by itself.
+  const saysAi = files.some((f) => f.media?.ai_label === "edited");
+  const shareNow = useRef(null);
+  useEffect(() => {
+    if (!waiting) return;
+    // Something came up that they have to see first, such as a failed upload or an AI label.
+    if (!complete || saysAi) return setWaiting(false);
+    if (!ready) return;
+    setWaiting(false);
+    shareNow.current();
+  }, [waiting, complete, ready, saysAi]);
 
   const share = async (draft = false) => {
     setBusy(true);
@@ -507,6 +565,8 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     }
   };
 
+  shareNow.current = share;
+
   const mode = MODES.find((m) => m.key === type);
   const subsEntry = subtitling && files.find((f) => f.key === subtitling);
   const editEntry = editing && files.find((f) => f.key === editing.key);
@@ -524,7 +584,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
             <Section title={tr("Poll")} hint={poll ? tr("{n} choices", { n: poll.options.length }) : tr("ask everyone")} open={!!poll}><PollEditor value={poll} onChange={setPoll} /></Section>
           )}
           {type !== "text" && files.length > 0 && (
-            <Section title={tr("Describe your photos")} hint={alt.some((a) => a?.trim()) ? tr("added") : tr("alt text, for screen readers")}><AltEditor items={files} value={alt} onChange={setAlt} /></Section>
+            <Section title={videos.length === files.length ? tr("Describe your video") : tr("Describe your photos")} hint={alt.some((a) => a?.trim()) ? tr("added") : tr("alt text, for screen readers")}><AltEditor items={files} value={alt} onChange={setAlt} /></Section>
           )}
           {videos.length > 0 && (
             <Section title={tr("Subtitles")} hint={videos.some((f) => f.subs?.length) ? tr("added") : tr("for people who can't hear it")}>
@@ -635,10 +695,10 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const preview = cur && (
     <div className={`cr-preview ${type}`}>
       <div className="cr-stage">
-        {cur.isVideo ? <video key={`${cur.key}-${curSrc}`} src={curSrc} controls={type === "video"} autoPlay={type !== "video"} muted loop={type !== "video"} playsInline /> : <img src={curSrc} alt="" />}
+        {cur.isVideo ? <video key={`${cur.key}-${curSrc}`} src={curSrc} preload="auto" onLoadedMetadata={showFirst} controls={type === "video"} autoPlay={type !== "video"} muted loop={type !== "video"} playsInline /> : <img src={curSrc} alt="" />}
         {cur.live && cur.media && <div className="tile-live"><Icon name="seal" size={12} /> {tr("Live")}</div>}
         {!cur.live && !(cur.error && !cur.origin) && (
-          <button className={edited(cur) ? "cr-edit on" : "cr-edit"} onClick={() => openEditor(cur)} title={cur.isVideo ? tr("Trim, crop and choose a cover") : tr("Crop, filters and light")}>
+          <button className={edited(cur) ? "cr-edit on" : "cr-edit"} onClick={() => openEditor(cur)} title={cur.isVideo ? tr("Trim, crop, text and cover") : tr("Crop, filters, light and text")}>
             <Icon name="adjust" size={16} /> {edited(cur) ? tr("Edited") : tr("Edit")}
           </button>
         )}
@@ -653,24 +713,35 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       {type === "photo" && (
         <div className="cr-strip">
           {files.map((f, i) => (
-            <div key={f.key} className={i === active ? "cr-thumb on" : "cr-thumb"} onClick={() => setActive(i)}>
+            <div key={f.key} className={i === active ? "cr-thumb on" : "cr-thumb"} onClick={() => setActive(i)}
+              draggable={files.length > 1 && !TOUCH}
+              onDragStart={(e) => { dragged.current = i; e.dataTransfer.effectAllowed = "move"; }}
+              onDragEnter={() => { if (dragged.current === null || dragged.current === i) return; move(dragged.current, i - dragged.current); dragged.current = i; }}
+              onDragEnd={() => (dragged.current = null)}>
               {f.isVideo ? <video src={f.preview} muted /> : <img src={f.preview} alt="" />}
               {f.error && <span className="cr-thumb-err">!</span>}
               {edited(f) && !f.error && <span className="cr-thumb-edited" title={tr("Edited")}><Icon name="adjust" size={10} stroke={2.4} /></span>}
               {!f.media && !f.error && <span className="cr-thumb-bar"><span style={{ width: `${Math.round(barValue(f.u) * 100)}%` }} /></span>}
               <div className="cr-thumb-tools">
-                <button onClick={(e) => { e.stopPropagation(); move(i, -1); announce(tr("Moved to place {max} of {n}", { max: Math.max(1, i), n: files.length })); }} aria-label={tr("Move item {x} left", { x: i + 1 })}>‹</button>
+                <button onClick={(e) => { e.stopPropagation(); reorder(i, -1); }} aria-label={tr("Move item {x} left", { x: i + 1 })}>‹</button>
                 <button onClick={(e) => { e.stopPropagation(); removeFile(f.key); }} aria-label={tr("Remove item {i}", { i: i + 1 })}>✕</button>
-                <button onClick={(e) => { e.stopPropagation(); move(i, 1); announce(tr("Moved to place {n} of {n2}", { n: Math.min(files.length, i + 2), n2: files.length })); }} aria-label={tr("Move item {x} right", { x: i + 1 })}>›</button>
+                <button onClick={(e) => { e.stopPropagation(); reorder(i, 1); }} aria-label={tr("Move item {x} right", { x: i + 1 })}>›</button>
               </div>
             </div>
           ))}
-          {files.length < 10 && (
+          {files.length < maxFiles.photo && (
             <>
               {!prompt && <button className="cr-thumb add" onClick={() => input.current.click()} aria-label={tr("Add more")}>＋</button>}
               <button className="cr-thumb add live" onClick={() => setCamera(true)} aria-label={tr("Shoot it live")}><Icon name="camera" size={18} /></button>
             </>
           )}
+        </div>
+      )}
+      {type === "photo" && files.length > 1 && (
+        <div className="cr-order">
+          <button className="btn small" disabled={active === 0} onClick={() => reorder(active, -1)}><Icon name="back" size={14} stroke={2.4} /> {tr("Move left")}</button>
+          <button className="btn small" onClick={() => removeFile(cur.key)}><Icon name="trash" size={14} /> {tr("Remove")}</button>
+          <button className="btn small" disabled={active >= files.length - 1} onClick={() => reorder(active, 1)}>{tr("Move right")} <Icon name="forward" size={14} stroke={2.4} /></button>
         </div>
       )}
       {type === "video" && <div className="cr-status-below">{status}</div>}
@@ -804,15 +875,21 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
             <button className="btn" disabled={!canShare} onClick={() => share(true)}>{tr("Save draft")}</button>
           )}
           {(type === "text" || files.length > 0) && (
-            <button className="btn primary" disabled={!canShare} onClick={() => share()}>
-              {busy ? tr("Sharing…") : when !== null && type !== "story" ? tr("Schedule|verb") : type === "video" ? tr("Publish") : type === "text" ? tr("Post|verb") : tr("Share")}
+            <button className="btn primary" disabled={waiting || !complete} onClick={() => (ready ? share() : setWaiting(true))}>
+              {busy || waiting ? tr("Sharing…") : when !== null && type !== "story" ? tr("Schedule|verb") : type === "video" ? tr("Publish") : type === "text" ? tr("Post|verb") : tr("Share")}
             </button>
           )}
         </div>
+        {waiting && (
+          <div className="cr-waiting" role="status">
+            <span className="grow"><b>{tr("It goes out by itself when the upload is done.")}</b> {describe(all.find((f) => !f.media)?.u)}</span>
+            <button className="btn small" onClick={() => setWaiting(false)}>{tr("Not yet")}</button>
+          </div>
+        )}
         {prompt && (
           <div className="cr-prompt"><span className="prompt-kicker"><Icon name="sun" size={14} /> {tr("Today's prompt")}</span> <b>{prompt.text}</b></div>
         )}
-        <div className="cr-main">
+        <div className="cr-main" inert={waiting}>
           <nav className="cr-modes" aria-label={tr("What to create")}>
             {MODES.filter((m) => (!prompt || m.key === "photo" || m.key === "text") && (!quote || m.key === "text")).map((m) => (
               <button key={m.key} aria-pressed={m.key === type} className={m.key === type ? "cr-mode on" : "cr-mode"} onClick={() => switchMode(m.key)} title={m.hint}>
@@ -824,7 +901,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
           <div
             className="cr-body"
             onDragOver={(e) => type !== "text" && e.preventDefault()}
-            onDrop={(e) => { if (type === "text") return; e.preventDefault(); if (!prompt) add(e.dataTransfer.files); }}
+            onDrop={(e) => { if (type === "text") return; e.preventDefault(); if (!prompt && dragged.current === null) add(e.dataTransfer.files); }}
           >
             {body}
           </div>
@@ -855,8 +932,9 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
             key={editEntry.key}
             file={editEntry.source || editEntry.file}
             initial={editEntry.pedit}
+            others={files.filter((f) => f.key !== editEntry.key && editable(f)).length}
             onCancel={() => setEditing(null)}
-            onSave={(file, pedit) => applyPhotoEdit(editEntry, file, pedit)}
+            onSave={(file, pedit, forAll) => applyPhotoEdit(editEntry, file, pedit, forAll)}
           />
         ))}
       </div>

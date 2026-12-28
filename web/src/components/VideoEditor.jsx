@@ -4,7 +4,11 @@ import Icon from "./Icon";
 import { aiLabel, refuseGenerated } from "../lib/aiLabel";
 import { useDialog } from "../lib/layers";
 import { tr } from "../lib/tr";
-import PhotoEditor, { Slider } from "./PhotoEditor";
+import { drawTexts, fontsFor, written } from "../lib/photoText";
+import { useUndo } from "../lib/useUndo";
+import PhotoEditor from "./PhotoEditor";
+import Slider from "./Slider";
+import { TextHandles, TextPanel, useFonts } from "./TextTool";
 
 export const VIDEO_ASPECTS = [
   { key: "original", label: tr("Original") },
@@ -17,9 +21,11 @@ export const VIDEO_ASPECTS = [
 const TABS = [
   { key: "trim", label: tr("Trim"), icon: "trim" },
   { key: "crop", label: tr("Crop"), icon: "crop" },
+  { key: "text", label: tr("Text"), icon: "text" },
   { key: "cover", label: tr("Cover"), icon: "image" },
 ];
 const MIN_MS = 1000;
+const MAX_ZOOM = 3;
 const STRIP = 10;
 const COVER_MAX_SIDE = 1280;
 
@@ -49,7 +55,7 @@ export function cropRect(vw, vh, e) {
 }
 
 /** Whether an edit changes the video itself (so it has to be converted again). */
-export const reshapes = (e) => !!e && (e.start > 0 || (e.end != null && e.end < e.duration - 50) || !!e.crop);
+export const reshapes = (e) => !!e && (e.start > 0 || (e.end != null && e.end < e.duration - 50) || !!e.crop || !!e.turn || !!e.flip || !!e.mute || written(e.texts).length > 0);
 
 function seekTo(video, t) {
   return new Promise((resolve) => {
@@ -64,10 +70,9 @@ function seekTo(video, t) {
   });
 }
 
-/** Draws the kept part of the current frame as a JPEG. */
-async function grabFrame(video, crop) {
-  const vw = video.videoWidth;
-  const vh = video.videoHeight;
+/** Draws the kept part of the current frame, turned and with its texts, as a JPEG. */
+async function grabFrame(video, crop, { turn, flip, texts }) {
+  const [vw, vh] = turn % 180 ? [video.videoHeight, video.videoWidth] : [video.videoWidth, video.videoHeight];
   const c = crop || { x: 0, y: 0, w: 1, h: 1 };
   const sw = vw * c.w;
   const sh = vh * c.h;
@@ -75,14 +80,25 @@ async function grabFrame(video, crop) {
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(sw * k);
   canvas.height = Math.round(sh * k);
-  canvas.getContext("2d").drawImage(video, vw * c.x, vh * c.y, sw, sh, 0, 0, canvas.width, canvas.height);
+  const ctx = canvas.getContext("2d");
+  ctx.save();
+  ctx.scale(k, k);
+  ctx.translate(vw * (0.5 - c.x), vh * (0.5 - c.y));
+  if (flip) ctx.scale(-1, 1);
+  ctx.rotate((turn * Math.PI) / 180);
+  ctx.drawImage(video, -video.videoWidth / 2, -video.videoHeight / 2, video.videoWidth, video.videoHeight);
+  ctx.restore();
+  await fontsFor(texts);
+  drawTexts(ctx, canvas.width, canvas.height, texts);
   return new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.9));
 }
 
 /**
- * The video editor: trim the ends, crop to a shape, and choose the cover.
+ * The video editor: trim the ends, turn it, crop to a shape, write on it, leave the sound out, and
+ * choose the cover.
  * src is the file on this device; fallback is the converted upload, for files this browser can't play.
- * Calls onSave(edit) with { start, end, duration, aspect, center, zoom, crop, cover }.
+ * Calls onSave(edit) with { start, end, duration, mute, turn, flip, aspect, center, zoom, crop, texts,
+ * size, cover }. size is { w, h } of the finished picture.
  * maxMs (shorts) is the longest the kept part may be.
  */
 export default function VideoEditor({ src, fallback, initial, maxMs = null, startTab = "trim", onCancel, onSave }) {
@@ -96,9 +112,15 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
     aspect: "original",
     center: { x: 0.5, y: 0.5 },
     zoom: 1,
+    turn: 0,
+    flip: false,
+    mute: false,
+    texts: [],
     cover: { mode: "auto", at: 0 },
     ...(initial || {}),
   }));
+  const { undo, canUndo, onKeyDown: undoKey } = useUndo(edit, setEdit, !!meta);
+  const [pickedText, setPickedText] = useState(null);
   const [playing, setPlaying] = useState(false);
   const [now, setNow] = useState(0);
   const [strip, setStrip] = useState([]);
@@ -110,6 +132,8 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
   const stage = useRef(null);
   const track = useRef(null);
   const drag = useRef(null);
+  const fingers = useRef(new Map());
+  const words = useRef(null);
 
   // A file this browser can't decode: use the converted copy once there is one.
   useEffect(() => {
@@ -134,7 +158,9 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
   const end = edit.end == null ? dur : Math.min(edit.end, dur);
   const kept = end - start;
   const tooLong = maxMs && kept > maxMs + 50;
-  const crop = meta ? cropRect(meta.w, meta.h, edit) : null;
+  // The picture as it's shown: a quarter turn swaps its sides.
+  const pic = meta && (edit.turn % 180 ? { w: meta.h, h: meta.w } : { w: meta.w, h: meta.h });
+  const crop = pic ? cropRect(pic.w, pic.h, edit) : null;
 
   const onMeta = (e) => {
     const v = e.currentTarget;
@@ -154,6 +180,10 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
     v.playsInline = true;
     if (!source.startsWith("blob:")) v.crossOrigin = "anonymous";
     v.src = source;
+    // Safari only draws the frames of a video that's on the page.
+    v.className = "ve-unseen";
+    v.setAttribute("aria-hidden", "true");
+    document.body.append(v);
     const h = 56;
     const w = Math.round((h * meta.w) / meta.h) || h;
     (async () => {
@@ -181,6 +211,7 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
       live = false;
       v.removeAttribute("src");
       v.load();
+      v.remove();
     };
   }, [meta, source]);
 
@@ -232,7 +263,9 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
       setEdit((x) => ({ ...x, end: en }));
       show(en);
     } else if (drag.current === "head") {
-      show(Math.min(Math.max(t, start), end));
+      const at = Math.min(Math.max(t, start), end);
+      if (tab === "cover") setCover({ mode: "frame", at: Math.min(at - start, Math.max(0, kept - 40)) });
+      else show(at);
     }
   };
   const release = () => (drag.current = null);
@@ -242,8 +275,8 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
   };
 
   // ---- crop: drag the window over the picture ----
-  const shownW = meta ? Math.min(box.w - 16, ((box.h - 16) * meta.w) / meta.h) : 0;
-  const shownH = meta ? (shownW * meta.h) / meta.w : 0;
+  const shownW = pic ? Math.min(box.w - 16, ((box.h - 16) * pic.w) / pic.h) : 0;
+  const shownH = pic ? (shownW * pic.h) / pic.w : 0;
   const cropNudge = (e) => {
     const [x, y] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key] || [];
     if (x === undefined) return;
@@ -251,18 +284,49 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
     const within = (v) => Math.min(1, Math.max(0, v));
     setEdit((old) => ({ ...old, center: { x: within(crop.x + crop.w / 2 + x * 0.02), y: within(crop.y + crop.h / 2 + y * 0.02) } }));
   };
+  const apart = () => {
+    const [a, b] = [...fingers.current.values()];
+    return Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+  };
   const cropDown = (e) => {
     if (!crop) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.current.size === 2) return (drag.current = { apart: apart(), zoom: edit.zoom });
     drag.current = { x: e.clientX, y: e.clientY, c: { x: crop.x + crop.w / 2, y: crop.y + crop.h / 2 } };
   };
   const cropMove = (e) => {
     const d = drag.current;
     if (!d || typeof d !== "object" || !crop) return;
+    if (fingers.current.has(e.pointerId)) fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (d.apart) {
+      // Pinching makes the window follow the fingers: closer together keeps less.
+      if (fingers.current.size === 2) setEdit((x) => ({ ...x, zoom: Math.min(MAX_ZOOM, Math.max(1, (d.zoom * d.apart) / apart())) }));
+      return;
+    }
     const cx = Math.min(Math.max(d.c.x + (e.clientX - d.x) / shownW, crop.w / 2), 1 - crop.w / 2);
     const cy = Math.min(Math.max(d.c.y + (e.clientY - d.y) / shownH, crop.h / 2), 1 - crop.h / 2);
     setEdit((x) => ({ ...x, center: { x: cx, y: cy } }));
   };
+
+  const cropUp = (e) => {
+    fingers.current.delete(e.pointerId);
+    drag.current = null;
+  };
+
+  // ---- text ----
+  const setTexts = useCallback((next) => setEdit((x) => ({ ...x, texts: next(x.texts) })), []);
+  useFonts(edit.texts);
+  const wordsW = crop ? shownW * crop.w : shownW;
+  const wordsH = crop ? shownH * crop.h : shownH;
+  useEffect(() => {
+    const c = words.current;
+    if (!c) return;
+    const k = window.devicePixelRatio || 1;
+    c.width = Math.max(1, Math.round(wordsW * k));
+    c.height = Math.max(1, Math.round(wordsH * k));
+    drawTexts(c.getContext("2d"), c.width, c.height, edit.texts);
+  });
 
   // ---- cover ----
   const coverAt = Math.min(Math.max(edit.cover.at || 0, 0), kept);
@@ -284,7 +348,24 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
       setError(err.message);
     }
   };
-  const coverRatio = crop && meta ? (crop.w * meta.w) / (crop.h * meta.h) : meta ? meta.w / meta.h : 16 / 9;
+  const coverRatio = crop && pic ? (crop.w * pic.w) / (crop.h * pic.h) : pic ? pic.w / pic.h : 16 / 9;
+  const frameNow = async () => {
+    const v = video.current;
+    v.pause();
+    await seekTo(v, (start + coverAt) / 1000);
+    const blob = await grabFrame(v, crop, edit);
+    if (!blob) throw new Error(tr("Couldn't take that frame. Try another one"));
+    return blob;
+  };
+  /** The picked frame goes to the photo editor, and comes back as a picture of their own. */
+  const editFrame = async () => {
+    setError("");
+    try {
+      setCoverFile({ file: new File([await frameNow()], "cover.jpg", { type: "image/jpeg" }), label: "", tab: "text" });
+    } catch (e) {
+      setError(e.message);
+    }
+  };
 
   const save = async () => {
     if (!meta) return;
@@ -293,11 +374,7 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
     try {
       let cover = { ...edit.cover, at: coverAt };
       if (cover.mode === "frame") {
-        const v = video.current;
-        v.pause();
-        await seekTo(v, (start + coverAt) / 1000);
-        const blob = await grabFrame(v, crop);
-        if (!blob) throw new Error(tr("Couldn't take that frame. Try another one"));
+        const blob = await frameNow();
         cover = { ...cover, label: "", blob, url: URL.createObjectURL(blob) };
       } else if (cover.mode === "auto") {
         cover = { mode: "auto", at: coverAt };
@@ -310,6 +387,8 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
         end: end >= dur - 50 ? null : end,
         duration: dur,
         crop,
+        texts: written(edit.texts),
+        size: { w: pic.w * (crop?.w ?? 1), h: pic.h * (crop?.h ?? 1) },
         cover,
       });
     } catch (e) {
@@ -323,9 +402,10 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
 
   return createPortal(
     <div className="ed-backdrop" onMouseDown={(e) => e.stopPropagation()}>
-      <div className="ed video" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={tr("Edit video")}>
+      <div className="ed video" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={tr("Edit video")} onKeyDown={undoKey}>
         <div className="ed-head">
           <button className="btn small" onClick={onCancel}>{tr("Cancel")}</button>
+          <button className="icon-btn" disabled={!canUndo} onClick={undo} aria-label={tr("Undo")} title={tr("Undo")}><Icon name="undo" size={18} /></button>
           <b className="ed-title">{tr("Edit video")}</b>
           <button className="btn primary small" disabled={!meta || saving || tooLong} onClick={save}>{saving ? tr("Saving…") : tr("Done")}</button>
         </div>
@@ -339,7 +419,8 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
                   src={source}
                   crossOrigin={source && !source.startsWith("blob:") ? "anonymous" : undefined}
                   playsInline
-                  muted={false}
+                  muted={edit.mute}
+                  style={{ width: edit.turn % 180 ? shownH : shownW, height: edit.turn % 180 ? shownW : shownH, transform: `translate(-50%, -50%)${edit.flip ? " scaleX(-1)" : ""} rotate(${edit.turn}deg)` }}
                   preload="auto"
                   onLoadedMetadata={onMeta}
                   onError={() => setBroken(true)}
@@ -366,9 +447,15 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
                     onKeyDown={editing ? cropNudge : undefined}
                     onPointerDown={editing ? cropDown : undefined}
                     onPointerMove={editing ? cropMove : undefined}
-                    onPointerUp={release}
-                    onPointerCancel={release}
+                    onPointerUp={cropUp}
+                    onPointerCancel={cropUp}
                   />
+                )}
+                {meta && (edit.texts.length > 0 || tab === "text") && (
+                  <div className="ve-words" style={{ left: `${(crop?.x ?? 0) * 100}%`, top: `${(crop?.y ?? 0) * 100}%`, width: wordsW, height: wordsH }}>
+                    <canvas ref={words} role="img" aria-label={written(edit.texts).map((t) => t.text).join(". ")} />
+                    {tab === "text" && <TextHandles w={wordsW} h={wordsH} texts={edit.texts} setTexts={setTexts} picked={pickedText} setPicked={setPickedText} />}
+                  </div>
                 )}
               </div>
             </div>
@@ -418,6 +505,7 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
                     <button className="btn small" onClick={() => setEdit((x) => ({ ...x, start: Math.min(Math.round(now), end - MIN_MS) }))}>{tr("Start here")}</button>
                     <button className="btn small" onClick={() => setEdit((x) => ({ ...x, end: Math.max(Math.round(now), start + MIN_MS) }))}>{tr("End here")}</button>
                   </div>
+                  <label className="row gap small check"><input type="checkbox" checked={edit.mute} onChange={(e) => setEdit((x) => ({ ...x, mute: e.target.checked }))} /> {tr("Leave the sound out")}</label>
                   {(start > 0 || end < dur) && <button className="btn link small" onClick={() => setEdit((x) => ({ ...x, start: 0, end: maxMs && dur > maxMs ? maxMs : null }))}>{tr("Keep it all")}</button>}
                 </>
               )}
@@ -434,11 +522,20 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
                       ))}
                     </div>
                   </div>
-                  <Slider label={tr("Zoom")} min={1} max={3} step={0.01} value={edit.zoom} reset={1} format={(v) => `${v.toFixed(1)}×`} onChange={(v) => setEdit((x) => ({ ...x, zoom: v }))} />
+                  <div className="row gap">
+                    <button className="btn small" onClick={() => setEdit((x) => ({ ...x, turn: (x.turn + 270) % 360, center: { x: 0.5, y: 0.5 } }))}>
+                      <Icon name="rotate" size={16} /> {tr("Rotate")}
+                    </button>
+                    <button className={edit.flip ? "btn small on" : "btn small"} aria-pressed={edit.flip} onClick={() => setEdit((x) => ({ ...x, flip: !x.flip }))}>
+                      <Icon name="flip" size={16} /> {tr("Flip")}
+                    </button>
+                  </div>
+                  <Slider label={tr("Zoom")} min={1} max={MAX_ZOOM} step={0.01} value={edit.zoom} reset={1} format={(v) => `${v.toFixed(1)}×`} onChange={(v) => setEdit((x) => ({ ...x, zoom: v }))} />
                   <p className="muted tiny">{crop ? tr("Drag the bright window to choose what stays in the picture.") : tr("Pick a shape or zoom in to crop.")}</p>
-                  {crop && <p className="muted tiny">{tr("Result: {width} × {height}", { width: Math.round(crop.w * meta.w), height: Math.round(crop.h * meta.h) })}</p>}
+                  {crop && <p className="muted tiny">{tr("Result: {width} × {height}", { width: Math.round(crop.w * pic.w), height: Math.round(crop.h * pic.h) })}</p>}
                 </>
               )}
+              {meta && tab === "text" && <TextPanel texts={edit.texts} setTexts={setTexts} picked={pickedText} setPicked={setPickedText} />}
               {meta && tab === "cover" && (
                 <>
                   <p className="small">{tr("The cover is what people see before they press play.")}</p>
@@ -457,6 +554,9 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
                   {edit.cover.mode === "frame" && (
                     <Slider label={tr("Frame")} min={0} max={Math.max(0, kept - 40)} step={40} value={coverAt} reset={0} format={(v) => clock(v)} onChange={(v) => setCover({ at: v })} />
                   )}
+                  {edit.cover.mode === "frame" && (
+                    <div><button className="btn small" onClick={editFrame}><Icon name="text" size={16} /> {tr("Add a title to this frame")}</button></div>
+                  )}
                   {edit.cover.mode === "image" && (
                     <div className="ve-cover-image">
                       {edit.cover.url && edit.cover.blob ? <img src={edit.cover.url} alt={tr("Your cover")} /> : <div className="ve-cover-empty"><Icon name="coverImage" size={28} /></div>}
@@ -471,7 +571,7 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
               {error && <p role="alert" className="error small">{error}</p>}
             </div>
             <div className="ed-foot">
-              <span className="muted tiny">{tr("Cuts and framing only. Nothing here is generated.")}</span>
+              <span className="muted tiny">{tr("Cuts, framing and your own words. Nothing here is generated.")}</span>
             </div>
           </aside>
         </div>
@@ -480,7 +580,8 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
         <PhotoEditor
           file={coverFile.file}
           ratio={coverRatio}
-          title={tr("Crop your cover")}
+          title={coverFile.tab ? tr("Edit cover") : tr("Crop your cover")}
+          startTab={coverFile.tab}
           saveLabel={tr("Use as cover")}
           onCancel={() => setCoverFile(null)}
           onSave={async (file) => {
