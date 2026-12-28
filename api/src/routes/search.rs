@@ -457,11 +457,12 @@ async fn find_posts(
     // Ranks the newest matches: a common word is in more posts than anyone looks through.
     Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT x.id FROM (SELECT p.id, p.title, p.caption, p.like_count, p.comment_count, p.repost_count, p.created_at, p.author_id \
-           FROM {from} p WHERE p.status = 'active' AND {kind} AND {matches} \
+           FROM {from} p WHERE p.status = 'active' AND {kind} AND {} AND {matches} \
            ORDER BY p.created_at DESC, p.id DESC LIMIT {DEPTH}) x \
          JOIN users u ON u.id = x.author_id WHERE {} AND {} \
            AND ($2::text, $3::text, $4::text[], $5::text, $6::bigint, $7::text) IS NOT NULL \
          ORDER BY {order}",
+        content::old_enough("$1"),
         content::visible_author("$1"),
         content::not_muted("$1"),
     )))

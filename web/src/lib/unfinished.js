@@ -7,6 +7,7 @@
  */
 import { onForget } from "./cache";
 import { openStore } from "./idb";
+import { isHere } from "./lastFeed";
 
 const store = openStore("human-unfinished");
 const POST = "post";
@@ -63,6 +64,8 @@ async function write(owner, { files, steps, ...post }) {
   const wanted = new Set(all.map(fileKey));
   for (const key of there) if (key !== POST && !wanted.has(key)) await store.remove(key);
   for (const f of all) if (!there.has(fileKey(f))) await putFile(fileKey(f), f.file);
+  // Another tab may have logged out while the files were being written.
+  if (!isHere(owner)) return store.clear();
   const strip = (list) => list.map(({ file, ...f }) => ({ ...f, stored: fileKey({ ...f, file }) }));
   await store.put(POST, { ...post, owner, at: Date.now(), files: strip(files), steps: strip(steps) });
 }

@@ -128,6 +128,7 @@ pub struct Hot {
     pub id: Uuid,
     pub author_id: Uuid,
     pub is_private: bool,
+    pub adults_only: bool,
 }
 
 /// How many popular posts of each kind are kept: more than anyone scrolls through.
@@ -156,7 +157,7 @@ pub async fn hot(s: &AppState) -> AppResult<Arc<HashMap<&'static str, Vec<Hot>>>
                 // Older posts only come in when there aren't enough new ones.
                 for since in ["now() - interval '60 days'", "'-infinity'"] {
                     list = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-                        "SELECT p.id, p.author_id, u.is_private FROM posts p JOIN users u ON u.id = p.author_id \
+                        "SELECT p.id, p.author_id, u.is_private, p.adults_only FROM posts p JOIN users u ON u.id = p.author_id \
                          WHERE p.status = 'active' AND u.status = 'active' AND {kind} AND p.created_at > {since} \
                          ORDER BY {HOT_SCORE} DESC, p.created_at DESC, p.id LIMIT $1"
                     )))
@@ -284,7 +285,7 @@ pub async fn words(s: &AppState) -> AppResult<Arc<Words>> {
                   ORDER BY p.created_at DESC, p.id DESC LIMIT 20000) \
                  UNION ALL (SELECT x.title FROM series x JOIN users u ON u.id = x.author_id \
                   WHERE u.status = 'active' AND NOT u.is_private \
-                    AND EXISTS (SELECT 1 FROM series_posts sp JOIN posts p ON p.id = sp.post_id WHERE sp.series_id = x.id AND p.status = 'active') \
+                    AND EXISTS (SELECT 1 FROM series_posts sp JOIN posts p ON p.id = sp.post_id WHERE sp.series_id = x.id AND p.status = 'active' AND NOT p.adults_only) \
                   ORDER BY x.updated_at DESC LIMIT 5000)",
             )
             .fetch_all(&db)

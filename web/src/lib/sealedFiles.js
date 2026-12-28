@@ -7,6 +7,7 @@
  * convert what it can't read, so this also does what the server does for other uploads:
  * shrink photos, drop location data and make a cover for videos.
  */
+import { onForget } from "./cache";
 import { sodium } from "./e2ee";
 import { usesLess } from "./data";
 import { kindOf, upload } from "./upload";
@@ -62,6 +63,10 @@ export async function decryptFile(blob, key, type) {
 const CACHE_BYTES = 150 * 1024 * 1024;
 const cache = new Map(); // storage url -> Promise<Blob>, least recently used first
 const sizes = new Map();
+onForget(() => {
+  cache.clear();
+  sizes.clear();
+});
 
 function remember(url, job, size) {
   cache.delete(url);

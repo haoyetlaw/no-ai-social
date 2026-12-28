@@ -118,10 +118,10 @@ function MemberHome() {
   const [cutoff] = useState(() => Date.now() - FRESH_DAYS * 86400000);
   // The last visit's posts, to look at until the new ones are here.
   const [early] = useState(() => (type === "all" ? lastFeed(user) : null));
-  const settle = (shown, list) => {
+  const settle = (shown, list, more) => {
     if (window.scrollY < 300) return null;
     // Already reading: nothing moves. What's new waits behind the button.
-    const on = carryOn(shown, list);
+    const on = carryOn(shown, list, more);
     if (!on || on.fresh) setWaiting(tr("Show new posts"));
     return on?.items;
   };
@@ -228,7 +228,7 @@ function MemberHome() {
       {few && <Suggested title={tr("People to follow")} />}
       {few && user && (
         <div className="card invite-card">
-          <span className="grow"><b>{tr("Know someone who'd like it here?")}</b> <span className="muted">{tr("Send them your link and you'll follow each other when they join.")}</span></span>
+          <span className="grow"><b>{tr("Know someone who'd like it here?")}</b> <span className="muted">{tr("Send them your link so they can join and find you.")}</span></span>
           <InviteFriends />
         </div>
       )}

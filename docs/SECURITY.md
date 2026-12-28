@@ -1,6 +1,6 @@
 # Security review
 
-Last reviewed: 27 December 2026. Covers the API (`api/`), the web app (`web/`), nginx, the media
+Last reviewed: 28 December 2026. Covers the API (`api/`), the web app (`web/`), nginx, the media
 worker and the Docker setup.
 
 ## What was checked
@@ -15,6 +15,33 @@ worker and the Docker setup.
 | Access control | Admin routes all require the admin role, or moderator for reports, appeals and posts, checked on every request from the database. Moderators can't decide about themselves. Private accounts, blocks and chats are enforced in SQL. |
 | Rate limits | Redis limits on sign-up, login, codes, posts, comments, likes, messages, uploads, reports and more, plus nginx limits per address. |
 | Secrets | Nothing secret is in the code. The API and worker refuse to start outside test mode with sample or weak secrets, and in test mode on a public https address. Internal ports listen on 127.0.0.1 only. |
+
+## Fixed on 28 December 2026
+
+How the newest features work together: search, accounts for under-18s, posts for adults, sharing in encrypted
+chats, AI labels, backups, and what the app keeps on the device for slow connections. `scripts/security_test.py` and
+`web/e2e/last-feed.spec.js` cover these, except where it says so.
+
+1. **Logging out left unsent messages and comments on the device.** They were only deleted when a page with a
+   message or comment box had been opened since the app started. That included the text of messages for
+   encrypted chats. Now they go whichever page someone logs out from.
+2. **Other tabs stayed open.** After logging out in one tab, another went on showing the chat it had open. If
+   someone else then logged in, it could also act as them. Other tabs now start over at once.
+3. **Without a connection, logging out never reached the server.** The session went on. The app also waited
+   for an answer before it deleted anything. Now the device is emptied first, and the server is told as soon as
+   it can be reached.
+4. **Posts for adults could be noticed by under-18s and visitors**, though never opened. Search gave the name of a
+   series that only has such videos, also as the correction of a misspelled search. Searching for words in a
+   hidden post gave another answer than searching for nothing. Such posts were counted under tags, in "new posts"
+   and in summary emails, and got their authors suggested. (The emails were checked by hand.)
+5. **Posts that were gone stayed on screen.** When Home opened with the last feed and someone was already
+   reading, posts that had since been deleted, made private or marked for adults stayed there.
+6. **Photos and videos stayed in the browser's cache** for up to 12 hours after logging out. The server now
+   asks the browser to empty it, which browsers do over https and on localhost. Opened files from encrypted
+   chats stayed in memory until the page closed; they go too (no test for that one).
+7. **An under-18's invite link let anyone in.** Whoever joined with it could see their posts and write to them
+   straight away. Now they ask to follow, and are only followed back if the under-18 chooses to. This goes for
+   everyone whose account is private or who limits who can write or call, so it doesn't show who is under 18.
 
 ## Fixed on 27 December 2026, second round
 
@@ -175,6 +202,8 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
 - Home's last ten posts and your own profile are kept in the browser for half a day, so the app opens
   with them at once. A post you're still making is kept with its photos and videos for up to two days.
 - Recent searches, suggestions you hid and how far you got in videos are kept until you log out.
+- Messages and comments that weren't sent are kept for up to a week. For an encrypted chat, that text isn't
+  encrypted on the device.
 - Logging out deletes all of these, with the notifications still showing, and so does finding out
   that the session was ended elsewhere. Until the app has asked the server, or while it has no
   connection, the last feed can still be seen.

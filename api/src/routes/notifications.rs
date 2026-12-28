@@ -580,7 +580,9 @@ pub fn digest_template(l: Lang, d: &Digest, period: &str) -> mailer::Template {
 const DIGEST_NOTIFICATIONS: &str = "FROM notifications n \
      JOIN users a ON a.id = n.actor_id AND a.status = 'active' \
      WHERE n.user_id = u.id AND n.read_at IS NULL AND n.kind <> 'post' AND n.ticket_id IS NULL \
-       AND NOT (n.kind = ANY(u.notify_email_off))";
+       AND NOT (n.kind = ANY(u.notify_email_off)) \
+       AND (n.post_id IS NULL OR EXISTS (SELECT 1 FROM posts p WHERE p.id = n.post_id AND p.status = 'active' \
+         AND (NOT p.adults_only OR p.author_id = u.id OR sees_adult_posts(u.id))))";
 
 /// Posts by people `u` follows and hasn't muted, unless they turned that off. Only for someone
 /// who has been away a day, and only what's newer than their last visit. A session is
@@ -590,6 +592,7 @@ const DIGEST_POSTS: &str =
      JOIN follows f ON f.follower_id = u.id AND f.status = 'accepted' \
      JOIN users a ON a.id = f.followee_id AND a.status = 'active' \
      JOIN posts p ON p.author_id = a.id AND p.status = 'active' AND p.created_at > seen.at \
+       AND (NOT p.adults_only OR sees_adult_posts(u.id)) \
      WHERE seen.at < now() - interval '1 day' \
        AND NOT ('post' = ANY(u.notify_email_off)) AND NOT ('post' = ANY(u.notify_off)) \
        AND NOT EXISTS (SELECT 1 FROM mutes m WHERE m.muter_id = u.id AND m.muted_id = a.id)";

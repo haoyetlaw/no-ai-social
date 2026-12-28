@@ -1,5 +1,5 @@
 // An invite link opened before signing up is kept here until the account exists. The new
-// person and whoever invited them then follow each other (api/src/routes/invites.rs).
+// person then follows or asks to follow whoever invited them (api/src/routes/invites.rs).
 
 import { api } from "./api";
 
@@ -10,7 +10,7 @@ export function rememberInvite(code) {
   localStorage.setItem(KEY, JSON.stringify({ code, at: Date.now() }));
 }
 
-/** Uses up the kept invite, if any. Returns { from, waiting } once you follow them, else null. `waiting`: they asked to follow you back. */
+/** Uses up the kept invite, if any. Returns null when it did nothing, else { from, asked, mutual, waiting }. `asked`: they're private, so you asked to follow them. `mutual`: they follow you too, or asked to (`waiting`). */
 export async function redeemInvite() {
   let kept;
   try {

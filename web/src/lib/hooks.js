@@ -15,7 +15,7 @@ function append(before, page) {
  * fetchPage(cursor) must resolve to { items, next } where next is null at the end.
  * Pass `keep` (a string naming the list) to remember what was loaded across page changes, and
  * `restore: false` to load it afresh this time (it's still remembered for next time).
- * `early`: items from an earlier visit to show until the first page is here. `settle(early, page)`
+ * `early`: items from an earlier visit to show until the first page is here. `settle(early, items, more)`
  * may then say what to show instead of just that page.
  */
 export function usePaged(fetchPage, deps, { keep, restore = true, early = null, settle } = {}) {
@@ -43,7 +43,7 @@ export function usePaged(fetchPage, deps, { keep, restore = true, early = null, 
       try {
         const page = await fetchPage(cursor);
         if (my !== gen.current) return;
-        const first = reset && showing.current && settled.current?.(showing.current, page.items);
+        const first = reset && showing.current && settled.current?.(showing.current, page.items, !!page.next);
         setItems((before) => (first || (reset ? page.items : append(before, page.items))));
         setOld(false);
         setNext(page.next ?? null);

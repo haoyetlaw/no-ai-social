@@ -1309,18 +1309,19 @@ async fn feed_new(
     Query(q): Query<NewQuery>,
 ) -> AppResult<Json<Value>> {
     let kf = kind_filter(q.kind.as_deref())?;
+    let grown = content::old_enough("$1");
     let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "WITH followed AS (SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted' \
            AND followee_id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1)) \
          SELECT count(*) FROM ( \
            SELECT p.id FROM posts p \
              WHERE p.status = 'active' AND {kf} AND NOT p.hidden_from_home AND p.created_at > $2 \
-               AND p.author_id <> $1 AND p.author_id IN (SELECT followee_id FROM followed) \
+               AND p.author_id <> $1 AND p.author_id IN (SELECT followee_id FROM followed) AND {grown} \
            UNION \
            SELECT r.post_id FROM reposts r JOIN posts p ON p.id = r.post_id \
              WHERE p.status = 'active' AND {kf} AND NOT p.hidden_from_home AND r.created_at > $2 \
                AND r.user_id IN (SELECT followee_id FROM followed) AND p.author_id <> $1 \
-               AND p.author_id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1) \
+               AND p.author_id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = $1) AND {grown} \
            LIMIT 50) fresh"
     )))
     .bind(user.id)
@@ -1336,7 +1337,7 @@ async fn public_feed(s: &AppState, q: &CursorQuery) -> AppResult<Json<FeedPage>>
     let kf = kind_filter(q.kind.as_deref())?;
     let sql = format!(
         "SELECT p.id, p.created_at FROM posts p JOIN users u ON u.id = p.author_id \
-         WHERE p.status = 'active' AND u.status = 'active' AND NOT u.is_private AND {kf} \
+         WHERE p.status = 'active' AND u.status = 'active' AND NOT u.is_private AND NOT p.adults_only AND {kf} \
            AND (p.created_at, p.id) < ($2, $3) \
          ORDER BY 2 DESC, 1 DESC LIMIT $4"
     );
@@ -1362,6 +1363,8 @@ struct Popular {
     follows: std::collections::HashSet<Uuid>,
     /// Muted, or blocked either way.
     hidden: std::collections::HashSet<Uuid>,
+    /// May see posts for adults.
+    grown: bool,
 }
 
 impl Popular {
@@ -1371,8 +1374,13 @@ impl Popular {
             viewer,
             follows: Default::default(),
             hidden: Default::default(),
+            grown: false,
         };
         if viewer.is_some() {
+            p.grown = sqlx::query_scalar("SELECT sees_adult_posts($1)")
+                .bind(viewer)
+                .fetch_one(&s.db)
+                .await?;
             let rows: Vec<(Uuid, bool)> = sqlx::query_as(
                 "SELECT followee_id, true FROM follows WHERE follower_id = $1 AND status = 'accepted' \
                  UNION ALL SELECT muted_id, false FROM mutes WHERE muter_id = $1 \
@@ -1404,6 +1412,7 @@ impl Popular {
                 let mine = Some(h.author_id) == self.viewer;
                 let follows = self.follows.contains(&h.author_id);
                 (!h.is_private || mine || follows)
+                    && (!h.adults_only || mine || self.grown)
                     && !self.hidden.contains(&h.author_id)
                     && !(new_people && (mine || follows))
             })
@@ -1507,10 +1516,11 @@ async fn newest(
     for who in [new_people, "TRUE"] {
         ids = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT p.id FROM posts p JOIN users u ON u.id = p.author_id \
-             WHERE p.status = 'active' AND {kind} AND {} AND {} AND u.id IS DISTINCT FROM $1 AND {who} \
+             WHERE p.status = 'active' AND {kind} AND {} AND {} AND {} AND u.id IS DISTINCT FROM $1 AND {who} \
              ORDER BY p.created_at DESC, p.id DESC LIMIT $2 OFFSET $3",
             content::visible_author("$1"),
             content::not_muted("$1"),
+            content::old_enough("$1"),
         )))
         .bind(viewer)
         .bind(EACH as i64 + 1)
@@ -1645,10 +1655,11 @@ async fn tag_posts(
     let (at, after) = decode_cursor(q.cursor.as_deref())?;
     let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT p.id, p.created_at FROM post_hashtags h JOIN posts p ON p.id = h.post_id JOIN users u ON u.id = p.author_id \
-         WHERE h.tag = $1 AND p.status = 'active' AND {} AND {} AND (p.created_at, p.id) < ($2, $3) \
+         WHERE h.tag = $1 AND p.status = 'active' AND {} AND {} AND {} AND (p.created_at, p.id) < ($2, $3) \
          ORDER BY 2 DESC, 1 DESC LIMIT $4",
         content::visible_author("$5"),
-        content::not_muted("$5")
+        content::not_muted("$5"),
+        content::old_enough("$5")
     )))
     .bind(&tag)
     .bind(at)
@@ -1665,9 +1676,10 @@ async fn tag_posts(
     } else {
         sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT count(*) FROM post_hashtags h JOIN posts p ON p.id = h.post_id JOIN users u ON u.id = p.author_id \
-         WHERE h.tag = $1 AND p.status = 'active' AND {} AND {}",
+         WHERE h.tag = $1 AND p.status = 'active' AND {} AND {} AND {}",
         content::visible_author("$2"),
-        content::not_muted("$2")
+        content::not_muted("$2"),
+        content::old_enough("$2")
     )))
     .bind(&tag)
     .bind(viewer)

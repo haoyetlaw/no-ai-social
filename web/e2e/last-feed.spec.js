@@ -1,4 +1,4 @@
-import { expect, signUp, test, unique } from "./support.js";
+import { expect, PASSWORD, signUp, test, unique } from "./support.js";
 
 /** Holds the app's own questions to the server until `let()` is called. */
 async function hold(page) {
@@ -108,6 +108,7 @@ test("logging out forgets searches and watched videos, also on pages not opened 
   await page.evaluate(() => {
     localStorage.setItem("human:resume:some-video", "42");
     localStorage.setItem("hidden-suggestions", '["someone"]');
+    localStorage.setItem("human.uploads", '{"mark":"some-upload"}');
     localStorage.setItem("human:theater", "1");
   });
   // A fresh start, so the code of the search page isn't there.
@@ -118,6 +119,116 @@ test("logging out forgets searches and watched videos, also on pages not opened 
   expect(left).not.toContain(words);
   expect(left).not.toContain("some-video");
   expect(left).not.toContain("someone");
+  expect(left).not.toContain("some-upload");
   // How the app looks on this device isn't about anyone.
   expect(left).toContain("human:theater");
+});
+
+/** Everything the app keeps on this device, as text. */
+const onDevice = (page) =>
+  page.evaluate(async () => {
+    const all = [JSON.stringify({ ...localStorage })];
+    for (const { name } of await indexedDB.databases()) {
+      const db = await new Promise((done) => (indexedDB.open(name).onsuccess = (e) => done(e.target.result)));
+      for (const store of db.objectStoreNames)
+        all.push(JSON.stringify(await new Promise((done) => (db.transaction(store).objectStore(store).getAll().onsuccess = (e) => done(e.target.result)))));
+      db.close();
+    }
+    return all.join();
+  });
+const logOut = (page) => page.getByRole("button", { name: "Log out", exact: true }).click();
+
+test("logging out deletes unsent words, also when their page wasn't opened since", async ({ visit }) => {
+  const [ida, leo] = await Promise.all([signUp("ida"), signUp("leo")]);
+  const chat = await ida.call("POST", "/conversations", { usernames: [leo.username] });
+  const page = await visit(ida);
+  await page.goto(`/messages/${chat.id}`);
+  const words = unique("don't tell Leo");
+  await page.locator(".composer-input").fill(words);
+  await expect.poll(() => onDevice(page)).toContain(words);
+  await page.goto("/settings");
+  await logOut(page);
+  await expect(page.getByRole("link", { name: "Log in" }).first()).toBeVisible();
+  await expect.poll(() => onDevice(page)).not.toContain(words);
+});
+
+test("logging out in one tab empties the others", async ({ visit }) => {
+  const [ida, leo] = await Promise.all([signUp("ida"), signUp("leo")]);
+  const chat = await ida.call("POST", "/conversations", { usernames: [leo.username] });
+  const said = unique("between us");
+  await leo.call("POST", `/conversations/${chat.id}/messages`, { kind: "text", body: said });
+  const chatTab = await visit(ida);
+  await chatTab.goto(`/messages/${chat.id}`);
+  await expect(chatTab.locator(".bubble", { hasText: said })).toBeVisible();
+  const words = unique("half a thought");
+  const other = await chatTab.context().newPage();
+  await other.goto("/settings");
+  await expect(other.getByRole("button", { name: "Log out", exact: true })).toBeVisible();
+  // Still in the box, and not written down yet, at the moment of logging out.
+  await chatTab.locator(".composer-input").fill(words);
+  await logOut(other);
+  await expect(chatTab.getByText(said)).toHaveCount(0);
+  await expect(chatTab.locator(".composer-input")).toHaveCount(0);
+  await chatTab.waitForTimeout(700);
+  expect(await onDevice(other)).not.toContain(words);
+});
+
+test("a tab of someone else doesn't go on as the new person", async ({ visit }) => {
+  const [ida, leo] = await Promise.all([signUp("ida"), signUp("leo")]);
+  const hers = unique("Only for Ida");
+  await ida.call("PATCH", "/me", { is_private: true });
+  await ida.words(hers);
+  const old = await visit(ida);
+  await old.goto("/");
+  await expect(old.getByText(hers)).toBeVisible();
+  const page = await old.context().newPage();
+  await page.goto("/settings");
+  await logOut(page);
+  await page.goto("/login");
+  await page.getByLabel("Username or email").fill(leo.username);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Log in", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("human.me"))?.username)).toBe(leo.username);
+  await expect(old.getByText(hers)).toHaveCount(0);
+  await expect(old.getByRole("link", { name: ida.username })).toHaveCount(0);
+});
+
+test("logging out without a connection is quick, and the server hears it later", async ({ visit }) => {
+  const ida = await signUp("ida");
+  const page = await visit(ida);
+  await page.goto("/settings");
+  await expect(page.getByRole("button", { name: "Log out", exact: true })).toBeVisible();
+  const works = () => ida.call("GET", "/me").then(() => true, () => false);
+  await page.context().setOffline(true);
+  await logOut(page);
+  await expect(page.getByRole("button", { name: "Log out", exact: true })).toHaveCount(0);
+  expect(await onDevice(page)).not.toContain(ida.username);
+  expect(await works(), "the server doesn't know yet").toBe(true);
+  await page.context().setOffline(false);
+  await expect.poll(works, { timeout: 20_000 }).toBe(false);
+});
+
+test("a post that's gone leaves the last feed, also while someone is reading", async ({ visit }) => {
+  const [ida, leo] = await Promise.all([signUp("ida"), signUp("leo")]);
+  await ida.follow(leo);
+  const run = unique("r");
+  const posts = [];
+  for (let i = 1; i <= 6; i++) posts.push(await leo.words(`Page ${i} ${run}\n\n${"up and down\n".repeat(12)}`));
+  const page = await visit(ida);
+  await page.goto("/");
+  await expect(page.getByText(`Page 6 ${run}`)).toBeVisible();
+  const server = await hold(page);
+  await page.reload();
+  await expect(async () => {
+    await page.getByText(`Page 4 ${run}`).evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(300);
+  }).toPass();
+  await leo.call("DELETE", `/posts/${posts[2].id}`);
+  await leo.call("DELETE", `/posts/${posts[0].id}`);
+  server.let();
+  await expect(page.getByText(`Page 3 ${run}`)).toHaveCount(0);
+  await expect(page.getByText(`Page 1 ${run}`)).toHaveCount(0);
+  await expect(page.getByText(`Page 4 ${run}`)).toHaveCount(1);
+  await expect(page.getByText(`Page 2 ${run}`)).toHaveCount(1);
 });

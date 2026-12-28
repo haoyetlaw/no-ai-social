@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::routes::notifications::{notify, retract, Target as Notice};
 use crate::{
     auth::{suspended, AuthUser, MaybeUser},
+    content,
     error::{AppError, AppResult},
     lang,
     models::{Me, Profile, UserSummary, SUMMARY_COLUMNS},
@@ -791,7 +792,7 @@ async fn suggestions(
            SELECT p.author_id AS id, count(DISTINCT h.tag) AS tag_matches \
            FROM (SELECT DISTINCT unnest($2::text[]) AS tag) w \
            CROSS JOIN LATERAL (SELECT tag, post_id FROM post_hashtags WHERE tag = w.tag ORDER BY post_id DESC LIMIT 300) h \
-           JOIN posts p ON p.id = h.post_id AND p.status = 'active' \
+           JOIN posts p ON p.id = h.post_id AND p.status = 'active' AND {} \
            JOIN users u ON u.id = p.author_id AND u.status = 'active' AND NOT u.is_private \
            GROUP BY p.author_id \
            ORDER BY 2 DESC, max(p.created_at) DESC LIMIT 60), \
@@ -810,6 +811,7 @@ async fn suggestions(
            AND {} \
          ORDER BY tag_matches DESC, mutual_count DESC, u.follower_count DESC, u.created_at DESC \
          LIMIT 12",
+        content::old_enough("$1"),
         not_blocked("$1")
     )))
     .bind(user.map(|u| u.id))

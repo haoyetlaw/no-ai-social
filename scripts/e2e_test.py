@@ -431,15 +431,15 @@ check("nobody is emailed a summary without asking", call("GET", "/me", token=W)[
 # ---------------------------------------------------------------- invite links
 s, inv = call("GET", "/me/invite", token=W)
 check("everyone has one invite link", s == 200 and inv["url"].endswith("/invite/" + inv["code"]) and call("GET", "/me/invite", token=W)[1]["code"] == inv["code"], inv)
-call("PATCH", "/me", {"is_private": True}, W)
 s, r = call("GET", f"/invites/{inv['code']}")
 check("the link says who it's from", s == 200 and r["from"]["username"] == watcher and "email" not in r["from"], r)
 friend = f"friend_{RUN}"
 F = signup(friend)
 s, r = call("POST", f"/invites/{inv['code']}", token=F)
 p = call("GET", f"/users/{watcher}", token=F)[1]
-check("joining with a link follows both ways, even a private account", r["connected"] and p["follow_status"] == "accepted" and p["follows_you"], (r, p))
+check("joining with a link follows both ways", r["connected"] and r["mutual"] and p["follow_status"] == "accepted" and p["follows_you"], (r, p))
 check("the sender sees how many joined", call("GET", "/me/invite", token=W)[1]["joined"] == 1)
+call("PATCH", "/me", {"is_private": True}, W)
 s, own = call("GET", "/me/invite", token=C)
 s, r = call("POST", f"/invites/{own['code']}", token=F)
 check("a second invite connects nobody", s == 200 and not r["connected"] and call("GET", f"/users/{carol}", token=F)[1]["follow_status"] == "none", r)
