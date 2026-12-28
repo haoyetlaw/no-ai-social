@@ -123,3 +123,19 @@ export const card = (page, words) => page.locator("article.post-card", { hasText
 
 /** Goes to a page with the app's own links, keeping what's in memory (unlike page.goto). */
 export const nav = (page, name) => page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true }).click();
+
+/** Two people in a chat that is already encrypted: both have opened Messages. `before(chat, ada, bob)` runs while it isn't. */
+export async function encryptedChat(visit, before) {
+  const [ada, bob] = await Promise.all([signUp("ada"), signUp("bob")]);
+  const chat = await ada.call("POST", "/conversations", { usernames: [bob.username] });
+  await before?.(chat, ada, bob);
+  const pages = [];
+  for (const p of [ada, bob]) {
+    const page = await visit(p);
+    const made = page.waitForResponse((r) => r.url().endsWith("/api/e2ee/devices") && r.request().method() === "POST" && r.ok());
+    await page.goto("/messages");
+    await made;
+    pages.push(page);
+  }
+  return { ada, bob, chat, a: pages[0], b: pages[1] };
+}

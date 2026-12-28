@@ -16,6 +16,25 @@ worker and the Docker setup.
 | Rate limits | Redis limits on sign-up, login, codes, posts, comments, likes, messages, uploads, reports and more, plus nginx limits per address. |
 | Secrets | Nothing secret is in the code. The API and worker refuse to start outside test mode with sample or weak secrets, and in test mode on a public https address. Internal ports listen on 127.0.0.1 only. |
 
+## Fixed on 28 December 2026, third round
+
+Private chats: what could make one readable, or lose, double or lock up a message. `web/e2e/private-chats.spec.js`,
+`scripts/e2ee_calls_test.py` and `scripts/key_backup_browser_test.mjs` cover these.
+
+1. **Messages and reactions could still be stored readable** when the other person got their key while one was on
+   its way, for up to minutes on a bad connection, or when someone wrote before their own browser had
+   its key. The server now refuses them and the app seals them.
+2. **Encryption could end without a question.** If the other person removed their keys, a browser that had only
+   read the chat, never written in it, sent readable messages. Now it asks first, like the others did.
+3. **A browser could lose its key** when its storage failed to read once: it made a new key and wrote it over the old
+   one, and every earlier message was unreadable. Removing a key in Settings without a connection
+   also deleted it here, while others went on writing to it.
+4. **Open tabs didn't notice other keys.** After a key was removed or restored, other tabs couldn't send or read
+   until they were reloaded.
+5. **Messages could arrive twice.** A shared post, story reply or voice message was sent again when the answer to the
+   first try got lost, and so was anything tried again after two hours. Every message now has a key that is
+   kept with it. A second tab also offered to send again what the first was still sending.
+
 ## Fixed on 28 December 2026, second round
 
 Comments, hidden words, Stories with close friends, the photo and video editor, and smaller versions of older
@@ -256,7 +275,10 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
 - A group that has started stays encrypted. Someone added without a key can't read along until they
   open the app. New members can't read earlier messages; people who leave can't read later ones.
 - Encryption never turns off by itself. If a chat was encrypted and no longer can be, the app asks
-  before sending anything readable.
+  before sending anything readable, also in a browser that hasn't written in that chat before.
+- The server refuses readable messages, reactions and shared posts for a chat that is encrypted. The app
+  looks whether it is just before sending; if the last person gets their key in between, it seals the
+  message after all.
 - The setup of voice and video calls. Call audio and video are always encrypted by WebRTC
   (DTLS-SRTP), browser to browser or through the TURN relay, which can't decrypt them. The offer
   and answer that carry the DTLS fingerprints are sealed like messages, so the server can't

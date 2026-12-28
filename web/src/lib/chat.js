@@ -1,7 +1,9 @@
 /** Sending messages, encrypted whenever the chat can be. */
 import { api, newKey } from "./api";
+import { onForget } from "./cache";
 import { ask } from "../components/Dialogs";
-import { allowPlain, chatKeys, forgetChatKeys, noteEncrypted, openMessages, openReactions, rememberSent, sealMessage, sealReaction, wasEncrypted } from "./e2ee";
+import { allowPlain, chatKeys, checkDevice, forgetChatKeys, noteEncrypted, openMessages, openReactions, rememberSent, sealMessage, sealReaction, wasEncrypted } from "./e2ee";
+import { retryable } from "./sending";
 import { tr } from "./tr";
 
 /**
@@ -13,11 +15,15 @@ export async function shouldEncrypt(me, convId, { unattended, ...opts } = {}) {
   let keys = await chatKeys(convId, opts);
   // "Not yet" may be out of date, and what's sent now would stay readable: ask again first.
   if (!keys.end_to_end) keys = await chatKeys(convId, { maxAge: 1000 });
+  // Not encrypted because of this browser: its key isn't made yet, or was removed since.
+  if (!keys.end_to_end && !keys.members.find((m) => m.user_id === me.id)?.devices.length && (await checkDevice(me))) {
+    keys = await chatKeys(convId, { fresh: true });
+  }
   if (keys.end_to_end) {
     noteEncrypted(me.id, convId);
     return true;
   }
-  if (!wasEncrypted(me.id, convId)) return false;
+  if (!wasEncrypted(me.id, convId, keys)) return false;
   const ok = !unattended && await ask(tr("Send without encryption?"), {
     body: tr("This chat was end-to-end encrypted, but someone in it no longer has an encryption key. Without one, our server can read what you send."),
     confirm: tr("Send anyway"),
@@ -44,23 +50,52 @@ function staleKeys(e, attempt) {
   return false;
 }
 
+/** What was sent without hearing back → its key, so pressing Send again after an error doesn't send it twice. */
+const unheard = new Map();
+onForget(() => unheard.clear());
+
 /**
  * Sends a message. msg: { kind, body?, reply_to?, gif_url?, sticker? (a sticker object),
  * file? (from uploadSealed), media_id? (a normal upload), post_id? (a shared post),
  * story? (id of the story it answers) }.
  * plain: sends it another way when the chat isn't encrypted, such as as a story reply.
- * key (in msg): the same one when it's sent again, so it can't arrive twice.
+ * key (in msg): the same one when it's sent again, so it can't arrive twice. Without one, the same
+ * words after a failed try count as that.
  * unattended: sends nothing that would need a question first.
  */
-export async function sendMessage(me, convId, { key: once = newKey(), ...msg }, { plain: otherWay, unattended } = {}) {
+export async function sendMessage(me, convId, { key, ...msg }, opts) {
+  if (key) return deliver(me, convId, key, msg, opts);
+  const same = JSON.stringify([convId, msg]);
+  const once = unheard.get(same) || newKey();
+  unheard.set(same, once);
+  try {
+    const m = await deliver(me, convId, once, msg, opts);
+    unheard.delete(same);
+    return m;
+  } catch (e) {
+    if (!retryable(e)) unheard.delete(same);
+    throw e;
+  }
+}
+
+async function deliver(me, convId, once, msg, { plain: otherWay, unattended } = {}) {
   const path = `/conversations/${convId}/messages`;
   const plain = () => {
     if (msg.file) throw new Error(tr("This chat isn't encrypted anymore. Attach the file again"));
     const { sticker, ...rest } = msg;
-    return otherWay ? otherWay() : api(path, { method: "POST", once, body: sticker ? { ...rest, sticker_id: sticker.id } : rest });
+    return otherWay ? otherWay(once) : api(path, { method: "POST", once, body: sticker ? { ...rest, sticker_id: sticker.id } : rest });
   };
   for (let attempt = 1; ; attempt++) {
-    if (!(await shouldEncrypt(me, convId, { fresh: attempt > 1, unattended }))) return plain();
+    if (!(await shouldEncrypt(me, convId, { fresh: attempt > 1, unattended }))) {
+      try {
+        return await plain();
+      } catch (e) {
+        // It's encrypted since a moment ago, so the server didn't take it: seal it after all.
+        if (!staleKeys(e, attempt)) throw e;
+        forgetChatKeys(convId);
+        continue;
+      }
+    }
     if (msg.media_id) throw new Error(tr("This chat is encrypted now. Attach the file again"));
     const parts = split(msg);
     const sealed = await sealMessage(me, convId, parts);
@@ -84,11 +119,11 @@ export async function reactTo(me, m, emoji) {
   const done = (r) => openReactions(me, convId, m.id, r.reactions);
   if (!emoji) return done(await api(path, { method: "DELETE" }));
   for (let attempt = 1; ; attempt++) {
-    if (!(await shouldEncrypt(me, convId, { fresh: attempt > 1 }))) return done(await api(path, { method: "PUT", body: { emoji } }));
-    const sealed = await sealReaction(me, convId, m.id, emoji);
-    if (!sealed) throw notReady();
+    const on = await shouldEncrypt(me, convId, { fresh: attempt > 1 });
+    const body = on ? await sealReaction(me, convId, m.id, emoji) : { emoji };
+    if (!body) throw notReady();
     try {
-      return await done(await api(path, { method: "PUT", body: sealed }));
+      return await done(await api(path, { method: "PUT", body }));
     } catch (e) {
       if (!staleKeys(e, attempt)) throw e;
       forgetChatKeys(convId);
@@ -98,7 +133,7 @@ export async function reactTo(me, m, emoji) {
 
 /** Replies or reacts to a story, encrypted when your chat with its author is. */
 export async function replyToStory(me, story, username, { body, reaction }) {
-  const plain = () => api(`/stories/${story.id}/reply`, { method: "POST", once: true, body: reaction ? { reaction } : { body } });
+  const plain = (once = true) => api(`/stories/${story.id}/reply`, { method: "POST", once, body: reaction ? { reaction } : { body } });
   let conv;
   try {
     conv = await api("/conversations", { method: "POST", body: { usernames: [username] } });

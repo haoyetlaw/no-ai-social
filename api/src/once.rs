@@ -34,7 +34,8 @@ const WAIT: Duration = Duration::from_millis(250);
 /// Answers are one post, comment or message. Anything bigger isn't worth keeping.
 const MAX_ANSWER: usize = 256 * 1024;
 
-fn key_in(headers: &HeaderMap) -> Option<Uuid> {
+/// The key the app gave this request, if any.
+pub fn key_in(headers: &HeaderMap) -> Option<Uuid> {
     headers.get(HEADER)?.to_str().ok()?.parse().ok()
 }
 

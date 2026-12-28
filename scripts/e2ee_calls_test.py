@@ -24,8 +24,8 @@ RUN = uuid.uuid4().hex[:6]
 passed = 0
 
 
-def call(method, path, body=None, token=None):
-    headers = {}
+def call(method, path, body=None, token=None, key=None):
+    headers = {"X-Request-Key": key} if key else {}
     data = None
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -100,6 +100,10 @@ s, r = call("GET", f"/conversations/{dm['id']}/keys", token=A)
 check("not end to end until both people have a key", s == 200 and r["end_to_end"] is False, r)
 s, r = call("POST", f"/conversations/{dm['id']}/messages", {"kind": "text", "body": "", "sender_device": a1["id"], "envelopes": seal_for([a1["id"]])}, A)
 check("can't seal for a chat that isn't encrypted yet", s == 409, r)
+s, early = call("POST", f"/conversations/{dm['id']}/messages", {"kind": "text", "body": "from before"}, A)
+check("until then messages are readable", s == 200 and not early["encrypted"], early)
+s, r = call("PUT", f"/messages/{early['id']}/reaction", {"emoji": "👍"}, B)
+check("and reactions too", s == 200 and r["reactions"][0]["emoji"] == "👍", r)
 s, b1 = call("POST", "/e2ee/devices", {"public_key": b64(32)}, B)
 s, b2 = call("POST", "/e2ee/devices", {"public_key": b64(32)}, B)
 s, keys = call("GET", f"/conversations/{dm['id']}/keys", token=B)
@@ -135,8 +139,18 @@ check("and the sender's public key to open them", got["sender_key"] and got["enc
 check("the server stored ciphertext as sent", next(e for e in got["envelopes"] if e["device_id"] == b1["id"])["ciphertext"] == env[1]["ciphertext"], got)
 s, r = call("POST", f"/conversations/{dm['id']}/messages", {"kind": "sticker", "body": "", "sticker_id": str(uuid.uuid4()), "sender_device": a1["id"], "envelopes": seal_for(all_devices)}, A)
 check("image stickers aren't sealed", s == 400, r)
-s, r = call("POST", f"/conversations/{dm['id']}/messages", {"kind": "text", "body": "plain is still allowed"}, A)
-check("plain messages still work in an encrypted chat", s == 200 and not r["encrypted"], r)
+s, r = call("POST", f"/conversations/{dm['id']}/messages", {"kind": "text", "body": "readable"}, A)
+check("a readable message is refused in an encrypted chat", s == 409 and r["error"] == "keys_changed", r)
+s, hist = call("GET", f"/conversations/{dm['id']}/messages", token=B)
+check("and nothing of it is kept", not any(x["body"] == "readable" for x in hist["items"]), hist)
+
+# The same key is the same message, also where the answers kept in Redis don't reach (they're kept
+# by address, and an id in capitals is another address).
+once = str(uuid.uuid4())
+again = [call("POST", f"/conversations/{i}/messages", {"kind": "text", "body": "", "sender_device": a1["id"], "envelopes": seal_for(all_devices)}, A, key=once) for i in (dm["id"], dm["id"], dm["id"].upper())]
+check("sent three times with one key, it's one message", all(s == 200 for s, _ in again) and len({r["id"] for _, r in again}) == 1, again)
+s, r = call("POST", f"/conversations/{dm['id']}/messages", {"kind": "text", "body": "", "sender_device": b1["id"], "envelopes": seal_for(all_devices)}, B, key=once)
+check("someone else's message with that key is their own", s == 200 and r["id"] != again[0][1]["id"], r)
 s, reply = call("POST", f"/conversations/{dm['id']}/messages", {"kind": "text", "body": "", "reply_to": m["id"], "sender_device": b1["id"], "envelopes": seal_for(all_devices)}, B)
 check("reply to a sealed message, sealed", s == 200 and reply["reply_to"]["encrypted"] and reply["reply_to"]["body"] == "", reply)
 
@@ -156,9 +170,9 @@ check("a reaction sealed for too few devices is refused", s == 409 and r["error"
 s, r = call("PUT", like, {"sender_device": b1["id"], "envelopes": seal_for(all_devices)}, A)
 check("nor from someone else's device", s == 409, r)
 s, r = call("PUT", like, {"emoji": "👍"}, A)
-check("an older app's readable reaction replaces the sealed one", s == 200 and [(x["emoji"], "encrypted" in x) for x in r["reactions"]] == [("👍", False)], r)
-s, r = call("PUT", like, {"sender_device": a1["id"], "envelopes": seal_for(all_devices)}, A)
-check("and the other way round", s == 200 and len(r["reactions"]) == 1 and r["reactions"][0]["emoji"] == "" and len(r["reactions"][0]["envelopes"]) == 1, r)
+check("a readable reaction is refused", s == 409 and r["error"] == "keys_changed", r)
+s, r = call("PUT", f"/messages/{early['id']}/reaction", {"sender_device": b1["id"], "envelopes": seal_for(all_devices)}, B)
+check("a sealed reaction replaces a readable one from before", s == 200 and len(r["reactions"]) == 1 and r["reactions"][0]["emoji"] == "" and len(r["reactions"][0]["envelopes"]) == 2, r)
 s, r = call("DELETE", f"/messages/{reply['id']}", token=B)
 s, r = call("POST", f"/messages/{reply['id']}/restore", token=B)
 check("undoing an unsend brings the reaction back", s == 200 and len(r["reactions"]) == 1 and r["reactions"][0]["envelopes"], r)
@@ -172,6 +186,7 @@ s, r = call("POST", f"/conversations/{dm['id']}/messages", {"kind": "text", "bod
 check("sealing for a removed device is refused", s == 409, r)
 s, keys = call("GET", f"/conversations/{dm['id']}/keys", token=A)
 bobs = next(x for x in keys["members"] if x["user_id"] == me_b["id"])
+check("the chat is known to have been encrypted", keys["was_encrypted"] is True, keys)
 check("the removed key moves to past devices", [d["id"] for d in bobs["devices"]] == [b1["id"]] and [d["id"] for d in bobs["past_devices"]] == [b2["id"]], bobs)
 s, r = call("POST", f"/e2ee/devices/{b2['id']}/seen", token=B)
 check("a removed device learns it must make a new key", s == 404, r)
@@ -249,6 +264,15 @@ s, r = call("POST", f"{G}/messages", sealed("post", trio, a1["id"], post_id=post
 check("a sealed shared post can't name the post in the clear", s == 400, r)
 s, r = call("POST", f"{G}/messages", sealed("post", trio, a1["id"]), A)
 check("send a sealed shared post", s == 200 and r["encrypted"] and r["post"] is None and post["id"] not in json.dumps(r), r)
+newcomer = f"ef_{RUN}"
+F = signup(newcomer)
+s, open_dm = call("POST", "/conversations", {"usernames": [newcomer]}, A)
+s, r = call("POST", f"/posts/{post['id']}/share", {"method": "dm", "conversation_ids": [open_dm["id"], grp["id"]], "note": "look"}, A)
+check("the server doesn't share a readable post into an encrypted chat", s == 409 and r["error"] == "keys_changed", r)
+s, hist = call("GET", f"/conversations/{open_dm['id']}/messages", token=F)
+check("nor into only some of the chats", s == 200 and hist["items"] == [], hist)
+s, r = call("POST", f"/posts/{post['id']}/share", {"method": "dm", "conversation_ids": [open_dm["id"]]}, A)
+check("where not everyone has a key it still does", s == 200 and r["sent_to"] == 1, r)
 s, r = call("POST", "/messages/shared", {"posts": [post["id"]], "stories": []}, C)
 check("the reader's app looks the post up", s == 200 and [p["caption"] for p in r["posts"]] == ["Rye, day three"], r)
 s, r = call("POST", "/messages/shared", {"stories": [post["id"]]}, C)

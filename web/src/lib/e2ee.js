@@ -15,7 +15,7 @@
  */
 import { api, ApiError } from "./api";
 import { onForget } from "./cache";
-import { dec, enc, forget, load, oneAtATime, save, sodium } from "./keyStore";
+import { change, dec, enc, forget, load, oneAtATime, onOtherTab, sodium, tellTabs } from "./keyStore";
 import { tr } from "./tr";
 
 export { sodium };
@@ -49,8 +49,13 @@ async function makeDevice(userId, since) {
   const publicKey = s.to_base64(kp.publicKey, s.base64_variants.ORIGINAL);
   const { id } = await api("/e2ee/devices", { method: "POST", body: { public_key: publicKey, label: label() } });
   const device = { id, publicKey, privateKey: kp.privateKey };
-  device.saved = await save(`device:${userId}`, device);
-  return device;
+  // One that's there after all wins: another tab made it, or the browser couldn't read it just now.
+  const { value, saved } = await change(`device:${userId}`, (old) => (old?.id ? old : device));
+  if (value.id === id) {
+    device.saved = saved;
+    tellTabs();
+  } else api(`/e2ee/devices/${id}`, { method: "DELETE" }).catch(() => {});
+  return value;
 }
 
 /**
@@ -85,6 +90,15 @@ export function myDevice(user) {
   return mine;
 }
 
+/**
+ * Looks again whether this browser's key still counts, and makes a new one if it was removed (in
+ * Settings on another device, say). Resolves like myDevice.
+ */
+export function checkDevice(user) {
+  deviceP = null;
+  return myDevice(user);
+}
+
 /* ---------- Keys of earlier devices ---------- */
 
 let heldP = null;
@@ -104,12 +118,21 @@ export function heldKeys(user) {
 /** Keeps more keys that open old messages. */
 export const holdKeys = (user, keys) =>
   oneAtATime(`e2ee-held:${user.id}`, async () => {
-    const all = new Map(((await load(`held:${user.id}`)) || []).map((k) => [k.id, k]));
-    for (const { id, publicKey, privateKey } of keys) all.set(id, { id, publicKey, privateKey });
-    await save(`held:${user.id}`, [...all.values()]);
+    await change(`held:${user.id}`, (old) => {
+      const all = new Map((old || []).map((k) => [k.id, k]));
+      for (const { id, publicKey, privateKey } of keys) all.set(id, { id, publicKey, privateKey });
+      return [...all.values()];
+    });
     heldP = null;
     forgetOpened();
+    tellTabs();
   });
+
+onOtherTab(() => {
+  deviceP = null;
+  heldP = null;
+  forgetOpened();
+});
 
 /** Forgets every key this browser has (after it was removed in Settings). */
 export async function resetDevice(user) {
@@ -118,6 +141,7 @@ export async function resetDevice(user) {
   heldP = null;
   keyCache.clear();
   forgetOpened();
+  tellTabs();
 }
 
 /* ---------- Everyone's keys in a chat ---------- */
@@ -189,14 +213,17 @@ async function keysWith(convId, userId, publicKey) {
  * Seals `payload` for every current device in the chat, or only for those of the person `to`.
  * Null when that isn't possible.
  */
-export async function seal(user, convId, payload, { fresh = false, to = null } = {}) {
+export async function seal(user, convId, payload, { fresh = false, to = null, checked = false } = {}) {
   const [s, device, keys] = await Promise.all([sodium(), myDevice(user), chatKeys(convId, { fresh })]);
   if (!device || !keys.end_to_end) return null;
   const mine = keys.members.find((m) => m.user_id === user.id);
   if (!mine?.devices.some((d) => d.id === device.id)) {
     // Our own key isn't listed yet (it was just made): ask again once.
     if (!fresh) return seal(user, convId, payload, { fresh: true, to });
-    return null;
+    // Or it was removed since this page opened.
+    if (checked) return null;
+    await checkDevice(user);
+    return seal(user, convId, payload, { fresh: true, to, checked: true });
   }
   const plain = s.from_string(JSON.stringify(payload));
   const readers = to ? keys.members.filter((m) => m.user_id === to) : keys.members;
@@ -418,8 +445,13 @@ export async function openReactions(user, convId, messageId, list) {
 const onKey = (meId, convId) => `e2ee-on:${meId}:${convId}`;
 /** Notes that this chat is encrypted, so a later "it isn't" from the server is questioned. */
 export const noteEncrypted = (meId, convId) => localStorage.setItem(onKey(meId, convId), "1");
-export const wasEncrypted = (meId, convId) => localStorage.getItem(onKey(meId, convId)) === "1";
-export const allowPlain = (meId, convId) => localStorage.removeItem(onKey(meId, convId));
+/** `keys` also say whether it was, for a browser that hasn't written in this chat yet. */
+export function wasEncrypted(meId, convId, keys) {
+  const noted = localStorage.getItem(onKey(meId, convId));
+  return noted ? noted === "1" : !!keys.was_encrypted;
+}
+/** They said yes to sending without encryption. Holds until the chat is encrypted again. */
+export const allowPlain = (meId, convId) => localStorage.setItem(onKey(meId, convId), "0");
 
 /** People in the chat who have no key, so they can't read new encrypted messages. */
 export const withoutKeys = (keys) => (keys?.members || []).filter((m) => !m.former && !m.devices.length).map((m) => m.user_id);

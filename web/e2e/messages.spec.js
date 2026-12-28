@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, PHOTO, signUp, test } from "./support.js";
+import { encryptedChat, expect, PHOTO, signUp, test } from "./support.js";
 
 const bubble = (page, text) => page.locator(".bubble", { hasText: text }).first();
 const send = async (page, text) => {
@@ -183,21 +183,6 @@ test("someone who opens the chat while yours was offline is encrypted with, and 
   await expect(bubble(a, "Just now")).toBeVisible();
 });
 
-/** Two people in a chat that is already encrypted: both have opened Messages. */
-async function encryptedChat(visit) {
-  const [ada, bob] = await Promise.all([signUp("ada"), signUp("bob")]);
-  const chat = await ada.call("POST", "/conversations", { usernames: [bob.username] });
-  const pages = [];
-  for (const p of [ada, bob]) {
-    const page = await visit(p);
-    const made = page.waitForResponse((r) => r.url().endsWith("/api/e2ee/devices") && r.request().method() === "POST" && r.ok());
-    await page.goto("/messages");
-    await made;
-    pages.push(page);
-  }
-  return { ada, bob, chat, a: pages[0], b: pages[1] };
-}
-
 test("a post shared into an encrypted chat is sealed, and opens for the other person", async ({ visit }) => {
   const { ada, bob, chat, a, b } = await encryptedChat(visit);
   const post = await ada.words("Rye bread, day three");
@@ -228,9 +213,11 @@ test("a post shared into an encrypted chat is sealed, and opens for the other pe
 });
 
 test("reactions in an encrypted chat are sealed, next to readable ones from before", async ({ visit }) => {
-  const { ada, bob, chat, a, b } = await encryptedChat(visit);
-  const old = await ada.call("POST", `/conversations/${chat.id}/messages`, { kind: "text", body: "From before" });
-  await bob.call("PUT", `/messages/${old.id}/reaction`, { emoji: "🔥" });
+  let old;
+  const { ada, bob, chat, a, b } = await encryptedChat(visit, async (chat, ada, bob) => {
+    old = await ada.call("POST", `/conversations/${chat.id}/messages`, { kind: "text", body: "From before" });
+    await bob.call("PUT", `/messages/${old.id}/reaction`, { emoji: "🔥" });
+  });
   await a.goto(`/messages/${chat.id}`);
   await b.goto(`/messages/${chat.id}`);
   await expect(a.locator(`#msg-${old.id} .reaction-chip`)).toHaveText("🔥");

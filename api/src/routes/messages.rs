@@ -5,6 +5,7 @@ use axum::{
         ws::{Message as WsMessage, WebSocket, WebSocketUpgrade},
         DefaultBodyLimit, Path, Query, State,
     },
+    http::HeaderMap,
     response::Response,
     routing::{delete, get, post, put},
     Json, Router,
@@ -21,7 +22,7 @@ use crate::{
     error::{AppError, AppResult},
     hub,
     models::{UserSummary, SUMMARY_COLUMNS},
-    ratelimit,
+    once, ratelimit,
     routes::{calls, e2ee, group_calls},
     routes::{gifs::allowed_gif_url, posts::owned_media, stories::meant_for},
     state::AppState,
@@ -406,6 +407,15 @@ async fn members_of(s: &AppState, conv: Uuid, user: Uuid) -> AppResult<Vec<Uuid>
         return Err(AppError::NotFound("That chat doesn't exist".into()));
     }
     Ok(ids)
+}
+
+async fn is_group(s: &AppState, conv: Uuid) -> AppResult<bool> {
+    Ok(
+        sqlx::query_scalar("SELECT is_group FROM conversations WHERE id = $1")
+            .bind(conv)
+            .fetch_one(&s.db)
+            .await?,
+    )
 }
 
 /// Whether this is a one-to-one chat where either of the two blocked the other.
@@ -1007,6 +1017,9 @@ pub struct NewMessage {
     pub sender_device: Option<Uuid>,
     /// The encrypted photo, video or voice message (from POST /media/sealed).
     pub file_id: Option<Uuid>,
+    /// The app's own key for this message (`X-Request-Key`), so it's only ever stored once.
+    #[serde(skip)]
+    pub request_key: Option<Uuid>,
 }
 
 /// Whether an encrypted message has the right parts for its kind. Kinds with a file need
@@ -1034,6 +1047,27 @@ fn check_sealed_shape(m: &NewMessage, is_group: bool) -> Result<(), &'static str
     Ok(())
 }
 
+/// The message this person already sent to the chat with this key.
+async fn sent_before(
+    s: &AppState,
+    sender: Uuid,
+    conv: Uuid,
+    key: Uuid,
+) -> AppResult<Option<MessageView>> {
+    let row = sqlx::query_as::<_, MessageRow>(sqlx::AssertSqlSafe(format!(
+        "SELECT {MSG_COLS} FROM messages WHERE sender_id = $1 AND request_key = $2 AND conversation_id = $3"
+    )))
+    .bind(sender)
+    .bind(key)
+    .bind(conv)
+    .fetch_optional(&s.db)
+    .await?;
+    Ok(match row {
+        Some(row) => to_views(s, sender, vec![row]).await?.pop(),
+        None => None,
+    })
+}
+
 /// Saves a message and pushes it to every member's open apps.
 pub async fn deliver(
     s: &AppState,
@@ -1042,10 +1076,12 @@ pub async fn deliver(
     m: NewMessage,
 ) -> AppResult<MessageView> {
     let members = members_of(s, conv, sender).await?;
-    let is_group: bool = sqlx::query_scalar("SELECT is_group FROM conversations WHERE id = $1")
-        .bind(conv)
-        .fetch_one(&s.db)
-        .await?;
+    if let Some(key) = m.request_key {
+        if let Some(sent) = sent_before(s, sender, conv, key).await? {
+            return Ok(sent);
+        }
+    }
+    let is_group = is_group(s, conv).await?;
     // In a one-to-one chat, a block on either side stops new messages.
     if is_blocked_chat(s, conv, sender).await? {
         return Err(AppError::Forbidden("You can't message this account".into()));
@@ -1068,7 +1104,10 @@ pub async fn deliver(
                 "An encrypted message needs its sealed keys".into(),
             ))
         }
-        None => None,
+        None => {
+            e2ee::refuse_readable(s, conv, &members, is_group).await?;
+            None
+        }
     };
     match m.kind.as_str() {
         _ if sealed.is_some() => {}
@@ -1166,8 +1205,9 @@ pub async fn deliver(
         }
     }
     let row = sqlx::query_as::<_, MessageRow>(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO messages (id, conversation_id, sender_id, kind, body, attachment_url, media_id, duration_ms, post_id, story_id, reply_to, encrypted, sender_device, sealed_nonce, sealed_body) \
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING {MSG_COLS}"
+        "INSERT INTO messages (id, conversation_id, sender_id, kind, body, attachment_url, media_id, duration_ms, post_id, story_id, reply_to, encrypted, sender_device, sealed_nonce, sealed_body, request_key) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) \
+         ON CONFLICT (sender_id, request_key) WHERE request_key IS NOT NULL DO NOTHING RETURNING {MSG_COLS}"
     )))
     .bind(id)
     .bind(conv)
@@ -1184,8 +1224,20 @@ pub async fn deliver(
     .bind(sealed.as_ref().map(|(d, _)| *d))
     .bind(m.sealed.as_ref().map(|b| &b.nonce))
     .bind(m.sealed.as_ref().map(|b| &b.ciphertext))
-    .fetch_one(&mut *tx)
+    .bind(m.request_key)
+    .fetch_optional(&mut *tx)
     .await?;
+    let Some(row) = row else {
+        // Another try with the same key was a moment faster.
+        tx.rollback().await?;
+        let sent = match m.request_key {
+            Some(key) => sent_before(s, sender, conv, key).await?,
+            None => None,
+        };
+        return sent.ok_or_else(|| {
+            AppError::Unavailable("That isn't working right now. Try again in a moment".into())
+        });
+    };
     if let Some(file) = m.file_id {
         sqlx::query("UPDATE sealed_files SET message_id = $2 WHERE id = $1")
             .bind(file)
@@ -1208,7 +1260,7 @@ pub async fn deliver(
         .execute(&mut *tx)
         .await?;
         sqlx::query(
-            "UPDATE conversations SET e2ee_since = now() WHERE id = $1 AND is_group AND e2ee_since IS NULL",
+            "UPDATE conversations SET e2ee_since = now() WHERE id = $1 AND e2ee_since IS NULL",
         )
         .bind(conv)
         .execute(&mut *tx)
@@ -1338,9 +1390,11 @@ async fn send(
     State(s): State<AppState>,
     user: AuthUser,
     Path(id): Path<Uuid>,
-    Json(b): Json<NewMessage>,
+    headers: HeaderMap,
+    Json(mut b): Json<NewMessage>,
 ) -> AppResult<Json<MessageView>> {
     ratelimit::check(&s, &format!("msg:{}", user.id), 600, 600).await?;
+    b.request_key = once::key_in(&headers);
     Ok(Json(deliver(&s, user.id, id, b).await?))
 }
 
@@ -1532,6 +1586,11 @@ async fn share_post(
     if b.method != "link" && convs.is_empty() {
         return Err(AppError::BadRequest("Pick who to send it to".into()));
     }
+    // Before anything is sent, or some chats would have it and others not.
+    for c in &convs {
+        let members = members_of(&s, *c, user.id).await?;
+        e2ee::refuse_readable(&s, *c, &members, is_group(&s, *c).await?).await?;
+    }
     for c in &convs {
         deliver(
             &s,
@@ -1684,6 +1743,7 @@ async fn reply_to_story(
     State(s): State<AppState>,
     user: AuthUser,
     Path(id): Path<Uuid>,
+    headers: HeaderMap,
     Json(b): Json<StoryReply>,
 ) -> AppResult<Json<MessageView>> {
     ratelimit::check(&s, &format!("storyreply:{}", user.id), 200, 3600).await?;
@@ -1730,6 +1790,10 @@ async fn reply_to_story(
         },
     };
     let conv = dm_between(&s, user.id, author).await?;
+    let msg = NewMessage {
+        request_key: once::key_in(&headers),
+        ..msg
+    };
     Ok(Json(deliver(&s, user.id, conv, msg).await?))
 }
 
@@ -1802,19 +1866,16 @@ async fn react_to_message(
     if is_blocked_chat(&s, conv, user.id).await? {
         return Err(AppError::Forbidden("You can't message this account".into()));
     }
+    let is_group = is_group(&s, conv).await?;
     let device = match &b.envelopes {
-        Some(list) => {
-            let is_group: bool =
-                sqlx::query_scalar("SELECT is_group FROM conversations WHERE id = $1")
-                    .bind(conv)
-                    .fetch_one(&s.db)
-                    .await?;
-            Some(
-                e2ee::check_envelopes(&s, user.id, conv, &members, is_group, b.sender_device, list)
-                    .await?,
-            )
+        Some(list) => Some(
+            e2ee::check_envelopes(&s, user.id, conv, &members, is_group, b.sender_device, list)
+                .await?,
+        ),
+        None => {
+            e2ee::refuse_readable(&s, conv, &members, is_group).await?;
+            None
         }
-        None => None,
     };
     let mut tx = s.db.begin().await?;
     sqlx::query(
