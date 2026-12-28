@@ -186,6 +186,7 @@ async function each() {
       ["Notifications, one tab", "/notifications?filter=mentions"], ["Stories", "/stories/feed"], ["Trending tags", "/tags/trending"],
       ["Suggested people", "/me/suggestions"], ["Explore", "/explore?type=all"], ["Explore, one kind", "/explore?type=videos"], ["Shorts", "/reels"],
       ["Search people", `/search/users?q=${encodeURIComponent(names[i % names.length])}`], ["Search posts", `/search/posts?q=${encodeURIComponent(words[i % words.length])}`],
+      ["Search, first page", `/search/top?q=${encodeURIComponent(words[i % words.length])}`], ["Search, misspelled", "/search/top?q=mornign%20cofee"], ["Search series", "/search/series?q=coffee"],
       ["Search tags", "/search/tags?q=tag1"], ["A tag's posts", `/tags/tag${1 + (i % 20)}/posts`], ["Profile", `/users/${u}`], ["Profile posts", `/users/${u}/posts`],
       ["Followers", `/users/${pick(popular.slice(0, 50))}/followers`], ["One post", `/posts/${id}`], ["Comments", `/posts/${id}/comments`], ["Saved", "/me/saved"],
       ["Visitor's Home", "/feed?guest=1"],

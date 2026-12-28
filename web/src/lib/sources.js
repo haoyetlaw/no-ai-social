@@ -12,7 +12,7 @@ export function pagesFor(from) {
   const explore = {
     title: tr("More to explore"),
     fetch: async (offset) => {
-      const t = from?.kind && from.type === "explore" ? `&type=${from.kind}` : "";
+      const t = from?.kind && from.type === "explore" ? `&type=${from.kind}&sort=${from.sort || "popular"}` : "";
       const r = await api(`/explore?offset=${offset || 0}${t}`);
       return { items: unwrap(r.items), next: r.next_offset ?? null };
     },
@@ -46,7 +46,7 @@ export function pagesFor(from) {
       {
         title: tr("More for “{q}”", { q: from.q }),
         fetch: async (offset) => {
-          const r = await api(`/search/posts?q=${encodeURIComponent(from.q)}&type=${from.kind || "all"}&offset=${offset || 0}`);
+          const r = await api(`/search/posts?q=${encodeURIComponent(from.q)}&type=${from.kind || "all"}&sort=${from.sort || "best"}&offset=${offset || 0}`);
           return { items: r.items, next: r.next_offset ?? null };
         },
       },

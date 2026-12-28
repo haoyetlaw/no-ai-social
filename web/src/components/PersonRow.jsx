@@ -2,13 +2,12 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { count } from "../lib/format";
 import Avatar from "./Avatar";
 import HumanBadge from "./HumanBadge";
 import Icon from "./Icon";
 import { toast } from "./PostCard";
 import { signedIn } from "../lib/join";
-import { tr } from "../lib/tr";
+import { tr, trn } from "../lib/tr";
 
 /**
  * A search result for a person: who they are, how you're connected, and Follow / Message.
@@ -52,7 +51,7 @@ export default function PersonRow({ user: u, compact, onStatus }) {
   };
   const facts = [
     `@${u.username}`,
-    u.followers_count != null && `${count(u.followers_count)} ${u.followers_count === 1 ? "follower" : "followers"}`,
+    u.followers_count != null && trn(u.followers_count, "{n} follower", "{n} followers"),
     u.follows_you && tr("Follows you"),
     u.mutual_count > 0 && tr("{mutual_count} mutual", { mutual_count: u.mutual_count }),
   ].filter(Boolean);

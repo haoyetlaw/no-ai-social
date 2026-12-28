@@ -11,7 +11,7 @@ use std::{
 
 use uuid::Uuid;
 
-use crate::{error::AppResult, state::AppState};
+use crate::{error::AppResult, state::AppState, words};
 
 /// Until this many posts (of one kind, or with tags) answers are made fresh each time: that's quick,
 /// and a new post shows up at once.
@@ -119,6 +119,7 @@ impl<T: Send + Sync + 'static> Kept<T> {
 pub struct Shared {
     hot: Arc<Kept<HashMap<&'static str, Vec<Hot>>>>,
     tags: Arc<Kept<Tags>>,
+    words: Arc<Kept<Words>>,
 }
 
 /// A popular post, with what's needed to decide who may see it.
@@ -200,13 +201,9 @@ impl Tags {
         }
     }
 
-    pub fn starting_with(&self, start: &str, most: usize) -> Vec<(&str, i64)> {
-        self.all
-            .iter()
-            .filter(|(t, _)| t.starts_with(start))
-            .take(most)
-            .map(|(t, n)| (t.as_str(), *n))
-            .collect()
+    /// Every tag and how often it's used, most used first.
+    pub fn all(&self) -> impl Iterator<Item = (&str, i64)> {
+        self.all.iter().map(|(t, n)| (t.as_str(), *n))
     }
 
     pub fn count(&self, tag: &str) -> i64 {
@@ -232,10 +229,75 @@ pub async fn tags(s: &AppState) -> AppResult<Arc<Tags>> {
         .await
 }
 
+/// The words in recent posts and names of series by public accounts, to put misspelled searches right.
+#[derive(Default)]
+pub struct Words {
+    /// In alphabetical order, with how many texts have each.
+    all: Vec<(String, i64)>,
+    texts: usize,
+}
+
+impl Words {
+    fn new(texts: &[String]) -> Self {
+        let mut count: HashMap<String, i64> = HashMap::new();
+        for text in texts {
+            let mut words: Vec<String> = text
+                .to_lowercase()
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|w| words::can_slip(w) && w.len() < 100)
+                .map(str::to_string)
+                .collect();
+            words.sort_unstable();
+            words.dedup();
+            for w in words {
+                *count.entry(w).or_default() += 1;
+            }
+        }
+        let mut all: Vec<(String, i64)> = count.into_iter().collect();
+        all.sort_unstable();
+        Words {
+            all,
+            texts: texts.len(),
+        }
+    }
+
+    /// Whether any word starts like this, so what was typed may just not be finished.
+    pub fn has_start(&self, start: &str) -> bool {
+        let at = self.all.partition_point(|(w, _)| w.as_str() < start);
+        self.all.get(at).is_some_and(|(w, _)| w.starts_with(start))
+    }
+
+    /// The word that was probably meant.
+    pub fn closest(&self, typed: &str) -> Option<&str> {
+        words::closest(typed, self.all.iter().map(|(w, n)| (w.as_str(), *n)))
+    }
+}
+
+pub async fn words(s: &AppState) -> AppResult<Arc<Words>> {
+    let db = s.db.clone();
+    s.shared
+        .words
+        .get(async move {
+            let texts: Vec<String> = sqlx::query_scalar(
+                "(SELECT p.title || ' ' || p.caption FROM posts p JOIN users u ON u.id = p.author_id \
+                  WHERE p.status = 'active' AND u.status = 'active' AND NOT u.is_private \
+                  ORDER BY p.created_at DESC, p.id DESC LIMIT 20000) \
+                 UNION ALL (SELECT x.title FROM series x JOIN users u ON u.id = x.author_id \
+                  WHERE u.status = 'active' AND NOT u.is_private \
+                    AND EXISTS (SELECT 1 FROM series_posts sp JOIN posts p ON p.id = sp.post_id WHERE sp.series_id = x.id AND p.status = 'active') \
+                  ORDER BY x.updated_at DESC LIMIT 5000)",
+            )
+            .fetch_all(&db)
+            .await?;
+            Ok(Words::new(&texts))
+        }, |w| w.texts < SMALL)
+        .await
+}
+
 /// Makes the first answers as the server starts, so nobody waits for them.
 pub fn warm_up(s: AppState) {
     tokio::spawn(async move {
-        if let Err(e) = tokio::try_join!(hot(&s), tags(&s)) {
+        if let Err(e) = tokio::try_join!(hot(&s), tags(&s), words(&s)) {
             tracing::warn!("couldn't prepare Explore yet: {e}");
         }
     });
@@ -278,16 +340,30 @@ mod tests {
     }
 
     #[test]
-    fn tags_are_found_by_how_they_start() {
+    fn tags_are_counted() {
         let t = Tags::new(vec![
             ("art".into(), 9, 0),
             ("beach".into(), 5, 2),
             ("artist".into(), 3, 3),
         ]);
-        assert_eq!(t.starting_with("art", 20), vec![("art", 9), ("artist", 3)]);
+        assert_eq!(t.all().next(), Some(("art", 9)));
         assert_eq!(t.count("beach"), 5);
         assert_eq!(t.count("nothing"), 0);
         let names: Vec<&str> = t.trending.iter().map(|x| x.0.as_str()).collect();
         assert_eq!(names, ["artist", "beach"]);
+    }
+
+    #[test]
+    fn misspelled_words_are_put_right() {
+        let w = Words::new(&[
+            "Morning coffee, more COFFEE".into(),
+            "Toffee and 100 coffees".into(),
+            "Coffee in 槟城".into(),
+        ]);
+        assert!(w.has_start("cof") && w.has_start("morning"));
+        assert!(!w.has_start("cofee") && !w.has_start("zebra"));
+        assert_eq!(w.closest("cofee"), Some("coffee"));
+        assert_eq!(w.closest("mornign"), Some("morning"));
+        assert_eq!(w.closest("zebra"), None);
     }
 }

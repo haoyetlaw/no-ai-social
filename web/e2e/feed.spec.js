@@ -165,3 +165,38 @@ test("your own comment isn't there twice after loading the rest", async ({ visit
   await expect(page.getByText("Remark 31.")).toBeVisible();
   await expect(page.locator(".comment", { hasText: "My two cents" })).toHaveCount(1);
 });
+
+test("search forgives typos and says what it looked for", async ({ visit }) => {
+  const letters = unique("").replace(/[^a-z]/g, "") + "wolf";
+  const [author, reader] = await Promise.all([signUp(`heron${letters}`), signUp("reader")]);
+  const post = await author.words(`Paddling to the ${letters}lagoon at dawn`);
+  await author.words(`The ${letters}lagoon again`);
+  const page = await visit(reader);
+  await page.goto("/search");
+  const box = page.getByRole("searchbox", { name: "Search" });
+  await box.fill(`dawn ${letters}lagon`);
+  await expect(page.locator(".search-note")).toContainText(`Showing results for dawn ${letters}lagoon instead`);
+  await expect(page.locator(`a[href="/p/${post.id}"]`)).toBeVisible();
+  await box.fill(`dawn ${letters}lagoon`);
+  await expect(page.locator(`a[href="/p/${post.id}"]`)).toBeVisible();
+  await expect(page.locator(".search-note")).toHaveCount(0);
+  // The order can be changed, and stays while reading on from a post.
+  await box.fill(`${letters}lagoon`);
+  await page.getByRole("tab", { name: "Words" }).click();
+  await page.getByRole("button", { name: "Newest" }).click();
+  await expect(page.locator(".words-card").first()).toContainText("again");
+  await box.fill(`hreon${letters}`);
+  await expect(page.locator(".top-people")).toContainText(author.username);
+  await expect(page.locator(".search-note")).toContainText("These names are close");
+});
+
+test("Explore can show the newest posts first", async ({ visit }) => {
+  const author = await signUp("wren");
+  const words = unique("just now");
+  await author.words(words);
+  const page = await visit();
+  await page.goto("/explore?type=words");
+  await page.getByRole("button", { name: "Newest" }).click();
+  await expect(page).toHaveURL(/sort=new/);
+  await expect(page.locator(".words-grid")).toContainText(words);
+});

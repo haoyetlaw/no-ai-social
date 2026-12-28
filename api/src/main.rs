@@ -25,6 +25,7 @@ mod subtitles;
 mod validate;
 mod web_push;
 mod web_session;
+mod words;
 mod worker;
 mod writing;
 
@@ -226,6 +227,7 @@ fn app(state: AppState, config: &Config) -> Router {
         .merge(routes::prompts::router())
         .merge(routes::polls::router())
         .merge(routes::numbers::router())
+        .merge(routes::search::router())
         .merge(routes::series::router())
         .merge(routes::meet::router())
         .merge(routes::invites::router())

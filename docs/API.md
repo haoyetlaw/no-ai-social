@@ -95,11 +95,13 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | POST | `/posts/{id}/share` | `{method: "dm" or "link", usernames?, conversation_ids?, note?}` |
 | GET | `/feed` | People you follow, plus reposts, with ads mixed in (`type: "post"` or `"ad"`). Logged out: the newest posts from public accounts, no reposts or ads |
 | GET | `/feed/new?since=` | `{ "count": n }`: posts and reposts by others since a feed page's `as_of`, up to 50. Takes `type` like `/feed` |
-| GET | `/reels`, `/explore` | Ranked; reels also carry ads. `/feed` and `/explore` take `?type=all/videos/shorts/photos/words` |
-| GET | `/search/posts?q=&type=&offset=` | Full-text search over titles and captions |
+| GET | `/reels`, `/explore` | Ranked; reels also carry ads. `/feed` and `/explore` take `?type=all/videos/shorts/photos/words`; `/explore` also `?sort=popular` (default) or `new` |
+| GET | `/search/posts?q=&type=&sort=&offset=` | Posts with every word, or the start of it, in the title or caption. `sort` is `best` (default) or `new`. When nothing fits, `corrected` is the search with its spelling put right that `items` are for, or `match` is `"some"` and `items` have at least half of the words |
+| GET | `/search/top?q=` | The best few of each kind at once: `items`, `match` and `corrected` as above |
+| GET | `/search/series?q=&offset=` | Series by name and description, each with its `author`; may have `corrected` |
 | GET | `/users/{username}/posts?tab=` | `posts`, `reels`, `reposts`, `tagged`, `commented` |
 | GET | `/me/saved` | |
-| GET | `/tags/{tag}/posts`, `/search/tags?q=` | |
+| GET | `/tags/{tag}/posts`, `/search/tags?q=` | Tag search: the tag itself, then tags that start with it, have it inside, or are spelled nearly the same |
 
 ## Comments
 
@@ -285,7 +287,7 @@ Metrics for Prometheus are served on a separate port (9100) at `/metrics`, not t
 | Method | Path | Notes |
 |---|---|---|
 | POST / DELETE | `/users/{username}/block` | Block or unblock. Blocking removes follows both ways and the notifications between you. |
-| POST / DELETE | `/users/{username}/mute` | Mute or unmute. Muted accounts' posts, reposts and stories leave your feed, tray, reels and explore. |
+| POST / DELETE | `/users/{username}/mute` | Mute or unmute. Muted accounts' posts, reposts and stories leave your feed, tray, reels, explore, tag pages and search. Their name can still be found. |
 | GET | `/me/blocked` | People you've blocked. |
 | GET | `/me/muted` | People you've muted. |
 
@@ -442,7 +444,7 @@ Posts carry `credits: [{user, role, pending}]`. Pending credits are only shown t
 |---|---|---|
 | GET | `/tags/trending` | Top 8 tags from the last 7 days |
 | GET | `/explore` | With no `type`, mixes videos, shorts, photos and words in equal turns |
-| GET | `/search/users?q=` | Each result adds `bio`, `followers_count`, `follow_status`, `follows_you`, `mutual_count` |
+| GET | `/search/users?q=` | Each result adds `bio`, `followers_count`, `follow_status`, `follows_you`, `mutual_count`, and `similar` when no name fits and this one is only close |
 
 ## Profile and site extras
 

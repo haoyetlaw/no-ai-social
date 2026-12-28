@@ -247,6 +247,11 @@ pub fn visible_author(viewer: &str) -> String {
     )
 }
 
+/// SQL condition: the viewer hasn't muted `u`. For lists of things people didn't ask `u` for.
+pub fn not_muted(viewer: &str) -> String {
+    format!("u.id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = {viewer})")
+}
+
 /// Loads posts by id, in the given order, dropping any the viewer may not see.
 pub async fn hydrate(s: &AppState, viewer: Option<Uuid>, ids: &[Uuid]) -> AppResult<Vec<PostView>> {
     hydrate_level(s, viewer, ids, true).await

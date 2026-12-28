@@ -30,6 +30,7 @@ pub mod posts;
 pub mod prompts;
 pub mod samples;
 pub mod sealed;
+pub mod search;
 pub mod second_step;
 pub mod series;
 pub mod site;

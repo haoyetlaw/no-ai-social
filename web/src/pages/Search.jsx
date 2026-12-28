@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useDebounced, usePaged, useOnScreen } from "../lib/hooks";
-import { FORMATS, FormatHead, MixedGrid, PhotoTile, Shelf, ShortCard, VideoRow, WordsCard } from "./Explore";
+import { FORMATS, formatOf, FormatHead, MixedGrid, PhotoTile, Shelf, ShortCard, VideoRow, WordsCard } from "./Explore";
 import { tr, trn } from "../lib/tr";
 import Icon from "../components/Icon";
 import PersonRow from "../components/PersonRow";
+import SortPick from "../components/SortPick";
+import { SeriesCard } from "../components/Series";
 import LoadError from "../components/LoadError";
 import { RowsSkeleton, TileSkeleton } from "../components/Skeleton";
 
@@ -31,26 +33,43 @@ const TABS = [
   ["shorts", tr("Shorts"), "reels"],
   ["photos", tr("Photos"), "camera"],
   ["words", tr("Words"), "pen"],
+  ["series", tr("Series"), "playlist"],
   ["tags", tr("Tags"), "hash"],
 ];
+
+const KINDS = ["videos", "shorts", "photos", "words"];
+const ORDERS = [["best", tr("Best match")], ["new", tr("Newest")]];
+
+/** Says so when the results aren't for exactly what was typed. */
+function Meant({ term, corrected, some }) {
+  if (corrected) return <p className="search-note" role="status">{tr("Nothing matches “{term}”. Showing results for <b>{word}</b> instead.", { term, word: corrected, b: (w) => <b>{w}</b> })}</p>;
+  if (some) return <p className="search-note" role="status">{tr("No post has all of “{term}”. These have some of it.", { term })}</p>;
+  return null;
+}
+
+/** Over a list of people whose names only come close. */
+const closeNames = (people, term) => people?.[0]?.similar && <p className="search-note">{tr("Nobody is called “{term}”. These names are close.", { term })}</p>;
 
 /**
  * "Top" results, grouped by format so a video never looks like a note:
  * video rows, a shelf of shorts, a wall of photos, then words on paper.
  */
-function TopResults({ term, people, tags, onTab }) {
+function TopResults({ term, people, tags, series, onTab }) {
   const [found, setFound] = useState(null);
   useEffect(() => {
     let live = true;
-    const q = encodeURIComponent(term);
-    const kinds = ["videos", "shorts", "photos", "words"];
-    Promise.all(kinds.map((t) => api(`/search/posts?q=${q}&type=${t}`).then((r) => r.items).catch(() => [])))
-      .then((lists) => live && setFound(Object.fromEntries(kinds.map((k, i) => [k, lists[i]]))));
+    const show = (r) => live && setFound({
+      ...Object.fromEntries(KINDS.map((k) => [k, r.items.filter((p) => formatOf(p) === k)])),
+      corrected: r.corrected,
+      some: r.match === "some",
+    });
+    api(`/search/top?q=${encodeURIComponent(term)}`).then(show).catch(() => show({ items: [] }));
     return () => (live = false);
   }, [term]);
   const from = (kind) => ({ type: "search", q: term, kind });
   const more = (k, shown) => (found[k].length > shown ? () => onTab(k) : null);
-  const none = found && Object.values(found).every((l) => !l.length);
+  const none = found && KINDS.every((k) => !found[k].length);
+  const waiting = !found || !people || !series;
   return (
     <div className="top-results">
       {people?.length > 0 && (
@@ -59,6 +78,7 @@ function TopResults({ term, people, tags, onTab }) {
             <h2><Icon name="users" size={18} /> {tr("Accounts")}</h2>
             {people.length > 3 && <button type="button" className="see-all-btn" onClick={() => onTab("people")}>{tr("All accounts")} <Icon name="forward" size={16} /></button>}
           </div>
+          {closeNames(people, term)}
           <div className="card list-card top-people">{people.slice(0, 3).map((u) => <PersonRow key={u.id} user={u} />)}</div>
         </section>
       )}
@@ -70,10 +90,21 @@ function TopResults({ term, people, tags, onTab }) {
         </div>
       )}
       {found === null && <div className="room-skeleton skeleton" />}
+      {found && !none && <Meant term={term} corrected={found.corrected} some={found.some} />}
       {found?.videos.length > 0 && (
         <section className="ex-section fmt-room room-videos">
-          <FormatHead fmt="videos" title={tr("Videos about “{term}”", { term })} onAll={more("videos", 4)} />
+          <FormatHead fmt="videos" title={tr("Videos about “{term}”", { term: found.corrected || term })} onAll={more("videos", 4)} />
           <div className="video-rows">{found.videos.slice(0, 4).map((p) => <VideoRow key={p.id} p={p} from={from("videos")} />)}</div>
+        </section>
+      )}
+      {found && series?.items.length > 0 && (
+        <section className="ex-section">
+          <div className="ex-head">
+            <h2><Icon name="playlist" size={18} /> {tr("Series")}</h2>
+            {series.items.length > 4 && <button type="button" className="see-all-btn" onClick={() => onTab("series")}>{tr("All series")} <Icon name="forward" size={16} /></button>}
+          </div>
+          {none && <Meant term={term} corrected={series.corrected} />}
+          <div className="series-grid">{series.items.slice(0, 4).map((x) => <SeriesCard key={x.id} series={x} author={x.author} />)}</div>
         </section>
       )}
       {found?.shorts.length > 0 && (
@@ -94,28 +125,32 @@ function TopResults({ term, people, tags, onTab }) {
           <div className="reading-grid">{found.words.slice(0, 3).map((p) => <WordsCard key={p.id} p={p} from={from("words")} />)}</div>
         </section>
       )}
-      {none && !people?.length && (
+      {none && !waiting && !people.length && !series.items.length && (
         <div className="empty">
           <div className="empty-icon"><Icon name="search" size={40} stroke={1.4} /></div>
           <p className="strong">{tr("Nothing matches “{term}”", { term })}</p>
           <p className="muted">{tr("Try fewer words, a name, or a #tag.")}</p>
         </div>
       )}
-      {none && people?.length > 0 && <p className="muted center">{tr("No posts match “{term}”.", { term })}</p>}
+      {none && !waiting && (people.length > 0 || series.items.length > 0) && <p className="muted center">{tr("No posts match “{term}”.", { term })}</p>}
     </div>
   );
 }
 
-function PostResults({ term, type, limit }) {
+function PostResults({ term, type }) {
+  const [sort, setSort] = useState("best");
+  const [meant, setMeant] = useState(null);
   const feed = usePaged(async (offset) => {
-    const r = await api(`/search/posts?q=${encodeURIComponent(term)}&type=${type}&offset=${offset || 0}`);
+    const r = await api(`/search/posts?q=${encodeURIComponent(term)}&type=${type}&sort=${sort}&offset=${offset || 0}`);
+    setMeant({ corrected: r.corrected, some: r.match === "some" });
     return { items: r.items, next: r.next_offset };
-  }, [term, type]);
-  const sentinel = useOnScreen(() => !limit && feed.hasMore && feed.more());
-  const items = limit ? feed.items.slice(0, limit) : feed.items;
+  }, [term, type, sort]);
+  const sentinel = useOnScreen(() => feed.hasMore && feed.more());
   return (
     <>
-      <MixedGrid posts={items} type={type} from={{ type: "search", q: term, kind: type }} />
+      {(feed.items.length > 1 || sort !== "best") && <div className="sort-row"><SortPick value={sort} options={ORDERS} onChange={setSort} /></div>}
+      {feed.items.length > 0 && <Meant term={term} {...meant} />}
+      <MixedGrid posts={feed.items} type={type} from={{ type: "search", q: term, kind: type, sort }} />
       {feed.loading && <TileSkeleton count={feed.items.length ? 4 : 8} />}
       {feed.error && <LoadError message={feed.error} onRetry={feed.retry} />}
       {!feed.loading && !feed.error && feed.items.length === 0 && <p className="muted center">{tr("No posts match “{term}”.", { term })}</p>}
@@ -124,18 +159,62 @@ function PostResults({ term, type, limit }) {
   );
 }
 
+function SeriesResults({ term }) {
+  const [corrected, setCorrected] = useState(null);
+  const feed = usePaged(async (offset) => {
+    const r = await api(`/search/series?q=${encodeURIComponent(term)}&offset=${offset || 0}`);
+    setCorrected(r.corrected);
+    return { items: r.items, next: r.next_offset };
+  }, [term]);
+  const sentinel = useOnScreen(() => feed.hasMore && feed.more());
+  return (
+    <>
+      {feed.items.length > 0 && <Meant term={term} corrected={corrected} />}
+      <div className="series-grid">{feed.items.map((x) => <SeriesCard key={x.id} series={x} author={x.author} />)}</div>
+      {feed.loading && <TileSkeleton count={4} />}
+      {feed.error && <LoadError message={feed.error} onRetry={feed.retry} />}
+      {!feed.loading && !feed.error && feed.items.length === 0 && <p className="muted center">{tr("No series match “{term}”.", { term })}</p>}
+      <div ref={sentinel} />
+    </>
+  );
+}
+
+const RECENT_KEY = "recent_searches";
+const loadRecent = () => {
+  try {
+    return JSON.parse(localStorage.getItem(RECENT_KEY)) || [];
+  } catch {
+    return [];
+  }
+};
+
 /** Results for a search term, split by kind like YouTube and X. */
 export function SearchResults({ term }) {
   const [tab, setTab] = useState(term.startsWith("#") ? "tags" : "top");
   const [people, setPeople] = useState(null);
   const [tags, setTags] = useState(null);
+  const [series, setSeries] = useState(null);
+  const plain = term.replace(/^#/, "");
 
   useEffect(() => {
     if (!term) return;
     let live = true;
+    const none = { items: [] };
+    if (plain) api(`/search/series?q=${encodeURIComponent(plain)}`).then((r) => live && setSeries(r)).catch(() => live && setSeries(none));
+    else setSeries(none);
     api(`/search/users?q=${encodeURIComponent(term)}`).then((r) => live && setPeople(r)).catch(() => live && setPeople([]));
     api(`/search/tags?q=${encodeURIComponent(term)}`).then((r) => live && setTags(r)).catch(() => live && setTags([]));
     return () => (live = false);
+  }, [term, plain]);
+
+  // Remember a search once it has settled for a moment, newest first.
+  useEffect(() => {
+    if (term.length < 2) return;
+    const t = setTimeout(() => {
+      const next = [term, ...loadRecent().filter((x) => x.toLowerCase() !== term.toLowerCase())].slice(0, 8);
+      localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+    }, 1500);
+    return () => clearTimeout(t);
   }, [term]);
 
   const peopleList = (list) =>
@@ -150,9 +229,11 @@ export function SearchResults({ term }) {
           </button>
         ))}
       </div>
-      {tab === "top" && <TopResults term={term.replace(/^#/, "")} people={people} tags={tags} onTab={setTab} />}
+      {tab === "top" && <TopResults term={plain} people={people} tags={tags} series={series} onTab={setTab} />}
+      {tab === "people" && closeNames(people, term)}
       {tab === "people" && <div className="card list-card">{peopleList(people)}</div>}
-      {["videos", "shorts", "photos", "words"].includes(tab) && <PostResults key={tab} term={term.replace(/^#/, "")} type={tab} />}
+      {KINDS.includes(tab) && <PostResults key={tab} term={plain} type={tab} />}
+      {tab === "series" && <SeriesResults term={plain} />}
       {tab === "tags" && (
         <div className="card list-card">
           {tags === null ? (
@@ -172,15 +253,6 @@ export function SearchResults({ term }) {
     </div>
   );
 }
-
-const RECENT_KEY = "recent_searches";
-const loadRecent = () => {
-  try {
-    return JSON.parse(localStorage.getItem(RECENT_KEY)) || [];
-  } catch {
-    return [];
-  }
-};
 
 /** What Search shows before you type: your recent searches and what people are talking about. */
 function SearchStart({ onPick }) {
@@ -245,15 +317,6 @@ export default function Search() {
   const [q, setQ] = useState(params.get("q") || "");
   const term = useDebounced(q.trim());
   useEffect(() => setParams(term ? { q: term } : {}, { replace: true }), [term, setParams]);
-  // Remember a search once it has settled for a moment, newest first.
-  useEffect(() => {
-    if (term.length < 2) return;
-    const t = setTimeout(() => {
-      const next = [term, ...loadRecent().filter((x) => x.toLowerCase() !== term.toLowerCase())].slice(0, 8);
-      localStorage.setItem(RECENT_KEY, JSON.stringify(next));
-    }, 1500);
-    return () => clearTimeout(t);
-  }, [term]);
 
   return (
     <div className="page wide-page">

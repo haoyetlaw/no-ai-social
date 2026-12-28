@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { usePaged, useOnScreen } from "../lib/hooks";
 import { tr, trn } from "../lib/tr";
@@ -25,7 +25,12 @@ export default function TagPage() {
       <Grid posts={feed.items} from={{ type: "tag", tag }} />
       {feed.loading && <GridSkeleton count={feed.items.length ? 3 : 9} />}
       {feed.error && <LoadError message={feed.error} onRetry={feed.retry} />}
-      {!feed.loading && !feed.error && feed.items.length === 0 && <div className="card center muted">{tr("No posts with this tag yet.")}</div>}
+      {!feed.loading && !feed.error && feed.items.length === 0 && (
+        <div className="empty">
+          <p className="strong">{tr("No posts with this tag yet.")}</p>
+          <Link to={`/search?q=${encodeURIComponent(tag)}`} className="btn">{tr("Search for “{term}”", { term: tag })}</Link>
+        </div>
+      )}
       <div ref={sentinel} />
     </div>
   );
