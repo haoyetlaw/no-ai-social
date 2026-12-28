@@ -1,0 +1,23 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="ring_answer">接听</string>
+    <string name="ring_decline">拒绝</string>
+    <string name="ring_unlock">解锁手机以接听</string>
+    <string name="ring_voice">语音来电</string>
+    <string name="ring_video">视频来电</string>
+    <string name="ring_group_voice">群语音来电</string>
+    <string name="ring_group_video">群视频来电</string>
+    <string name="ring_someone">某人</string>
+    <string name="call_now">通话进行中</string>
+    <string name="channel_calls">来电</string>
+    <string name="channel_calls_about">有人给你打电话时响铃</string>
+    <string name="channel_now">正在进行</string>
+    <string name="channel_now_about">进行中的通话和上传</string>
+    <string name="standby">已准备好接收来电和消息</string>
+    <string name="standby_off">可在“设置 &gt; 通知”中关闭</string>
+    <string name="reply">回复</string>
+    <string name="reply_label">消息</string>
+    <string name="reply_sending">正在发送你的回复</string>
+    <string name="reply_sent">你的回复已发送</string>
+    <string name="reply_not_sent">你的回复未发送：%1$s</string>
+</resources>

@@ -192,11 +192,13 @@ try {
   });
   await annNew.goto(`${BASE}/messages`);
   const box = annNew.getByPlaceholder("Search chats and messages");
+  // Encrypted text sent earlier can hold any four letters by chance, so only what's sent from here on counts.
+  const before = uploads.length;
   await box.fill("CAFE mill");
   const hit = annNew.locator(".hit");
   await hit.first().waitFor();
   check("search finds an old encrypted message, ignoring accents and case", (await hit.count()) === 1 && (await hit.locator("mark").allInnerTexts()).join() === "café,mill", await hit.allInnerTexts());
-  check("what you search for isn't sent", !uploads.some((u) => /mill/i.test(u)));
+  check("what you search for isn't sent", !uploads.slice(before).some((u) => /mill/i.test(u)), uploads.slice(before).filter((u) => /mill/i.test(u)));
   await shot(annNew, "search");
   await hit.click();
   await onScreen(annNew, "behind the old mill");
