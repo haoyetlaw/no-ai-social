@@ -11,6 +11,9 @@ export const isWeb = !Capacitor.isNativePlatform();
 export const isApple = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 export const isHandheld = isApple || /Android/.test(ua);
 
+/** Safari, and every browser on iPhones: they all run on its engine. */
+const isSafariEngine = /AppleWebKit\//.test(ua) && !/Chrome\//.test(ua);
+
 /** Opened from the Home Screen (or as a desktop web app) instead of in a browser tab. */
 export const isInstalled = isWeb && (navigator.standalone === true || matchMedia("(display-mode: standalone)").matches);
 
@@ -26,6 +29,7 @@ export function setUpDevice() {
     document.querySelector('meta[name="viewport"]').content += ", viewport-fit=cover";
   }
   if (isInstalled) root.classList.add("installed");
+  if (isSafariEngine) root.classList.add("safari");
   followKeyboard(root);
   startServiceWorker();
 }
