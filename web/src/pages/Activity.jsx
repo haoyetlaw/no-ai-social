@@ -12,7 +12,7 @@ import { locale, tr, trn } from "../lib/tr";
 import Avatar from "../components/Avatar";
 import Icon from "../components/Icon";
 import Menu from "../components/Menu";
-import { toast } from "../components/PostCard";
+import { setPostAlerts, toast } from "../components/PostCard";
 import { RowsSkeleton } from "../components/Skeleton";
 
 const BADGE = { like: "heartFill", comment_like: "heartFill", comment: "comment", reply: "comment", mention: "at", follow: "tag", follow_request: "tag", follow_accept: "check", tag: "tag", repost: "repost", vouch: "seal", credit: "seal", credit_accept: "check", met: "handshake", quote: "quote", post: "bell", support_reply: "support", support_status: "support" };
@@ -124,7 +124,7 @@ function OwnPostRow({ n, onRead, onRemove }) {
 }
 
 /** One row: a single notification, or several people doing the same thing. */
-function Row({ row, onRead, onRemove, onMuteKind }) {
+function Row({ row, onRead, onRemove, onMuteKind, onMutePost }) {
   const [open, setOpen] = useState(false);
   const n = row.items[0];
   if (n.ticket) return <SupportRow n={n} onRead={onRead} onRemove={onRemove} />;
@@ -194,6 +194,7 @@ function Row({ row, onRead, onRemove, onMuteKind }) {
             { label: unread ? tr("Mark as read") : tr("Mark as unread"), icon: "check", onClick: () => onRead(ids, unread) },
             { label: many ? tr("Remove these") : tr("Remove"), icon: "trash", onClick: () => onRemove(ids) },
             { label: tr("Turn off {kind} notifications", { kind: (KIND_LABEL[n.kind] || tr("these")).toLowerCase() }), icon: "bellOff", onClick: () => onMuteKind(n.kind) },
+            n.post && { label: n.post.alerts_off ? tr("Turn on notifications for this post") : tr("Turn off notifications for this post"), icon: n.post.alerts_off ? "bell" : "bellOff", onClick: () => onMutePost(n.post.id, !n.post.alerts_off) },
           ]}
         />
       </div>
@@ -295,6 +296,11 @@ export default function Activity() {
     }
   };
 
+  const mutePost = async (id, off) => {
+    if (!(await setPostAlerts(id, off, () => mutePost(id, false)))) return;
+    feed.setItems((list) => list.map((x) => (x.post?.id === id ? { ...x, post: { ...x.post, alerts_off: off } } : x)));
+  };
+
   const rows = groupNotifications(feed.items);
   const unreadTotal = counts?.unread || 0;
   const badge = (k) => (k === "unread" ? counts?.unread : counts?.by_filter?.[k]) || 0;
@@ -351,7 +357,7 @@ export default function Activity() {
           return (
             <div key={row.key}>
               {head}
-              <Row row={row} onRead={setRead} onRemove={remove} onMuteKind={muteKind} />
+              <Row row={row} onRead={setRead} onRemove={remove} onMuteKind={muteKind} onMutePost={mutePost} />
             </div>
           );
         })}

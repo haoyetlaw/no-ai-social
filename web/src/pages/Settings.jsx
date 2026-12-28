@@ -19,7 +19,7 @@ import { UsernameField, usernameProblem } from "../components/SignupFields";
 import { SAFETY_HELP } from "../components/Safety";
 import CloseFriends from "../components/CloseFriends";
 import Icon from "../components/Icon";
-import { KINDS, deviceState, deviceSupported, setDevice } from "../lib/notifications";
+import { KINDS, deviceState, deviceSupported, deviceZone, setDevice } from "../lib/notifications";
 import { BadgeSettings } from "../components/Badges";
 import { InstallSteps } from "../components/Phone";
 import { isApple, isInstalled } from "../lib/device";
@@ -85,6 +85,8 @@ const INDEX = [
   ["sessions", "backup", tr("Add a device"), tr("scan qr code approve link new phone browser old messages")],
   ["sessions", "keys", tr("Encryption keys"), tr("encrypted messages devices")],
   ["notifications", "pause", tr("Pause all notifications"), tr("quiet do not disturb snooze")],
+  ["notifications", "quiet", tr("Quiet hours"), tr("night sleep schedule do not disturb silent")],
+  ["notifications", "from", tr("Whose activity pops up"), tr("strangers people i follow everyone fewer")],
   ["notifications", "device", tr("Notifications on this device"), tr("push browser pop up alerts iphone home screen install app")],
   ["notifications", "email", tr("Email summary"), tr("digest weekly daily newsletter")],
   ["notifications", "kinds", tr("Choose which notifications you get"), tr("likes comments followers mentions tags reposts vouches credits")],
@@ -878,6 +880,39 @@ function PhoneNotifications() {
   );
 }
 
+const asTime = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const asMinutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+
+/** The hours of every day when nothing pops up. */
+function QuietHours({ user, save, busy }) {
+  const on = user.quiet_from != null;
+  const [from, setFrom] = useState(asTime(user.quiet_from ?? 22 * 60));
+  const [to, setTo] = useState(asTime(user.quiet_to ?? 7 * 60));
+  const keep = (start, end) => start && end && save({ quiet_hours: { on: true, from: asMinutes(start), to: asMinutes(end), zone: deviceZone() } });
+  // Saved on leaving the field: while someone types a time, it passes through others.
+  const done = () => on && from && to && (asMinutes(from) !== user.quiet_from || asMinutes(to) !== user.quiet_to) && keep(from, to);
+  return (
+    <div className="setting-row column" id="set-quiet">
+      <div className="row gap">
+        <div className="grow">
+          <div className="strong">{tr("Quiet hours")}</div>
+          <div className="muted small">{tr("Every day between these times, nothing but calls pops up. You'll find it all in your list and chats.")}</div>
+        </div>
+        <label className="switch">
+          <input type="checkbox" aria-label={tr("Quiet hours")} checked={on} disabled={busy} onChange={(e) => (e.target.checked ? keep(from || "22:00", to || "07:00") : save({ quiet_hours: { on: false } }))} />
+          <span />
+        </label>
+      </div>
+      {on && (
+        <div className="quiet-times">
+          <label>{tr("From|time")} <input type="time" required value={from} onChange={(e) => setFrom(e.target.value)} onBlur={done} /></label>
+          <label>{tr("To|time")} <input type="time" required value={to} onChange={(e) => setTo(e.target.value)} onBlur={done} /></label>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function NotificationSection({ go }) {
   const { user } = useAuth();
   const [state, run] = useSaver();
@@ -906,8 +941,8 @@ function NotificationSection({ go }) {
             <div className="strong">{tr("Pause all")}</div>
             <div className="muted small">
               {paused
-                ? tr("Paused until {until}. Nothing pops up or gets emailed; your list still fills up.", { until: new Date(user.notify_paused_until).toLocaleString(locale, { weekday: "short", hour: "numeric", minute: "2-digit" }) })
-                : tr("Take a break. Nothing pops up or gets emailed until the time's up; your list still fills up.")}
+                ? tr("Paused until {until}. Nothing but calls pops up, and nothing gets emailed; your list still fills up.", { until: new Date(user.notify_paused_until).toLocaleString(locale, { weekday: "short", hour: "numeric", minute: "2-digit" }) })
+                : tr("Take a break. Until the time's up, nothing but calls pops up and nothing gets emailed; your list still fills up.")}
             </div>
           </div>
           <div className="segmented" role="radiogroup" aria-label={tr("Pause all")}>
@@ -922,7 +957,19 @@ function NotificationSection({ go }) {
           </div>
         </div>
 
+        <QuietHours user={user} save={save} busy={state.busy} />
+
         {isNative ? <PhoneNotifications /> : <BrowserPopups />}
+
+        <Choice
+          id="from"
+          title={tr("Whose activity pops up")}
+          hint={tr("Likes, comments, mentions and new followers from anyone else still reach your list, without popping up.")}
+          value={user.notify_from || "everyone"}
+          options={[["everyone", tr("Everyone")], ["following", tr("People I follow")]]}
+          disabled={state.busy}
+          onChange={(v) => save({ notify_from: v })}
+        />
 
         <div className="setting-row column" id="set-email">
           <div>

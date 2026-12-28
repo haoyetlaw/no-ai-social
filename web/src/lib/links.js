@@ -2,6 +2,17 @@
 export const postPath = (id, comment) => `/p/${id}${comment ? `?c=${comment}` : ""}`;
 
 /**
+ * Which notifications on the device are about the page someone is looking at: a function that says so
+ * for a notification's tag (made in api/src/routes/notifications.rs and push.rs), or null for none.
+ */
+export function alertsAbout(path) {
+  const [, page, id] = path.match(/^\/(messages|p|support)\/([\w-]+)/) || [];
+  if (page === "messages") return (tag) => tag === `chat-${id}` || tag === `call-${id}`;
+  if (page) return (tag) => tag.startsWith("activity-") && tag.includes(id);
+  return path === "/activity" ? (tag) => tag.startsWith("activity-") : null;
+}
+
+/**
  * The #hashtags and @mentions in a text. Has to find the same ones as the server (`hashtags` and
  * `mentions` in api/src/content.rs), or a link leads to a tag without the post, or to nobody.
  */

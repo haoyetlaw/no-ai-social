@@ -36,6 +36,10 @@ pub fn router() -> Router<AppState> {
         .route("/notifications/seen", post(mark_seen))
         .route("/notifications/read", post(mark_read))
         .route("/notifications/{id}", delete(remove))
+        .route(
+            "/posts/{id}/alerts-off",
+            post(post_alerts_off).delete(post_alerts_on),
+        )
         .route("/email/unsubscribe", post(unsubscribe))
 }
 
@@ -92,18 +96,41 @@ pub async fn retract_own(s: &AppState, author: Uuid, kind: &str, post: Uuid) {
     retract(s, author, author, kind, t).await;
 }
 
+/// News someone still gets about a post they turned notifications off for: it asks them something,
+/// or is about how the post is marked.
+const ALWAYS_TOLD: &[&str] = &["credit", "credit_accept", "ai_disputed", "ai_cleared"];
+
+/// Kinds that "only from people I follow" keeps off the device when they come from anyone else.
+const FROM_ANYONE: &[&str] = &[
+    "like",
+    "comment",
+    "reply",
+    "comment_like",
+    "repost",
+    "quote",
+    "mention",
+    "tag",
+    "follow",
+];
+
 async fn save(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target) {
     let id = Uuid::now_v7();
-    // `push`: whether the person wants a device notification for this kind right now.
+    // `push`: whether the person wants a device notification for this right now.
     let res: Result<Option<(bool, String, String)>, _> = sqlx::query_as(
-        "WITH r AS (SELECT notify_push_off, notify_paused_until FROM users \
-                    WHERE id = $2 AND status = 'active' AND NOT ($4 = ANY(notify_off))), \
+        "WITH r AS (SELECT u.id, u.notify_push_off, u.notify_from, is_quiet(u) AS quiet FROM users u \
+                    WHERE u.id = $2 AND u.status = 'active' AND NOT ($4 = ANY(u.notify_off)) \
+                      AND ($5::uuid IS NULL OR $4 = ANY($7) OR NOT EXISTS (SELECT 1 FROM post_alerts_off o \
+                           WHERE o.user_id = $2 AND (o.post_id = $5 \
+                             OR ($4 = 'quote' AND o.post_id = (SELECT quote_of FROM posts WHERE id = $5)))))), \
               ins AS (INSERT INTO notifications (id, user_id, actor_id, kind, post_id, comment_id) \
                       SELECT $1,$2,$3,$4,$5,$6 FROM r WHERE NOT is_blocked($2, $3) \
                         AND ($5::uuid IS NULL OR EXISTS (SELECT 1 FROM posts p WHERE p.id = $5 AND can_see($2, p.author_id) \
                              AND (NOT p.adults_only OR p.author_id = $2 OR sees_adult_posts($2)))) \
                       ON CONFLICT DO NOTHING RETURNING id) \
-         SELECT NOT ($4 = ANY(r.notify_push_off)) AND (r.notify_paused_until IS NULL OR r.notify_paused_until < now()), \
+         SELECT NOT ($4 = ANY(r.notify_push_off)) AND NOT r.quiet \
+                AND NOT EXISTS (SELECT 1 FROM mutes m WHERE m.muter_id = $2 AND m.muted_id = $3) \
+                AND (r.notify_from = 'everyone' OR NOT ($4 = ANY($8)) OR EXISTS (SELECT 1 FROM follows f \
+                     WHERE f.follower_id = $2 AND f.followee_id = $3 AND f.status = 'accepted')), \
                 a.username::text, a.display_name \
          FROM ins, r, users a WHERE a.id = $3",
     )
@@ -113,11 +140,18 @@ async fn save(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target) {
     .bind(kind)
     .bind(t.post)
     .bind(t.comment)
+    .bind(ALWAYS_TOLD)
+    .bind(FROM_ANYONE)
     .fetch_optional(&s.db)
     .await;
     match res {
-        Ok(Some((push, username, display_name))) => {
-            let push = push && !just_pushed(s, user, actor, kind, t).await;
+        Ok(Some((wanted, username, display_name))) => {
+            let others = if wanted && !just_pushed(s, user, actor, kind, t).await {
+                worth_a_buzz(s, user, kind, t).await
+            } else {
+                None
+            };
+            let alert = others.map(|n| Alert::new(kind, actor, &username, t, n));
             let event = json!({
                 "type": "notification",
                 "id": id,
@@ -125,17 +159,133 @@ async fn save(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target) {
                 "actor": { "username": username, "display_name": display_name },
                 "post_id": t.post,
                 "comment_id": t.comment,
-                "push": push,
+                "push": alert.is_some(),
+                "others": alert.as_ref().map_or(0, |a| a.others),
+                "url": alert.as_ref().map(|a| &a.url),
+                "tag": alert.as_ref().map(|a| &a.tag),
             });
             hub::publish(s, &[user], &event).await;
-            // Phone pushes follow the same per-kind choice and pause switch.
-            if push {
-                crate::push::activity(s, user, actor, kind, t);
+            if let Some(alert) = alert {
+                crate::push::activity(s, user, username, kind, alert);
             }
         }
         Ok(None) => {}
         Err(e) => tracing::warn!("notification not saved: {e}"),
     }
+}
+
+/// What a device shows about a notification, and where tapping it leads.
+pub struct Alert {
+    /// How many more people did the same since the person last looked.
+    pub others: i64,
+    pub url: String,
+    /// A new alert takes the place of the one with the same tag. The post's id is in it, so the app
+    /// can take the alert away once the post is opened.
+    pub tag: String,
+}
+
+impl Alert {
+    fn new(kind: &str, actor: Uuid, username: &str, t: Target, others: i64) -> Self {
+        let url = match (t.post, t.comment) {
+            (Some(p), Some(c)) => format!("/p/{p}?c={c}"),
+            (Some(p), None) => format!("/p/{p}"),
+            // Requests are answered in the list, not on the profile of whoever asks.
+            _ if kind == "follow_request" || others > 0 => "/activity?f=people".into(),
+            _ => format!("/{username}"),
+        };
+        let mut tag = format!("activity-{kind}");
+        for id in [t.post, t.comment.filter(|_| kind != "comment")]
+            .into_iter()
+            .flatten()
+        {
+            tag.push_str(&format!("-{id}"));
+        }
+        if t.post.is_none() && steps(kind).is_none() {
+            tag.push_str(&format!("-{actor}"));
+        }
+        Self { others, url, tag }
+    }
+}
+
+/// Kinds that pile up, and how many there have to be for the device to buzz again. Each comment says
+/// something, so the first few all do.
+fn steps(kind: &str) -> Option<&'static [i64]> {
+    match kind {
+        "comment" => Some(&[1, 2, 3, 4, 5, 7, 10, 15, 25, 50, 100, 250, 500, 1000]),
+        "like" | "comment_like" | "repost" | "follow" | "follow_request" => {
+            Some(&[1, 2, 3, 5, 10, 25, 50, 100, 250, 500, 1000])
+        }
+        _ => None,
+    }
+}
+
+/// Whether a pile of `count` is worth another buzz after the one at `last`. Fewer than last time
+/// means the person has read some since.
+fn again(steps: &[i64], last: i64, count: i64) -> bool {
+    count < last
+        || steps
+            .iter()
+            .find(|n| **n > last)
+            .is_some_and(|n| count >= *n)
+}
+
+/// Counting stops here: nobody needs the exact number on their lock screen.
+const BIGGEST_PILE: i64 = 1000;
+const PILE_SECS: u64 = 86400;
+
+fn pile_key(user: Uuid, kind: &str, t: Target) -> String {
+    let about = t.comment.filter(|_| kind != "comment").or(t.post);
+    format!("pile:{user}:{kind}:{}", about.unwrap_or_default())
+}
+
+/// Whether the device should buzz, and how many other people the alert stands for. A busy post
+/// buzzes at the first few likes and then ever more rarely, until the person has looked. After a
+/// day it may buzz again.
+async fn worth_a_buzz(s: &AppState, user: Uuid, kind: &str, t: Target) -> Option<i64> {
+    let Some(steps) = steps(kind) else {
+        return Some(0);
+    };
+    let counted: Result<(i64, i64, i64), _> = sqlx::query_as(
+        "SELECT count(*), count(DISTINCT n.actor_id), \
+                coalesce((SELECT extract(epoch FROM notifications_seen_at) * 1000 FROM users WHERE id = $1), 0)::bigint \
+         FROM (SELECT actor_id FROM notifications \
+               WHERE user_id = $1 AND kind = $2 AND read_at IS NULL \
+                 AND post_id IS NOT DISTINCT FROM $3 AND ($2 = 'comment' OR comment_id IS NOT DISTINCT FROM $4) \
+                 AND created_at > coalesce((SELECT notifications_seen_at FROM users WHERE id = $1), '-infinity') \
+                 AND (comment_id IS NULL OR EXISTS (SELECT 1 FROM comments c \
+                      WHERE c.id = comment_id AND c.status = 'active' AND c.hidden = '')) \
+               ORDER BY created_at DESC LIMIT $5) n",
+    )
+    .bind(user)
+    .bind(kind)
+    .bind(t.post)
+    .bind(t.comment)
+    .bind(BIGGEST_PILE)
+    .fetch_one(&s.db)
+    .await;
+    let (count, people, seen) = match counted {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::warn!("notifications not counted: {e}");
+            return Some(0);
+        }
+    };
+    let mut r = s.redis.clone();
+    // Opening the list starts every pile again.
+    let key = format!("{}:{seen}", pile_key(user, kind, t));
+    let mut get = redis::cmd("GET");
+    get.arg(&key);
+    let last = guard::optional(get.query_async::<Option<i64>>(&mut r))
+        .await
+        .flatten()
+        .unwrap_or(0);
+    if !again(steps, last, count) {
+        return None;
+    }
+    let mut set = redis::cmd("SET");
+    set.arg(&key).arg(count).arg("EX").arg(PILE_SECS);
+    guard::optional(set.query_async::<()>(&mut r)).await;
+    Some((people - 1).max(0))
 }
 
 /// Whether the same thing happened within the last hour. Liking, unliking and liking
@@ -253,6 +403,7 @@ struct Row {
     post_kind: Option<String>,
     post_caption: Option<String>,
     post_thumb: Option<String>,
+    post_alerts_off: bool,
     comment_id: Option<Uuid>,
     comment_body: Option<String>,
     ticket_id: Option<Uuid>,
@@ -294,6 +445,7 @@ async fn list(
                 p.id AS post_id, p.kind AS post_kind, left(p.caption, 120) AS post_caption, \
                 (SELECT coalesce(m.thumb_url, m.url) FROM post_media pm JOIN media m ON m.id = pm.media_id \
                   WHERE pm.post_id = p.id ORDER BY pm.position LIMIT 1) AS post_thumb, \
+                EXISTS (SELECT 1 FROM post_alerts_off o WHERE o.user_id = $1 AND o.post_id = p.id) AS post_alerts_off, \
                 c.id AS comment_id, left(c.body, 120) AS comment_body, \
                 t.id AS ticket_id, t.number AS ticket_number, t.subject AS ticket_subject, t.status AS ticket_status, \
                 (SELECT f.status FROM follows f WHERE f.follower_id = $1 AND f.followee_id = n.actor_id) AS i_follow_actor, \
@@ -334,7 +486,7 @@ async fn list(
             created_at: r.created_at,
             read: r.read_at.is_some(),
             post: r.post_id.map(|id| {
-                json!({ "id": id, "kind": r.post_kind, "caption": r.post_caption, "thumb_url": r.post_thumb })
+                json!({ "id": id, "kind": r.post_kind, "caption": r.post_caption, "thumb_url": r.post_thumb, "alerts_off": r.post_alerts_off })
             }),
             comment: r
                 .comment_id
@@ -401,6 +553,8 @@ async fn mark_seen(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<
 struct ReadBody {
     /// Only these; all when left out.
     ids: Option<Vec<Uuid>>,
+    /// Only the ones about this post, such as when it's opened.
+    post: Option<Uuid>,
     /// false marks them unread again.
     #[serde(default = "yes")]
     read: bool,
@@ -417,27 +571,98 @@ async fn mark_read(
 ) -> AppResult<Json<Value>> {
     let b = body.map(|Json(b)| b).unwrap_or(ReadBody {
         ids: None,
+        post: None,
         read: true,
     });
     if b.ids.as_ref().is_some_and(|ids| ids.len() > 500) {
         return Err(AppError::BadRequest("Too many at once".into()));
     }
-    sqlx::query(
-        "UPDATE notifications SET read_at = CASE WHEN $3 THEN coalesce(read_at, now()) END \
-         WHERE user_id = $1 AND ($2::uuid[] IS NULL OR id = ANY($2))",
+    let some = b.ids.is_some() || b.post.is_some();
+    let changed: Vec<(String, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+        "WITH done AS (UPDATE notifications SET read_at = CASE WHEN $3 THEN now() END \
+            WHERE user_id = $1 AND ($2::uuid[] IS NULL OR id = ANY($2)) AND ($4::uuid IS NULL OR post_id = $4) \
+              AND (read_at IS NULL) = $3 \
+            RETURNING kind, post_id, comment_id) \
+         SELECT DISTINCT kind, post_id, CASE WHEN kind <> 'comment' THEN comment_id END FROM done WHERE $5",
     )
     .bind(user.id)
     .bind(&b.ids)
     .bind(b.read)
-    .execute(&s.db)
+    .bind(b.post)
+    .bind(some && b.read)
+    .fetch_all(&s.db)
     .await?;
-    if b.ids.is_none() {
+    if some {
+        start_piles_again(&s, user.id, &changed).await;
+    } else {
         sqlx::query("UPDATE users SET notifications_seen_at = now() WHERE id = $1")
             .bind(user.id)
             .execute(&s.db)
             .await?;
     }
     Ok(Json(json!({ "ok": true })))
+}
+
+/// The next like on a post someone has just looked at is news again.
+async fn start_piles_again(
+    s: &AppState,
+    user: Uuid,
+    read: &[(String, Option<Uuid>, Option<Uuid>)],
+) {
+    let piles: Vec<_> = read
+        .iter()
+        .filter(|(kind, ..)| steps(kind).is_some())
+        .collect();
+    if piles.is_empty() {
+        return;
+    }
+    let seen: i64 = sqlx::query_scalar(
+        "SELECT coalesce(extract(epoch FROM notifications_seen_at) * 1000, 0)::bigint FROM users WHERE id = $1",
+    )
+    .bind(user)
+    .fetch_one(&s.db)
+    .await
+    .unwrap_or_default();
+    let mut del = redis::cmd("DEL");
+    for (kind, post, comment) in piles {
+        let t = Target {
+            post: *post,
+            comment: *comment,
+        };
+        del.arg(format!("{}:{seen}", pile_key(user, kind, t)));
+    }
+    let mut r = s.redis.clone();
+    guard::optional(del.query_async::<()>(&mut r)).await;
+}
+
+/// Turns notifications about one post off, or on again: likes, comments, replies and mentions there.
+async fn post_alerts_off(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    content::one(&s, Some(user.id), id).await?;
+    sqlx::query(
+        "INSERT INTO post_alerts_off (user_id, post_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(user.id)
+    .bind(id)
+    .execute(&s.db)
+    .await?;
+    Ok(Json(json!({ "alerts_off": true })))
+}
+
+async fn post_alerts_on(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    sqlx::query("DELETE FROM post_alerts_off WHERE user_id = $1 AND post_id = $2")
+        .bind(user.id)
+        .bind(id)
+        .execute(&s.db)
+        .await?;
+    Ok(Json(json!({ "alerts_off": false })))
 }
 
 async fn remove(
@@ -746,6 +971,44 @@ mod tests {
         sorted.sort();
         sorted.dedup();
         assert_eq!(sorted.len(), all.len());
+    }
+
+    #[test]
+    fn a_busy_post_buzzes_ever_more_rarely() {
+        let likes = steps("like").unwrap();
+        let mut last = 0;
+        let mut buzzed = vec![];
+        for count in 1..=60 {
+            if again(likes, last, count) {
+                last = count;
+                buzzed.push(count);
+            }
+        }
+        assert_eq!(buzzed, [1, 2, 3, 5, 10, 25, 50]);
+        // After quiet hours, the next one catches up. After reading some, it starts over.
+        assert!(again(likes, 3, 40));
+        assert!(again(likes, 50, 1));
+        assert!(!again(likes, 1000, BIGGEST_PILE));
+        assert!(steps("mention").is_none());
+    }
+
+    #[test]
+    fn alerts_open_what_they_are_about() {
+        let (post, comment, who) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let on = |kind, post, comment, others| {
+            let a = Alert::new(kind, who, "ana", Target { post, comment }, others);
+            (a.url, a.tag)
+        };
+        // Comments on one post share an alert; replies and other posts have their own.
+        let (url, tag) = on("comment", Some(post), Some(comment), 2);
+        assert_eq!(url, format!("/p/{post}?c={comment}"));
+        assert_eq!(tag, format!("activity-comment-{post}"));
+        let (_, tag) = on("reply", Some(post), Some(comment), 0);
+        assert_eq!(tag, format!("activity-reply-{post}-{comment}"));
+        assert_eq!(on("follow", None, None, 0).0, "/ana");
+        assert_eq!(on("follow", None, None, 4).0, "/activity?f=people");
+        assert_eq!(on("follow_request", None, None, 0).0, "/activity?f=people");
+        assert_eq!(on("met", None, None, 0).1, format!("activity-met-{who}"));
     }
 
     #[test]

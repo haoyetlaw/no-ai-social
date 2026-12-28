@@ -7,6 +7,7 @@ import { api } from "./api";
 import { onForget } from "./cache";
 import { level as LEVEL } from "./android-level.json";
 import { isApple, isInstalled } from "./device";
+import { alertsAbout } from "./links";
 import { live } from "./live";
 import { tr } from "./tr";
 
@@ -197,8 +198,7 @@ export const openNotificationSettings = () => HumanApp.openNotificationSettings(
 /** Takes away the notifications about something once the person is looking at it. */
 export async function clearNotificationsFor(path) {
   if (!isNative) return;
-  const chat = path.match(/^\/messages\/([\w-]+)/)?.[1];
-  const about = chat ? (tag) => tag === `chat-${chat}` || tag === `call-${chat}` : path === "/activity" ? (tag) => tag.startsWith("activity-") : null;
+  const about = alertsAbout(path);
   if (!about) return;
   try {
     const { PushNotifications } = await import("@capacitor/push-notifications");

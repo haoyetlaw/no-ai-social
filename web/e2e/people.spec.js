@@ -40,6 +40,51 @@ test("the bell on a profile tells you when they post", async ({ visit }) => {
   await expect(bell).toHaveAttribute("aria-pressed", "false");
 });
 
+test("quiet hours, whose activity pops up, and one post you've heard enough about", async ({ visit }) => {
+  const [author, fan] = await Promise.all([signUp("author"), signUp("fan")]);
+  const post = await author.words(`Busy ${unique("p")}`);
+  await fan.call("POST", `/posts/${post.id}/comments`, { body: "First!" });
+  const page = await visit(author);
+  const me = () => author.call("GET", "/me");
+
+  await page.goto("/settings?s=notifications");
+  await page.locator("#set-quiet .switch").click();
+  await expect.poll(async () => (await me()).quiet_from).toBe(22 * 60);
+  expect((await me()).quiet_zone).toBe(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone));
+  await page.getByLabel("To", { exact: true }).fill("06:30");
+  await page.getByLabel("To", { exact: true }).blur();
+  await expect.poll(async () => (await me()).quiet_to).toBe(6 * 60 + 30);
+  await page.locator("#set-from").getByRole("radio", { name: "People I follow" }).click();
+  await expect.poll(async () => (await me()).notify_from).toBe("following");
+
+  await page.goto("/activity");
+  const row = page.locator(".notif", { hasText: "First!" });
+  await row.getByRole("button", { name: "Notification options" }).click();
+  await page.getByRole("menuitem", { name: "Turn off notifications for this post" }).click();
+  await expect(page.getByText("You won't hear about this post any more.")).toBeVisible();
+  await fan.call("POST", `/posts/${post.id}/comments`, { body: "Second!" });
+  await page.reload();
+  await expect(row).toBeVisible();
+  await expect(page.locator(".notif", { hasText: "Second!" })).toHaveCount(0);
+
+  // The post's own menu knows, and turns it on again.
+  await page.goto(`/p/${post.id}`);
+  await page.locator(".post-menu").first().getByRole("button").click();
+  await page.getByRole("menuitem", { name: "Turn on notifications for this post" }).click();
+  await expect.poll(async () => (await author.call("GET", `/posts/${post.id}`)).alerts_off).toBe(false);
+});
+
+test("opening a post clears the number on the bell for it", async ({ visit }) => {
+  const [author, fan] = await Promise.all([signUp("author"), signUp("fan")]);
+  const [one, two] = [await author.words("One"), await author.words("Two")];
+  await fan.call("POST", `/posts/${one.id}/like`);
+  await fan.call("POST", `/posts/${two.id}/like`);
+  const page = await visit(author);
+  await page.goto(`/p/${one.id}`);
+  await expect.poll(async () => (await author.call("GET", "/notifications/unread")).count).toBe(1);
+  await expect(page.getByRole("link", { name: "Notifications, 1 new" }).first()).toBeAttached();
+});
+
 test("the link in an email summary asks before turning summaries off", async ({ visit }) => {
   const page = await visit(null);
   await page.goto("/unsubscribe?token=not-a-real-one");

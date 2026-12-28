@@ -99,6 +99,8 @@ pub struct PostView {
     pub liked: bool,
     pub saved: bool,
     pub reposted: bool,
+    /// The viewer turned off notifications about this post.
+    pub alerts_off: bool,
     pub comments_disabled: bool,
     pub created_at: DateTime<Utc>,
     /// Only the author ever sees their drafts.
@@ -326,11 +328,13 @@ async fn hydrate_level(
 
     // What the viewer has done to each post, in one round trip instead of four.
     let (mut liked, mut saved, mut reposted, mut ai_flagged) = (vec![], vec![], vec![], vec![]);
+    let mut alerts_off = vec![];
     if let Some(v) = viewer {
         let marks: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT post_id, 'like' FROM likes WHERE user_id = $1 AND post_id = ANY($2) \
              UNION ALL SELECT post_id, 'save' FROM saves WHERE user_id = $1 AND post_id = ANY($2) \
              UNION ALL SELECT post_id, 'repost' FROM reposts WHERE user_id = $1 AND post_id = ANY($2) \
+             UNION ALL SELECT post_id, 'alerts_off' FROM post_alerts_off WHERE user_id = $1 AND post_id = ANY($2) \
              UNION ALL SELECT post_id, 'flag' FROM ai_flags WHERE user_id = $1 AND post_id = ANY($2)",
         )
         .bind(v)
@@ -342,6 +346,7 @@ async fn hydrate_level(
                 "like" => liked.push(id),
                 "save" => saved.push(id),
                 "repost" => reposted.push(id),
+                "alerts_off" => alerts_off.push(id),
                 _ => ai_flagged.push(id),
             }
         }
@@ -495,6 +500,7 @@ async fn hydrate_level(
                     liked: liked.contains(&id),
                     saved: saved.contains(&id),
                     reposted: reposted.contains(&id),
+                    alerts_off: alerts_off.contains(&id),
                     comments_disabled: r.comments_disabled,
                     created_at: r.created_at,
                     draft: r.status == "draft",
