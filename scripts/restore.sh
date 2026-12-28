@@ -10,6 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 yes=false
 name=""
+docker compose build -q backup
 for a in "$@"; do
     case "$a" in
         --yes) yes=true ;;

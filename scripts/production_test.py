@@ -254,6 +254,15 @@ def main():
     r = sh("scripts/backup.sh")
     check("backups carry on after the move", "Done:" in r.stdout, r.stdout)
 
+    # 3. A copy made before 27 December 2026, on Windows: plain text, with its own line ends.
+    text = compose("exec", "-T", "db", "pg_dump", "-U", "social", "--clean", "--if-exists", "social").stdout
+    (ROOT / "backups/db-20261215-120000.sql").write_text("\ufeff" + text, encoding="utf-8", newline="\r\n")
+    r = sh("scripts/restore.sh")
+    check("a backup from an older version is listed", "db-20261215-120000.sql" in r.stdout, r.stdout)
+    sh("scripts/restore.sh", "db-20261215-120000.sql", "--yes")
+    wait_healthy()
+    back(name, clip, original, late, "a backup from an older version")
+
     r = sh("scripts/launch-check.sh", ok=False)
     print(r.stdout)
     fixes = [line for line in r.stdout.splitlines() if "FIX" in line]

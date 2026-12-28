@@ -4,4 +4,5 @@
 # To bring a copy back: scripts/restore.sh
 set -eu
 cd "$(dirname "$0")/.."
+docker compose build -q backup
 docker compose run --rm -T backup now

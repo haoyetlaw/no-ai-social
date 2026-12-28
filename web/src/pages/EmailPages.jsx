@@ -210,7 +210,13 @@ export function VerifyBanner() {
   const [hidden, setHidden] = useState(() => sessionStorage.getItem("verify-hidden") === "1");
   const [sent, setSent] = useState(null);
   const [error, setError] = useState("");
-  if (!user?.email || user.email_verified || hidden) return null;
+  const [config, setConfig] = useState(null);
+  const needed = !!user?.email && !user.email_verified && !hidden;
+  useEffect(() => {
+    if (needed) api("/auth/config").then(setConfig).catch(() => {});
+  }, [needed]);
+  // Without an email provider there is nothing to open, unless test mode shows the link here.
+  if (!needed || !config || !(config.email_enabled || config.email_dev_mode)) return null;
   const resend = async () => {
     setError("");
     try {
@@ -220,7 +226,7 @@ export function VerifyBanner() {
     }
   };
   // Signing up sends the first link, so new people only have to look for it.
-  const first = !sent && Date.now() - new Date(user.created_at).getTime() < DAY_MS;
+  const first = config.email_enabled && !sent && Date.now() - new Date(user.created_at).getTime() < DAY_MS;
   return (
     <div className="verify-bar" role="status">
       <Icon name="mail" size={16} />

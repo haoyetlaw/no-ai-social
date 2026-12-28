@@ -11,6 +11,9 @@
 # /backups/media          every stored file, as it is now
 # /backups/media-removed  files deleted since, kept for BACKUP_KEEP_DAYS
 #
+# Copies made before 27 December 2026 are /backups/db-….sql.gz or .sql, without photos. They can be
+# restored too.
+#
 # With OFFSITE_* set, db and media are also copied, encrypted, to other storage.
 set -eu
 umask 077
@@ -83,9 +86,14 @@ offsite_id() {
 
 # Restores a copy into a database of its own, so a broken one is noticed and never goes live.
 load() { # <file> <database>
-    sql -d postgres -c "DROP DATABASE IF EXISTS $2"
+    PGOPTIONS="-c client_min_messages=warning" sql -d postgres -c "DROP DATABASE IF EXISTS $2"
     sql -d postgres -c "CREATE DATABASE $2"
-    pg_restore --exit-on-error --no-owner -d "$2" "$1"
+    case "$1" in
+        # Made on Windows, these have an extra character at the end of each line.
+        *.sql) tr -d '\r' <"$1" | sql -d "$2" >/dev/null ;;
+        *.sql.gz) gunzip -t "$1" && gunzip -c "$1" | tr -d '\r' | sql -d "$2" >/dev/null ;;
+        *) pg_restore --exit-on-error --no-owner -d "$2" "$1" ;;
+    esac
     [ "$(sql -d "$2" -c 'SELECT count(*) > 0 FROM _sqlx_migrations')" = t ] || die "$1 has no app data in it"
     sql -d "$2" -c "SELECT (SELECT count(*) FROM users) || ' accounts, ' || (SELECT count(*) FROM posts) || ' posts, ' || (SELECT count(*) FROM messages) || ' messages'"
 }
@@ -195,12 +203,16 @@ list() {
     ls -1 "$DIR/db" 2>/dev/null | grep '\.dump$' | sort -r | while read -r f; do
         echo "$f  $(du -h "$DIR/db/$f" | cut -f1)"
     done
+    ls -1 "$DIR" 2>/dev/null | grep -E '^db-.*\.sql(\.gz)?$' | sort -r | while read -r f; do
+        echo "$f  $(du -h "$DIR/$f" | cut -f1)  (from an older version: no photos or videos in it)"
+    done
 }
 
 restore() {
     name=$(basename "${1:?Which copy? Run: list}")
     file="$DIR/db/$name"
-    [ -f "$file" ] || die "There is no backups/db/$name"
+    case "$name" in *.sql | *.sql.gz) file="$DIR/$name" ;; esac
+    [ -f "$file" ] || die "There is no backup called $name. Run this without a name to see them all"
     busy=$(sql -d postgres -c "SELECT count(*) FROM pg_stat_activity WHERE datname = '$DB'")
     [ "$busy" = 0 ] || die "The app is still using the database. Stop it first: docker compose stop api"
 
@@ -212,12 +224,21 @@ restore() {
     # Files deleted after this copy was made, then everything else.
     when=${name#db-}
     when=${when%.dump}
+    case "$name" in *.sql | *.sql.gz) when=0 ;; esac # nothing says which photos it needs
+    : >/tmp/returned
     ls -1 "$DIR/media-removed" 2>/dev/null | sort | while read -r d; do
-        [ "$(printf '%s\n%s\n' "$when" "$d" | sort | head -n 1)" = "$when" ] &&
+        if [ "$(printf '%s\n%s\n' "$when" "$d" | sort | head -n 1)" = "$when" ]; then
             copy copy "$DIR/media-removed/$d" "$MEDIA"
-        true
+            (cd "$DIR/media-removed/$d" && find . -type f ! -path './sealed/*' | sed 's|^\.|/media|') >>/tmp/returned
+        fi
     done
     copy copy "$DIR/media" "$MEDIA"
+    # Some of those were deleted for good before this copy was made. The app looks at each one a day
+    # from now, and deletes it again if nothing shows it.
+    # Not when files have an address of their own (PUBLIC_MEDIA_URL): then these wouldn't be recognised.
+    if [ "$(sql -d restore_new -c "SELECT to_regclass('media_trash') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM media WHERE url LIKE 'http%')")" = t ]; then
+        sql -d restore_new -c "COPY media_trash (url) FROM STDIN" </tmp/returned
+    fi
 
     old="before_restore_$(date -u +%Y%m%d_%H%M%S)"
     sql -d postgres -1 -c "ALTER DATABASE $DB RENAME TO $old" -c "ALTER DATABASE restore_new RENAME TO $DB"

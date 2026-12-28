@@ -68,7 +68,7 @@ test("confirming the email removes the reminder", async ({ visit }) => {
   const page = await visit(await signUp("vera"));
   await page.goto("/");
   const reminder = page.locator(".verify-bar");
-  await reminder.getByRole("button", { name: "Send again" }).click();
+  await reminder.getByRole("button", { name: "Send link" }).click();
   await reminder.getByRole("link", { name: "open the link" }).click();
   await expect(page.getByRole("heading", { name: "Email confirmed" })).toBeVisible();
   await page.getByRole("link", { name: "Back to Human" }).click();
