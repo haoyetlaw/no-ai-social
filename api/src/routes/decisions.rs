@@ -44,7 +44,7 @@ pub fn router() -> Router<AppState> {
 /// A decision about to be made.
 pub struct New<'a> {
     pub user: Uuid,
-    /// "removal", "warning", "suspension" or "ban".
+    /// "removal", "adults_only", "warning", "suspension" or "ban".
     pub kind: &'a str,
     pub reason: &'a str,
     pub message: &'a str,
@@ -444,6 +444,12 @@ async fn answer(
         }
         match kind.as_str() {
             "suspension" => refresh_suspension(&s, user).await?,
+            "adults_only" => {
+                sqlx::query("UPDATE posts SET adults_only = false, adults_only_by_team = false WHERE id = $1")
+                    .bind(target_id)
+                    .execute(&s.db)
+                    .await?;
+            }
             "ban" => admin::unban(&s, actor.id, user, "Appeal").await?,
             _ => {}
         }
@@ -496,6 +502,7 @@ fn why(l: Lang, reason: &str) -> &'static str {
         "ai_generated" => l.tr("AI-generated content"),
         "scam" => l.tr("a scam or fraud"),
         "self_harm" => l.tr("content about suicide or self-harm"),
+        "minor_safety" => l.tr("harm to a child or teenager"),
         _ => l.tr("breaking the rules"),
     }
 }

@@ -63,7 +63,7 @@
 .hero-points li::before { background-color: var(--accent); }
 
 /* links inside sentences are told apart by more than colour */
-.auth-switch a, p.muted a:not(.btn) { text-decoration: underline; text-underline-offset: 3px; }
+.auth-switch a, :is(p.muted, .text-links) a:not(.btn) { text-decoration: underline; text-underline-offset: 3px; }
 
 @keyframes drift { to { transform: translate(8vmax, 6vmax) scale(1.15); } }
 

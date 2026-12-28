@@ -264,3 +264,37 @@ Banyak alat AI menulis label ke dalam failnya. Human menolak fail sebegitu dalam
 
 ## Hantaran tanpa tanda
 Kebanyakan hantaran tiada tanda. Itu tidak bermakna AI membuatnya. Jika sesuatu kelihatan seperti buatan AI, pilih **Nampak seperti buatan AI…** di bawah **Lagi pilihan**.
+
+=== teen-safety 03ddf1645b94
+Bagaimanakah remaja boleh kekal selamat di Human?
+Cara akaun orang di bawah 18 tahun ditetapkan, apa yang perlu dilakukan apabila seseorang mengganggu anda, dan di mana mendapatkan bantuan.
+
+Jika anda di bawah 18 tahun, akaun anda bermula dengan tetapan yang lebih selamat. Tiada sesiapa diberitahu umur atau hari lahir anda.
+
+## Apa yang berbeza sehingga anda berumur 18 tahun
+- Hanya orang yang anda ikuti boleh memulakan sembang dengan anda, menambah anda ke dalam kumpulan atau menelefon anda.
+- Hantaran yang ditanda untuk orang dewasa tidak dipaparkan kepada anda.
+
+## Cara akaun anda bermula
+Anda boleh menukar yang berikut dalam [Tetapan](/settings?s=privacy):
+- Akaun anda peribadi: hanya pengikut yang anda terima melihat hantaran dan cerita anda.
+- Hanya pengikut anda boleh memberi komen, dan hanya orang yang anda ikuti boleh menandai atau menyebut anda.
+- Anda tidak dicadangkan kepada orang yang tidak mengenali anda. Mereka masih boleh menemui nama anda melalui carian.
+
+## Apabila seseorang mengganggu anda
+- **Sekat mereka** dari profil mereka, atau dari butiran di bahagian atas sembang anda. Mereka tidak diberitahu.
+- **Laporkan mereka** dari menu pada perkara yang mereka hantar, dan pilih **Bahaya kepada seseorang di bawah 18 tahun** jika sesuai. Pasukan kami melihat laporan itu dahulu, dan tidak sekali-kali memberitahu mereka siapa yang melaporkannya.
+- Beritahu orang dewasa yang anda percayai. Ini bukan salah anda, walaupun anda telah membalas atau menghantar sesuatu.
+
+Berhati-hati dengan sesiapa yang meminta anda menyimpan rahsia, mahukan foto peribadi, meminta wang, atau mahu berjumpa berdua sahaja.
+
+## Jika seseorang mempunyai foto peribadi anda
+Jangan bayar dan jangan hantar lagi. Laporkannya di sini. [Take It Down](https://takeitdown.ncmec.org) ialah perkhidmatan percuma yang membantu membuang foto bogel atau seksual orang di bawah 18 tahun dari internet, tanpa anda perlu menghantar foto itu kepada mereka.
+
+## Seseorang untuk berbual
+Jika anda berada dalam bahaya, hubungi nombor kecemasan tempatan anda (999 di Malaysia).
+- **Malaysia:** Buddy Bear 1800-18-2327, untuk umur 6 hingga 18 tahun, setiap hari dari 6 petang hingga tengah malam. Talian Kasih 15999, siang dan malam. Befrienders 03-7627 2929, siang dan malam.
+- **Negara lain:** [Find A Helpline](https://findahelpline.com) menyenaraikan talian bantuan percuma berhampiran anda.
+
+## Untuk ibu bapa dan penjaga
+Semak tetapan ini bersama-sama. Untuk melihat, membetulkan atau memadam maklumat anak anda, atau jika anda bimbang tentang sesuatu, [hubungi kami](/support/new?category=safety).

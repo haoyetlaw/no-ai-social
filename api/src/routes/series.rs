@@ -50,7 +50,8 @@ pub struct SeriesView {
 fn columns(viewer: &str) -> String {
     let videos = format!(
         "FROM series_posts sp JOIN posts p ON p.id = sp.post_id \
-         WHERE sp.series_id = x.id AND (p.status = 'active' OR (p.status = 'draft' AND p.author_id = {viewer}))"
+         WHERE sp.series_id = x.id AND (p.status = 'active' OR (p.status = 'draft' AND p.author_id = {viewer})) AND {}",
+        content::old_enough(viewer)
     );
     format!(
         "x.id, x.title, x.description, x.updated_at, (SELECT count(*) {videos}) AS count, \

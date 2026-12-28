@@ -32,7 +32,7 @@ export default {
     ["Why we use it",
       [
         "To run the service you signed up for: your account, your feed, your messages.",
-        "To keep people safe: stopping spam and break-ins, checking reports, keeping to the minimum age.",
+        "To keep people safe: stopping spam and break-ins, checking reports, keeping to the minimum age, and protecting people under 18.",
         "To send emails about your account, and the notifications you left on.",
         "To follow the law.",
       ],
@@ -40,7 +40,7 @@ export default {
       "We don't use what you post to train AI, and no automatic system makes decisions about you that have legal effects."],
     ["Who can see it",
       [
-        "Everyone, even without an account, can see public profiles and posts. With a private account, only followers you accept see your posts.",
+        "Everyone, even without an account, can see public profiles and posts. With a private account, only followers you accept see your posts. Posts marked for adults are only shown to signed-in people who are 18 or older.",
         "Companies that work for us: the ones that host our servers and backups and deliver our emails. They may only use it to do that job.",
         "Google, if you sign in with it, and for notifications in the Android app. GIPHY, which shows the GIFs: when you see one, GIPHY gets your IP address.",
         "The maker of your browser (Apple, Google, Mozilla or Microsoft), if you turn on notifications there. They deliver them, but can't read them.",
@@ -66,6 +66,7 @@ export default {
       "If you're not happy with our answer, you can complain to the data protection authority where you live. In Malaysia that is the Personal Data Protection Commissioner (pdp.gov.my)."],
     ["Children and teenagers",
       "You must be at least 13 to use Human, or older where your country's law says so. If you're under 18, a parent or guardian must agree to this policy with you.",
+      "We use your birthday to protect you if you're under 18. Your account starts private, strangers can't start a chat with you or call you, and posts marked for adults aren't shown to you. We don't tell anyone your age.",
       "If we learn that someone is too young, we lock the account. If they're under 13, we delete it after 30 days. If they're only too young for their country, it stays locked until they're old enough. Parents and guardians can write to us to see, correct or delete their child's information."],
     ["Security",
       "Connections are encrypted, passwords are stored scrambled, and only a few people can reach the servers. No service is perfectly safe. If something goes wrong that could harm you, we'll tell you and the authorities as the law requires."],

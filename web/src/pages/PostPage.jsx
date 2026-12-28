@@ -26,6 +26,7 @@ import { VideoCard } from "./Explore";
 import { ScheduleModal } from "../components/Schedule";
 import { SeriesLine, SeriesParts, useSeries } from "../components/Series";
 import { useSeen } from "../lib/views";
+import { AdultsOnlyMark } from "../components/Safety";
 import { Poll, PromptLine, QuoteEmbed, QuotesLink, TypedStamp } from "../components/HumanSignals";
 import { PostSkeleton } from "../components/Skeleton";
 
@@ -213,6 +214,7 @@ function Watch({ post }) {
           <div className="watch-stats">
             {!p.likes_hidden && <span>{trn(p.like_count, "{n} like", "{n} likes")}</span>}
             <span title={new Date(p.created_at).toLocaleString(locale)}>{new Date(p.created_at).toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" })}</span>
+            <AdultsOnlyMark p={p} />
           </div>
           {p.caption && <div className="watch-caption"><RichText text={p.caption} /></div>}
           <CreditsLine p={p} />
@@ -268,7 +270,7 @@ function TextDetail({ post }) {
         <CreditsLine p={p} />
         {p.typed_live && <div className="tp-stamp"><TypedStamp p={p} inline /></div>}
         <div className="tp-when">
-          <time dateTime={p.created_at}>{when.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })} · {when.toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" })}</time>
+          <time dateTime={p.created_at}>{when.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })} · {when.toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" })}</time> <AdultsOnlyMark p={p} />
         </div>
         {!p.draft && (p.like_count > 0 || p.repost_count > 0 || p.quote_count > 0) && (
           <div className="tp-stats">

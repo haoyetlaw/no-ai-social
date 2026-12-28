@@ -18,6 +18,7 @@ import Icon from "./Icon";
 import { ask } from "./Dialogs";
 import { toast } from "./PostCard";
 import { CooldownPicker, CreditsEditor } from "./Credits";
+import { AdultsOnlySwitch } from "./Safety";
 import { trimSubtitles } from "../lib/subtitles";
 import { SubtitleEditor, SubtitlesRows } from "./Subtitles";
 import { AltEditor, PollEditor, pollReady, QuoteEmbed, TypingMeter, useWritingLog } from "./HumanSignals";
@@ -118,6 +119,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const [tagged, setTagged] = useState(unfinished?.tagged || []);
   const [commentsOff, setCommentsOff] = useState(!!unfinished?.commentsOff);
   const [cooldown, setCooldown] = useState(unfinished?.cooldown || 0);
+  const [adults, setAdults] = useState(!!unfinished?.adults);
   const [credits, setCredits] = useState(unfinished?.credits || []);
   const [steps, setSteps] = useState([]);
   // Later than now, on this device's clock ("2027-01-05T18:00"), "" while no time is picked, or null
@@ -365,7 +367,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const pickUpRef = useRef(pickUp);
   pickUpRef.current = pickUp;
   const listed = (f) => ({ key: f.key, name: f.name, isVideo: f.isVideo, live: f.live, note: f.note, subs: f.subs, mediaId: f.media?.id, originId: f.origin?.id });
-  const making = { type, caption, title, tagged, credits, commentsOff, cooldown, alt, when, later: when !== null, series, files: files.map(listed), steps: steps.map(listed) };
+  const making = { type, caption, title, tagged, credits, commentsOff, cooldown, adults, alt, when, later: when !== null, series, files: files.map(listed), steps: steps.map(listed) };
   const mark = JSON.stringify([making, files.map((f) => [f.file.size, f.file.lastModified, f.vedit])]);
   const keepNow = useRef(null);
   keepNow.current = () => {
@@ -474,6 +476,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
           tagged: tagged.map((t) => t.username),
           comments_disabled: commentsOff,
           comment_cooldown: commentsOff ? 0 : cooldown,
+          adults_only: adults,
           draft,
           publish_at: goesLater ? toIso(when) : undefined,
           series_id: type === "video" ? series?.id : undefined,
@@ -561,6 +564,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
             <label className="row gap small check"><input type="checkbox" checked={commentsOff} onChange={(e) => setCommentsOff(e.target.checked)} /> {tr("Turn off comments")}</label>
             {!commentsOff && <CooldownPicker value={cooldown} onChange={setCooldown} />}
           </Section>
+          {!user?.under_18 && <Section title={tr("Who it's for")} hint={adults ? tr("adults only") : tr("everyone")}><AdultsOnlySwitch checked={adults} onChange={setAdults} /></Section>}
         </>
       )}
     </>

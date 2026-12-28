@@ -29,9 +29,12 @@ const REASONS: &[&str] = &[
     "ai_generated",
     "scam",
     "self_harm",
+    URGENT,
     "other",
 ];
 
+/// Harm to a child or teenager. These reports come first in the queue.
+const URGENT: &str = "minor_safety";
 /// Accounts or reports one bulk action can cover.
 const MAX_BULK: usize = 100;
 const REPORTS_PAGE: i64 = 30;
@@ -846,12 +849,12 @@ async fn reports(
     let rows = sqlx::query_as::<_, ReportRow>(sqlx::AssertSqlSafe(format!(
         // Reports settled together share the same resolved_at, so they stay one row afterwards.
         "WITH g AS MATERIALIZED ( \
-           SELECT row_number() OVER (ORDER BY {order}) AS place, x.* FROM ( \
-             SELECT target_type, target_id, resolved_at, count(*) AS n, max(created_at) AS latest, min(created_at) AS first_at \
+           SELECT row_number() OVER (ORDER BY urgent DESC, {order}) AS place, x.* FROM ( \
+             SELECT target_type, target_id, resolved_at, bool_or(status = 'open' AND reason = '{URGENT}') AS urgent, count(*) AS n, max(created_at) AS latest, min(created_at) AS first_at \
              FROM reports WHERE status = COALESCE($1, 'open') AND ($2 = '' OR target_type = $2) \
                AND ($5::uuid IS NULL OR owner_id IS DISTINCT FROM $5) \
              GROUP BY target_type, target_id, resolved_at HAVING $3 = '' OR bool_or(reason = $3)) x \
-           ORDER BY {order} LIMIT {REPORTS_PAGE} OFFSET $4) \
+           ORDER BY urgent DESC, {order} LIMIT {REPORTS_PAGE} OFFSET $4) \
          SELECT r.id, r.target_type, r.target_id, r.reason, r.details, r.status, r.created_at, g.first_at, \
            (SELECT username::text FROM users WHERE id = r.reporter_id) AS reporter, g.n AS open_on_target, \
            (SELECT jsonb_agg(jsonb_build_object('reporter', a.username, 'reason', a.reason, 'details', a.details, 'created_at', a.created_at)) \
@@ -978,7 +981,15 @@ async fn bulk_reports(
     ModUser(actor): ModUser,
     Json(mut b): Json<Bulk>,
 ) -> AppResult<Json<Value>> {
-    b.check(&["dismiss", "remove", "warn", "suspend", "ban", "reopen"])?;
+    b.check(&[
+        "dismiss",
+        "adults_only",
+        "remove",
+        "warn",
+        "suspend",
+        "ban",
+        "reopen",
+    ])?;
     let mut out = Outcome::default();
     for id in &b.ids {
         let res = settle(&s, &actor, *id, &b.ruling).await;
@@ -988,7 +999,7 @@ async fn bulk_reports(
 }
 
 /// Acts on what a report is about, and settles every open report about the same thing.
-/// "remove" takes the content down. "warn", "suspend" and "ban" do that too, and act on its
+/// "adults_only" keeps a post from under-18s and visitors. "remove" takes the content down. "warn", "suspend" and "ban" do that too, and act on its
 /// owner. "reopen" puts settled reports back in the queue, without undoing what was done.
 async fn settle(s: &AppState, actor: &AuthUser, id: Uuid, r: &Ruling) -> AppResult<&'static str> {
     type Found = (String, Uuid, String, Option<DateTime<Utc>>, Option<Uuid>);
@@ -1026,6 +1037,44 @@ async fn settle(s: &AppState, actor: &AuthUser, id: Uuid, r: &Ruling) -> AppResu
                 "An account can't be removed. Warn, suspend or ban it, or dismiss the report"
                     .into(),
             ))
+        }
+        "adults_only" if target_type != "post" => {
+            return Err(AppError::BadRequest(
+                "Only posts can be marked for adults only".into(),
+            ))
+        }
+        "adults_only" => {
+            let reason = match &r.reason {
+                Some(x) => x.clone(),
+                None => usual_reason(s, &target_type, target_id).await?,
+            };
+            let changed = sqlx::query(
+                "UPDATE posts SET adults_only = true, adults_only_by_team = true \
+                 WHERE id = $1 AND status = 'active' AND NOT adults_only_by_team",
+            )
+            .bind(target_id)
+            .execute(&s.db)
+            .await?
+            .rows_affected()
+                > 0;
+            if let (true, Some(owner)) = (changed, owner) {
+                decisions::record(
+                    s,
+                    decisions::New {
+                        user: owner,
+                        kind: "adults_only",
+                        reason: &reason,
+                        message: &r.message,
+                        target: Some(("post", target_id)),
+                        // It wasn't taken down, so there's nothing to put back.
+                        was_live: false,
+                        days: None,
+                        by: actor.id,
+                    },
+                )
+                .await?;
+            }
+            "actioned"
         }
         "remove" | "warn" | "suspend" | "ban" => {
             // Checked first, so nothing is taken down when the rest isn't allowed.
@@ -1071,7 +1120,7 @@ async fn settle(s: &AppState, actor: &AuthUser, id: Uuid, r: &Ruling) -> AppResu
         }
         _ => {
             return Err(AppError::BadRequest(
-                "Action is dismiss, remove, warn, suspend, ban or reopen".into(),
+                "Action is dismiss, adults_only, remove, warn, suspend, ban or reopen".into(),
             ))
         }
     };

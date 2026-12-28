@@ -507,7 +507,7 @@ async fn join(
     Ok(Json(v))
 }
 
-/// Rings the rest of a small group: not people who muted it, who are in another call, who can't
+/// Rings the rest of a small group: not people who muted it, who don't take calls from `starter`, who are in another call, who can't
 /// talk now (see `CAN_TALK`), or where one of the two blocked the other.
 async fn ring(
     db: &mut sqlx::PgConnection,
@@ -528,11 +528,12 @@ async fn ring(
          SELECT $1, cm.user_id, 'ringing' FROM conversation_members cm \
          JOIN users u ON u.id = cm.user_id AND {CAN_TALK} \
          WHERE cm.conversation_id = $2 AND cm.user_id <> $3 AND NOT cm.muted \
-           AND NOT is_blocked($3, cm.user_id) \
+           AND NOT is_blocked($3, cm.user_id) AND {} \
            AND NOT EXISTS (SELECT 1 FROM calls c WHERE c.status IN ('ringing', 'active') \
                            AND cm.user_id IN (c.caller_id, c.callee_id)) \
            AND NOT EXISTS (SELECT 1 FROM group_call_people p WHERE p.user_id = cm.user_id AND p.state = 'joined') \
-         RETURNING user_id"
+         RETURNING user_id",
+        calls::takes_calls_from("$3")
     )))
     .bind(id)
     .bind(conv)

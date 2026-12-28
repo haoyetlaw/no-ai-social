@@ -450,6 +450,7 @@ a.quote-embed:hover { border-color: var(--ink); }
 .tp-time { flex-shrink: 0; }
 .tp-time:hover { text-decoration: underline; }
 .tp-head .pin-badge { margin-left: 6px; }
+.short-when .pin-badge { color: inherit; }
 .tp-head .post-menu .icon-btn { margin: -8px -8px -8px 0; color: var(--text-2); }
 .tp-text { margin-top: 2px; font-size: 15.5px; line-height: 1.45; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
 .tp-text.clamp { display: -webkit-box; -webkit-line-clamp: 9; -webkit-box-orient: vertical; overflow: hidden; }

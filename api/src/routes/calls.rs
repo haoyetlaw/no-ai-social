@@ -42,6 +42,14 @@ pub const MAX_SIGNAL: usize = 32_000;
 pub const CAN_TALK: &str =
     "u.status = 'active' AND u.too_young_at IS NULL AND COALESCE(u.suspended_until <= now(), true)";
 
+/// SQL condition: user `u` lets `caller` (a bind) call them.
+pub fn takes_calls_from(caller: &str) -> String {
+    format!(
+        "(u.call_policy = 'everyone' OR (u.call_policy = 'following' AND EXISTS (SELECT 1 FROM follows f \
+          WHERE f.follower_id = u.id AND f.followee_id = {caller} AND f.status = 'accepted')))"
+    )
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/calls/ice-servers", get(ice_servers))
@@ -203,11 +211,14 @@ async fn start(
         return Err(AppError::Forbidden("You can't call this account".into()));
     }
     let can_answer: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND {CAN_TALK})"
+        "SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND {CAN_TALK} AND {})",
+        takes_calls_from("$2")
     )))
     .bind(callee)
+    .bind(user.id)
     .fetch_one(&s.db)
     .await?;
+    // The same words whatever the reason, so nobody learns about their settings or age.
     if !can_answer {
         return Err(AppError::Conflict("They can't take calls right now".into()));
     }

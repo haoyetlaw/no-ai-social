@@ -173,6 +173,53 @@ test("sign-up keeps out under-13s and asks under-18s for a parent", async ({ pag
   await expect(page.getByRole("heading", { name: "Welcome, Teen" })).toBeVisible();
 });
 
+test("someone under 18 starts with safer settings", async ({ visit }) => {
+  const teen = await signUp("tia", { birth_date: `${new Date().getFullYear() - 15}-01-01`, country: "MY", guardian_ok: true });
+  const [uma, art] = [await signUp("uma"), `Life drawing ${unique("x")}`];
+  await teen.follow(uma);
+  const post = await uma.words(art);
+  const page = await visit(teen);
+  await page.goto("/");
+  const safer = page.getByRole("region", { name: "Your account is set up to be safer" });
+  await expect(page.getByText(art)).toBeVisible();
+  await safer.getByRole("button", { name: "Got it" }).click();
+  await expect(safer).toBeHidden();
+
+  // The author marks the post, and it's gone for the teenager.
+  const hers = await visit(uma);
+  await hers.goto(`/p/${post.id}`);
+  await hers.locator(".post-menu").first().getByRole("button").first().click();
+  await hers.getByRole("menuitem", { name: "Edit" }).click();
+  await hers.locator("label", { hasText: "Only show it to adults" }).locator(".switch").click();
+  await hers.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(hers.getByText("Adults only")).toBeVisible();
+  await page.goto(`/p/${post.id}`);
+  await expect(page.getByRole("heading", { name: "This post isn't here" })).toBeVisible();
+
+  await page.goto("/settings?s=privacy");
+  const calls = page.getByRole("radiogroup", { name: "Who can call you" });
+  await expect(calls.getByRole("radio", { name: "People I follow" })).toBeChecked();
+  await expect(calls.getByRole("radio", { name: "Everyone" })).toHaveCount(0);
+  await expect(page.getByLabel("Private account")).toBeChecked();
+  await page.getByRole("link", { name: "How to stay safe" }).click();
+  await expect(page.getByRole("heading", { name: "How do teenagers stay safe on Human?" })).toBeVisible();
+});
+
+test("report and block someone from a chat", async ({ visit }) => {
+  const [ana, bo] = [await signUp("ana"), await signUp("bo")];
+  const { id } = await ana.call("POST", "/conversations", { usernames: [bo.username] });
+  const page = await visit(ana);
+  await page.goto(`/messages/${id}`);
+  await page.getByRole("button", { name: "Chat details" }).first().click();
+  await page.getByRole("button", { name: `Report ${bo.username}` }).click();
+  await page.getByLabel("Harm to someone under 18").check();
+  await page.getByRole("button", { name: "Submit report" }).click();
+  await expect(page.getByRole("link", { name: "Free helplines and advice" })).toBeVisible();
+  await page.getByRole("button", { name: `Block ${bo.username}` }).last().click();
+  await page.getByRole("button", { name: "Block", exact: true }).click();
+  await expect.poll(async () => (await ana.call("GET", "/me/blocked")).map((u) => u.username)).toEqual([bo.username]);
+});
+
 test("an account without a birthday is asked for it first", async ({ visit }) => {
   const ana = await signUp("ana");
   const theirs = await visit(ana);

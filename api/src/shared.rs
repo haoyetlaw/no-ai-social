@@ -219,7 +219,7 @@ pub async fn tags(s: &AppState) -> AppResult<Arc<Tags>> {
             let rows: Vec<(String, i64, i64)> = sqlx::query_as(
                 "SELECT lower(h.tag::text), count(*), count(*) FILTER (WHERE p.created_at > now() - interval '7 days') \
                  FROM post_hashtags h JOIN posts p ON p.id = h.post_id JOIN users u ON u.id = p.author_id \
-                 WHERE p.status = 'active' AND u.status = 'active' AND NOT u.is_private \
+                 WHERE p.status = 'active' AND u.status = 'active' AND NOT u.is_private AND NOT p.adults_only \
                  GROUP BY 1 ORDER BY 2 DESC, 1",
             )
             .fetch_all(&db)
@@ -280,7 +280,7 @@ pub async fn words(s: &AppState) -> AppResult<Arc<Words>> {
         .get(async move {
             let texts: Vec<String> = sqlx::query_scalar(
                 "(SELECT p.title || ' ' || p.caption FROM posts p JOIN users u ON u.id = p.author_id \
-                  WHERE p.status = 'active' AND u.status = 'active' AND NOT u.is_private \
+                  WHERE p.status = 'active' AND u.status = 'active' AND NOT u.is_private AND NOT p.adults_only \
                   ORDER BY p.created_at DESC, p.id DESC LIMIT 20000) \
                  UNION ALL (SELECT x.title FROM series x JOIN users u ON u.id = x.author_id \
                   WHERE u.status = 'active' AND NOT u.is_private \

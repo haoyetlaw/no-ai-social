@@ -9,6 +9,7 @@ import CreateWindow from "../components/CreateWindow";
 import PostCard from "../components/PostCard";
 import { StoryTray } from "../components/Stories";
 import Suggested from "../components/Suggested";
+import { SaferCard } from "../components/Safety";
 import InviteFriends from "../components/InviteFriends";
 import HomeRail, { RAIL_FITS } from "../components/HomeRail";
 import Icon from "../components/Icon";
@@ -220,6 +221,7 @@ function MemberHome() {
       <h1 className="sr-only">{tr("Home")}</h1>
       {waiting && <button className="btn primary new-posts" onClick={showWaiting}><Icon name="refresh" size={16} /> {waiting}</button>}
       <StoryTray onCreate={() => setCreating("story")} />
+      <SaferCard />
       <PromptCard prompt={prompt} onAnswer={setAnswering} />
       <TypeChips value={type} onChange={(t) => { setType(t); setOlder(false); sessionStorage.setItem("home:type", t); }} />
       {feed.old && feed.error && <LoadError message={tr("This is from your last visit. {error}", { error: feed.error })} onRetry={feed.retry} />}

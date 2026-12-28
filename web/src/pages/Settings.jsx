@@ -16,6 +16,7 @@ import { ask } from "../components/Dialogs";
 import { toast } from "../components/PostCard";
 import { RowsSkeleton } from "../components/Skeleton";
 import { UsernameField, usernameProblem } from "../components/SignupFields";
+import { SAFETY_HELP } from "../components/Safety";
 import Icon from "../components/Icon";
 import { KINDS, deviceState, deviceSupported, setDevice } from "../lib/notifications";
 import { BadgeSettings } from "../components/Badges";
@@ -67,6 +68,7 @@ const INDEX = [
   ["privacy", "private", tr("Private account"), tr("public followers approve")],
   ["privacy", "suggestions", tr("Suggest my account to others"), tr("discover recommended find")],
   ["privacy", "dm", tr("Who can message you"), tr("messages dm chat inbox")],
+  ["privacy", "calls", tr("Who can call you"), tr("calls phone video ring")],
   ["privacy", "comments", tr("Who can comment on your posts"), "replies"],
   ["privacy", "tags", tr("Who can tag and credit you"), tr("tagging credits")],
   ["privacy", "mentions", tr("Who can @mention you"), tr("mentions at")],
@@ -522,9 +524,14 @@ function PrivacySection({ go }) {
   const { user } = useAuth();
   const [state, run] = useSaver();
   const save = (patch) => run(() => api("/me", { method: "PATCH", body: patch }));
+  const anyone = user.under_18 ? [] : [["everyone", tr("Everyone")]];
   return (
     <>
       <Head title={tr("Privacy")}>{tr("Decide who can see you and who can reach you. Changes save as soon as you make them.")}</Head>
+
+      {user.under_18 && (
+        <p className="card small text-links">{tr("Because you're under 18, only people you follow can start a chat with you or call you, and you don't see posts marked for adults. You can change the rest here. Nobody is told your age.")} <Link to={SAFETY_HELP}>{tr("How to stay safe")}</Link></p>
+      )}
 
       <h3 className="settings-sub">{tr("Who can see you")}</h3>
       <div className="card list-card">
@@ -562,8 +569,17 @@ function PrivacySection({ go }) {
           hint={tr("People you already chat with can always reply.")}
           value={user.dm_policy}
           disabled={state.busy}
-          options={[["everyone", tr("Everyone")], ["following", tr("People I follow")], ["none", tr("No one new")]]}
+          options={[...anyone, ["following", tr("People I follow")], ["none", tr("No one new")]]}
           onChange={(v) => save({ dm_policy: v })}
+        />
+        <Choice
+          id="calls"
+          title={tr("Who can call you")}
+          hint={tr("Only people you share a chat with can call at all.")}
+          value={user.call_policy || "everyone"}
+          disabled={state.busy}
+          options={[...anyone, ["following", tr("People I follow")], ["none", tr("No one")]]}
+          onChange={(v) => save({ call_policy: v })}
         />
         <Choice
           id="comments"

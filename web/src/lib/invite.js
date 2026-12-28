@@ -10,7 +10,7 @@ export function rememberInvite(code) {
   localStorage.setItem(KEY, JSON.stringify({ code, at: Date.now() }));
 }
 
-/** Uses up the kept invite, if any. Returns who it was from once you follow each other, else null. */
+/** Uses up the kept invite, if any. Returns { from, waiting } once you follow them, else null. `waiting`: they asked to follow you back. */
 export async function redeemInvite() {
   let kept;
   try {
@@ -22,7 +22,7 @@ export async function redeemInvite() {
   if (!kept?.code || Date.now() - kept.at > KEEP_MS) return null;
   try {
     const r = await api(`/invites/${encodeURIComponent(kept.code)}`, { method: "POST" });
-    return r.connected ? r.from : null;
+    return r.connected ? r : null;
   } catch {
     // The link was replaced since. Signing up goes on without it.
     return null;

@@ -23,6 +23,7 @@ import CreateWindow from "./CreateWindow";
 import { lazyWindow } from "../lib/lazyPage";
 import { useSeen } from "../lib/views";
 import { resumeAt } from "./VideoPlayer";
+import { AdultsOnlyMark, AdultsOnlySwitch } from "./Safety";
 import { CooldownPicker, CreditRequest, CreditsLine } from "./Credits";
 import { ask, tell } from "./Dialogs";
 import { signedIn } from "../lib/join";
@@ -162,6 +163,8 @@ export function EditPostModal({ p, onClose, onSaved }) {
   const [title, setTitle] = useState(p.title || "");
   const [off, setOff] = useState(p.comments_disabled);
   const [cooldown, setCooldown] = useState(p.comment_cooldown || 0);
+  const [adults, setAdults] = useState(!!p.adults_only);
+  const { user } = useAuth();
   const [alt, setAlt] = useState(() => p.media.map((m) => m.alt || ""));
   const [subs, setSubs] = useState(null); // every item's subtitles, once they've been opened
   const [editing, setEditing] = useState(null); // which video's subtitles are open
@@ -171,7 +174,7 @@ export function EditPostModal({ p, onClose, onSaved }) {
     setBusy(true);
     setError("");
     try {
-      onSaved(await api(`/posts/${p.id}`, { method: "PATCH", body: { caption, comments_disabled: off, comment_cooldown: cooldown, ...(p.kind === "video" ? { title } : {}), ...(p.media.length ? { alt } : {}), ...(subs ? { subtitles: subs } : {}) } }));
+      onSaved(await api(`/posts/${p.id}`, { method: "PATCH", body: { caption, comments_disabled: off, comment_cooldown: cooldown, adults_only: adults, ...(p.kind === "video" ? { title } : {}), ...(p.media.length ? { alt } : {}), ...(subs ? { subtitles: subs } : {}) } }));
       if (subs) forgetSubtitles(p.id);
       onClose();
     } catch (e) {
@@ -211,6 +214,7 @@ export function EditPostModal({ p, onClose, onSaved }) {
           <span className="switch"><input type="checkbox" checked={off} onChange={(e) => setOff(e.target.checked)} /><span /></span>
         </label>
         {!off && <CooldownPicker value={cooldown} onChange={setCooldown} />}
+        {(!user?.under_18 || p.adults_only) && <AdultsOnlySwitch checked={adults} onChange={setAdults} locked={p.adults_only_by_team} />}
         {p.media.length > 0 && (
           <details className="edit-alt">
             <summary className="small strong">{tr("Descriptions (alt text)")}</summary>
@@ -403,7 +407,7 @@ export function PostMenu({ p, onDeleted, onChanged }) {
           !own && { label: tr("Report"), danger: true, onClick: () => signedIn(tr("report posts")) && setReporting(true) },
         ]}
       />
-      {reporting && <ReportModal targetType="post" targetId={p.id} onClose={() => setReporting(false)} />}
+      {reporting && <ReportModal who={p.author} targetType="post" targetId={p.id} onClose={() => setReporting(false)} />}
       {flagging && <FlagModal p={p} onClose={() => setFlagging(false)} onDone={(np) => onChanged?.(np)} />}
       {proof && <ProofModal p={p} onClose={() => setProof(false)} />}
       {numbers && <PostNumbers p={p} onClose={() => setNumbers(false)} />}
@@ -424,6 +428,7 @@ export function PostHeader({ p, onDeleted, onChanged, extra }) {
           <span className="tp-handle">@{p.author.username}</span>
           <span className="muted">· {p.draft ? tr("Draft") : timeAgo(p.created_at)}</span>
           {p.pinned && <span className="pin-badge" title={tr("Pinned")}><Icon name="pinFill" size={13} /> {tr("Pinned")}</span>}
+          <AdultsOnlyMark p={p} />
         </div>
         {p.tagged.length > 0 && <div className="muted tiny">{tr("with {names}", { names: p.tagged.map((t) => `@${t.username}`).join(", ") })}</div>}
       </div>
@@ -472,6 +477,7 @@ function TextCard({ a, onDeleted }) {
             <span className="tp-dot">·</span>
             <Link to={`/p/${p.id}`} className="tp-time plain" title={new Date(p.created_at).toLocaleString(locale)}>{p.draft ? tr("Draft") : timeAgo(p.created_at)}</Link>
             {p.pinned && <span className="pin-badge" title={tr("Pinned")}><Icon name="pinFill" size={12} /> {tr("Pinned")}</span>}
+            <AdultsOnlyMark p={p} />
             <span className="grow" />
             <PostMenu p={p} onDeleted={onDeleted} onChanged={a.setP} />
           </div>
@@ -530,6 +536,7 @@ function VideoCard({ a, onDeleted }) {
             {!p.likes_hidden && <>{trn(p.like_count, "{n} like", "{n} likes")} · </>}
             {p.comment_count > 0 && <>{trn(p.comment_count, "{n} comment", "{n} comments")} · </>}
             {p.draft ? tr("Draft") : timeAgo(p.created_at)}
+            <AdultsOnlyMark p={p} />
           </div>
         </div>
         <PostMenu p={p} onDeleted={onDeleted} onChanged={a.setP} />

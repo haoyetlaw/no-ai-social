@@ -138,6 +138,19 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
   only as a hash). Changing the password or signing out everywhere makes every browser new again.
 - Admin > Site > Security lists what still needs fixing before launch; Admin > Site > Email shows delivery.
 
+## People under 18
+
+- Accounts of under-18s start private, out of suggestions, and with comments, tags and mentions only from
+  people they chose. They can change that. What they can't change until 18: only people they follow can
+  start a chat with them, add them to a group or call them. A chat they already have stays open, so
+  blocking is what ends it.
+- Posts marked for adults, by their author or a moderator, are left out for under-18s and visitors where
+  posts are loaded (`content::hydrate`), so no list or link gets around it. Stories, comments and messages have no such mark.
+- Nobody but the person and admins gets the birthday or whether someone is under 18 (`under_18` is only in `/me`).
+  A refused call or message says the same as when an adult chose that setting. Most new accounts of
+  under-18s are private, though, so someone could guess.
+- Everything goes by the birthday people type.
+
 ## Still to do before launch
 
 - Set the server up with [the launch guide](LAUNCH.md). It makes the secrets, turns on https and backups,

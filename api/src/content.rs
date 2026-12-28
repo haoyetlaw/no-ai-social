@@ -108,6 +108,10 @@ pub struct PostView {
     pub pinned: bool,
     /// A reel its author keeps off the home feed. It still shows on their Reels tab.
     pub hidden_from_home: bool,
+    /// Not shown to under-18s or visitors.
+    pub adults_only: bool,
+    /// A moderator decided that, so the author can't change it.
+    pub adults_only_by_team: bool,
     /// Every photo in the post was taken with the in-app camera.
     pub shot_on_human: bool,
     /// The steps behind the work, oldest first.
@@ -211,6 +215,8 @@ struct PostRow {
     ai_flag_count: i64,
     comment_cooldown: i32,
     hide_likes: bool,
+    adults_only: bool,
+    adults_only_by_team: bool,
     typed_live: bool,
     writing_summary: Option<serde_json::Value>,
     prompt_day: Option<chrono::NaiveDate>,
@@ -252,6 +258,11 @@ pub fn not_muted(viewer: &str) -> String {
     format!("u.id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = {viewer})")
 }
 
+/// SQL condition: the viewer is old enough for post `p`. Its author always is. (See migration 0250.)
+pub fn old_enough(viewer: &str) -> String {
+    format!("(NOT p.adults_only OR p.author_id = {viewer} OR (SELECT sees_adult_posts({viewer})))")
+}
+
 /// Loads posts by id, in the given order, dropping any the viewer may not see.
 pub async fn hydrate(s: &AppState, viewer: Option<Uuid>, ids: &[Uuid]) -> AppResult<Vec<PostView>> {
     hydrate_level(s, viewer, ids, true).await
@@ -272,12 +283,13 @@ async fn hydrate_level(
            u.id AS a_id, u.username::text AS a_username, u.display_name AS a_display_name, \
            u.avatar_url AS a_avatar_url, u.is_private AS a_is_private, (u.vouched_at IS NOT NULL) AS a_vouched, user_badges(u) AS a_badges, \
            p.ai_status, p.ai_response, (SELECT count(*) FROM ai_flags f WHERE f.post_id = p.id AND f.counted) AS ai_flag_count, p.comment_cooldown, u.hide_like_counts AS hide_likes, \
-           p.typed_live, p.writing->'summary' AS writing_summary, p.prompt_day, dp.text AS prompt_text, p.quote_of, \
+           p.adults_only, p.adults_only_by_team, p.typed_live, p.writing->'summary' AS writing_summary, p.prompt_day, dp.text AS prompt_text, p.quote_of, \
            (SELECT count(*) FROM posts q WHERE q.quote_of = p.id AND q.status = 'active') AS quote_count \
          FROM posts p JOIN users u ON u.id = p.author_id LEFT JOIN daily_prompts dp ON dp.day = p.prompt_day \
-         WHERE p.id = ANY($1) AND {} \
+         WHERE p.id = ANY($1) AND {} AND {} \
            AND (p.status = 'active' OR (p.status = 'draft' AND p.author_id = $2))",
-        visible_author("$2")
+        visible_author("$2"),
+        old_enough("$2")
     )))
     .bind(ids)
     .bind(viewer)
@@ -482,6 +494,8 @@ async fn hydrate_level(
                     ai_flagged: ai_flagged.contains(&id),
                     pinned: r.pinned,
                     hidden_from_home: r.hidden_from_home,
+                    adults_only: r.adults_only,
+                    adults_only_by_team: r.adults_only_by_team,
                     reposted_by: None,
                     writing: r.writing_summary,
                     typed_live: r.typed_live,

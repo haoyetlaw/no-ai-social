@@ -1,8 +1,11 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { uploadMedia } from "../lib/upload";
+import { useAuth } from "../lib/auth";
 import { tr, trn } from "../lib/tr";
 import Modal from "./Modal";
+import { BlockModal, SAFETY_HELP } from "./Safety";
 
 const REASONS = [
   ["ai_generated", tr("It looks AI-generated")],
@@ -12,6 +15,7 @@ const REASONS = [
   ["hate", tr("Hate speech or symbols")],
   ["violence", tr("Violence or dangerous groups")],
   ["harassment", tr("Bullying or harassment")],
+  ["minor_safety", tr("Harm to someone under 18")],
   ["false_information", tr("False information")],
   ["self_harm", tr("Suicide or self-harm")],
   ["other", tr("Something else")],
@@ -22,9 +26,13 @@ const REASONS = [
  * `sharedText` is its text and `sharedFile` opens its photo, video or voice message.
  * `messageKey` opens that one message. With it the server checks for itself what was sent, so
  * nothing else needs sharing. Messages from before group encryption don't have one.
+ * `who` made it, so they can be blocked right after.
  * `before` are the messages just before it, sent only if the person ticks the box.
  */
-export default function ReportModal({ targetType, targetId, onClose, sharedText, sharedFile, messageKey, before = [] }) {
+export default function ReportModal({ targetType, targetId, onClose, who, sharedText, sharedFile, messageKey, before = [] }) {
+  const { user } = useAuth();
+  const [blocking, setBlocking] = useState(false);
+  const canBlock = who && who.id !== user?.id;
   const encrypted = !!sharedText || !!sharedFile || !!messageKey;
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState("");
@@ -47,6 +55,7 @@ export default function ReportModal({ targetType, targetId, onClose, sharedText,
       setBusy(false);
     }
   };
+  if (blocking) return <BlockModal user={who} onClose={onClose} />;
   return (
     <Modal title={tr("Report")} onClose={onClose}>
       {done ? (
@@ -54,6 +63,10 @@ export default function ReportModal({ targetType, targetId, onClose, sharedText,
           <div style={{ fontSize: 40 }} aria-hidden="true">✓</div>
           <b role="status" tabIndex={-1} ref={(el) => el?.focus()}>{tr("Thanks for letting us know")}</b>
           <p className="muted">{tr("Our team will review it.")}</p>
+          {(reason === "self_harm" || reason === "minor_safety") && (
+            <p className="text-links">{tr("If someone is in danger now, call your local emergency number. <a>Free helplines and advice</a>", { a: (c) => <Link to={SAFETY_HELP} onClick={onClose}>{c}</Link> })}</p>
+          )}
+          {canBlock && <button className="btn" onClick={() => setBlocking(true)}>{tr("Block {name}", { name: who.username })}</button>}
           <button className="btn primary" onClick={onClose}>{tr("Close")}</button>
         </div>
       ) : (
