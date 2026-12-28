@@ -398,22 +398,24 @@ async fn profile(
         vouch_count: i64,
         met_count: i64,
     }
-    let row = sqlx::query_as::<_, Row>(
+    let viewer_id = viewer.as_ref().map(|v| v.id);
+    let row = sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(format!(
         "SELECT id, username::text AS username, display_name, bio, website, pronouns, avatar_url, is_private, \
            follower_count::bigint AS followers_count, \
            following_count::bigint AS following_count, \
-           (SELECT count(*) FROM posts WHERE author_id = users.id AND status = 'active') AS posts_count, \
+           (SELECT count(*) FROM posts p WHERE p.author_id = users.id AND p.status = 'active' AND {}) AS posts_count, \
            (vouched_at IS NOT NULL) AS vouched, user_badges(users) AS badges, \
            (SELECT count(*) FROM vouches v JOIN users x ON x.id = v.voucher_id WHERE v.vouchee_id = users.id AND x.status = 'active') AS vouch_count, \
            (SELECT count(*) FROM meetings m WHERE m.user_a = users.id OR m.user_b = users.id) AS met_count \
          FROM users WHERE username = $1 AND status = 'active'",
-    )
+        content::old_enough("$2")
+    )))
     .bind(username.trim())
+    .bind(viewer_id)
     .fetch_optional(&s.db)
     .await?
     .ok_or_else(|| AppError::NotFound("That account doesn't exist".into()))?;
 
-    let viewer_id = viewer.as_ref().map(|v| v.id);
     let is_me = viewer_id == Some(row.id);
     let (blocked, muted) = match viewer_id {
         Some(v) if !is_me => {

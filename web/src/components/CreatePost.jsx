@@ -323,6 +323,8 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
         } finally {
           URL.revokeObjectURL(url);
         }
+        // Edited again or taken out meanwhile.
+        signal.throwIfAborted();
         setFiles((old) => old.map((x) => (x.key === entry.key ? next : x)));
         runUpload(setFiles, next);
       });
@@ -340,15 +342,19 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   /** A file from the unfinished post: its upload if the server still has it, otherwise the rest of it. */
   const pickUp = (setList, entry) => {
     const { mediaId, originId } = entry;
-    if (!mediaId) return runUpload(setList, entry);
+    if (!mediaId && !originId) return runUpload(setList, entry);
     track(setList, entry.key, async (signal, patch) => {
       patch({ u: { phase: "preparing", progress: 0 } });
-      const [media, origin] = await Promise.all([mediaId, originId || mediaId].map((id) => api(`/media/${id}`, { signal }))).catch((e) => {
+      const [media, origin] = await Promise.all([mediaId || originId, originId || mediaId].map((id) => api(`/media/${id}`, { signal }))).catch((e) => {
         if (e.status !== 404) throw e;
         return [];
       });
-      if (media?.status === "ready" && origin.status === "ready") patch({ media, origin, u: null });
-      else runUpload(setList, entry);
+      if (media?.status !== "ready" || origin.status !== "ready") return runUpload(setList, entry);
+      patch({ origin });
+      const ed = videoEdits.current.get(entry.key);
+      // The app closed while the edit was being applied: only that is left to do.
+      if (!mediaId && ed) return finishVideo(setList, entry.key, origin, ed, signal);
+      patch({ media, u: null });
     });
   };
   const startUpload = (setList, entry, capture) => {
@@ -461,7 +467,8 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
   const removeFile = (key) => {
     cancel(key);
     videoEdits.current.delete(key);
-    setAlt(alt.filter((_, k) => files[k]?.key !== key));
+    // By file: `alt` has holes where nothing was written, and filter() would close them.
+    setAlt(files.flatMap((f, k) => (f.key === key ? [] : [alt[k]])));
     setFiles(files.filter((x) => x.key !== key));
     setActive(0);
   };
@@ -500,11 +507,12 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
 
   // Share can be tapped before the files are there: then it goes out by itself.
   const saysAi = files.some((f) => f.media?.ai_label === "edited");
+  const knowsAi = useRef(false); // the AI note was on the screen when they tapped Share
   const shareNow = useRef(null);
   useEffect(() => {
     if (!waiting) return;
     // Something came up that they have to see first, such as a failed upload or an AI label.
-    if (!complete || saysAi) return setWaiting(false);
+    if (!complete || (saysAi && !knowsAi.current)) return setWaiting(false);
     if (!ready) return;
     setWaiting(false);
     shareNow.current();
@@ -875,7 +883,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
             <button className="btn" disabled={!canShare} onClick={() => share(true)}>{tr("Save draft")}</button>
           )}
           {(type === "text" || files.length > 0) && (
-            <button className="btn primary" disabled={waiting || !complete} onClick={() => (ready ? share() : setWaiting(true))}>
+            <button className="btn primary" disabled={waiting || !complete} onClick={() => { knowsAi.current = saysAi; if (ready) share(); else setWaiting(true); }}>
               {busy || waiting ? tr("Sharing…") : when !== null && type !== "story" ? tr("Schedule|verb") : type === "video" ? tr("Publish") : type === "text" ? tr("Post|verb") : tr("Share")}
             </button>
           )}

@@ -193,13 +193,13 @@ async fn set(
     .execute(&mut *tx)
     .await?
     .rows_affected();
-    protect(&mut tx, user.id).await?;
-    tx.commit().await?;
     if saved == 0 {
         return Err(AppError::BadRequest(
             "Your birthday is already saved. Contact support to correct it".into(),
         ));
     }
+    protect(&mut tx, user.id).await?;
+    tx.commit().await?;
     if let Err(e) = refused {
         sign_out(&s, user.id).await?;
         return Err(e);

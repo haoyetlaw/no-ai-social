@@ -46,7 +46,9 @@ struct SearchQuery {
 }
 
 fn tidy(q: &str) -> String {
-    q.trim().chars().take(LONGEST).collect()
+    // Postgres refuses text with a zero character in it.
+    let shown = q.trim().chars().filter(|c| !c.is_control());
+    shown.take(LONGEST).collect()
 }
 
 /* ---------- people ---------- */
@@ -595,7 +597,7 @@ async fn in_series(
     if term.is_empty() {
         return Ok(Json(json!({ "items": [], "next_offset": null })));
     }
-    let offset = q.offset.max(0);
+    let offset = q.offset.clamp(0, content::LAST_OFFSET);
     let mut items = series::search(&s, viewer, &term, offset, PAGE as i64).await?;
     let mut corrected = None;
     // Past the first page, whether the words had to be put right shows in the first one.

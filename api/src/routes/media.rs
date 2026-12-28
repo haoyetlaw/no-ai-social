@@ -421,8 +421,8 @@ pub async fn save(
             return Err(AppError::BadRequest("The camera only takes photos".into()));
         }
         sqlx::query(
-            "INSERT INTO media (id, owner_id, media_type, url, thumb_url, width, height, duration_ms, captured_live, size_bytes, ai_label) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+            "INSERT INTO media (id, owner_id, media_type, url, thumb_url, width, height, duration_ms, captured_live, size_bytes, ai_label, variants) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
         )
         .bind(id)
         .bind(owner)
@@ -435,6 +435,7 @@ pub async fn save(
         .bind(captured_live)
         .bind(size as i64)
         .bind(stronger(&p.ai_label, label))
+        .bind(sqlx::types::Json(&p.variants))
         .execute(&s.db)
         .await?;
         return Ok(id);

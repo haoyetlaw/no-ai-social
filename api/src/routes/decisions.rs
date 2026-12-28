@@ -445,7 +445,7 @@ async fn answer(
         match kind.as_str() {
             "suspension" => refresh_suspension(&s, user).await?,
             "adults_only" => {
-                sqlx::query("UPDATE posts SET adults_only = false, adults_only_by_team = false WHERE id = $1")
+                sqlx::query("UPDATE posts SET adults_only = adults_only_by_author, adults_only_by_team = false WHERE id = $1")
                     .bind(target_id)
                     .execute(&s.db)
                     .await?;
