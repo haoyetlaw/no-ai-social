@@ -251,7 +251,10 @@ pub fn activity(s: &AppState, user: Uuid, actor: Uuid, kind: &str, t: Target) {
             return;
         };
         let url = match t.post {
-            Some(p) => format!("/p/{p}"),
+            Some(p) => match t.comment {
+                Some(c) => format!("/p/{p}?c={c}"),
+                None => format!("/p/{p}"),
+            },
             None if kind.starts_with("follow") || kind == "met" || kind == "vouch" => {
                 format!("/{name}")
             }

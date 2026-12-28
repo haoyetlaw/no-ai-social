@@ -20,6 +20,7 @@ import { SplashSkeleton } from "./components/Skeleton";
 // Opened less often: their code loads on first visit.
 const AuthPage = lazyPage(() => import("./pages/AuthPage"));
 const Admin = lazyPage(() => import("./pages/Admin"));
+const PostComments = lazyPage(() => import("./pages/PostComments"));
 const Numbers = lazyPage(() => import("./pages/Numbers"));
 const SeriesPage = lazyPage(() => import("./pages/SeriesPage"));
 const Activity = lazyPage(() => import("./pages/Activity"));
@@ -97,7 +98,7 @@ function Pages() {
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/unsubscribe" element={<UnsubscribePage />} />
         <Route path="/invite/:code" element={<Invite />} />
-        {["/activity", "/messages/*", "/settings", "/link-device", "/prompt/*", "/me/numbers", "/admin", "/support", "/support/:id", "/welcome"].map((path) => (
+        {["/activity", "/messages/*", "/settings", "/link-device", "/prompt/*", "/me/numbers", "/me/comments", "/admin", "/support", "/support/:id", "/welcome"].map((path) => (
           <Route key={path} path={path} element={<LoginFirst />} />
         ))}
         <Route element={<Layout />}>
@@ -146,6 +147,7 @@ function Pages() {
         <Route path="messages/:id" element={<Messages />} />
         <Route path="p/:id" element={<PostPage />} />
         <Route path="series/:id" element={<SeriesPage />} />
+        <Route path="me/comments" element={<PostComments />} />
         <Route path="me/numbers" element={<Numbers />} />
         <Route path="tags/:tag" element={<TagPage />} />
         <Route path="prompt" element={FEATURES.dailyPrompt ? <Prompt /> : <Navigate to="/" replace />} />

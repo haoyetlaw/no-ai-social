@@ -1,3 +1,6 @@
+/** Where a post is, or one comment on it. */
+export const postPath = (id, comment) => `/p/${id}${comment ? `?c=${comment}` : ""}`;
+
 /**
  * The #hashtags and @mentions in a text. Has to find the same ones as the server (`hashtags` and
  * `mentions` in api/src/content.rs), or a link leads to a tag without the post, or to nobody.

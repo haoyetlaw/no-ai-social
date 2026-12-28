@@ -71,6 +71,7 @@ const INDEX = [
   ["privacy", "dm", tr("Who can message you"), tr("messages dm chat inbox")],
   ["privacy", "calls", tr("Who can call you"), tr("calls phone video ring")],
   ["privacy", "comments", tr("Who can comment on your posts"), "replies"],
+  ["privacy", "words", tr("Hidden words"), tr("comments filter spam insults mute block")],
   ["privacy", "tags", tr("Who can tag and credit you"), tr("tagging credits")],
   ["privacy", "mentions", tr("Who can @mention you"), tr("mentions at")],
   ["privacy", "likes", tr("Hide like counts"), tr("likes number")],
@@ -612,6 +613,16 @@ function PrivacySection({ go }) {
       </div>
       <Status state={state} />
 
+      <h3 className="settings-sub">{tr("Comments on your posts")}</h3>
+      <HiddenWords />
+      <div className="card list-card">
+        <Link className="setting-row setting-link plain" to="/me/comments">
+          <Icon name="comment" size={20} />
+          <span className="grow"><span className="strong">{tr("See all comments")}</span><span className="muted small block">{tr("Answer, hide or delete them in one place.")}</span></span>
+          <Icon name="forward" size={16} />
+        </Link>
+      </div>
+
       <h3 className="settings-sub">{tr("Safety")}</h3>
       <div className="card list-card">
         <button className="setting-row setting-link" onClick={() => go("people")}>
@@ -627,6 +638,38 @@ function PrivacySection({ go }) {
       </div>
       {user.is_private && <FollowRequests />}
     </>
+  );
+}
+
+/** Words that hide a new comment on your posts. */
+function HiddenWords() {
+  const { user } = useAuth();
+  const [state, run] = useSaver();
+  const [text, setText] = useState("");
+  const words = user.hidden_words || [];
+  const save = (list) => run(() => api("/me", { method: "PATCH", body: { hidden_words: list } }));
+  const add = async (e) => {
+    e.preventDefault();
+    const more = text.split(/[,，、\n]/).map((w) => w.trim()).filter(Boolean);
+    if (more.length && (await save([...words, ...more]))) setText("");
+  };
+  return (
+    <div className="card" id="set-words">
+      <div className="strong">{tr("Hidden words")}</div>
+      <div className="muted small" id="hint-words">{tr("New comments with one of these words or phrases are hidden from everyone except the person who wrote them. They aren't told.")}</div>
+      <form className="row gap words-add" onSubmit={add}>
+        <input className="grow" value={text} onChange={(e) => setText(e.target.value)} placeholder={tr("Add words, with commas between them")} aria-label={tr("Hidden words")} aria-describedby="hint-words" autoCapitalize="none" />
+        <button className="btn small" disabled={state.busy || !text.trim()}>{tr("Add")}</button>
+      </form>
+      {words.length > 0 && (
+        <ul className="words-list" aria-label={tr("Hidden words")}>
+          {words.map((w) => (
+            <li key={w} className="word-chip">{w}<button disabled={state.busy} onClick={() => save(words.filter((x) => x !== w))} aria-label={tr("Remove {word}", { word: w })}><Icon name="close" size={14} /></button></li>
+          ))}
+        </ul>
+      )}
+      <Status state={state} />
+    </div>
   );
 }
 

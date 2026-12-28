@@ -863,7 +863,7 @@ async fn reports(
                       AND y.resolved_at IS NOT DISTINCT FROM g.resolved_at ORDER BY y.created_at DESC LIMIT 20) a) AS reports, \
            CASE r.target_type \
              WHEN 'post' THEN left(concat_ws(E'\\n', NULLIF(p.title, ''), NULLIF(p.caption, '')), 2000) \
-             WHEN 'comment' THEN left(c.body, 2000) \
+             WHEN 'comment' THEN left(c.body || CASE WHEN c.first_body <> c.body THEN E'\\n[Before it was edited:] ' || c.first_body ELSE '' END, 4500) \
              WHEN 'story' THEN left(st.caption, 2000) \
              WHEN 'user' THEN o.username::text || ' · ' || left(o.bio, 500) \
              WHEN 'message' THEN CASE WHEN m.encrypted THEN '[End-to-end encrypted: only what the reporter shared is shown]' ELSE left(m.body, 2000) END END AS preview, \

@@ -148,6 +148,7 @@ same tab removes all of it.
 - **Process posts:** add the sketches, drafts and work in progress behind a piece, and viewers step through how it was made.
 - **Credits:** name the people who made a post with you, each with a role like "photography". They accept before their name shows, and accepted credits collect in a Credited tab on their profile.
 - **Slow comments:** creators can let each person comment once every 1, 5, 30 or 60 minutes on a post, for fewer pile-ons and more thought-through replies.
+- **Managing comments:** creators can pin a comment, hide one without deleting it, list words that hide new comments by themselves, and answer everyone from one page. Comments can be sorted, edited for 15 minutes and linked to.
 - **Community AI flags:** flag a post as looking AI-made; after three flags everyone sees it as disputed, the creator can explain how they made it, and a moderator clears or removes it.
 - **Daily prompt:** one question for everyone each day, like "The last thing you fixed". You answer with a live camera shot or words typed by hand, and only then see everyone else's answers, so nobody copies anybody. Keeps a streak, shows the last two weeks of prompts, and admins can write the upcoming ones. *Turned off for now:* set `dailyPrompt: true` in `web/src/lib/features.js` to bring it back.
 - **Files that say AI made them are refused** in posts, stories, comments, profile photos, stickers and video covers, and ones edited with AI are marked. Only files that still carry their label are caught.

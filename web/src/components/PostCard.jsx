@@ -28,6 +28,7 @@ import { CooldownPicker, CreditRequest, CreditsLine } from "./Credits";
 import { ask, tell } from "./Dialogs";
 import { signedIn } from "../lib/join";
 import { dropKept, patchKept } from "../lib/cache";
+import { postPath } from "../lib/links";
 import { copyText } from "../lib/clipboard";
 import { toast } from "../lib/toast";
 import { locale, tr, trn } from "../lib/tr";
@@ -72,9 +73,9 @@ export function usePostActions(initial, onChange) {
 
 export { toast };
 
-/** Logged-out visitors can still pass a post on: Share copies its link. */
-export function copyLink(p) {
-  const url = `${location.origin}/p/${p.id}`;
+/** Logged-out visitors can still pass a post on: Share copies its link. Also for one comment on it. */
+export function copyLink(p, comment) {
+  const url = `${location.origin}${postPath(p.id, comment?.id)}`;
   copyText(url).then((ok) => (ok ? toast(tr("Link copied")) : tell(tr("Copy this link"), url)));
 }
 

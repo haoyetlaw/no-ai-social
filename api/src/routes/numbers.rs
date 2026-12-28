@@ -227,7 +227,7 @@ async fn mine(
         "SELECT (SELECT count(*) FROM posts p JOIN likes l ON l.post_id = p.id \
                  WHERE p.author_id = $1 AND p.status = 'active' AND l.created_at >= $2 AND l.user_id <> $1), \
                 (SELECT count(*) FROM posts p JOIN comments c ON c.post_id = p.id \
-                 WHERE p.author_id = $1 AND p.status = 'active' AND c.status = 'active' AND c.created_at >= $2 AND c.author_id <> $1), \
+                 WHERE p.author_id = $1 AND p.status = 'active' AND c.status = 'active' AND c.hidden = '' AND c.created_at >= $2 AND c.author_id <> $1), \
                 (SELECT count(*) FROM follows WHERE followee_id = $1 AND status = 'accepted' AND created_at >= $2)",
     )
     .bind(user.id)

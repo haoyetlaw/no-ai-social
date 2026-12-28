@@ -54,11 +54,13 @@ test("comment, reply, like, delete and undo", async ({ visit }) => {
   await r.getByRole("button", { name: /View replies \(1\)/ }).click();
   await expect(r.locator(".comment.reply", { hasText: "Which one?" })).toBeVisible();
   const mine = r.locator(".comment:not(.reply)", { hasText: "A book about moss" });
-  await mine.getByRole("button", { name: "Delete" }).first().click();
+  await mine.getByRole("button", { name: "Comment options" }).first().click();
+  await r.getByRole("menuitem", { name: "Delete" }).click();
   await expect(mine).toHaveCount(0);
   await r.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(mine).toBeVisible();
-  await mine.getByRole("button", { name: "Delete" }).first().click();
+  await mine.getByRole("button", { name: "Comment options" }).first().click();
+  await r.getByRole("menuitem", { name: "Delete" }).click();
   await expect(r.getByText("No comments yet.", { exact: false })).toBeVisible();
   await expect(r.locator(".tp-focus .act-comment")).toHaveText("");
 });

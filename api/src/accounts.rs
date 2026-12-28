@@ -82,7 +82,7 @@ async fn delete_some(s: &AppState, ids: &[Uuid]) -> AppResult<u64> {
         "UPDATE posts p SET \
            like_count = (SELECT count(*) FROM likes WHERE post_id = p.id), \
            repost_count = (SELECT count(*) FROM reposts WHERE post_id = p.id), \
-           comment_count = (SELECT count(*) FROM comments WHERE post_id = p.id AND status = 'active') \
+           comment_count = (SELECT count(*) FROM comments WHERE post_id = p.id AND status = 'active' AND hidden = '') \
          WHERE p.id = ANY($1)",
     )
     .bind(&posts)

@@ -55,7 +55,7 @@ Migrations in `api/migrations/` run automatically when the API starts.
 - `media`: every upload, owned by its uploader, with its `status` while a video converts and its smaller `variants`. Posts, stories, comments and messages
   reference media by id, so nobody can attach someone else's file.
 - `posts` (`photo`, `carousel`, `reel`, `text`), `post_media`, `post_tags`, `post_hashtags`
-- `likes`, `saves`, `reposts`, `comments` (one level of replies), `comment_likes`.
+- `likes`, `saves`, `reposts`, `comments` (one level of replies; `hidden` ones are only shown to who wrote them), `comment_likes`.
   Posts keep counters (`like_count` and so on) updated in the same transaction.
 - `stories` (kept after 24 hours so highlights can hold them), `story_views`, `highlights`, `highlight_items`
 - `conversations` (one-to-one chats have a unique `dm_key`), `conversation_members`, `messages`

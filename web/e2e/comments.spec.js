@@ -1,0 +1,158 @@
+import { CLIP, expect, signUp, test } from "./support.js";
+import { readFileSync } from "node:fs";
+
+const options = async (page, comment, name) => {
+  await comment.getByRole("button", { name: "Comment options" }).first().click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+};
+const commentOn = (person, post, body, more) => person.call("POST", `/posts/${post.id}/comments`, { body, ...more });
+const words = (page, text) => page.locator(".comment:not(.reply)", { hasText: text });
+
+test("answer a reply, and the notification leads right to it", async ({ visit }) => {
+  const [ann, ben, cat] = await Promise.all([signUp("ann"), signUp("ben"), signUp("cat")]);
+  const post = await ann.words("Which trail?");
+  const top = await commentOn(ben, post, "The one by the river");
+  await commentOn(ben, post, "Bring boots", { parent_id: top.id });
+  for (let i = 0; i < 3; i++) await commentOn(cat, post, `Something else ${i}`);
+  const c = await visit(cat);
+  await c.goto(`/p/${post.id}`);
+  await c.getByRole("button", { name: /View replies \(1\)/ }).click();
+  await c.locator(".comment.reply", { hasText: "Bring boots" }).getByRole("button", { name: "Reply", exact: true }).click();
+  const box = c.getByLabel(`Reply to ${ben.username}`);
+  await expect(box).toBeFocused();
+  await box.fill("Is it muddy?");
+  await box.press("Enter");
+  await expect(c.locator(".comment.reply", { hasText: "Is it muddy?" }).getByRole("link", { name: `@${ben.username}` })).toBeVisible();
+  await expect(c.getByText("Hide replies")).toBeVisible();
+
+  const b = await visit(ben);
+  await b.goto("/activity");
+  await b.locator(".notif-text a", { hasText: "Is it muddy?" }).click();
+  await expect(b).toHaveURL(/\?c=/);
+  await expect(b.locator(".comment.reply.linked", { hasText: "Is it muddy?" })).toBeInViewport();
+  await expect(b.locator(".comment.reply")).toHaveCount(2);
+});
+
+test("edit a comment, on more than one line", async ({ visit }) => {
+  const [ann, ben] = await Promise.all([signUp("ann"), signUp("ben")]);
+  const post = await ann.words("Say something");
+  const page = await visit(ben);
+  await page.goto(`/p/${post.id}`);
+  const box = page.getByLabel("Add a comment");
+  await box.fill("First lien");
+  await box.press("Shift+Enter");
+  await box.pressSequentially("Second line");
+  await box.press("Enter");
+  const mine = page.locator(".comment");
+  await expect(mine.locator(".comment-text")).toHaveText("First lien\nSecond line", { useInnerText: true });
+  await options(page, mine, "Edit");
+  await page.getByLabel("Edit comment").fill("First line\nSecond line");
+  await page.getByLabel("Edit comment").press("Enter");
+  await expect(mine).toContainText("First line");
+  await expect(mine).toContainText("Edited");
+});
+
+test("typing @ suggests people, and picks one with the keyboard", async ({ visit }) => {
+  const [ann, ben] = await Promise.all([signUp("ann"), signUp("benedict")]);
+  const post = await ann.words("Who was there?");
+  const page = await visit(ann);
+  await page.goto(`/p/${post.id}`);
+  const box = page.getByLabel("Add a comment");
+  await box.pressSequentially(`It was @${ben.username.slice(0, 14)}`);
+  const pick = page.getByRole("option", { name: ben.username });
+  await expect(pick).toBeVisible();
+  await expect(pick).toHaveAttribute("aria-selected", "true");
+  await box.press("Enter");
+  await expect(box).toHaveValue(`It was @${ben.username} `);
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  // Escape only closes the list.
+  await box.pressSequentially("and @benedict");
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await box.press("Escape");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await box.fill(`It was @${ben.username}`);
+  await box.press("Enter");
+  await expect(page.locator(".comment").getByRole("link", { name: `@${ben.username}` })).toBeVisible();
+});
+
+test("pin, hide and undo, and change the order", async ({ visit }) => {
+  const [ann, ben, eve] = await Promise.all([signUp("ann"), signUp("ben"), signUp("eve")]);
+  const post = await ann.words("Thoughts?");
+  await commentOn(ben, post, "Lovely light");
+  await commentOn(eve, post, "Rubbish");
+  await commentOn(ben, post, "Where is this?");
+  const a = await visit(ann);
+  await a.goto(`/p/${post.id}`);
+  await options(a, words(a, "Where is this?"), "Pin");
+  await expect(a.locator(".comment").first()).toContainText("Where is this?");
+  await a.reload();
+  await expect(a.locator(".comment").first()).toContainText(`Pinned by ${ann.username}`);
+  await expect(a.locator(".comment").first()).toContainText("Where is this?");
+  await a.getByRole("button", { name: "Newest" }).click();
+  await expect(a.locator(".comment-text")).toHaveText(["Where is this?", "Rubbish", "Lovely light"]);
+
+  await options(a, words(a, "Rubbish"), "Hide");
+  await expect(words(a, "Rubbish")).toHaveCount(0);
+  await a.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(words(a, "Rubbish")).toBeVisible();
+  await options(a, words(a, "Rubbish"), "Hide");
+  await expect(words(a, "Rubbish")).toHaveCount(0);
+
+  const [b, e] = [await visit(ben), await visit(eve)];
+  await b.goto(`/p/${post.id}`);
+  await expect(words(b, "Lovely light")).toBeVisible();
+  await expect(words(b, "Rubbish")).toHaveCount(0);
+  await e.goto(`/p/${post.id}`);
+  await expect(words(e, "Rubbish")).toBeVisible();
+});
+
+test("all comments on your posts in one place, with hidden words", async ({ visit }) => {
+  const [ann, ben, eve] = await Promise.all([signUp("ann"), signUp("ben"), signUp("eve")]);
+  const [one, two] = [await ann.words("First post"), await ann.words("Second post")];
+  const a = await visit(ann);
+  await a.goto("/settings?s=privacy&focus=words");
+  await a.getByRole("textbox", { name: "Hidden words" }).fill("cheap pills, Loser");
+  await a.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(a.locator(".word-chip")).toHaveText(["cheap pills", "loser"]);
+  await commentOn(ben, one, "How long did it take?");
+  await commentOn(eve, two, "What a LOSER");
+  await commentOn(eve, two, "Come on then");
+
+  await a.goto(`/${ann.username}`);
+  await a.locator(".profile-actions").getByRole("link", { name: "Comments" }).click();
+  await expect(a.locator(".inbox-row")).toHaveCount(2);
+  await a.getByRole("button", { name: "Not answered" }).click();
+  const ask = a.locator(".inbox-row", { hasText: "How long did it take?" });
+  await ask.getByRole("button", { name: "Reply", exact: true }).click();
+  await ask.getByLabel(`Reply to ${ben.username}`).fill("Two weeks");
+  await ask.getByRole("button", { name: "Post", exact: true }).click();
+  await expect(ask).toHaveCount(0);
+
+  await a.getByRole("button", { name: "Hidden", exact: true }).click();
+  const bad = a.locator(".inbox-row", { hasText: "What a LOSER" });
+  await expect(bad).toContainText("Has a hidden word");
+  await bad.getByRole("button", { name: "Show to everyone" }).click();
+  await expect(bad).toHaveCount(0);
+
+  await a.getByRole("button", { name: "All", exact: true }).click();
+  await expect(a.locator(".inbox-row")).toHaveCount(3);
+  await options(a, a.locator(".inbox-row", { hasText: "Come on then" }), "Delete and block");
+  await a.getByRole("alertdialog").getByRole("button", { name: "Block", exact: true }).click();
+  await expect(a.locator(".inbox-row")).toHaveCount(1);
+  const e = await visit(eve);
+  await e.goto(`/p/${two.id}`);
+  await expect(e.getByText("This post isn't here")).toBeVisible();
+});
+
+test("a link to a comment on a short opens its comments", async ({ visit }) => {
+  const ann = await signUp("ann");
+  const form = new FormData();
+  form.append("file", new Blob([readFileSync(CLIP)], { type: "video/mp4" }), "clip.mp4");
+  let media = await ann.call("POST", "/media", form);
+  await expect.poll(async () => (media = await ann.call("GET", `/media/${media.id}`)).status, { timeout: 40_000 }).toBe("ready");
+  const post = await ann.call("POST", "/posts", { kind: "reel", caption: "Round and round", media_ids: [media.id] });
+  const c = await commentOn(ann, post, "Listen to this bit");
+  const page = await visit();
+  await page.goto(`/p/${post.id}?c=${c.id}`);
+  await expect(page.getByRole("dialog", { name: "Comments" }).locator(".comment.linked")).toContainText("Listen to this bit");
+});

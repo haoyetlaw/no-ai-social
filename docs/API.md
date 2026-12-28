@@ -107,11 +107,19 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET / POST | `/posts/{id}/comments` | POST `{body?, parent_id?, gif_url?, media_id?}` (photo or audio media) |
+| GET / POST | `/posts/{id}/comments` | GET `?sort=`: `old` (default), `new` or `top` (most liked), with the pinned comment first. POST `{body?, parent_id?, reply_to?, gif_url?, media_id?}` (photo or audio media). `reply_to` is the reply under `parent_id` that this one answers; whoever wrote it is notified, and `reply_to_name` shows who that is |
+| GET | `/comments/{id}` | Where a link to one comment (`/p/{post}?c={comment}`) leads: `{comment, reply}`. For a reply, `comment` is the one it's under |
+| PATCH | `/comments/{id}` | `{body}`: your own, for 15 minutes. It then has `edited: true`. Moderators see what a reported comment said at first |
 | GET | `/comments/{id}/replies` | |
 | DELETE | `/comments/{id}` | By the author or the post owner |
 | POST | `/comments/{id}/restore` | Undo deleting a comment, within 2 minutes and only by whoever deleted it. Its replies come back too. `{restored}` is how many. |
-| POST / DELETE | `/comments/{id}/like` | |
+| POST / DELETE | `/comments/{id}/like` | `liked_by_author` on a comment says that the post's author liked it |
+| POST / DELETE | `/comments/{id}/pin` | The post's author keeps one comment first |
+| POST / DELETE | `/comments/{id}/hide` | The post's author hides a comment and its replies from everyone but the people who wrote them, who aren't told. Hidden ones aren't in `comment_count` or in notifications |
+| GET | `/me/comments?filter=` | Other people's comments on all your posts, newest first: `all`, `waiting` (you haven't answered) or `hidden`. Items are `{id, comment, post, hidden}`, where `hidden` is `""`, `words` or `author` |
+
+`PATCH /me` takes `hidden_words`: up to 200 words or phrases of at most 50 characters. A new or edited comment on
+your posts with one of them (as a word of its own, in any case) is hidden, and nobody is notified.
 | GET | `/gifs/search?q=` | GIPHY when configured, otherwise the built-in set |
 
 ## Stories and highlights
