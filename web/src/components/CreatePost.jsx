@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { api, ApiError } from "../lib/api";
+import { api } from "../lib/api";
+import { refuseGenerated } from "../lib/aiLabel";
 import { barValue, checkFile, describe, editVideo, kindOf, retryable, setCover, upload, videoDuration } from "../lib/upload";
 import { announce } from "../lib/a11y";
 import { KEEP } from "../lib/pieces";
@@ -243,7 +244,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
     }
     if (ed.cover?.blob) {
       patch({ u: { phase: "cover" } });
-      m = await setCover(m.id, ed.cover.blob, { signal });
+      m = await setCover(m.id, ed.cover.blob, { label: ed.cover.label, signal });
     }
     patch({ media: m, u: null });
   };
@@ -261,7 +262,7 @@ export default function CreatePost({ onClose, initialType = "photo", prompt = nu
       patch({ error: "", media: null, origin: null, u: { phase: "preparing", progress: 0 } });
       const media = await upload(entry.file, { capture, signal, source: entry.source, onUpdate: (u) => patch({ u }) });
       // Posting it would be refused, so say so now.
-      if (media.ai_label === "generated") throw new ApiError(tr("This file says AI made it, and Human is for things people made. If that's wrong, write to us from Help"), 400);
+      refuseGenerated(media.ai_label);
       patch({ origin: media });
       const ed = videoEdits.current.get(entry.key);
       if (ed && media.media_type === "video") return finishVideo(setList, entry.key, media, ed, signal);

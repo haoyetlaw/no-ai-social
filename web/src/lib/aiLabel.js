@@ -1,3 +1,6 @@
+import { ApiError } from "./api";
+import { tr } from "./tr";
+
 /**
  * What a photo's file says about itself: made by AI ("generated"), changed with AI ("edited"), or
  * nothing (""). The server reads this too (worker/app/ai_label.py, keep the two alike), but making
@@ -19,4 +22,9 @@ export async function aiLabel(file) {
   if (text.includes(CHANGED)) return "edited";
   if (text.includes(MADE)) return CAMERA.test(text) ? "edited" : "generated";
   return SETTINGS.test(text) ? "generated" : "";
+}
+
+/** Stops a file that says AI made it. `label` is what aiLabel or the server found. */
+export function refuseGenerated(label) {
+  if (label === "generated") throw new ApiError(tr("This file says AI made it, and Human is for things people made. If that's wrong, write to us from Help"), 400);
 }

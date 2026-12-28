@@ -75,7 +75,7 @@ def png(color=(255, 0, 0), w=40, h=30, says=""):
             + chunk(b"IDAT", zlib.compress(row * h)) + chunk(b"IEND", b""))
 
 
-def upload(token, content, filename, mime, capture=None, query="", label=None):
+def upload(token, content, filename, mime, capture=None, query="", label=None, to="/media"):
     boundary = uuid.uuid4().hex
     body = io.BytesIO()
     if capture is not None:
@@ -86,7 +86,7 @@ def upload(token, content, filename, mime, capture=None, query="", label=None):
                f"Content-Type: {mime}\r\n\r\n".encode())
     body.write(content)
     body.write(f"\r\n--{boundary}--\r\n".encode())
-    return call("POST", "/media" + query, token=token, raw=body.getvalue(), ctype=f"multipart/form-data; boundary={boundary}")
+    return call("POST", to + query, token=token, raw=body.getvalue(), ctype=f"multipart/form-data; boundary={boundary}")
 
 
 def fixture(name):
@@ -1252,6 +1252,38 @@ s, r = upload(V, png(), "smaller.png", "image/png", label="generated")
 check("the app passes on what the original said", s == 200 and r["ai_label"] == "generated", r)
 s, r = upload(V, png(says=SOURCE + "trainedAlgorithmicMedia"), "claims.png", "image/png", label="")
 check("but can't talk a label away", s == 200 and r["ai_label"] == "generated", r)
+AI_MADE, AI_EDITED = png(says=SOURCE + "trainedAlgorithmicMedia"), png(says=SOURCE + "compositeWithTrainedAlgorithmicMedia")
+s, r = upload(V, AI_MADE, "me.png", "image/png", to="/me/avatar")
+check("a profile photo can't be AI-made", s == 400 and "AI made it" in r["error"], r)
+s, r = upload(V, AI_EDITED, "me.png", "image/png", to="/me/avatar")
+check("one edited with AI is fine", s == 200 and r["avatar_url"], r)
+s, r = upload(V, AI_MADE, "s.png", "image/png", to="/stickers")
+check("nor a sticker", s == 400 and "AI made it" in r["error"], r)
+s, film = upload(V, fixture("clip.mp4"), "film.mp4", "video/mp4")
+check("a video of one's own says nothing", s == 200 and film["status"] == "ready" and film["ai_label"] == "", film)
+cover = f"/media/{film['id']}/cover"
+s, r = upload(V, AI_MADE, "c.png", "image/png", to=cover)
+check("nor a video's cover", s == 400 and "AI made it" in r["error"], r)
+s, r = upload(V, png(), "c.png", "image/png", to=cover, label="generated")
+check("nor one the app cropped first", s == 400 and "AI made it" in r["error"], r)
+s, r = call("GET", f"/media/{film['id']}", token=V)
+check("the video keeps the cover it had", r["thumb_url"] == film["thumb_url"], r)
+s, r = upload(V, png(), "c.png", "image/png", to=cover, label="edited")
+check("a cover edited with AI marks the video", s == 200 and r["ai_label"] == "edited", r)
+s, r = call("POST", f"/media/{film['id']}/edit?wait=20", {"start_ms": 0, "end_ms": 1000}, V)
+check("a trimmed copy has its own cover, so no mark", s == 200 and r["ai_label"] == "", r)
+s, r = upload(V, png(), "c.png", "image/png", to=cover)
+check("another cover takes the mark off", s == 200 and r["ai_label"] == "", r)
+s, touched_film = upload(V, fixture("clip.mp4"), "film.mp4", "video/mp4", label="edited")
+s, r = upload(V, png(), "c.png", "image/png", to=f"/media/{touched_film['id']}/cover")
+check("but not a mark the video has itself", s == 200 and r["ai_label"] == "edited", r)
+s, day = upload(V, png((3, 4, 5)), "day.png", "image/png")
+s, day = call("POST", "/stories", {"media_id": day["id"]}, V)
+s, kept = call("POST", "/highlights", {"title": "Days", "story_ids": [day["id"]]}, V)
+s, r = call("PATCH", f"/highlights/{kept['id']}", {"cover_url": made["url"]}, V)
+check("nor a highlight's cover", s == 400 and "AI made it" in r["error"], r)
+s, r = call("PATCH", f"/highlights/{kept['id']}", {"cover_url": own["url"]}, V)
+check("a photo of one's own can be", s == 200, r)
 
 # ---------------------------------------------------------------- shot on human + process posts
 s, r = call("POST", "/capture/ticket", token=V)

@@ -31,7 +31,7 @@ test("the app opens with the last feed while it asks for the new one", async ({ 
   await expect(page.getByText(first)).toHaveCount(1);
 });
 
-test("new posts don't move what someone is already reading", async ({ visit }) => {
+test("new posts don't move what someone is already reading", async ({ visit, browserName }) => {
   const [ida, leo] = await Promise.all([signUp("ida"), signUp("leo")]);
   await ida.follow(leo);
   const run = unique("r");
@@ -49,6 +49,9 @@ test("new posts don't move what someone is already reading", async ({ visit }) =
     await page.waitForTimeout(300);
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(300);
   }).toPass();
+  // Its engine doesn't hold the page still when guessed heights turn out wrong, so there are none.
+  const drawn = await page.locator(".post-card").first().evaluate((el) => getComputedStyle(el).contentVisibility);
+  expect(drawn).toBe(browserName === "webkit" ? "visible" : "auto");
   const before = (await lap.boundingBox()).y;
   server.let();
   const more = page.getByRole("button", { name: "Show new posts" });

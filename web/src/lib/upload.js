@@ -277,9 +277,13 @@ export async function editVideo(id, edit, { signal, onUpdate } = {}) {
   return follow(media, { signal, onUpdate: (u) => onUpdate?.({ ...u, phase: "editing" }) });
 }
 
-/** Sets a video's cover to a picture (a JPEG blob). Resolves with the updated media. */
-export async function setCover(id, blob, { signal } = {}) {
+/**
+ * Sets a video's cover to a picture (a JPEG blob). Resolves with the updated media.
+ * label: what the picture's file said about AI before it was cropped.
+ */
+export async function setCover(id, blob, { label, signal } = {}) {
   const form = new FormData();
+  if (label) form.append("ai_label", label);
   form.append("file", blob, "cover.jpg");
   return api(`/media/${id}/cover`, { method: "POST", form, signal });
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Icon from "./Icon";
+import { aiLabel, refuseGenerated } from "../lib/aiLabel";
 import { useDialog } from "../lib/layers";
 import { tr } from "../lib/tr";
 import PhotoEditor, { Slider } from "./PhotoEditor";
@@ -102,7 +103,7 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
   const [now, setNow] = useState(0);
   const [strip, setStrip] = useState([]);
   const [box, setBox] = useState({ w: 640, h: 360 });
-  const [coverFile, setCoverFile] = useState(null); // a picture waiting for its crop
+  const [coverFile, setCoverFile] = useState(null); // a picture waiting for its crop, and what it says about AI
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const video = useRef(null);
@@ -269,10 +270,19 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
   useEffect(() => {
     if (tab === "cover" && edit.cover.mode === "frame" && meta) show(start + coverAt);
   }, [tab, edit.cover.mode, coverAt, start, meta, show]);
-  const pickPicture = (e) => {
+  const pickPicture = async (e) => {
     const f = e.target.files?.[0];
     e.target.value = "";
-    if (f) setCoverFile(f);
+    if (!f) return;
+    setError("");
+    try {
+      // Cropping takes the label out, so it's read first.
+      const label = await aiLabel(f);
+      refuseGenerated(label);
+      setCoverFile({ file: f, label });
+    } catch (err) {
+      setError(err.message);
+    }
   };
   const coverRatio = crop && meta ? (crop.w * meta.w) / (crop.h * meta.h) : meta ? meta.w / meta.h : 16 / 9;
 
@@ -288,7 +298,7 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
         await seekTo(v, (start + coverAt) / 1000);
         const blob = await grabFrame(v, crop);
         if (!blob) throw new Error(tr("Couldn't take that frame. Try another one"));
-        cover = { ...cover, blob, url: URL.createObjectURL(blob) };
+        cover = { ...cover, label: "", blob, url: URL.createObjectURL(blob) };
       } else if (cover.mode === "auto") {
         cover = { mode: "auto", at: coverAt };
       } else if (cover.mode === "image" && !cover.blob) {
@@ -468,13 +478,13 @@ export default function VideoEditor({ src, fallback, initial, maxMs = null, star
       </div>
       {coverFile && (
         <PhotoEditor
-          file={coverFile}
+          file={coverFile.file}
           ratio={coverRatio}
           title={tr("Crop your cover")}
           saveLabel={tr("Use as cover")}
           onCancel={() => setCoverFile(null)}
           onSave={async (file) => {
-            setCover({ mode: "image", blob: file, url: URL.createObjectURL(file) });
+            setCover({ mode: "image", label: coverFile.label, blob: file, url: URL.createObjectURL(file) });
             setCoverFile(null);
           }}
         />

@@ -245,7 +245,7 @@ Seri Anda ada di profil, di bawah **Lainnya**, lalu **Seri**. Buka salah satunya
 ## Bagi penonton
 Di samping video dalam seri ada daftar bagiannya, dan bagian berikutnya diputar saat satu bagian berakhir.
 
-=== how-we-know ea4553534fe9
+=== how-we-know e41504472670
 Bagaimana saya tahu sebuah postingan dibuat oleh manusia?
 Apa yang ditunjukkan tanda pada postingan, dan apa yang tidak bisa dibuktikannya.
 
@@ -260,7 +260,7 @@ Tidak ada aplikasi yang bisa membuktikan dengan pasti bahwa seseorang membuat se
 - **Diperiksa moderator:** seseorang di tim kami telah melihatnya dan tidak menemukan tanda AI. Mereka bisa keliru.
 
 ## Berkas yang menyatakan dibuat oleh AI
-Banyak alat AI menulis label ke dalam berkasnya. Human menolak berkas seperti itu di postingan, cerita, dan komentar. Label itu mudah hilang, misalnya pada tangkapan layar, jadi berkas tanpa label tetap mungkin dibuat oleh AI.
+Banyak alat AI menulis label ke dalam berkasnya. Human menolak berkas seperti itu di postingan, cerita, komentar, foto profil, stiker, dan sampul video. Label itu mudah hilang, misalnya pada tangkapan layar, jadi berkas tanpa label tetap mungkin dibuat oleh AI.
 
 ## Postingan tanpa tanda
 Kebanyakan postingan tidak punya tanda. Itu tidak berarti AI yang membuatnya. Jika ada yang terlihat buatan AI, pilih **Terlihat buatan AI…** di bawah **Opsi lainnya**.

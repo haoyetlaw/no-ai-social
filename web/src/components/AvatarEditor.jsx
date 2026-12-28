@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import Modal from "./Modal";
+import { aiLabel, refuseGenerated } from "../lib/aiLabel";
 import { tr } from "../lib/tr";
 
 const VIEW = 300; // size of the crop circle on screen
@@ -15,6 +16,7 @@ export default function AvatarEditor({ file, onCancel, onSave }) {
   const [zoom, setZoom] = useState(1);
   const [center, setCenter] = useState({ x: 0, y: 0 }); // image point under the middle of the circle
   const [saving, setSaving] = useState(false);
+  const [refused, setRefused] = useState(null); // why this picture can't be used, or "" once it's checked
   const imgRef = useRef(null);
   const pointers = useRef(new Map());
   const pinch = useRef(null);
@@ -23,6 +25,14 @@ export default function AvatarEditor({ file, onCancel, onSave }) {
     const url = URL.createObjectURL(file);
     setSrc(url);
     return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  // Cropping takes out what the file says about AI, so it's read first.
+  useEffect(() => {
+    let gone = false;
+    setRefused(null);
+    aiLabel(file).then(refuseGenerated).then(() => gone || setRefused(""), (e) => gone || setRefused(e.message));
+    return () => { gone = true; };
   }, [file]);
 
   const base = img ? VIEW / Math.min(img.w, img.h) : 1;
@@ -96,7 +106,7 @@ export default function AvatarEditor({ file, onCancel, onSave }) {
         <div className="row gap">
           <button className="btn" onClick={onCancel}>{tr("Cancel")}</button>
           <span className="grow" />
-          <button className="btn primary" disabled={!img || saving} onClick={save}>{saving ? tr("Saving…") : tr("Save")}</button>
+          <button className="btn primary" disabled={!img || saving || refused !== ""} onClick={save}>{saving ? tr("Saving…") : tr("Save")}</button>
         </div>
       }
     >
@@ -129,6 +139,7 @@ export default function AvatarEditor({ file, onCancel, onSave }) {
         <input type="range" min="1" max="4" step="0.01" value={zoom} onChange={(e) => setZoomClamped(Number(e.target.value))} />
       </label>
       <p className="muted small center">{tr("Drag to move. Scroll or pinch to zoom.")}</p>
+      {refused && <p role="alert" className="error small">{refused}</p>}
     </Modal>
   );
 }

@@ -245,7 +245,7 @@ Siri anda ada pada profil anda, di bawah **Lagi**, kemudian **Siri**. Buka satu 
 ## Untuk penonton
 Di sebelah video dalam siri terdapat senarai bahagiannya, dan bahagian seterusnya dimainkan apabila satu bahagian tamat.
 
-=== how-we-know ea4553534fe9
+=== how-we-know e41504472670
 Bagaimanakah saya tahu sesuatu hantaran dibuat oleh manusia?
 Apa yang ditunjukkan oleh tanda pada hantaran, dan apa yang tidak dapat dibuktikannya.
 
@@ -260,7 +260,7 @@ Tiada aplikasi yang dapat membuktikan dengan pasti bahawa seseorang membuat sesu
 - **Disemak oleh moderator:** seseorang dalam pasukan kami telah melihatnya dan tidak menemui tanda AI. Mereka boleh tersilap.
 
 ## Fail yang menyatakan ia dibuat oleh AI
-Banyak alat AI menulis label ke dalam failnya. Human menolak fail sebegitu dalam hantaran, cerita dan komen. Label itu mudah hilang, contohnya dalam tangkapan skrin, jadi fail tanpa label masih mungkin dibuat oleh AI.
+Banyak alat AI menulis label ke dalam failnya. Human menolak fail sebegitu dalam hantaran, cerita, komen, foto profil, pelekat dan kulit video. Label itu mudah hilang, contohnya dalam tangkapan skrin, jadi fail tanpa label masih mungkin dibuat oleh AI.
 
 ## Hantaran tanpa tanda
 Kebanyakan hantaran tiada tanda. Itu tidak bermakna AI membuatnya. Jika sesuatu kelihatan seperti buatan AI, pilih **Nampak seperti buatan AI…** di bawah **Lagi pilihan**.
