@@ -49,6 +49,7 @@
 .story-media img, .story-media video { width: 100%; height: 100%; pointer-events: none; }
 .story-caption {
   position: absolute; bottom: 84px; left: 18px; right: 18px; color: #fff; text-align: center; font-size: 19px; font-weight: 600;
+  overflow-wrap: anywhere; transition: transform .3s var(--ease);
   text-shadow: 0 1px 8px rgba(0, 0, 0, .6);
 }
 .story-ai {
@@ -56,6 +57,8 @@
   border-radius: 999px; background: rgba(0, 0, 0, .6); color: #fff; font-size: 12.5px; font-weight: 600; white-space: nowrap; pointer-events: none;
 }
 .story-wait { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; pointer-events: none; opacity: 0; animation: short-late .2s .6s forwards; }
+.story-broken { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 24px; color: #fff; text-align: center; pointer-events: none; }
+.story-broken .btn { pointer-events: auto; }
 .story-wait .spinner { width: 34px; height: 34px; border-width: 3px; }
 .story-paused {
   position: absolute; inset: 0; display: grid; place-items: center; color: rgba(255, 255, 255, .85); animation: pop-in .25s var(--spring);
@@ -106,8 +109,10 @@
 .story-reply-row input { flex: 1; border-radius: 999px; padding: 11px 16px; border: 1px solid rgba(255, 255, 255, .45); }
 .story-reply-row input:focus { background: rgba(0, 0, 0, .35); border-color: #fff; box-shadow: none; }
 .story-reply .menu .icon-btn { color: #fff; }
-.reaction-row { display: flex; justify-content: space-between; padding: 0 6px 12px; animation: sheet-up .35s var(--spring); }
-.reaction-row button { font-size: 30px; background: none; border: none; cursor: pointer; padding: 4px; border-radius: 50%; transition: transform .3s var(--bounce); }
+/* The caption makes room for the reactions. */
+.story-frame:has(.reaction-row) .story-caption { transform: translateY(-56px); }
+.reaction-row { display: flex; flex-wrap: wrap; justify-content: space-evenly; padding: 0 6px 12px; animation: sheet-up .35s var(--spring); }
+.reaction-row button { font-size: min(30px, 6.6vw); background: none; border: none; cursor: pointer; padding: 4px; border-radius: 50%; transition: transform .3s var(--bounce); }
 .reaction-row button:hover { transform: scale(1.25) translateY(-4px); }
 .reaction-row button:active { transform: scale(.9); }
 .reaction-burst { position: absolute; left: 0; right: 0; bottom: 60px; height: 300px; pointer-events: none; }
@@ -210,7 +215,7 @@
 .arch-why { margin: 0; }
 .arch-close { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
 .hl-name { width: 100%; }
-.hl-strip { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 8px; }
+.hl-strip { flex: none; display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 8px; }
 .hl-strip .arch { flex: 0 0 72px; }
 .hl-tools { flex-wrap: wrap; margin-bottom: 4px; }
 .hl-foot { width: 100%; align-items: center; }

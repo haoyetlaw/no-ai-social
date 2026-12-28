@@ -60,6 +60,10 @@ export default function PostComments() {
   };
   const threadOf = (x) => x.comment.parent_id || x.id;
   const change = (item) => (c) => list.setItems((all) => all.map((x) => (x.id === item.id ? { ...x, comment: { ...x.comment, ...c } } : x)));
+  const blocked = (id) => {
+    const theirs = new Set(list.items.filter((x) => x.comment.author.id === id).map((x) => x.id));
+    list.setItems((all) => all.filter((x) => x.comment.author.id !== id && !theirs.has(x.comment.parent_id)));
+  };
   const posted = (item) => (c) => {
     // One answer counts for everyone who wrote in the thread before it.
     if (filter === "waiting") return list.setItems((all) => all.filter((x) => threadOf(x) !== threadOf(item)));
@@ -86,7 +90,7 @@ export default function PostComments() {
             onAnswer={(to) => setAnswering(to && { row: item.id, to })}
             onChange={change(item)}
             onDeleted={() => remove(item)}
-            onBlocked={(id) => list.setItems((all) => all.filter((x) => x.comment.author.id !== id))}
+            onBlocked={blocked}
             onPosted={posted(item)}
           />
         ))}

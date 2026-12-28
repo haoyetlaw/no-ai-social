@@ -40,7 +40,8 @@ export function GifPicker({ onPick, onClose }) {
 
 /**
  * Voice messages: tap the mic, see a live waveform and timer, then send,
- * stop to listen back first, or throw it away. Calls onDone(media) after upload.
+ * stop to listen back first, or throw it away. Calls onDone(media) after upload; if that fails,
+ * the recording stays to try again.
  * onActive(true/false) lets the composer hide other buttons while recording.
  */
 /** `send(file, { ms, peaks })`: sends the recording another way, such as encrypted, instead of uploading it for onDone. */
@@ -72,7 +73,11 @@ export function VoiceRecorder({ onDone, onCancel, onActive, send, maxMs = 300000
     setError("");
     try {
       if (send) await send(r.file, { ms: length.current, peaks: r.peaks });
-      else onDone(await uploadMedia(r.file));
+      else {
+        // Kept until it's posted. Trying again sends the same upload, so it can't be there twice.
+        r.media ||= await uploadMedia(r.file);
+        await onDone(r.media);
+      }
       URL.revokeObjectURL(r.url);
       setReview(null);
       setState("idle");

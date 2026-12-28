@@ -68,7 +68,8 @@
 .comment-edit { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }
 .comments > .sort-pick { align-self: flex-start; }
 .comment-meta .btn.link { padding: 0; }
-.comment-meta { display: flex; gap: 16px; align-items: center; margin-top: 3px; color: var(--text-2); font-size: 12px; }
+.author-mark, .comment-meta > span { white-space: nowrap; }
+.comment-meta { display: flex; flex-wrap: wrap; gap: 2px 16px; align-items: center; margin-top: 3px; color: var(--text-2); font-size: 12px; }
 .comment-img { max-width: 220px; max-height: 220px; border-radius: 14px; margin-top: 6px; display: block; }
 .audio-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .audio-row audio { height: 36px; max-width: 240px; }
