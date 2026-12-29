@@ -44,6 +44,10 @@
 .user-row + .user-row { border-top: 1px solid var(--line); }
 .user-row-link { display: flex; align-items: center; gap: 12px; color: inherit; flex: 1; min-width: 0; }
 .user-row-actions { display: flex; gap: 8px; }
+.user-row-link > div:last-child { min-width: 0; }
+.user-row-link > div:last-child > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-row-actions { flex: none; align-items: center; }
+.follow-search { width: 100%; margin-bottom: 8px; }
 
 /* suggestions */
 .suggest-block { margin: 4px 0 22px; animation: rise .5s var(--spring) backwards; }

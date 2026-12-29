@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { composing, isEnter } from "../lib/keys";
 import { DevLink, EmailStatus } from "./EmailPages";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { api } from "../lib/api";
+import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router-dom";
+import { api, hasSession } from "../lib/api";
+import { forgetLists, onForget } from "../lib/cache";
+import { useTitle } from "../lib/nav";
 import { isTeam } from "../lib/moderation";
 import { useAuth } from "../lib/auth";
 import { timeAgo } from "../lib/format";
@@ -10,6 +12,7 @@ import { onAnyCall } from "../lib/callMedia";
 import { access, deviceWants, glide, setAccess } from "../lib/a11y";
 import Avatar from "../components/Avatar";
 import AvatarEditor from "../components/AvatarEditor";
+import LoadError from "../components/LoadError";
 import UserRow from "../components/UserRow";
 import { getLimit, minutesToday, setLimit } from "../components/CalmTime";
 import { ask } from "../components/Dialogs";
@@ -40,11 +43,31 @@ function useLogOut() {
   return (everywhere = false) => signOut(everywhere, () => navigate("/"));
 }
 
+/** [section, name, icon, what's in it] */
 const GROUPS = [
-  [tr("Your account"), [["profile", tr("Edit profile"), "tag"], ["account", tr("Sign-in details"), "key"], ["badges", tr("Badges"), "seal"]]],
-  [tr("Privacy and safety"), [["privacy", tr("Privacy"), "lock"], ["people", tr("Blocked and muted"), "shieldAlert"], ["sessions", tr("Where you're signed in"), "devices"]]],
-  [tr("Preferences"), [["notifications", tr("Notifications"), "bell"], ["access", tr("Accessibility"), "access"], ["language", tr("Language"), "globe"], ["usage", tr("Data use"), "signal"], ["time", tr("Your time"), "clock"]]],
-  [tr("Your data"), [["data", tr("Download or delete"), "download"]]],
+  [tr("Your account"), [
+    ["profile", tr("Edit profile"), "tag", tr("Photo, name, bio and website")],
+    ["account", tr("Sign-in details"), "key", tr("Username, email, phone and password")],
+    ["badges", tr("Badges"), "seal", tr("What shows beside your name")],
+  ]],
+  [tr("Privacy and safety"), [
+    ["privacy", tr("Privacy"), "lock", tr("Who can see, message, call and tag you")],
+    ["people", tr("Blocked and muted"), "shieldAlert", tr("See the list and undo")],
+    ["sessions", tr("Where you're signed in"), "devices", tr("Devices, message backup and keys")],
+  ]],
+  [tr("Preferences"), [
+    ["notifications", tr("Notifications"), "bell", tr("What pops up, quiet hours and emails")],
+    ["access", tr("Accessibility"), "access", tr("Text size, contrast, motion and subtitles")],
+    ["language", tr("Language"), "globe", tr("For the app and our emails")],
+    ["usage", tr("Data use"), "signal", tr("Smaller photos and videos")],
+    ["time", tr("Your time"), "clock", tr("A daily reminder to take a break")],
+  ]],
+  [tr("Your data"), [["data", tr("Download or delete"), "download", tr("A copy of everything, or closing your account")]]],
+];
+/** Pages of their own that people look for here: [address, name, icon, extra words for the search] */
+const PAGES = [
+  ["/help", tr("Help and support"), "help", tr("contact question problem support bug")],
+  ["/support/decisions", tr("Account status"), "shield", tr("warning strike suspended appeal removed")],
 ];
 const SECTIONS = GROUPS.flatMap(([, items]) => items);
 const TITLE = Object.fromEntries(SECTIONS.map(([k, label]) => [k, label]));
@@ -71,7 +94,8 @@ const INDEX = [
   ["privacy", "suggestions", tr("Suggest my account to others"), tr("discover recommended find")],
   ["privacy", "dm", tr("Who can message you"), tr("messages dm chat inbox")],
   ["privacy", "calls", tr("Who can call you"), tr("calls phone video ring")],
-  ["privacy", "comments", tr("Who can comment on your posts"), "replies"],
+  ["privacy", "comments", tr("Who can comment on your posts"), tr("replies")],
+  ["privacy", "all-comments", tr("See all comments"), tr("answer hide delete replies")],
   ["privacy", "words", tr("Hidden words"), tr("comments filter spam insults mute block")],
   ["privacy", "tags", tr("Who can tag and credit you"), tr("tagging credits")],
   ["privacy", "mentions", tr("Who can @mention you"), tr("mentions at")],
@@ -88,6 +112,7 @@ const INDEX = [
   ["notifications", "quiet", tr("Quiet hours"), tr("night sleep schedule do not disturb silent")],
   ["notifications", "from", tr("Whose activity pops up"), tr("strangers people i follow everyone fewer")],
   ["notifications", "device", tr("Notifications on this device"), tr("push browser pop up alerts iphone home screen install app")],
+  ["notifications", "standby", tr("Stay connected in the background"), tr("battery calls ring")],
   ["notifications", "email", tr("Email summary"), tr("digest weekly daily newsletter")],
   ["notifications", "kinds", tr("Choose which notifications you get"), tr("likes comments followers mentions tags reposts vouches credits")],
   ["access", "text", tr("Text size"), tr("larger bigger font zoom read")],
@@ -107,14 +132,20 @@ const INDEX = [
 /** For admins and moderators, and for anyone who still has it on from when they were one. */
 const hasSecondStep = (user) => isTeam(user) || user.second_step;
 
+/** Rows that only some people have. */
+const ONLY_IF = { "second-step": hasSecondStep, requests: (user) => user.is_private, standby: () => isNative };
+
 function searchSettings(q, user) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
-  return INDEX.filter(([sec, row, label, extra]) => {
-    if (row === "second-step" && !hasSecondStep(user)) return false;
-    const hay = `${label} ${extra} ${TITLE[sec]}`.toLowerCase();
-    return words.every((w) => hay.includes(w));
-  });
+  const all = [
+    ...INDEX.filter(([, row]) => !ONLY_IF[row] || ONLY_IF[row](user)).map(([section, row, label, extra]) => ({ section, row, label, extra: `${extra} ${TITLE[section]}`, where: TITLE[section] })),
+    ...PAGES.map(([to, label, , extra]) => ({ to, label, extra, where: tr("Help") })),
+    { logOut: true, label: tr("Log out"), extra: tr("sign out leave switch account"), where: tr("Settings") },
+  ];
+  const has = (text) => words.every((w) => text.toLowerCase().includes(w));
+  // What's called that comes before what's only about it.
+  return all.filter((x) => has(`${x.label} ${x.extra}`)).sort((a, b) => has(b.label) - has(a.label));
 }
 
 export default function Settings() {
@@ -126,10 +157,44 @@ export default function Settings() {
   const focus = params.get("focus");
   const [q, setQ] = useState("");
   const results = searchSettings(q, user);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const type = useNavigationType();
+  // How many steps back the list of sections is, if that's where this one was opened from.
+  const up = location.state?.up;
   const go = (k, row) => {
     setQ("");
-    setParams(row ? { s: k, focus: row } : { s: k }, { replace: !!chosen });
+    setParams(row ? { s: k, focus: row } : { s: k }, chosen ? { replace: true, state: location.state } : { state: { up: 1 } });
   };
+  /** From inside one section to another, so that Back returns to it. */
+  const goOn = (k, row) => setParams(row ? { s: k, focus: row } : { s: k }, { state: up ? { up: up + 1 } : null });
+  const goUp = () => (up ? navigate(-up) : setParams({}, { replace: true }));
+  const open = (r) => (r.logOut ? logOut() : r.to ? navigate(r.to) : go(r.section, r.row));
+
+  useTitle(chosen ? `${TITLE[chosen]} · ${tr("Settings")}` : tr("Settings"));
+
+  // A section opens at its top, and the list is found where it was. On a phone each takes the
+  // place of the other, so the keyboard and screen readers have to come along.
+  const nav = useRef(null);
+  const panel = useRef(null);
+  const last = useRef(chosen);
+  const listAt = useRef(0);
+  useEffect(() => {
+    if (chosen) return;
+    const note = () => (listAt.current = window.scrollY);
+    window.addEventListener("scroll", note, { passive: true });
+    return () => window.removeEventListener("scroll", note);
+  }, [chosen]);
+  useLayoutEffect(() => {
+    if (last.current === chosen) return;
+    const left = last.current;
+    last.current = chosen;
+    if (!chosen) window.scrollTo(0, listAt.current);
+    else if (type !== "POP" && !focus) window.scrollTo(0, 0);
+    const at = document.activeElement;
+    if (at && at !== document.body && at.getClientRects().length) return;
+    (chosen ? panel.current : nav.current?.querySelector(`[data-section="${left}"]`))?.focus({ preventScroll: true });
+  }, [chosen, type, focus]);
 
   // A search result scrolls to its row and lights it up for a moment.
   useEffect(() => {
@@ -146,13 +211,13 @@ export default function Settings() {
       el.querySelector("input, select, textarea, button")?.focus({ preventScroll: true });
     }, 100);
     return () => clearInterval(t);
-  }, [focus, section]);
+  }, [focus, section, location.key]);
 
   return (
     <div className="page settings-page">
       <h1 className="large-title settings-title">{tr("Settings")}</h1>
       <div className={chosen ? "settings-layout" : "settings-layout at-index"}>
-        <nav className="settings-nav" aria-label={tr("Settings sections")}>
+        <nav className="settings-nav" ref={nav} aria-label={tr("Settings sections")}>
           <div className="settings-search">
             <Icon name="search" size={16} />
             <input
@@ -162,7 +227,7 @@ export default function Settings() {
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => {
-                if (isEnter(e) && results[0]) go(results[0][0], results[0][1]);
+                if (isEnter(e) && results[0] && !results[0].logOut) open(results[0]);
                 if (e.key === "Escape" && !composing(e)) setQ("");
               }}
             />
@@ -170,21 +235,19 @@ export default function Settings() {
           {q.trim() ? (
             <div className="settings-results" role="group" aria-label={tr("Matching settings")}>
               {results.length === 0 && <p className="muted small settings-noresult">{tr("Nothing matches “{q}”.", { q: q.trim() })}</p>}
-              {results.map(([k, row, label]) => (
-                <button key={`${k}-${row}`} onClick={() => go(k, row)}>
-                  <span className="strong">{label}</span>
-                  <span className="muted small">{TITLE[k]}</span>
-                </button>
-              ))}
+              {results.map((r) => {
+                const words = <><span className="strong">{r.label}</span><span className="muted small">{r.where}</span></>;
+                return r.to ? <Link key={r.to} to={r.to}>{words}</Link> : <button key={r.label} aria-label={r.logOut ? r.label : undefined} onClick={() => open(r)}>{words}</button>;
+              })}
             </div>
           ) : (
             GROUPS.map(([group, items]) => (
               <div key={group} className="settings-group">
                 <div className="settings-group-title">{group}</div>
-                {items.map(([k, label, icon]) => (
-                  <button key={k} className={section === k ? "on" : ""} aria-current={section === k ? "page" : undefined} onClick={() => go(k)}>
+                {items.map(([k, label, icon, about]) => (
+                  <button key={k} data-section={k} className={section === k ? "on" : ""} aria-current={section === k ? "page" : undefined} onClick={() => go(k)}>
                     <Icon name={icon} size={18} />
-                    <span className="grow">{label}</span>
+                    <span className="grow">{label}<span className="settings-about">{about}</span></span>
                     <Icon name="forward" size={16} className="settings-chevron" />
                   </button>
                 ))}
@@ -194,7 +257,7 @@ export default function Settings() {
           {!q.trim() && (
             <div className="settings-group">
               <div className="settings-group-title">{tr("Help")}</div>
-              {[["/help", tr("Help and support"), "help"], ["/support/decisions", tr("Account status"), "shield"], isTeam(user) && ["/admin", tr("Admin dashboard"), "admin"]].filter(Boolean).map(([to, label, icon]) => (
+              {[...PAGES, isTeam(user) && ["/admin", tr("Admin dashboard"), "admin"]].filter(Boolean).map(([to, label, icon]) => (
                 <Link key={to} to={to}>
                   <Icon name={icon} size={18} />
                   <span className="grow">{label}</span>
@@ -209,15 +272,15 @@ export default function Settings() {
           )}
           <p className="small muted settings-legal"><Link to="/privacy">{tr("Privacy policy")}</Link><Link to="/terms">{tr("Terms of use")}</Link></p>
         </nav>
-        <section className="settings-panel" key={section}>
-          <button className="settings-back" onClick={() => setParams({}, { replace: false })}>
+        <section className="settings-panel" key={section} ref={panel} tabIndex={-1} aria-label={TITLE[section]}>
+          <button className="settings-back" onClick={goUp}>
             <Icon name="back" size={18} /> {tr("Settings")}
           </button>
           {section === "profile" && <ProfileSection />}
           {section === "account" && <AccountSection />}
           {section === "badges" && <div id="set-badges"><BadgeSettings /></div>}
-          {section === "privacy" && <PrivacySection go={go} />}
-          {section === "notifications" && <NotificationSection go={go} />}
+          {section === "privacy" && <PrivacySection go={goOn} />}
+          {section === "notifications" && <NotificationSection go={goOn} />}
           {section === "access" && <AccessSettings />}
           {section === "language" && <LanguageSettings />}
           {section === "usage" && <DataUseSettings />}
@@ -236,7 +299,7 @@ export default function Settings() {
 function useSaver() {
   const { setUser } = useAuth();
   const [state, setState] = useState({ busy: false, msg: "", error: "" });
-  const run = async (fn, done = tr("Saved")) => {
+  const run = async (fn, done = tr("Saved|done")) => {
     setState({ busy: true, msg: "", error: "" });
     try {
       const me = await fn();
@@ -249,6 +312,52 @@ function useSaver() {
     }
   };
   return [state, run];
+}
+
+// Choices are saved one after another, in the order they were made.
+let line = Promise.resolve();
+let waiting = 0;
+
+/**
+ * For choices that save themselves: `save(patch, { shown, done })`. The choice shows right away
+ * (`shown`, when the account's own fields differ from what's sent), and goes back if saving fails.
+ */
+function useAutoSave() {
+  const { user, setUser } = useAuth();
+  return async (patch, { shown = patch, done = tr("Saved|done") } = {}) => {
+    const before = Object.fromEntries(Object.keys(shown).map((k) => [k, user[k]]));
+    setUser((u) => u && { ...u, ...shown });
+    waiting++;
+    const turn = line.then(() => api("/me", { method: "PATCH", body: patch }));
+    line = turn.catch(() => {});
+    try {
+      const me = await turn;
+      waiting--;
+      // An answer from before the latest choice would turn that one back for a moment.
+      if (!waiting) {
+        setUser((u) => u && me);
+        toast(done);
+      }
+      return true;
+    } catch (e) {
+      waiting--;
+      setUser((u) => u && { ...u, ...Object.fromEntries(Object.entries(before).filter(([k]) => u[k] === shown[k])) });
+      toast(tr("Not saved. {why}", { why: e.message }));
+      return false;
+    }
+  };
+}
+
+/** A list from the server: [list, setList, error, load]. `list` is null until it's here. */
+function useList(path) {
+  const [list, setList] = useState(null);
+  const [error, setError] = useState("");
+  const load = useCallback(() => {
+    setError("");
+    return api(path).then(setList).catch((e) => setError(e.message));
+  }, [path]);
+  useEffect(() => { load(); }, [load]);
+  return [list, setList, error, load];
 }
 
 function Status({ state }) {
@@ -285,36 +394,93 @@ function Toggle({ id, title, hint, checked, onChange, disabled }) {
   );
 }
 
-function Choice({ id, title, hint, value, options, onChange, disabled }) {
+/** A row of choices, of which one is on. Arrow keys go from one to the next. */
+function Segmented({ label, value, options, onChange }) {
+  const at = options.findIndex(([v]) => v === value);
+  const move = (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const next = (Math.max(at, 0) + step + options.length) % options.length;
+    e.currentTarget.children[next].focus();
+    onChange(options[next][0]);
+  };
+  return (
+    <div className="segmented" role="radiogroup" aria-label={label} onKeyDown={move}>
+      {options.map(([v, words], i) => (
+        <button key={v} role="radio" aria-checked={value === v} tabIndex={i === Math.max(at, 0) ? 0 : -1} className={value === v ? "on" : ""} onClick={() => v !== value && onChange(v)}>
+          {words}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Choice({ id, title, hint, value, options, onChange }) {
   return (
     <div className="setting-row column" id={id && `set-${id}`}>
       <div>
         <div className="strong">{title}</div>
         {hint && <div className="muted small">{hint}</div>}
       </div>
-      <div className="segmented" role="radiogroup" aria-label={title}>
-        {options.map(([v, label]) => (
-          <button key={v} role="radio" aria-checked={value === v} className={value === v ? "on" : ""} disabled={disabled} onClick={() => onChange(v)}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <Segmented label={title} value={value} options={options} onChange={onChange} />
     </div>
   );
 }
 
 /* ---------- Edit profile ---------- */
 
+/** Changes to the profile that someone left the page without saving. */
+let unsaved = null;
+let hideReminder = null;
+onForget(() => (unsaved = null));
+
 function ProfileSection() {
-  const { user } = useAuth();
-  const [f, setF] = useState({
-    display_name: user.display_name,
-    bio: user.bio,
-    website: user.website || "",
-    pronouns: user.pronouns || "",
-    gender: user.gender || "",
-  });
+  const { user, setUser } = useAuth();
+  // Only what was changed, so that saving leaves alone what was changed on another device.
+  const [edits, setEdits] = useState(() => unsaved || {});
+  const saved = { display_name: user.display_name, bio: user.bio, website: user.website || "", pronouns: user.pronouns || "", gender: user.gender || "" };
+  const f = { ...saved, ...edits };
+  const changes = Object.fromEntries(Object.entries(edits).filter(([k, v]) => v !== saved[k]));
+  const changed = Object.keys(changes).length > 0;
   const [state, run] = useSaver();
+
+  const leaving = useRef(null);
+  leaving.current = changed ? changes : null;
+  useEffect(() => {
+    unsaved = null;
+    hideReminder?.();
+    return () => {
+      if (!leaving.current || !hasSession()) return;
+      unsaved = leaving.current;
+      hideReminder = toast(tr("Your profile changes aren't saved yet"), {
+        action: tr("Save"),
+        onAction: async () => {
+          try {
+            const me = await api("/me", { method: "PATCH", body: unsaved });
+            unsaved = null;
+            setUser((u) => u && me);
+            toast(tr("Saved|done"));
+          } catch (e) {
+            toast(tr("Not saved. {why}", { why: e.message }));
+          }
+        },
+      });
+    };
+  }, [setUser]);
+  useEffect(() => {
+    if (!changed) return;
+    const warn = (e) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [changed]);
+  const save = async (e) => {
+    e.preventDefault();
+    if (!(await run(() => api("/me", { method: "PATCH", body: changes })))) return;
+    forgetLists(); // your own posts in them have the old name
+    // What was typed while it saved is still to be saved.
+    setEdits((now) => Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== changes[k])));
+  };
   const fileRef = useRef(null);
   const [picked, setPicked] = useState(null);
   const upload = async (blob) => {
@@ -322,7 +488,7 @@ function ProfileSection() {
     form.append("file", blob, "avatar.jpg");
     if (await run(() => api("/me/avatar", { method: "POST", form }), tr("Photo updated"))) setPicked(null);
   };
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const set = (k) => (e) => setEdits({ ...edits, [k]: e.target.value });
 
   return (
     <>
@@ -339,7 +505,7 @@ function ProfileSection() {
       </div>
       {picked && <AvatarEditor file={picked} onCancel={() => setPicked(null)} onSave={upload} />}
 
-      <form className="card stack" onSubmit={(e) => { e.preventDefault(); run(() => api("/me", { method: "PATCH", body: f })); }}>
+      <form className="card stack" onSubmit={save}>
         <label id="set-name">{tr("Name")}<input value={f.display_name} maxLength={50} onChange={set("display_name")} /></label>
         <div className="two-col">
           <label id="set-pronouns">{tr("Pronouns")}<input value={f.pronouns} maxLength={30} placeholder={tr("e.g. she/her")} onChange={set("pronouns")} /></label>
@@ -362,8 +528,9 @@ function ProfileSection() {
         </label>
         <div className="row gap">
           <button className="btn primary" disabled={state.busy}>{tr("Save profile")}</button>
-          <Link className="btn" to={`/${user.username}`}>{tr("View profile")}</Link>
-          <Status state={state} />
+          {changed ? <button type="button" className="btn" disabled={state.busy} onClick={() => setEdits({})}>{tr("Undo changes")}</button> : <Link className="btn" to={`/${user.username}`}>{tr("View profile")}</Link>}
+          {changed && !state.busy ? <span className="muted small">{tr("Not saved yet")}</span> : <Status state={state} />}
+          {changed && state.error && <p role="alert" className="error">{state.error}</p>}
         </div>
       </form>
     </>
@@ -430,7 +597,7 @@ function UsernameForm({ done }) {
   const [name, setName] = useState(user.username);
   const [state, run] = useSaver();
   return (
-    <form className="stack" onSubmit={async (e) => { e.preventDefault(); if (await run(() => api("/me", { method: "PATCH", body: { username: name } }))) done(); }}>
+    <form className="stack" onSubmit={async (e) => { e.preventDefault(); if (await run(() => api("/me", { method: "PATCH", body: { username: name } }))) { forgetLists(); done(); } }}>
       <UsernameField value={name} onChange={setName} current={user.username} autoFocus placeholder={tr("New username")} />
       <p className="muted small">{tr("Your old links will stop working. Letters, numbers, dots and underscores only.")}</p>
       <div className="row gap"><button className="btn primary" disabled={state.busy || name === user.username || !!usernameProblem(name)}>{tr("Change username")}</button><Status state={state} /></div>
@@ -530,8 +697,12 @@ function PasswordForm({ done }) {
 
 function PrivacySection({ go }) {
   const { user } = useAuth();
-  const [state, run] = useSaver();
-  const save = (patch) => run(() => api("/me", { method: "PATCH", body: patch }));
+  const save = useAutoSave();
+  const setPrivate = async (on) => {
+    const waiting = on ? [] : await api("/me/follow-requests").catch(() => []);
+    if (waiting.length && !(await ask(tr("Go public?"), { body: trn(waiting.length, "Everyone can see your posts, and the {n} person waiting to follow you is let in.", "Everyone can see your posts, and the {n} people waiting to follow you are let in."), confirm: tr("Go public") }))) return;
+    save({ is_private: on });
+  };
   const [closeFriends, setCloseFriends] = useState(false);
   const anyone = user.under_18 ? [] : [["everyone", tr("Everyone")]];
   return (
@@ -549,15 +720,13 @@ function PrivacySection({ go }) {
           title={tr("Private account")}
           hint={tr("Only people you approve see your posts, followers and following. Switching to public approves everyone waiting.")}
           checked={user.is_private}
-          disabled={state.busy}
-          onChange={(v) => save({ is_private: v })}
+          onChange={setPrivate}
         />
         <Toggle
           id="suggestions"
           title={tr("Suggest my account to others")}
           hint={tr("Lets Human show you in “People to follow”. People can still find you by searching.")}
           checked={user.show_in_suggestions ?? true}
-          disabled={state.busy}
           onChange={(v) => save({ show_in_suggestions: v })}
         />
         <Toggle
@@ -565,7 +734,6 @@ function PrivacySection({ go }) {
           title={tr("Hide like counts")}
           hint={tr("Others won't see how many likes your posts get. You still will.")}
           checked={user.hide_like_counts}
-          disabled={state.busy}
           onChange={(v) => save({ hide_like_counts: v })}
         />
         <button className="setting-row setting-link" id="set-close" onClick={() => setCloseFriends(true)}>
@@ -576,6 +744,8 @@ function PrivacySection({ go }) {
         {closeFriends && <CloseFriends onClose={() => setCloseFriends(false)} />}
       </div>
 
+      {user.is_private && <FollowRequests />}
+
       <h3 className="settings-sub">{tr("Who can reach you")}</h3>
       <div className="card list-card">
         <Choice
@@ -583,7 +753,6 @@ function PrivacySection({ go }) {
           title={tr("Who can message you")}
           hint={tr("People you already chat with can always reply.")}
           value={user.dm_policy}
-          disabled={state.busy}
           options={[...anyone, ["following", tr("People I follow")], ["none", tr("No one new")]]}
           onChange={(v) => save({ dm_policy: v })}
         />
@@ -592,23 +761,13 @@ function PrivacySection({ go }) {
           title={tr("Who can call you")}
           hint={tr("Only people you share a chat with can call at all.")}
           value={user.call_policy || "everyone"}
-          disabled={state.busy}
           options={[...anyone, ["following", tr("People I follow")], ["none", tr("No one")]]}
           onChange={(v) => save({ call_policy: v })}
-        />
-        <Choice
-          id="comments"
-          title={tr("Who can comment on your posts")}
-          value={user.comment_policy}
-          disabled={state.busy}
-          options={[["everyone", tr("Everyone")], ["followers", tr("My followers")]]}
-          onChange={(v) => save({ comment_policy: v })}
         />
         <Choice
           id="tags"
           title={tr("Who can tag and credit you")}
           value={user.tag_policy}
-          disabled={state.busy}
           options={[["everyone", tr("Everyone")], ["following", tr("People I follow")], ["none", tr("No one")]]}
           onChange={(v) => save({ tag_policy: v })}
         />
@@ -617,22 +776,27 @@ function PrivacySection({ go }) {
           title={tr("Who can @mention you")}
           hint={tr("Anyone can still type your name. This decides whose mentions notify you.")}
           value={user.mention_policy || "everyone"}
-          disabled={state.busy}
           options={[["everyone", tr("Everyone")], ["following", tr("People I follow")], ["none", tr("No one")]]}
           onChange={(v) => save({ mention_policy: v })}
         />
       </div>
-      <Status state={state} />
 
       <h3 className="settings-sub">{tr("Comments on your posts")}</h3>
-      <HiddenWords />
       <div className="card list-card">
-        <Link className="setting-row setting-link plain" to="/me/comments">
+        <Choice
+          id="comments"
+          title={tr("Who can comment on your posts")}
+          value={user.comment_policy}
+          options={[["everyone", tr("Everyone")], ["followers", tr("My followers")]]}
+          onChange={(v) => save({ comment_policy: v })}
+        />
+        <Link id="set-all-comments" className="setting-row setting-link plain" to="/me/comments">
           <Icon name="comment" size={20} />
           <span className="grow"><span className="strong">{tr("See all comments")}</span><span className="muted small block">{tr("Answer, hide or delete them in one place.")}</span></span>
           <Icon name="forward" size={16} />
         </Link>
       </div>
+      <HiddenWords />
 
       <h3 className="settings-sub">{tr("Safety")}</h3>
       <div className="card list-card">
@@ -647,7 +811,6 @@ function PrivacySection({ go }) {
           <Icon name="forward" size={16} />
         </button>
       </div>
-      {user.is_private && <FollowRequests />}
     </>
   );
 }
@@ -685,18 +848,22 @@ function HiddenWords() {
 }
 
 function FollowRequests() {
-  const [list, setList] = useState(null);
-  const load = () => api("/me/follow-requests").then(setList).catch(() => setList((l) => l || []));
-  useEffect(() => { load(); }, []);
+  const [list, setList, error, load] = useList("/me/follow-requests");
   const act = async (u, action) => {
-    await api(`/me/follow-requests/${u.username}/${action}`, { method: "POST" }).catch((e) => toast(e.message));
-    load();
+    try {
+      await api(`/me/follow-requests/${u.username}/${action}`, { method: "POST" });
+      setList((l) => l.filter((x) => x.id !== u.id));
+    } catch (e) {
+      toast(e.message);
+      load();
+    }
   };
   return (
     <>
       <h3 className="settings-sub">{tr("Follow requests")}</h3>
       <div className="card" id="set-requests">
-        {!list && <RowsSkeleton count={3} avatar={40} />}
+        {error && <LoadError message={error} onRetry={load} />}
+        {!list && !error && <RowsSkeleton count={3} avatar={40} />}
         {list?.length === 0 && <p className="muted">{tr("No requests right now.")}</p>}
         {list?.map((u) => (
           <UserRow key={u.id} user={u}>
@@ -711,7 +878,7 @@ function FollowRequests() {
 
 /* ---------- Notifications ---------- */
 
-const PAUSES = [[0, tr("Off")], [60, trn(1, "{n} hour", "{n} hours")], [480, trn(8, "{n} hour", "{n} hours")], [1440, trn(1, "{n} day", "{n} days")], [10080, trn(1, "{n} week", "{n} weeks")]];
+const PAUSES = [[60, trn(1, "{n} hour", "{n} hours")], [480, trn(8, "{n} hour", "{n} hours")], [1440, trn(1, "{n} day", "{n} days")], [10080, trn(1, "{n} week", "{n} weeks")]];
 
 /** A small on/off button for one cell of the notification table. */
 function Cell({ on, label, disabled, onChange }) {
@@ -884,11 +1051,14 @@ const asTime = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m
 const asMinutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 
 /** The hours of every day when nothing pops up. */
-function QuietHours({ user, save, busy }) {
+function QuietHours({ user, save }) {
   const on = user.quiet_from != null;
   const [from, setFrom] = useState(asTime(user.quiet_from ?? 22 * 60));
   const [to, setTo] = useState(asTime(user.quiet_to ?? 7 * 60));
-  const keep = (start, end) => start && end && save({ quiet_hours: { on: true, from: asMinutes(start), to: asMinutes(end), zone: deviceZone() } });
+  const keep = (start, end) => {
+    const [a, b, zone] = [asMinutes(start), asMinutes(end), deviceZone()];
+    save({ quiet_hours: { on: true, from: a, to: b, zone } }, { shown: { quiet_from: a, quiet_to: b, quiet_zone: zone } });
+  };
   // Saved on leaving the field: while someone types a time, it passes through others.
   const done = () => on && from && to && (asMinutes(from) !== user.quiet_from || asMinutes(to) !== user.quiet_to) && keep(from, to);
   return (
@@ -899,7 +1069,7 @@ function QuietHours({ user, save, busy }) {
           <div className="muted small">{tr("Every day between these times, nothing but calls pops up. You'll find it all in your list and chats.")}</div>
         </div>
         <label className="switch">
-          <input type="checkbox" aria-label={tr("Quiet hours")} checked={on} disabled={busy} onChange={(e) => (e.target.checked ? keep(from || "22:00", to || "07:00") : save({ quiet_hours: { on: false } }))} />
+          <input type="checkbox" aria-label={tr("Quiet hours")} checked={on} onChange={(e) => (e.target.checked ? keep(from || "22:00", to || "07:00") : save({ quiet_hours: { on: false } }, { shown: { quiet_from: null, quiet_to: null, quiet_zone: null } }))} />
           <span />
         </label>
       </div>
@@ -915,8 +1085,8 @@ function QuietHours({ user, save, busy }) {
 
 function NotificationSection({ go }) {
   const { user } = useAuth();
-  const [state, run] = useSaver();
-  const save = (patch, done) => run(() => api("/me", { method: "PATCH", body: patch }), done);
+  const save = useAutoSave();
+  const pause = (minutes, done) => save({ pause_minutes: minutes }, { shown: { notify_paused_until: minutes ? new Date(Date.now() + minutes * 60_000).toISOString() : null }, done });
   const lists = {
     app: new Set(user.notify_off || []),
     push: new Set(user.notify_push_off || []),
@@ -945,19 +1115,16 @@ function NotificationSection({ go }) {
                 : tr("Take a break. Until the time's up, nothing but calls pops up and nothing gets emailed; your list still fills up.")}
             </div>
           </div>
-          <div className="segmented" role="radiogroup" aria-label={tr("Pause all")}>
-            {PAUSES.map(([m, label]) => {
-              const on = m === 0 ? !paused : false;
-              return (
-                <button key={m} role="radio" aria-checked={on} className={on ? "on" : ""} disabled={state.busy} onClick={() => save({ pause_minutes: m }, m ? tr("Paused for {label}", { label }) : tr("Notifications back on"))}>
-                  {label}
-                </button>
-              );
-            })}
-          </div>
+          {paused ? (
+            <div className="pause-choices"><button className="btn small primary" onClick={() => pause(0, tr("Notifications back on"))}>{tr("Turn back on")}</button></div>
+          ) : (
+            <div className="pause-choices" role="group" aria-label={tr("Pause all")}>
+              {PAUSES.map(([m, label]) => <button key={m} className="btn small" onClick={() => pause(m, tr("Paused for {label}", { label }))}>{label}</button>)}
+            </div>
+          )}
         </div>
 
-        <QuietHours user={user} save={save} busy={state.busy} />
+        <QuietHours user={user} save={save} />
 
         {isNative ? <PhoneNotifications /> : <BrowserPopups />}
 
@@ -967,7 +1134,6 @@ function NotificationSection({ go }) {
           hint={tr("Likes, comments, mentions and new followers from anyone else still reach your list, without popping up.")}
           value={user.notify_from || "everyone"}
           options={[["everyone", tr("Everyone")], ["following", tr("People I follow")]]}
-          disabled={state.busy}
           onChange={(v) => save({ notify_from: v })}
         />
 
@@ -985,13 +1151,7 @@ function NotificationSection({ go }) {
               )}
             </div>
           </div>
-          <div className="segmented" role="radiogroup" aria-label={tr("Email summary")}>
-            {[["off", tr("Off")], ["daily", tr("Daily")], ["weekly", tr("Weekly")]].map(([v, label]) => (
-              <button key={v} role="radio" aria-checked={digest === v} className={digest === v ? "on" : ""} disabled={state.busy} onClick={() => save({ email_digest: v })}>
-                {label}
-              </button>
-            ))}
-          </div>
+          <Segmented label={tr("Email summary")} value={digest} options={[["off", tr("Off")], ["daily", tr("Daily")], ["weekly", tr("Weekly")]]} onChange={(v) => save({ email_digest: v })} />
         </div>
       </div>
 
@@ -1015,15 +1175,15 @@ function NotificationSection({ go }) {
               return (
                 <div key={k} className={inApp ? "ntable-row" : "ntable-row is-off"} role="row">
                   <span className="grow" role="cell">{label}</span>
-                  <span role="cell"><Cell on={inApp} label={tr("{label}: in app", { label })} disabled={state.busy} onChange={(v) => flip("app", [k], v)} /></span>
-                  <span role="cell"><Cell on={inApp && !lists.push.has(k)} label={tr("{label}: device", { label })} disabled={state.busy || !inApp} onChange={(v) => flip("push", [k], v)} /></span>
-                  <span role="cell"><Cell on={inApp && !lists.email.has(k)} label={tr("{label}: email", { label })} disabled={state.busy || !inApp} onChange={(v) => flip("email", [k], v)} /></span>
+                  <span role="cell"><Cell on={inApp} label={tr("{label}: in app", { label })} onChange={(v) => flip("app", [k], v)} /></span>
+                  <span role="cell"><Cell on={inApp && !lists.push.has(k)} label={tr("{label}: device", { label })} disabled={!inApp} onChange={(v) => flip("push", [k], v)} /></span>
+                  <span role="cell"><Cell on={inApp && !lists.email.has(k)} label={tr("{label}: email", { label })} disabled={!inApp} onChange={(v) => flip("email", [k], v)} /></span>
                 </div>
               );
             })}
             <div className="ntable-foot" role="row">
               <span role="cell">
-              <button className="text-btn small" disabled={state.busy} onClick={() => flip("app", keys, !allOn)}>
+              <button className="text-btn small" onClick={() => flip("app", keys, !allOn)}>
                 {allOn ? tr("Turn off all {group}", { group: group.toLowerCase() }) : tr("Turn on all {group}", { group: group.toLowerCase() })}
               </button>
               </span>
@@ -1031,7 +1191,6 @@ function NotificationSection({ go }) {
           </div>
         );
       })}
-      <Status state={state} />
     </>
   );
 }
@@ -1166,13 +1325,7 @@ function TimeSettings() {
           <span className="time-big">{used < 1 ? "<1" : used}</span>
           <span className="muted">{trn(used, "minute here today on this device", "minutes here today on this device")}</span>
         </div>
-        <div className="segmented" role="radiogroup" aria-label={tr("Daily reminder")}>
-          {[0, 15, 30, 45, 60].map((m) => (
-            <button key={m} role="radio" aria-checked={limit === m} className={limit === m ? "on" : ""} onClick={() => choose(m)}>
-              {m ? tr("{m} min", { m }) : tr("Off")}
-            </button>
-          ))}
-        </div>
+        <Segmented label={tr("Daily reminder")} value={limit} options={[0, 15, 30, 45, 60].map((m) => [m, m ? tr("{m} min", { m }) : tr("Off")])} onChange={choose} />
       </div>
     </>
   );
@@ -1207,12 +1360,14 @@ function PeopleSection() {
 }
 
 function PeopleList({ id, title, path, empty, hint, action, undo }) {
-  const [list, setList] = useState(null);
-  useEffect(() => {
-    api(path).then(setList).catch(() => setList([]));
-  }, [path]);
+  const [list, setList, error, load] = useList(path);
   const remove = async (u) => {
-    await undo(u);
+    try {
+      await undo(u);
+    } catch (e) {
+      return toast(e.message);
+    }
+    forgetLists(); // their posts belong in them again
     setList((l) => l.filter((x) => x.id !== u.id));
   };
   return (
@@ -1220,7 +1375,8 @@ function PeopleList({ id, title, path, empty, hint, action, undo }) {
       <h3 className="settings-sub">{title}</h3>
       <div className="card" id={`set-${id}`}>
         <p className="muted small">{hint}</p>
-        {!list && <RowsSkeleton count={3} avatar={40} />}
+        {error && <LoadError message={error} onRetry={load} />}
+        {!list && !error && <RowsSkeleton count={3} avatar={40} />}
         {list?.length === 0 && <p className="muted">{empty}</p>}
         {list?.map((u) => (
           <UserRow key={u.id} user={u}>
@@ -1243,16 +1399,24 @@ function device(ua) {
 
 function SessionSection() {
   const logOut = useLogOut();
-  const [list, setList] = useState(null);
-  const load = () => api("/me/sessions").then(setList);
-  useEffect(() => { load(); }, []);
-  const end = async (id) => { await api(`/me/sessions/${id}`, { method: "DELETE" }); load(); };
+  const [list, , error, load] = useList("/me/sessions");
+  /** Signs out one other device, or all of them. */
+  const end = async (id) => {
+    try {
+      await api(id ? `/me/sessions/${id}` : "/me/sessions", { method: "DELETE" });
+      toast(tr("Signed out"));
+    } catch (e) {
+      toast(e.message);
+    }
+    load();
+  };
   const others = list?.filter((x) => !x.current).length || 0;
   return (
     <>
       <Head title={tr("Where you're signed in")}>{tr("If you don't recognise a device, sign it out and change your password.")}</Head>
       <div className="card list-card" id="set-sessions">
-        {!list && <RowsSkeleton count={3} avatar={40} />}
+        {error && <LoadError message={error} onRetry={load} />}
+        {!list && !error && <RowsSkeleton count={3} avatar={40} />}
         {list?.map((x) => (
           <div key={x.id} className="setting-row">
             <div className="session-icon" aria-hidden="true">{/iPhone|Android/.test(x.user_agent) ? "▯" : "▭"}</div>
@@ -1265,7 +1429,7 @@ function SessionSection() {
         ))}
       </div>
       <div className="row gap">
-        <button className="btn" disabled={!others} onClick={async () => { await api("/me/sessions", { method: "DELETE" }); load(); }}>{tr("Sign out all other devices")}</button>
+        <button className="btn" disabled={!others} onClick={() => end()}>{tr("Sign out all other devices")}</button>
         <button className="btn danger" onClick={async () => (await ask(tr("Log out on every device?"), { body: tr("Including this one."), confirm: tr("Log out everywhere"), danger: true })) && logOut(true)}>{tr("Log out everywhere")}</button>
       </div>
       <E2eeDevices />

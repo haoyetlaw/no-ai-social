@@ -17,7 +17,7 @@ use crate::{
     ratelimit,
     routes::{auth::load_me, birthday, calls, comments},
     state::AppState,
-    validate,
+    validate, words,
     worker::{self, Picture},
 };
 
@@ -336,15 +336,39 @@ async fn update_me(
     .execute(&mut *tx)
     .await?;
     // Going public accepts everyone who was waiting.
+    let mut let_in: Vec<Uuid> = vec![];
     if b.is_private == Some(false) {
-        sqlx::query(
-            "UPDATE follows SET status = 'accepted' WHERE followee_id = $1 AND status = 'pending'",
+        let_in = sqlx::query_scalar(
+            "UPDATE follows SET status = 'accepted' WHERE followee_id = $1 AND status = 'pending' \
+             RETURNING follower_id",
         )
         .bind(user.id)
+        .fetch_all(&mut *tx)
+        .await?;
+        // Their requests turn into news of a follower, as when you accept one.
+        sqlx::query(
+            "UPDATE notifications n SET kind = 'follow' WHERE user_id = $1 AND kind = 'follow_request' \
+               AND actor_id = ANY($2) AND NOT EXISTS (SELECT 1 FROM notifications o \
+                 WHERE o.user_id = $1 AND o.actor_id = n.actor_id AND o.kind = 'follow')",
+        )
+        .bind(user.id)
+        .bind(&let_in)
         .execute(&mut *tx)
         .await?;
+        sqlx::query("DELETE FROM notifications WHERE user_id = $1 AND kind = 'follow_request'")
+            .bind(user.id)
+            .execute(&mut *tx)
+            .await?;
     }
     tx.commit().await?;
+    if !let_in.is_empty() {
+        let s = s.clone();
+        tokio::spawn(async move {
+            for id in let_in {
+                notify(&s, id, user.id, "follow_accept", Notice::default()).await;
+            }
+        });
+    }
     Ok(Json(load_me(&s, user.id).await?))
 }
 
@@ -415,6 +439,16 @@ async fn find_user(s: &AppState, username: &str) -> AppResult<Target> {
     .await?;
     row.map(|(id, is_private)| Target { id, is_private })
         .ok_or_else(|| AppError::NotFound("That account doesn't exist".into()))
+}
+
+/// Like `find_user`, also for an account that has been banned since: what you did about someone
+/// can still be undone.
+async fn find_anyone(s: &AppState, username: &str) -> AppResult<Uuid> {
+    sqlx::query_scalar("SELECT id FROM users WHERE username = $1")
+        .bind(username.trim())
+        .fetch_optional(&s.db)
+        .await?
+        .ok_or_else(gone)
 }
 
 async fn follow_status(s: &AppState, follower: Uuid, followee: Uuid) -> AppResult<String> {
@@ -593,15 +627,28 @@ async fn profile(
 struct PageQuery {
     #[serde(default)]
     offset: i64,
+    /// Only people with this in their name.
+    #[serde(default)]
+    q: String,
+}
+
+/// Someone in a list of followers, and how the viewer is connected to them.
+#[derive(Serialize, sqlx::FromRow)]
+struct Listed {
+    #[sqlx(flatten)]
+    #[serde(flatten)]
+    user: UserSummary,
+    follow_status: String,
+    follows_you: bool,
 }
 
 async fn list_follows(
     s: &AppState,
     viewer: Option<Uuid>,
     username: &str,
-    offset: i64,
+    page: PageQuery,
     followers: bool,
-) -> AppResult<Json<Vec<UserSummary>>> {
+) -> AppResult<Json<Vec<Listed>>> {
     let target = find_user(s, username).await?;
     if !can_view(s, viewer, &target).await? {
         return Err(AppError::Forbidden("This account is private".into()));
@@ -611,18 +658,34 @@ async fn list_follows(
     } else {
         ("followee_id", "follower_id")
     };
-    let list = sqlx::query_as::<_, UserSummary>(sqlx::AssertSqlSafe(format!(
+    let q: String = page
+        .q
+        .trim()
+        .trim_start_matches('@')
+        .chars()
+        .take(50)
+        .collect();
+    let named = if q.is_empty() {
+        "$5::text IS NOT NULL"
+    } else {
+        "(u.username::text ILIKE fold($5) OR fold(u.display_name) LIKE fold($5))"
+    };
+    let list = sqlx::query_as::<_, Listed>(sqlx::AssertSqlSafe(format!(
         // Looked up one at a time, like `each_author` in content.rs.
-        "SELECT {SUMMARY_COLUMNS} FROM follows f CROSS JOIN LATERAL \
-           (SELECT * FROM users u WHERE u.id = f.{join_col} AND u.status = 'active' AND {} OFFSET 0) u \
+        "SELECT {SUMMARY_COLUMNS}, \
+           COALESCE((SELECT m.status FROM follows m WHERE m.follower_id = $4 AND m.followee_id = u.id), 'none') AS follow_status, \
+           EXISTS (SELECT 1 FROM follows m WHERE m.follower_id = u.id AND m.followee_id = $4 AND m.status = 'accepted') AS follows_you \
+         FROM follows f CROSS JOIN LATERAL \
+           (SELECT * FROM users u WHERE u.id = f.{join_col} AND u.status = 'active' AND {} AND {named} OFFSET 0) u \
          WHERE f.{where_col} = $1 AND f.status = 'accepted' \
-         ORDER BY f.created_at DESC LIMIT $2 OFFSET $3",
+         ORDER BY f.created_at DESC, u.id LIMIT $2 OFFSET $3",
         not_blocked("$4")
     )))
     .bind(target.id)
     .bind(PAGE)
-    .bind(offset.max(0))
+    .bind(page.offset.max(0))
     .bind(viewer)
+    .bind(words::contains(&q))
     .fetch_all(&s.db)
     .await?;
     Ok(Json(list))
@@ -633,8 +696,8 @@ async fn followers(
     MaybeUser(v): MaybeUser,
     Path(username): Path<String>,
     Query(q): Query<PageQuery>,
-) -> AppResult<Json<Vec<UserSummary>>> {
-    list_follows(&s, v.map(|v| v.id), &username, q.offset, true).await
+) -> AppResult<Json<Vec<Listed>>> {
+    list_follows(&s, v.map(|v| v.id), &username, q, true).await
 }
 
 async fn following(
@@ -642,8 +705,8 @@ async fn following(
     MaybeUser(v): MaybeUser,
     Path(username): Path<String>,
     Query(q): Query<PageQuery>,
-) -> AppResult<Json<Vec<UserSummary>>> {
-    list_follows(&s, v.map(|v| v.id), &username, q.offset, false).await
+) -> AppResult<Json<Vec<Listed>>> {
+    list_follows(&s, v.map(|v| v.id), &username, q, false).await
 }
 
 async fn follow(
@@ -832,6 +895,15 @@ async fn decline_request(
     .bind(user.id)
     .execute(&s.db)
     .await?;
+    // Or the list goes on asking about it.
+    retract(
+        &s,
+        user.id,
+        requester.id,
+        "follow_request",
+        Notice::default(),
+    )
+    .await;
     Ok(Json(json!({ "declined": true })))
 }
 
@@ -970,14 +1042,14 @@ async fn unblock(
     user: AuthUser,
     Path(username): Path<String>,
 ) -> AppResult<Json<Value>> {
-    let target = find_user(&s, &username).await?;
+    let target = find_anyone(&s, &username).await?;
     let mut tx = s.db.begin().await?;
     sqlx::query("DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2")
         .bind(user.id)
-        .bind(target.id)
+        .bind(target)
         .execute(&mut *tx)
         .await?;
-    comments::on_unblock(&mut tx, user.id, target.id).await?;
+    comments::on_unblock(&mut tx, user.id, target).await?;
     tx.commit().await?;
     Ok(Json(json!({ "blocked": false })))
 }
@@ -1008,10 +1080,10 @@ async fn unmute(
     user: AuthUser,
     Path(username): Path<String>,
 ) -> AppResult<Json<Value>> {
-    let target = find_user(&s, &username).await?;
+    let target = find_anyone(&s, &username).await?;
     sqlx::query("DELETE FROM mutes WHERE muter_id = $1 AND muted_id = $2")
         .bind(user.id)
-        .bind(target.id)
+        .bind(target)
         .execute(&s.db)
         .await?;
     Ok(Json(json!({ "muted": false })))
