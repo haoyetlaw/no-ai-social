@@ -283,7 +283,7 @@ test.describe("on a phone", () => {
     const page = await visit(await signUp("me"));
     await page.setViewportSize({ width: 390, height: 500 });
     await page.goto("/settings");
-    const row = page.getByRole("button", { name: /^Notifications/ });
+    const row = page.getByRole("button", { name: "Notifications", exact: true });
     await row.scrollIntoViewIfNeeded();
     await page.evaluate(() => window.scrollTo(0, 300));
     await row.click();

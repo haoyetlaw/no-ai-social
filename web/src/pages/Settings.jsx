@@ -245,9 +245,9 @@ export default function Settings() {
               <div key={group} className="settings-group">
                 <div className="settings-group-title">{group}</div>
                 {items.map(([k, label, icon, about]) => (
-                  <button key={k} data-section={k} className={section === k ? "on" : ""} aria-current={section === k ? "page" : undefined} onClick={() => go(k)}>
+                  <button key={k} data-section={k} aria-label={label} aria-describedby={`about-${k}`} className={section === k ? "on" : ""} aria-current={section === k ? "page" : undefined} onClick={() => go(k)}>
                     <Icon name={icon} size={18} />
-                    <span className="grow">{label}<span className="settings-about">{about}</span></span>
+                    <span className="grow">{label}<span className="settings-about" id={`about-${k}`}>{about}</span></span>
                     <Icon name="forward" size={16} className="settings-chevron" />
                   </button>
                 ))}
