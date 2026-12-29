@@ -147,7 +147,7 @@ your posts with one of them (as a word of its own, in any case, also with invisi
 | POST | `/conversations/{id}/members` | `{usernames}` |
 | DELETE | `/conversations/{id}/members/{username}` | Remove someone (group admins), or yourself to leave |
 | GET / POST | `/conversations/{id}/messages` | POST `{kind: text/image/video/gif/sticker/voice/post, body?, media_id?, gif_url?, post_id?}` (a sticker is either an emoji in `body` or an image `sticker_id`; image, video and voice may carry a caption in `body`; `forwarded: true` marks one from another chat); GET pages with `?before=`, or `?after=` for newer ones. `?around={message id}` opens the chat at that message. Those two also return `newer_cursor` |
-| POST | `/conversations/{id}/read`, `/typing` | Reading answers with `from` and `to`: what was sent between them was new to you. Typing events carry `username` |
+| POST | `/conversations/{id}/read`, `/typing` | Reading answers with `from` and `to`: what was sent between them was new to you. Sending a message doesn't mark the chat as read; this does. `unread_count` leaves out calls you took part in or declined. Typing events carry `username` |
 | PUT | `/conversations/{id}/prefs` | `{pinned?, muted?, mute_minutes?, unread?}`; only changes your own list. `mute_minutes` mutes for that long, `unread` marks a chat as unread until you open it. Up to 5 pinned chats; muted chats don't count toward the badge. Conversations carry `pinned`, `muted`, `muted_until`, `marked_unread`, and each member's `last_read_at` (for Seen; it stands still for the other person while either of two people blocks the other) |
 | GET | `/conversations/{id}/media` | Photos, videos and GIFs sent in the chat, newest first (up to 60) |
 | PUT | `/messages/{id}` | `{body}` changes the words or caption of a message you sent in the last 15 minutes. Encrypted: `{sender_device, sealed, envelopes}`, the whole message sealed again, with its own id as `e` inside. Messages carry `edited_at`, and everyone in the chat gets an `edit` event |
@@ -315,7 +315,7 @@ A block works both ways: neither person can see the other's profile, posts, stor
 | PUT | `/messages/{id}/reaction` | `{emoji}`, any single emoji (story reactions too). Replaces your earlier reaction on that message. |
 | DELETE | `/messages/{id}/reaction` | Removes your reaction. |
 
-Send `reply_to` (a message id from the same chat) with any message to quote it. Every message now carries `reply_to` (`{id, sender, kind, body, deleted}`) and `reactions` (`[{user_id, username, emoji}]`, or sealed, see above). A new WebSocket event `reaction` carries `{conversation_id, message_id, reactions}`.
+Send `reply_to` (a message id from the same chat) with any message to quote it. Every message now carries `reply_to` (`{id, sender, kind, body, deleted, encrypted, edited_at}`) and `reactions` (`[{user_id, username, emoji}]`, or sealed, see above). A new WebSocket event `reaction` carries `{conversation_id, message_id, reactions}`.
 
 ## Drafts and pinned posts
 

@@ -65,6 +65,9 @@ test("swipe a message to reply to it", async ({ visit, browserName }) => {
   await bob.call("POST", `/conversations/${chat.id}/messages`, { kind: "text", body: "Tea or coffee?" });
   const page = await visit(ada);
   await page.goto(`/messages/${chat.id}`);
+  // The note about encryption moves the message down when it comes, so measure once all is there.
+  await expect(page.getByText("Not end-to-end encrypted yet")).toBeVisible();
+  await page.waitForLoadState("networkidle");
   const box = await page.locator(".bubble", { hasText: "Tea or coffee?" }).boundingBox();
   const cdp = await page.context().newCDPSession(page);
   const swipe = async (far) => {

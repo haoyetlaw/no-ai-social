@@ -5,6 +5,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-do
 import { api, conversations } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { glide } from "../lib/a11y";
+import { nextSound, useWhen } from "../lib/hooks";
 import { live } from "../lib/live";
 import { deviceZone, showDeviceNotification } from "../lib/notifications";
 import { isTeam } from "../lib/moderation";
@@ -135,6 +136,7 @@ function MemberLayout({ user }) {
   }, [shared]);
   const [unread, setUnread] = useState(0);
   const [alerts, setAlerts] = useState(0);
+  const [soundBack, setSoundBack] = useState(null); // when the next muted chat isn't any more
 
   // Lets a page open the Create window: window.dispatchEvent(new CustomEvent("create-post", { detail: "photo" })).
   useEffect(() => {
@@ -144,9 +146,10 @@ function MemberLayout({ user }) {
   }, []);
 
   const loadUnread = useCallback(
-    () => conversations().then((cs) => setUnread(cs.filter((c) => (c.unread_count > 0 || c.marked_unread) && !c.muted).length)).catch(() => {}),
+    () => conversations().then((cs) => { setSoundBack(nextSound(cs)); setUnread(cs.filter((c) => (c.unread_count > 0 || c.marked_unread) && !c.muted).length); }).catch(() => {}),
     []
   );
+  useWhen(soundBack, loadUnread); // that chat counts again
   const loadAlerts = useCallback(() => api("/notifications/unread").then((r) => setAlerts(r.count)).catch(() => {}), []);
   // Everything here that listens for calls restarts when `user` changes, so it only does when there's news.
   const loadDecisions = useCallback(
@@ -194,7 +197,7 @@ function MemberLayout({ user }) {
     let soon = null;
     const off = live.on((ev) => {
       // A busy chat sends many events at once: count again once for all of them.
-      if (["message", "read", "prefs", "cleared", "reconnected"].includes(ev.type)) soon ||= setTimeout(() => { soon = null; loadUnread(); }, 250);
+      if (["message", "read", "unsend", "restore", "prefs", "cleared", "reconnected"].includes(ev.type)) soon ||= setTimeout(() => { soon = null; loadUnread(); }, 250);
       if (ev.type === "reconnected") loadAlerts();
       // A moderator's decision shows across the top.
       if (["decision", "reconnected"].includes(ev.type)) loadDecisions();

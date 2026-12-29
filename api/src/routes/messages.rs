@@ -114,7 +114,7 @@ pub struct MessageView {
     post_unavailable: bool,
     /// The story this message replies or reacts to, if any.
     story: Option<Value>,
-    /// The earlier message this one replies to: {id, sender, kind, body, deleted}.
+    /// The earlier message this one replies to: {id, sender, kind, body, deleted, encrypted, edited_at}.
     reply_to: Option<Value>,
     /// Who reacted with what: [{user_id, username, emoji}]. In an encrypted chat `emoji` is
     /// empty and the reaction has `encrypted`, `sender_key` and the viewer's `envelopes`.
@@ -236,8 +236,18 @@ async fn reply_previews(s: &AppState, ids: &[Uuid]) -> AppResult<HashMap<Uuid, V
     if ids.is_empty() {
         return Ok(Default::default());
     }
-    let rows: Vec<(Uuid, Option<String>, String, String, bool, bool)> = sqlx::query_as(
-        "SELECT m.id, u.username::text, m.kind, left(m.body, 140), m.deleted_at IS NOT NULL, m.encrypted \
+    /// message, sender, kind, words, unsent, encrypted, last changed.
+    type Row = (
+        Uuid,
+        Option<String>,
+        String,
+        String,
+        bool,
+        bool,
+        Option<DateTime<Utc>>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT m.id, u.username::text, m.kind, left(m.body, 140), m.deleted_at IS NOT NULL, m.encrypted, m.edited_at \
          FROM messages m LEFT JOIN users u ON u.id = m.sender_id WHERE m.id = ANY($1)",
     )
     .bind(ids)
@@ -245,11 +255,11 @@ async fn reply_previews(s: &AppState, ids: &[Uuid]) -> AppResult<HashMap<Uuid, V
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, sender, kind, body, deleted, encrypted)| {
+        .map(|(id, sender, kind, body, deleted, encrypted, edited_at)| {
             let body = if deleted { String::new() } else { body };
             (
                 id,
-                json!({ "id": id, "sender": sender, "kind": kind, "body": body, "deleted": deleted, "encrypted": encrypted }),
+                json!({ "id": id, "sender": sender, "kind": kind, "body": body, "deleted": deleted, "encrypted": encrypted, "edited_at": edited_at }),
             )
         })
         .collect())
@@ -479,6 +489,7 @@ async fn view_conversation(s: &AppState, viewer: Uuid, id: Uuid) -> AppResult<Co
 }
 
 /// Loads chats in the given order, with a fixed number of queries however many there are.
+/// A call someone took part in or declined is no news to them, so it isn't counted as unread.
 async fn view_conversations(
     s: &AppState,
     viewer: Uuid,
@@ -490,7 +501,11 @@ async fn view_conversations(
     let chats: Vec<(Uuid, bool, String, DateTime<Utc>, i64)> = sqlx::query_as(
         "SELECT c.id, c.is_group, c.title, c.last_message_at, \
            (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id AND m.created_at > greatest(cm.last_read_at, cm.cleared_at) \
-              AND m.sender_id IS DISTINCT FROM $2 AND m.deleted_at IS NULL) \
+              AND m.sender_id IS DISTINCT FROM $2 AND m.deleted_at IS NULL \
+              AND CASE WHEN m.kind <> 'call' THEN true \
+                  WHEN m.body::jsonb->>'group' = 'true' THEN NOT EXISTS (SELECT 1 FROM group_call_people p \
+                    WHERE p.call_id = (m.body::jsonb->>'call_id')::uuid AND p.user_id = $2 AND p.joined_at IS NOT NULL) \
+                  ELSE m.body::jsonb->>'status' NOT IN ('ended', 'declined') END) \
          FROM conversations c \
          LEFT JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = $2 \
          WHERE c.id = ANY($1)",
@@ -587,7 +602,7 @@ struct ChatsPage {
 }
 
 /// Your chats: pinned ones first, then by their last message. Deleted ones stay out until
-/// someone writes again.
+/// someone writes again, or until you open and pin one.
 async fn list(
     State(s): State<AppState>,
     user: AuthUser,
@@ -595,7 +610,7 @@ async fn list(
 ) -> AppResult<Json<Vec<ConversationView>>> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT c.id FROM conversations c JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = $1 \
-         WHERE (cm.cleared_at IS NULL OR c.last_message_at > cm.cleared_at) \
+         WHERE (cm.cleared_at IS NULL OR c.last_message_at > cm.cleared_at OR cm.pinned_at IS NOT NULL) \
            AND ($2::timestamptz IS NULL OR (c.last_message_at < $2 AND cm.pinned_at IS NULL)) \
          ORDER BY cm.pinned_at DESC NULLS LAST, c.last_message_at DESC LIMIT $3",
     )
@@ -1187,7 +1202,8 @@ async fn sent_before(
     })
 }
 
-/// Saves a message and pushes it to every member's open apps.
+/// Saves a message and pushes it to every member's open apps. It doesn't mark the chat as read for
+/// the sender: forwarding, sharing a post or answering a story happens without looking at the chat.
 pub async fn deliver(
     s: &AppState,
     sender: Uuid,
@@ -1378,11 +1394,6 @@ pub async fn deliver(
         .bind(conv)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("UPDATE conversation_members SET last_read_at = now(), shown_read_at = NULL, marked_unread = false WHERE conversation_id = $1 AND user_id = $2")
-        .bind(conv)
-        .bind(sender)
-        .execute(&mut *tx)
-        .await?;
     tx.commit().await?;
     let view = to_views(s, sender, vec![row]).await?.remove(0);
     publish_message(s, "message", &members, conv, &view).await?;
@@ -1473,6 +1484,7 @@ async fn publish_message(
 
 /// Adds a call to the chat history, such as a missed video call. `body` is a small JSON
 /// object the app turns into words: {"kind": "video", "status": "missed", "seconds": 0}.
+/// It leaves the caller's unread messages unread: they were on the phone, not in the chat.
 pub async fn call_log(s: &AppState, conv: Uuid, caller: Uuid, body: &Value) -> AppResult<()> {
     let row = sqlx::query_as::<_, MessageRow>(sqlx::AssertSqlSafe(format!(
         "INSERT INTO messages (id, conversation_id, sender_id, kind, body) VALUES ($1,$2,$3,'call',$4) RETURNING {MSG_COLS}"
@@ -1485,11 +1497,6 @@ pub async fn call_log(s: &AppState, conv: Uuid, caller: Uuid, body: &Value) -> A
     .await?;
     sqlx::query("UPDATE conversations SET last_message_at = now() WHERE id = $1")
         .bind(conv)
-        .execute(&s.db)
-        .await?;
-    sqlx::query("UPDATE conversation_members SET last_read_at = now(), shown_read_at = NULL, marked_unread = false WHERE conversation_id = $1 AND user_id = $2")
-        .bind(conv)
-        .bind(caller)
         .execute(&s.db)
         .await?;
     let members: Vec<Uuid> =
