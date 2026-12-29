@@ -844,6 +844,204 @@ if told:
     s2, r2 = call("GET", f"/users/{pest}/stories", token=FAN)
     check("winning the appeal brings it back", s == 200 and [x["id"] for x in r2] == [pub], [r, r2])
 
+# ---------------------------------------------------------------- reports about newer features, and what the team sees
+rude, RUDE = signup("srude")
+ida, IDA = signup("sida")
+MOD2, M2 = signup("smod2")
+for name in (MOD2,):
+    call("PATCH", f"/admin/users/{call('GET', '/me', token=M2)[1]['id']}", {"role": "moderator"}, ADMIN)
+
+
+def report(kind, target, token=IDA, reason="harassment"):
+    return call("POST", "/reports", {"target_type": kind, "target_id": target, "reason": reason}, token)
+
+
+def card(target, token=M2, status="open"):
+    """What a moderator sees of a reported thing."""
+    s, r = call("GET", f"/admin/reports?status={status}", token=token)
+    return next((x for x in r if x["target_id"] == target), None)
+
+
+def settle(target, action, token=M2, status="open", **more):
+    return call("POST", f"/admin/reports/{card(target, status=status)['id']}/resolve", {"action": action, **more}, token)
+
+
+def appeal_last(token):
+    """Appeals someone's newest decision and gives its id."""
+    d = call("GET", "/me/decisions", token=token)[1][0]
+    s, r = call("POST", f"/me/decisions/{d['id']}/appeal", {"text": "This was a mistake, please look."}, token)
+    assert s == 200, r
+    return d["id"]
+
+
+def waiting(decision):
+    return any(x["id"] == decision for x in call("GET", "/admin/appeals", token=ADMIN)[1])
+
+
+# Changing the words after a report doesn't hide what was reported.
+p = post(RUDE, f"Nobody wants you here {RUN}")
+report("post", p["id"])
+call("PATCH", f"/posts/{p['id']}", {"caption": f"Have a nice day {RUN}"}, RUDE)
+r = card(p["id"])
+check("a report shows a post as it was, also after it's rewritten", r["preview"] == f"Have a nice day {RUN}" and r["earlier"] == [f"Nobody wants you here {RUN}"], r)
+s, c = call("POST", f"/posts/{p['id']}/comments", {"body": "Hello"}, RUDE)
+call("PATCH", f"/comments/{c['id']}", {"body": "You are nothing"}, RUDE)
+report("comment", c["id"])
+call("PATCH", f"/comments/{c['id']}", {"body": "Hello"}, RUDE)
+r = card(c["id"])
+check("and a comment that was only rude in between", r["preview"] == "Hello" and r["earlier"] == ["You are nothing"], r)
+s, c2 = call("POST", f"/posts/{p['id']}/comments", {"body": "Go away"}, RUDE)
+call("PATCH", f"/comments/{c2['id']}", {"body": "Welcome"}, RUDE)
+report("comment", c2["id"])
+check("and what a comment said at first", card(c2["id"])["earlier"] == ["Go away"], card(c2["id"]))
+rude_id = call("GET", "/me", token=RUDE)[1]["id"]
+call("PATCH", "/me", {"bio": "I hate Ida"}, RUDE)
+report("user", rude_id)
+call("PATCH", "/me", {"bio": "I love everyone"}, RUDE)
+r = card(rude_id)
+check("and a profile", "I love everyone" in r["preview"] and any("I hate Ida" in w for w in r["earlier"]), r)
+same = post(RUDE, f"Always the same {RUN}")
+report("post", same["id"])
+check("nothing is shown twice when nothing changed", card(same["id"])["earlier"] == [], card(same["id"]))
+s, vote = call("POST", "/posts", {"kind": "text", "caption": f"Who? {RUN}", "poll": {"options": ["Ida is ugly", "Ida is stupid"], "hours": 24}}, RUDE)
+report("post", vote["id"])
+check("the answers of a poll are shown", s == 200 and "Ida is stupid" in card(vote["id"])["preview"], vote)
+
+# Series.
+s, ser = call("POST", "/series", {"title": f"Why Ida is ugly {RUN}", "description": "In ten parts"}, RUDE)
+clip = (Path(__file__).parent / "fixtures" / "clip.mp4").read_bytes()
+s, v = upload(RUDE, clip, "clip.mp4", "video/mp4")
+s, part = call("POST", "/posts", {"kind": "video", "title": "Part one", "caption": "", "media_ids": [v["id"]], "series_id": ser["id"]}, RUDE)
+check("a series with a video", s == 200, part)
+s, r = report("series", ser["id"])
+r = card(ser["id"])
+check("a series can be reported, and a moderator sees it", s == 200 and r["target_owner"] == rude and ser["title"] in r["preview"] and r["target_state"] == "live" and r["can_open"], r)
+call("PATCH", f"/series/{ser['id']}", {"title": "Cooking"}, RUDE)
+check("renaming it hides nothing", any(ser["title"] in w for w in card(ser["id"])["earlier"]), card(ser["id"]))
+s, r = settle(ser["id"], "remove")
+
+
+def series_seen(token):
+    out = [call("GET", f"/series/{ser['id']}", token=token)[0] == 200]
+    out += [any(x["id"] == ser["id"] for x in call("GET", f"/users/{rude}/series", token=token)[1])]
+    s, got = call("GET", f"/posts/{part['id']}/series", token=token)
+    return out + [s == 200 and got is not None]
+
+
+check("taking it down hides it everywhere, from its author too", s == 200 and series_seen(IDA) + series_seen(RUDE) == [False] * 6, [series_seen(IDA), series_seen(RUDE)])
+check("but not its videos", call("GET", f"/posts/{part['id']}", token=IDA)[0] == 200)
+check("its author can't change or delete it then", call("PATCH", f"/series/{ser['id']}", {"title": "x"}, RUDE)[0] == 404 and call("DELETE", f"/series/{ser['id']}", token=RUDE)[0] == 404)
+d = appeal_last(RUDE)
+r = next(x for x in call("GET", "/me/decisions", token=RUDE)[1] if x["id"] == d)
+check("they're told which", r["target_type"] == "series" and r["excerpt"] == "Cooking", r)
+s, r = call("POST", f"/admin/appeals/{d}", {"outcome": "reversed"}, M2)
+check("winning the appeal brings the series back whole", s == 200 and series_seen(IDA) == [True] * 3, [r, series_seen(IDA)])
+
+# Things moderators can't open, because they're private: the report itself has to show all of it.
+call("PATCH", "/me", {"is_private": True}, RUDE)
+s, many = call("POST", "/posts", {"kind": "carousel", "caption": f"Three {RUN}", "media_ids": [upload(RUDE)[1]["id"] for _ in range(3)]}, RUDE)
+report("post", many["id"])
+r = card(many["id"])
+check("a report has every photo of a post on a private account", len(r["files"]) == 3 and all("?e=" in f["url"] for f in r["files"]) and not r["can_open"], r)
+s, v = upload(RUDE, clip, "clip.mp4", "video/mp4")
+s, st = call("POST", "/stories", {"media_id": v["id"], "alt": "Ida is a rat", "close_friends": True}, RUDE)
+report("story", st["id"])
+r = card(st["id"])
+check("and the video and words of a close friends story", [f["type"] for f in r["files"]] == ["video"] and "Ida is a rat" in r["preview"] and r["audience"] == "close_friends", r)
+s, r = settle(st["id"], "remove")
+s, r = settle(st["id"], "undo", status="actioned")
+check("removing a story can be undone", s == 200 and [x["id"] for x in call("GET", f"/users/{rude}/stories", token=RUDE)[1]] == [st["id"]] and card(st["id"])["target_state"] == "live", r)
+call("PATCH", "/me", {"is_private": False}, RUDE)
+
+# A comment the post's author hid is still one people can report.
+wall2 = post(IDA, f"My wall {RUN}")
+s, c = call("POST", f"/posts/{wall2['id']}/comments", {"body": "Ugly wall"}, RUDE)
+call("POST", f"/comments/{c['id']}/hide", token=IDA)
+s, r = report("comment", c["id"])
+check("a hidden comment can be reported, and says it's hidden", s == 200 and card(c["id"])["audience"] == "hidden", card(c["id"]))
+settle(c["id"], "remove")
+settle(c["id"], "undo", status="actioned")
+s, r = call("GET", f"/posts/{wall2['id']}", token=IDA)
+check("undoing its removal leaves it hidden and not counted", r["comment_count"] == 0 and card(c["id"])["audience"] == "hidden" and card(c["id"])["target_state"] == "live", r)
+
+# Undo, for when a moderator picked the wrong thing.
+slip = post(RUDE, f"Swimming today {RUN}")
+report("post", slip["id"])
+settle(slip["id"], "adults_only")
+check("a post marked for adults", call("GET", f"/posts/{slip['id']}")[0] == 404 and card(slip["id"], status="actioned")["can_undo"])
+s, r = settle(slip["id"], "undo", status="actioned")
+check("can be put right without an appeal, and the report is open again", s == 200 and call("GET", f"/posts/{slip['id']}")[0] == 200 and card(slip["id"]) is not None, r)
+check("its author sees it was taken back", call("GET", "/me/decisions", token=RUDE)[1][0]["reversed_at"] is not None)
+settle(slip["id"], "remove")
+d = appeal_last(RUDE)
+check("their appeal waits", waiting(d))
+s, r = settle(slip["id"], "undo", status="actioned")
+check("undoing the removal answers it", s == 200 and not waiting(d) and call("GET", f"/posts/{slip['id']}")[0] == 200, r)
+settle(slip["id"], "remove")
+d = appeal_last(RUDE)
+call("POST", f"/admin/posts/{slip['id']}/restore", token=ADMIN)
+check("so does putting the post back from the list of posts", not waiting(d))
+settle(same["id"], "dismiss")
+s, r = settle(same["id"], "undo", status="dismissed")
+check("there's nothing to undo about a dismissed report", s == 409, r)
+settle(vote["id"], "warn")
+s, r = settle(vote["id"], "undo", status="actioned")
+check("a warning isn't undone from the report", s == 409 and not card(vote["id"], status="actioned")["can_undo"], r)
+call("POST", f"/admin/users/{rude_id}/decide", {"action": "suspend", "days": 1}, ADMIN)
+d = appeal_last(RUDE)
+call("POST", f"/admin/users/{rude_id}/decide", {"action": "lift"}, ADMIN)
+check("lifting a suspension answers its appeal", not waiting(d))
+
+# A reply that comes back after the comment it answered was deleted.
+s, top = call("POST", f"/posts/{wall2['id']}/comments", {"body": "Nice"}, IDA)
+s, rep = call("POST", f"/posts/{wall2['id']}/comments", {"body": "Agreed", "parent_id": top["id"]}, RUDE)
+call("DELETE", f"/comments/{rep['id']}", token=ADMIN)
+call("DELETE", f"/comments/{top['id']}", token=IDA)
+call("POST", f"/admin/appeals/{appeal_last(RUDE)}", {"outcome": "reversed"}, ADMIN)
+n = call("GET", f"/posts/{wall2['id']}", token=IDA)[1]["comment_count"]
+call("POST", f"/comments/{top['id']}/restore", token=IDA)
+n2 = call("GET", f"/posts/{wall2['id']}", token=IDA)[1]["comment_count"]
+check("isn't counted until that one is back", (n, n2) == (0, 2), (n, n2))
+
+
+# What the team can look through without a report.
+def browsable(words, token=ADMIN):
+    return [x["caption"] for x in call("GET", f"/admin/posts?q={words}+{RUN}", token=token)[1]]
+
+
+def on_file(person_id, post_id):
+    return post_id in json.dumps(call("GET", f"/admin/users/{person_id}/detail", token=ADMIN)[1]["recent_posts"])
+
+
+ida_id = call("GET", "/me", token=IDA)[1]["id"]
+s, draft = call("POST", "/posts", {"kind": "text", "caption": f"Unsaid {RUN}", "draft": True}, IDA)
+later = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 7200))
+s, plan = call("POST", "/posts", {"kind": "text", "caption": f"Unsaid tomorrow {RUN}", "publish_at": later}, IDA)
+check("a draft and a scheduled post can't be reported", report("post", draft["id"], RUDE)[0] == 404 and report("post", plan["id"], RUDE)[0] == 404, plan)
+for x in (draft, plan):
+    call("DELETE", f"/posts/{x['id']}", token=IDA)
+check("the team never sees them, not even deleted", browsable("Unsaid") == [] and not on_file(ida_id, draft["id"]) and report("post", draft["id"], RUDE)[0] == 404, browsable("Unsaid"))
+gone_post = post(IDA, f"Regret {RUN}")
+check("the team can look through public posts", len(browsable("Regret")) == 1 and on_file(ida_id, gone_post["id"]))
+call("DELETE", f"/posts/{gone_post['id']}", token=IDA)
+check("but not ones their author deleted", browsable("Regret") == [] and not on_file(ida_id, gone_post["id"]))
+call("PATCH", "/me", {"is_private": True}, IDA)
+own = post(IDA, f"Family {RUN}")
+check("nor a private account's", browsable("Family") == [] and not on_file(ida_id, own["id"]))
+report("post", own["id"], RUDE)
+check("until someone reports it", len(browsable("Family")) == 1 and on_file(ida_id, own["id"]))
+theirs = post(M2, f"By the mod {RUN}")
+report("post", theirs["id"])
+s, r = call("GET", f"/admin/posts?q=mod+{RUN}", token=M2)
+s, r2 = call("GET", "/admin/posts?reported=true", token=M2)
+s, r3 = call("GET", f"/admin/posts?q=mod+{RUN}", token=ADMIN)
+check("a moderator isn't shown there that their own post was reported", [x["open_reports"] for x in r] == [0] and theirs["id"] not in json.dumps(r2) and [x["open_reports"] for x in r3] == [1], [r, r3])
+
+# A report outlives an account, but not what it said.
+s, r = call("POST", f"/admin/users/{rude_id}/delete", {}, ADMIN)
+r = card(p["id"], token=ADMIN)
+check("deleting an account clears its words from reports", s == 200 and r["earlier"] == [] and r["preview"] is None and r["target_state"] is None, r)
+
 # ---------------------------------------------------------------- live connections
 async def live_checks():
     try:

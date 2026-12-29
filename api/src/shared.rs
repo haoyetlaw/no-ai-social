@@ -300,7 +300,7 @@ pub async fn words(s: &AppState) -> AppResult<Arc<Words>> {
                   WHERE p.status = 'active' AND u.status = 'active' AND NOT u.is_private AND NOT p.adults_only \
                   ORDER BY p.created_at DESC, p.id DESC LIMIT 20000) \
                  UNION ALL (SELECT x.title FROM series x JOIN users u ON u.id = x.author_id \
-                  WHERE u.status = 'active' AND NOT u.is_private \
+                  WHERE x.status = 'active' AND u.status = 'active' AND NOT u.is_private \
                     AND EXISTS (SELECT 1 FROM series_posts sp JOIN posts p ON p.id = sp.post_id WHERE sp.series_id = x.id AND p.status = 'active' AND NOT p.adults_only) \
                   ORDER BY x.updated_at DESC LIMIT 5000)",
             )

@@ -259,7 +259,7 @@ export function UserDetail({ id, onClose, onChanged }) {
             </ul>
 
             <h3 className="settings-sub">Recent posts</h3>
-            {u.recent_posts.length === 0 && <p className="muted small">No posts.</p>}
+            {u.recent_posts.length === 0 && <p className="muted small">{u.is_private && u.posts > 0 ? "This account is private. Its posts show up here only if they were reported." : "No posts."}</p>}
             <div className="admin-post-grid">
               {u.recent_posts.map((p) => (
                 <Link key={p.id} to={`/p/${p.id}`} className={`admin-post-tile ${p.status}`} title={p.title || p.caption}>
@@ -281,7 +281,7 @@ export function UserDetail({ id, onClose, onChanged }) {
   );
 }
 
-/** Every post on the site, to search and moderate. */
+/** The posts on the site, to search and moderate. */
 export function Content() {
   const [f, setF] = useState({ q: "", kind: "", status: "", reported: false });
   const [list, setList] = useState(null);
@@ -321,6 +321,7 @@ export function Content() {
         </select>
         <label className="row gap small"><input type="checkbox" checked={f.reported} onChange={(e) => setF({ ...f, reported: e.target.checked })} /> Reported only</label>
       </div>
+      <p className="muted small">What a private account posted, or someone deleted, shows up here only if it was reported.</p>
       <CardTable label="Posts" columns={["Post", "Author", "Kind", "Likes", "Comments", "Reports", "Posted", ""]} empty={list?.length === 0 && "No posts match."}>
         {list?.map((p) => (
           <tr key={p.id} className={p.status === "removed" ? "dim" : ""}>

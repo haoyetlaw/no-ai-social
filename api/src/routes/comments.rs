@@ -996,12 +996,24 @@ async fn undo_remove(
     let seen = back.iter().filter(|(_, seen)| *seen).count();
     count(&mut tx, *post_id, seen as i64).await?;
     tx.commit().await?;
-    decisions::put_back(&s, "comment", id).await?;
+    decisions::put_back(&s, "comment", id, user.id).await?;
     Ok(Json(json!({ "restored": back.len() })))
 }
 
 /// Puts back a comment a moderator took down, with the replies that went with it.
+/// When the comment it answers is gone by now, it joins that one: it comes back if that does.
 pub async fn restore(s: &AppState, id: Uuid) -> AppResult<()> {
+    let joined = sqlx::query(
+        "UPDATE comments c SET removed_by = p.removed_by, removed_at = p.removed_at FROM comments p \
+         WHERE c.id = $1 AND c.status = 'removed' AND p.id = c.parent_id AND p.status = 'removed'",
+    )
+    .bind(id)
+    .execute(&s.db)
+    .await?
+    .rows_affected();
+    if joined > 0 {
+        return Ok(());
+    }
     sqlx::query(
         "WITH back AS (UPDATE comments c SET status = 'active', removed_by = NULL, removed_at = NULL \
            FROM comments t WHERE t.id = $1 AND t.status = 'removed' AND (c.id = t.id OR c.parent_id = t.id) \
