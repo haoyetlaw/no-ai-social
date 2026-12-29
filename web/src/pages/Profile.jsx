@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useNavigationType, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { copyText } from "../lib/clipboard";
 import { count } from "../lib/format";
 import { usePaged, useOnScreen, useScrollMemory } from "../lib/hooks";
 import { useTitle } from "../lib/nav";
@@ -16,12 +17,14 @@ import ReportModal from "../components/ReportModal";
 import { BlockModal } from "../components/Safety";
 import Highlights from "../components/Highlights";
 import { StoryAvatar } from "../components/Stories";
+import FollowList from "../components/FollowList";
+import { changeFollow, followLabel } from "../components/useFollow";
 import UserRow from "../components/UserRow";
 import HumanBadge from "../components/HumanBadge";
 import { ProfileBadges } from "../components/Badges";
 import Icon from "../components/Icon";
 import { Grid } from "./Explore";
-import { ask, tell } from "../components/Dialogs";
+import { tell } from "../components/Dialogs";
 import { MeetModal, MetLine, MetList } from "../components/Meet";
 import { signedIn } from "../lib/join";
 import { SeriesTab } from "../components/Series";
@@ -118,6 +121,9 @@ function Tab({ username, tab, me }) {
   );
 }
 
+/** A number that opens a list, or just the number where the list is private. */
+const Count = ({ onOpen, children }) => (onOpen ? <button className="btn link" onClick={onOpen}>{children}</button> : <span>{children}</span>);
+
 export default function Profile() {
   const { username } = useParams();
   const { user } = useAuth();
@@ -132,9 +138,19 @@ export default function Profile() {
   const [vouching, setVouching] = useState(false);
   const [meeting, setMeeting] = useState(false);
 
+  // Whose profile was asked for last: a slow answer about someone else comes too late to show.
+  const wanted = useRef(null);
   const load = useCallback(() => {
+    wanted.current = username;
+    const mine = (fn) => (x) => wanted.current === username && fn(x);
     setError(null);
-    return api(`/users/${username}`).then(setP).catch(setError);
+    return api(`/users/${username}`).then(
+      mine((u) => {
+        followCache.set(u.username, u);
+        setP(u);
+      }),
+      mine(setError)
+    );
   }, [username]);
   useEffect(() => {
     setP(null);
@@ -144,8 +160,9 @@ export default function Profile() {
 
   useTitle(p && (p.display_name ? `${p.display_name} (@${p.username})` : `@${p.username}`));
 
-  if (error && retryable(error)) return <div className="page"><LoadError message={error.message} onRetry={load} /></div>;
-  if (error) return <NotFound title={error.status === 404 ? tr("That account doesn't exist") : error.message} text={tr("Check the spelling, or it may have been renamed or deleted.")} />;
+  // What's on the page already stays there when refreshing it fails.
+  if (error && !p && retryable(error)) return <div className="page"><LoadError message={error.message} onRetry={load} /></div>;
+  if (error && !retryable(error)) return <NotFound title={error.status === 404 ? tr("That account doesn't exist") : error.message} text={tr("Check the spelling, or it may have been renamed or deleted.")} />;
   if (!p) return <div className="page"><ProfileSkeleton /></div>;
 
   /** Runs a change to this relationship and shows the result; says why if it fails. */
@@ -153,7 +170,6 @@ export default function Profile() {
     setBusy(true);
     try {
       await fn();
-      followCache.delete(p.username);
       await load();
       return true;
     } catch (e) {
@@ -164,10 +180,12 @@ export default function Profile() {
     }
   };
   const toggleFollow = async () => {
-    if (!signedIn(tr("follow {name}", { name: p.username }))) return;
-    const following = p.follow_status !== "none";
-    if (p.follow_status === "accepted" && p.is_private && !(await ask(tr("Unfollow {name}?", { name: p.username }), { body: tr("Their account is private, so you'll have to ask again to see their posts."), confirm: tr("Unfollow"), danger: true }))) return;
-    await change(() => api(`/users/${p.username}/follow`, { method: following ? "DELETE" : "POST" }));
+    setBusy(true);
+    const status = await changeFollow(p, p.follow_status);
+    // The button is right even if the rest can't be refreshed now.
+    if (status) setP((now) => (now?.id === p.id ? { ...now, follow_status: status } : now));
+    if (status) await load();
+    setBusy(false);
   };
   const message = async () => {
     if (!signedIn(tr("message {name}", { name: p.username }))) return;
@@ -200,7 +218,11 @@ export default function Profile() {
     toast(on ? tr("Muted {name}. You won't see their posts or stories.", { name: p.username }) : tr("Unmuted {name}", { name: p.username }));
   };
 
-  const followLabel = p.follow_status === "accepted" ? tr("Following") : p.follow_status === "pending" ? tr("Requested") : p.follows_you ? tr("Follow back") : tr("Follow");
+  const copyLink = () => {
+    const url = `${location.origin}/${p.username}`;
+    copyText(url).then((ok) => (ok ? toast(tr("Link copied")) : tell(tr("Copy this link"), url)));
+  };
+  const copy = { label: tr("Copy profile link"), onClick: copyLink };
   const [main, extra] = p.is_me ? [YOUR_TABS, YOUR_EXTRA] : [TABS, EXTRA];
   const tab = [...main, ...extra].some(([k]) => k === params.get("tab")) ? params.get("tab") : "posts";
   // One picked from More takes its place in the row.
@@ -215,12 +237,15 @@ export default function Profile() {
           <div className="row gap">
             <h1 className="username"><span className="username-text" title={p.username}>{p.username}</span><HumanBadge user={p} size={20} /></h1>
             {p.is_me ? (
+              <>
+              <Menu items={[copy, p.is_private && { label: tr("Follow requests"), onClick: () => navigate("/settings?s=privacy&focus=requests") }]} />
               <div className="profile-actions">
-                <Link className="btn" to="/settings">{tr("Edit profile")}</Link>
+                <Link className="btn" to="/settings?s=profile">{tr("Edit profile")}</Link>
                 <Link className="btn" to="/me/numbers"><Icon name="poll" size={16} /> {tr("Your numbers")}</Link>
                 <Link className="btn" to="/me/comments"><Icon name="comment" size={16} /> {tr("Comments")}</Link>
                 <button className="btn" onClick={() => setMeeting(true)}><Icon name="handshake" size={16} /> {tr("Met someone")}</button>
               </div>
+              </>
             ) : (
               <>
                 <div className="profile-actions">
@@ -228,7 +253,7 @@ export default function Profile() {
                   <button className="btn primary" onClick={unblock} disabled={busy}>{tr("Unblock")}</button>
                 ) : (
                   <>
-                    <button className={p.follow_status === "none" ? "btn primary" : "btn"} onClick={toggleFollow} disabled={busy}>{followLabel}</button>
+                    <button className={p.follow_status === "none" ? "btn primary" : "btn"} onClick={toggleFollow} disabled={busy}>{followLabel(p.follow_status, p.follows_you)}</button>
                     {p.follow_status === "accepted" && !p.muted && (
                       <button
                         className={p.notify_posts ? "btn icon-only on" : "btn icon-only"}
@@ -247,6 +272,7 @@ export default function Profile() {
                 </div>
                 {user && <Menu
                   items={[
+                    !p.blocked && copy,
                     !p.blocked && !p.met_by_me && { label: tr("We met in person…"), onClick: () => setMeeting(true) },
                     p.can_vouch && !p.blocked && (p.vouched_by_me ? { label: tr("Withdraw your vouch"), onClick: unvouch } : { label: tr("Vouch for {name}", { name: p.username }), onClick: () => setVouching(true) }),
                     !p.blocked && { label: p.muted ? tr("Unmute") : tr("Mute"), onClick: () => setMute(!p.muted) },
@@ -269,8 +295,8 @@ export default function Profile() {
           <MetLine p={p} onOpen={() => setList("met")} />
           <div className="row stats">
             <span>{trn(p.posts_count, "<b>{n}</b> post", "<b>{n}</b> posts", { b: (c) => <b>{c}</b> })}</span>
-            <button className="btn link" onClick={() => p.can_view && setList("followers")}>{trn(p.followers_count, "<b>{n}</b> follower", "<b>{n}</b> followers", { b: (c) => <b>{c}</b> })}</button>
-            <button className="btn link" onClick={() => p.can_view && setList("following")}>{tr("<a>{following_count}</a> following", { following_count: count(p.following_count), a: (c) => <b>{c}</b> })}</button>
+            <Count onOpen={p.can_view && (() => setList("followers"))}>{trn(p.followers_count, "<b>{n}</b> follower", "<b>{n}</b> followers", { b: (c) => <b>{c}</b> })}</Count>
+            <Count onOpen={p.can_view && (() => setList("following"))}>{tr("<a>{following_count}</a> following", { following_count: count(p.following_count), a: (c) => <b>{c}</b> })}</Count>
           </div>
           <div className="profile-about">
             {p.display_name && <div className="strong">{p.display_name}{p.pronouns && <span className="pronouns"> {p.pronouns}</span>}</div>}
@@ -319,39 +345,10 @@ export default function Profile() {
       {list === "vouches" && <VouchList username={p.username} onClose={() => setList(null)} />}
       {list === "met" && <MetList username={p.username} onClose={() => setList(null)} />}
       {meeting && <MeetModal onClose={() => { setMeeting(false); load(); }} />}
-      {list && list !== "vouches" && list !== "met" && <FollowList username={p.username} kind={list} onClose={() => { setList(null); load(); }} isMe={p.is_me} />}
+      {list && list !== "vouches" && list !== "met" && <FollowList username={p.username} kind={list} total={list === "followers" ? p.followers_count : p.following_count} onClose={() => { setList(null); load(); }} isMe={p.is_me} />}
       {confirmBlock && <BlockModal user={p} onClose={() => setConfirmBlock(false)} onBlocked={load} />}
       {reporting && <ReportModal who={p.blocked ? undefined : p} targetType="user" targetId={p.id} onClose={() => setReporting(false)} />}
     </div>
-  );
-}
-
-function FollowList({ username, kind, onClose, isMe }) {
-  const [users, setUsers] = useState(null);
-  const load = useCallback(() => api(`/users/${username}/${kind}`).then(setUsers).catch((e) => { setUsers((u) => u || []); toast(e.message); }), [username, kind]);
-  useEffect(() => {
-    load();
-  }, [load]);
-  const remove = async (u) => {
-    try {
-      if (kind === "followers") await api(`/users/${u.username}/follower`, { method: "DELETE" });
-      else await api(`/users/${u.username}/follow`, { method: "DELETE" });
-      followCache.delete(u.username);
-    } catch (e) {
-      toast(e.message);
-    }
-    load();
-  };
-  return (
-    <Modal title={kind === "followers" ? tr("Followers") : tr("Following")} onClose={onClose}>
-      {!users && <RowsSkeleton count={4} avatar={44} />}
-      {users?.length === 0 && <p className="muted center">{tr("Nobody yet.")}</p>}
-      {users?.map((u) => (
-        <UserRow key={u.id} user={u} onClick={onClose}>
-          {isMe && <button className="btn small" onClick={() => remove(u)}>{kind === "followers" ? tr("Remove") : tr("Unfollow")}</button>}
-        </UserRow>
-      ))}
-    </Modal>
   );
 }
 

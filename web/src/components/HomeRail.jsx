@@ -7,24 +7,14 @@ import Avatar from "./Avatar";
 import HumanBadge from "./HumanBadge";
 import Icon from "./Icon";
 import InviteFriends from "./InviteFriends";
-import { toast } from "./PostCard";
-import { signedIn } from "../lib/join";
+import { followLabel, useFollowButton } from "./useFollow";
 import { tr, trn } from "../lib/tr";
 
 function FollowLink({ u }) {
-  const [status, setStatus] = useState("none");
-  const go = async () => {
-    if (!signedIn(tr("follow {name}", { name: u.username }))) return;
-    try {
-      const r = await api(`/users/${u.username}/follow`, { method: status === "none" ? "POST" : "DELETE" });
-      setStatus(r.follow_status);
-    } catch (e) {
-      toast(e.message);
-    }
-  };
+  const [status, go, busy] = useFollowButton(u);
   return (
-    <button aria-label={status === "none" ? tr("Follow {name}", { name: u.username }) : tr("Unfollow {name}", { name: u.username })} className={status === "none" ? "rail-follow" : "rail-follow done"} onClick={go}>
-      {status === "accepted" ? tr("Following") : status === "pending" ? tr("Requested") : tr("Follow")}
+    <button aria-label={status === "none" ? tr("Follow {name}", { name: u.username }) : tr("Unfollow {name}", { name: u.username })} className={status === "none" ? "rail-follow" : "rail-follow done"} disabled={busy} onClick={go}>
+      {followLabel(status)}
     </button>
   );
 }

@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { tr } from "../lib/tr";
 import Avatar from "./Avatar";
 import Icon from "./Icon";
-import { toast } from "./PostCard";
+import { followLabel, useFollowButton } from "./useFollow";
 
 const HIDDEN_KEY = "hidden-suggestions";
 const hidden = () => {
@@ -16,16 +16,8 @@ const hidden = () => {
 };
 
 function Card({ u, onHide }) {
-  const [status, setStatus] = useState("none");
+  const [status, follow, busy] = useFollowButton(u);
   const [gone, setGone] = useState(false);
-  const follow = async () => {
-    try {
-      const r = await api(`/users/${u.username}/follow`, { method: status === "none" ? "POST" : "DELETE" });
-      setStatus(r.follow_status);
-    } catch (e) {
-      toast(e.message);
-    }
-  };
   const hide = () => {
     setGone(true);
     setTimeout(() => onHide(u.id), 250);
@@ -37,8 +29,8 @@ function Card({ u, onHide }) {
       <Link to={`/${u.username}`} className="plain" aria-label={tr("{name}'s profile", { name: u.username })}><Avatar user={u} size={72} /></Link>
       <Link to={`/${u.username}`} className="plain strong ellipsis" style={{ maxWidth: "100%" }}>{u.username}</Link>
       <div className="why">{why}</div>
-      <button className={status === "none" ? "btn primary small" : "btn small"} onClick={follow}>
-        {status === "accepted" ? tr("Following") : status === "pending" ? tr("Requested") : tr("Follow")}
+      <button className={status === "none" ? "btn primary small" : "btn small"} disabled={busy} onClick={follow}>
+        {followLabel(status)}
       </button>
     </div>
   );

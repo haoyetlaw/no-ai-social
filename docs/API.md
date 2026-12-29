@@ -62,12 +62,12 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | GET | `/site` | Public: `{announcement, signups_open, operator_name, contact_email}` |
 | POST | `/me/birthday` | `{birth_date, country, guardian_ok?}`, once, when `/me` says `needs_birthday`. Being too young locks the account (403); under 13 it is deleted after 30 days. Under 18, here and at sign-up, the account becomes private and only people they follow can write, call, tag or mention them; `PATCH /me` then refuses `everyone` for `dm_policy` and `call_policy` (403) until `/me` says `under_18: false` |
 | POST / DELETE | `/me/avatar` | Multipart `file` |
-| GET | `/me/follow-requests` | POST `/me/follow-requests/{username}/accept` or `/decline` |
+| GET | `/me/follow-requests` | POST `/me/follow-requests/{username}/accept` or `/decline`. Turning `is_private` off accepts everyone waiting and tells them |
 | GET | `/users/{username}` | Profile with counts and follow state |
 | POST / DELETE | `/users/{username}/follow` | Follow (pending if private) / unfollow |
 | POST / DELETE | `/users/{username}/post-alerts` | Be told each time someone you follow posts (`post` notifications), or stop. `GET /users/{username}` returns `notify_posts` |
 | DELETE | `/users/{username}/follower` | Remove someone who follows you. They're no close friend of yours any more either |
-| GET | `/users/{username}/followers`, `/following` | |
+| GET | `/users/{username}/followers`, `/following` | 30 at a time, newest first: `?offset=30` for the next ones, `?q=` for those with that in their name. Each has your `follow_status` and `follows_you` |
 | GET | `/search/users?q=` | |
 | GET / POST | `/me/invite` | Your invite link: `{code, url, joined, mutual}`. `mutual`: whether you'd follow whoever joins with it by itself. That's only when your account is public and everyone can write to and call you. POST makes a new one and the old one stops working |
 | GET | `/invites/{code}` | `{from, mutual}`: who an invite is from. No sign-in needed. 404 while they're suspended, and for someone they blocked |

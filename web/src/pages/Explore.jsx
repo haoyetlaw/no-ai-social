@@ -9,11 +9,10 @@ import Avatar from "../components/Avatar";
 import HumanBadge from "../components/HumanBadge";
 import Icon from "../components/Icon";
 import { SearchField, SearchResults } from "./Search";
-import { signedIn } from "../lib/join";
 import { tr, trn } from "../lib/tr";
 import LoadError from "../components/LoadError";
 import SortPick from "../components/SortPick";
-import { toast } from "../components/PostCard";
+import { followLabel, useFollowButton } from "../components/useFollow";
 import { TileSkeleton } from "../components/Skeleton";
 
 export const TYPES = [
@@ -278,16 +277,7 @@ export function Shelf({ children, className = "" }) {
 }
 
 function PersonCard({ u }) {
-  const [status, setStatus] = useState("none");
-  const go = async () => {
-    if (!signedIn(tr("follow {name}", { name: u.username }))) return;
-    try {
-      const r = await api(`/users/${u.username}/follow`, { method: status === "none" ? "POST" : "DELETE" });
-      setStatus(r.follow_status);
-    } catch (e) {
-      toast(e.message);
-    }
-  };
+  const [status, go, busy] = useFollowButton(u);
   return (
     <div className="person-card">
       <Link to={`/${u.username}`} className="plain person-card-link">
@@ -296,8 +286,8 @@ function PersonCard({ u }) {
         <span className="muted tiny ellipsis">@{u.username}</span>
         <span className="muted tiny person-why">{u.followed_by ? `${tr("Followed by {name}", { name: u.followed_by })}${u.mutual_count > 1 ? ` +${u.mutual_count - 1}` : ""}` : tr("New to you")}</span>
       </Link>
-      <button type="button" className={status === "none" ? "btn primary small" : "btn small"} onClick={go}>
-        {status === "accepted" ? tr("Following") : status === "pending" ? tr("Requested") : tr("Follow")}
+      <button type="button" className={status === "none" ? "btn primary small" : "btn small"} disabled={busy} onClick={go}>
+        {followLabel(status)}
       </button>
     </div>
   );

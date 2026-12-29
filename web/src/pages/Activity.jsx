@@ -14,6 +14,7 @@ import Icon from "../components/Icon";
 import Menu from "../components/Menu";
 import { setPostAlerts, toast } from "../components/PostCard";
 import { RowsSkeleton } from "../components/Skeleton";
+import { followLabel, useFollowButton } from "../components/useFollow";
 
 const BADGE = { like: "heartFill", comment_like: "heartFill", comment: "comment", reply: "comment", mention: "at", follow: "tag", follow_request: "tag", follow_accept: "check", tag: "tag", repost: "repost", vouch: "seal", credit: "seal", credit_accept: "check", met: "handshake", quote: "quote", post: "bell", support_reply: "support", support_status: "support" };
 
@@ -28,22 +29,10 @@ const GROUP_TEXT = {
 };
 
 function FollowButton({ n }) {
-  const [status, setStatus] = useState(n.follow_status);
-  const [busy, setBusy] = useState(false);
-  const toggle = async () => {
-    setBusy(true);
-    try {
-      const r = await api(`/users/${n.actor.username}/follow`, { method: status === "none" ? "POST" : "DELETE" });
-      setStatus(r.follow_status);
-    } catch (e) {
-      toast(e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const [status, toggle, busy] = useFollowButton(n.actor, n.follow_status);
   return (
     <button className={status === "none" ? "btn primary small" : "btn small"} disabled={busy} onClick={toggle}>
-      {status === "accepted" ? tr("Following") : status === "pending" ? tr("Requested") : tr("Follow back")}
+      {followLabel(status, true)}
     </button>
   );
 }

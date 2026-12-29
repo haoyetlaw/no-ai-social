@@ -1,32 +1,39 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { useDebounced } from "../lib/hooks";
+import { useDebounced, useOnScreen, usePaged } from "../lib/hooks";
 import { tr } from "../lib/tr";
 import Avatar from "./Avatar";
+import LoadError from "./LoadError";
 import Modal from "./Modal";
 import { toast } from "./PostCard";
 import { RowsSkeleton } from "./Skeleton";
+
+const PAGE = 30; // followers, as in api/src/routes/users.rs
 
 /** Who sees your close friends stories. Each tap is saved right away. */
 export default function CloseFriends({ onClose, onCount }) {
   const { user } = useAuth();
   const [chosen, setChosen] = useState(null);
-  const [first, setFirst] = useState([]); // who is listed before anything is searched
+  const [mine, setMine] = useState([]); // listed first, also when they are taken off again
   const [found, setFound] = useState([]);
   const [q, setQ] = useState("");
   const [failed, setFailed] = useState("");
   const term = useDebounced(q).trim();
 
   useEffect(() => {
-    Promise.all([api("/me/close-friends"), api(`/users/${user.username}/followers`)])
-      .then(([mine, followers]) => {
-        setChosen(new Set(mine.map((u) => u.id)));
-        const on = new Set(mine.map((u) => u.id));
-        setFirst([...mine, ...followers.filter((u) => !on.has(u.id))]);
+    api("/me/close-friends")
+      .then((list) => {
+        setChosen(new Set(list.map((u) => u.id)));
+        setMine(list);
       })
       .catch((e) => setFailed(e.message));
+  }, []);
+  const followers = usePaged(async (offset = 0) => {
+    const items = await api(`/users/${user.username}/followers?offset=${offset}`);
+    return { items, next: items.length < PAGE ? null : offset + PAGE };
   }, [user.username]);
+  const sentinel = useOnScreen(() => !term && chosen && followers.hasMore && followers.more());
 
   useEffect(() => {
     if (!term) return setFound([]);
@@ -39,6 +46,7 @@ export default function CloseFriends({ onClose, onCount }) {
     if (chosen) onCount?.(chosen.size);
   }, [chosen, onCount]);
 
+  const first = [...mine, ...followers.items.filter((u) => !mine.some((x) => x.id === u.id))];
   const put = (id, on) =>
     setChosen((old) => {
       const next = new Set(old);
@@ -52,7 +60,7 @@ export default function CloseFriends({ onClose, onCount }) {
     try {
       await api("/me/close-friends", { method: "PATCH", body: on ? { add: [u.id] } : { remove: [u.id] } });
       // Someone found by searching stays in the list once the search is cleared.
-      if (on) setFirst((old) => (old.some((x) => x.id === u.id) ? old : [u, ...old]));
+      if (on && !first.some((x) => x.id === u.id)) setMine((old) => [u, ...old]);
     } catch (e) {
       put(u.id, !on);
       toast(e.message);
@@ -65,7 +73,7 @@ export default function CloseFriends({ onClose, onCount }) {
       <input type="search" aria-label={tr("Search people")} placeholder={tr("Search people")} value={q} onChange={(e) => setQ(e.target.value)} />
       {failed && <p role="alert" className="error small">{failed}</p>}
       {!chosen && !failed && <RowsSkeleton count={4} avatar={44} />}
-      {chosen && !term && !first.length && <p className="muted small">{tr("Nobody follows you yet. Search for the people you want to add.")}</p>}
+      {chosen && !term && !first.length && !followers.loading && !followers.error && <p className="muted small">{tr("Nobody follows you yet. Search for the people you want to add.")}</p>}
       {chosen && list.map((u) => (
         <label key={u.id} className="close-row">
           <Avatar user={u} size={40} />
@@ -73,6 +81,9 @@ export default function CloseFriends({ onClose, onCount }) {
           <input type="checkbox" checked={chosen.has(u.id)} onChange={() => toggle(u)} aria-label={u.username} />
         </label>
       ))}
+      {chosen && !term && followers.loading && <RowsSkeleton count={2} avatar={44} />}
+      {chosen && !term && followers.error && <LoadError message={followers.error} onRetry={followers.retry} />}
+      <div ref={sentinel} />
     </Modal>
   );
 }

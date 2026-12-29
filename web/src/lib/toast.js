@@ -11,7 +11,7 @@ document.body.append(host);
 
 /**
  * A short message at the bottom of the screen. With an action it stays longer and shows a
- * button: toast("Post deleted", { action: "Undo", onAction }).
+ * button: toast("Post deleted", { action: "Undo", onAction }). Returns a function that takes it away.
  */
 export function toast(msg, { action, onAction } = {}) {
   last?.remove();
@@ -45,4 +45,5 @@ export function toast(msg, { action, onAction } = {}) {
   if (action && byKeyboard()) {
     setTimeout(() => (!document.activeElement || document.activeElement === document.body) && el.querySelector("button")?.focus({ preventScroll: true }), 50);
   }
+  return () => el.remove();
 }
