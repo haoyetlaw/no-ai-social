@@ -2,7 +2,7 @@
 import { api, newKey } from "./api";
 import { onForget } from "./cache";
 import { ask } from "../components/Dialogs";
-import { allowPlain, chatKeys, checkDevice, forgetChatKeys, noteEncrypted, openedEarlier, openMessages, openReactions, rememberSent, sealMessage, sealReaction, wasEncrypted } from "./e2ee";
+import { allowPlain, chatKeys, checkDevice, forgetChatKeys, noteEncrypted, openedEarlier, openMessages, openReactions, plainAllowed, rememberSent, sealMessage, sealReaction, wasEncrypted } from "./e2ee";
 import { retryable } from "./sending";
 import { tr } from "./tr";
 
@@ -10,8 +10,9 @@ import { tr } from "./tr";
  * Whether new messages in this chat get encrypted. If the chat was encrypted before and now
  * can't be, the person decides; it never goes back to plain text by itself.
  * unattended: nobody is there to ask, so the answer is no.
+ * wasSealed: what's sent comes from an encrypted chat, so they decide even if this one never was.
  */
-export async function shouldEncrypt(me, convId, { unattended, ...opts } = {}) {
+export async function shouldEncrypt(me, convId, { unattended, wasSealed, ...opts } = {}) {
   let keys = await chatKeys(convId, opts);
   // "Not yet" may be out of date, and what's sent now would stay readable: ask again first.
   if (!keys.end_to_end) keys = await chatKeys(convId, { maxAge: 1000 });
@@ -23,9 +24,12 @@ export async function shouldEncrypt(me, convId, { unattended, ...opts } = {}) {
     noteEncrypted(me.id, convId);
     return true;
   }
-  if (!wasEncrypted(me.id, convId, keys)) return false;
+  const before = wasEncrypted(me.id, convId, keys);
+  if (!before && (!wasSealed || plainAllowed(me.id, convId))) return false;
   const ok = !unattended && await ask(tr("Send without encryption?"), {
-    body: tr("This chat was end-to-end encrypted, but someone in it no longer has an encryption key. Without one, our server can read what you send."),
+    body: before
+      ? tr("This chat was end-to-end encrypted, but someone in it no longer has an encryption key. Without one, our server can read what you send.")
+      : tr("This message is end-to-end encrypted, but the chat you're forwarding it to isn't yet. Our server can read what you send there."),
     confirm: tr("Send anyway"),
     danger: true,
   });

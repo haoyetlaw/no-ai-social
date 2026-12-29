@@ -10,6 +10,7 @@ export const canForward = (m) =>
 
 /** Sends a message on to another chat. `key`: as in sendMessage, so trying again doesn't send it twice. */
 export async function forwardMessage(me, m, convId, key) {
+  const sealed = await shouldEncrypt(me, convId, { wasSealed: m.encrypted });
   const msg = { kind: m.kind, key, forwarded: true };
   if (m.kind === "gif") msg.gif_url = m.attachment_url;
   else if (m.kind === "post") msg.post_id = m.post.id;
@@ -20,7 +21,7 @@ export async function forwardMessage(me, m, convId, key) {
       if (!r.ok) throw new Error(tr("This file is gone"));
       return r.blob();
     });
-    if (await shouldEncrypt(me, convId)) {
+    if (sealed) {
       msg.file = await uploadSealed(file, m.media ? { ready: m.media, kind: m.kind } : m.kind === "voice" ? { voice: { ms: m.duration_ms } } : {});
     } else msg.media_id = (await upload(file)).id;
   }

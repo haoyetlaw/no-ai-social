@@ -1946,6 +1946,7 @@
 "This message couldn't be decrypted.": "Mesej ini tidak dapat dinyahsulit.",
 "This message couldn't be verified, so it isn't shown.": "Mesej ini tidak dapat disahkan, jadi ia tidak dipaparkan.",
 "This message is encrypted, and the chat isn't any more, so it can't be changed": "Mesej ini disulitkan, tetapi sembang ini tidak lagi, jadi ia tidak boleh diubah",
+"This message is end-to-end encrypted, but the chat you're forwarding it to isn't yet. Our server can read what you send there.": "Mesej ini disulitkan dari hujung ke hujung, tetapi sembang yang anda majukan kepadanya belum. Pelayan kami boleh membaca apa yang anda hantar di sana.",
 "This message was sent before this browser had a key for the chat, so it can't be read here.": "Mesej ini dihantar sebelum pelayar ini mempunyai kunci untuk sembang ini, jadi ia tidak boleh dibaca di sini.",
 "This month": "Bulan ini",
 "This opens your browser to sign in, then brings you back here.": "Ini membuka pelayar anda untuk log masuk, kemudian membawa anda kembali ke sini.",

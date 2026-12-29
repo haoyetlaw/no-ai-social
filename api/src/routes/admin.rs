@@ -895,7 +895,10 @@ async fn reports(
            CASE WHEN st.close_friends THEN 'close_friends' WHEN c.hidden <> '' THEN 'hidden' WHEN p.adults_only THEN 'adults_only' END AS audience, \
            ARRAY(SELECT w FROM (SELECT DISTINCT y.said AS w FROM reports y WHERE y.target_type = g.target_type AND y.target_id = g.target_id AND y.status = r.status \
                    AND y.resolved_at IS NOT DISTINCT FROM g.resolved_at UNION SELECT c.first_body) x \
-                 WHERE w <> '' AND now.words IS NOT NULL AND left(w, 5000) <> left(now.words, 5000) ORDER BY w LIMIT 5) AS earlier, \
+                 WHERE w <> '' AND now.words IS NOT NULL AND left(w, 5000) <> left(now.words, 5000) \
+                 UNION SELECT y.evidence->>'body' FROM reports y WHERE r.target_type = 'message' AND y.target_type = 'message' AND y.target_id = g.target_id \
+                   AND y.status = r.status AND y.resolved_at IS NOT DISTINCT FROM g.resolved_at AND y.proof = 'verified' \
+                   AND y.evidence->>'body' NOT IN ('', COALESCE(e.evidence->>'body', '')) ORDER BY w LIMIT 5) AS earlier, \
            reported_files(r.target_type, r.target_id) AS files, \
            CASE r.target_type WHEN 'post' THEN p.status = 'active' AND can_see($6, p.author_id) \
              WHEN 'comment' THEN EXISTS (SELECT 1 FROM posts w WHERE w.id = c.post_id AND w.status = 'active' AND can_see($6, w.author_id)) \

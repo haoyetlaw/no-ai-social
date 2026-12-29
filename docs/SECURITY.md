@@ -1,6 +1,6 @@
 # Security review
 
-Last reviewed: 28 December 2026. Covers the API (`api/`), the web app (`web/`), nginx, the media
+Last reviewed: 29 December 2026. Covers the API (`api/`), the web app (`web/`), nginx, the media
 worker and the Docker setup.
 
 ## What was checked
@@ -34,6 +34,26 @@ Reports, appeals and what the team sees, for everything added since moderators g
 5. **Series couldn't be reported or taken down.** Their names and descriptions are public and can be searched.
 6. **"Remove" and "Adults only" couldn't be undone** from a report, except by an appeal. Now they can.
 7. **Appeals stayed in the queue** after the post was put back, or the suspension or ban lifted, another way.
+
+## Fixed on 29 December 2026, second round
+
+Changing, forwarding and deleting in chats, and reports about messages that were changed.
+`scripts/security_test.py` and `web/e2e/chatting.spec.js` cover these.
+
+1. **Deleting a chat showed as "Seen"** to the other person, for messages that were never opened. Now they can't tell.
+2. **Reading a chat with someone you blocked showed** the next time they opened it. Only the live update
+   was held back. The time stays as it was, also after unblocking, until you read the chat again.
+3. **A deleted chat's messages came back** when the sender changed or restored one: the app got its text again and
+   search found it. They could also be looked up by their id. That now only works for one that
+   somebody has answered since, because the answer shows it.
+4. **Forwarding could make an encrypted message readable without a question**, when the other chat wasn't encrypted yet.
+   The app now asks before it sends or uploads anything.
+5. **Changing a message twice hid what it said first** if someone else reported it in between. A report that was settled
+   and opened again had lost the words too, and appeals showed the new words instead of the reported ones.
+
+Also checked, and right: only the sender can change a message, not once they've left the group or either of
+two people blocks the other; people who left get nothing from the chat; a private post that's forwarded shows only to
+people who may see it; under-18s' limits on who can write to them hold for forwarding.
 
 ## Fixed on 28 December 2026, third round
 
@@ -344,7 +364,8 @@ People who join a group later don't see reactions from before.
 - A forwarded message is sealed anew for the other chat, files included, under new keys. That it was
   forwarded is inside, where only the people in the chat can read it. The server could still guess it from the time
   and the size of the file.
-- Deleting a chat hides it for the person who deletes it. The others keep their copies.
+  If the other chat isn't encrypted, the app asks before it sends the message there readable.
+- Deleting a chat hides it for the person who deletes it. The others keep their copies, and aren't told.
 
 **Limits, said plainly**
 
