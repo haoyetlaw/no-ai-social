@@ -643,6 +643,28 @@ pub fn decode_cursor(c: Option<&str>) -> AppResult<(DateTime<Utc>, Uuid)> {
     }
 }
 
+/// Whose profile `viewer` asks for something from, if they may see it.
+pub async fn find_visible_user(
+    s: &AppState,
+    viewer: Option<Uuid>,
+    username: &str,
+) -> AppResult<Uuid> {
+    let row: Option<(Uuid, bool)> = sqlx::query_as(
+        // To someone you've blocked, your account looks like it doesn't exist.
+        "SELECT id, can_see($2, id) FROM users WHERE username = $1 AND status = 'active' \
+           AND NOT EXISTS (SELECT 1 FROM blocks WHERE blocker_id = users.id AND blocked_id = $2)",
+    )
+    .bind(username.trim())
+    .bind(viewer)
+    .fetch_optional(&s.db)
+    .await?;
+    match row {
+        None => Err(AppError::NotFound("That account doesn't exist".into())),
+        Some((_, false)) => Err(AppError::Forbidden("This account is private".into())),
+        Some((id, true)) => Ok(id),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

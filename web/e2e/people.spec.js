@@ -204,3 +204,20 @@ test("report a post, and an admin removes it", async ({ visit }) => {
   await page.goto(`/p/${post.id}`);
   await expect(page.getByRole("heading", { name: "This post isn't here" })).toBeVisible();
 });
+
+test("a menu opened right after scrolling stays open, and closes once the page moves", async ({ visit }) => {
+  const author = await signUp("author");
+  for (let i = 0; i < 3; i++) await author.photo(`Picture ${i}`);
+  const page = await visit(author);
+  await page.goto("/");
+  await expect(page.locator(".post-card").nth(1)).toBeVisible();
+  // The browser tells the page about a scroll a moment after it's over, so after this tap.
+  await page.evaluate(() => {
+    window.scrollTo({ top: 40, behavior: "instant" });
+    document.querySelector(".post-card .post-menu button").click();
+  });
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: 140, behavior: "instant" }));
+  await expect(page.getByRole("menu")).toHaveCount(0);
+});

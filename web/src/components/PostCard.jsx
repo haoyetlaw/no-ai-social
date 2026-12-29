@@ -40,6 +40,12 @@ const SeriesModal = lazyWindow(() => import("./Series").then((m) => ({ default: 
 /** Like, repost and save with instant feedback; rolls back if the server says no. */
 export function usePostActions(initial, onChange) {
   const [p, setP] = useState(initial);
+  // The list it's in has loaded again, and may know more: new likes, an edited caption, another name.
+  const [from, setFrom] = useState(initial);
+  if (from !== initial) {
+    setFrom(initial);
+    setP(initial);
+  }
   const update = (next) => {
     setP(next);
     patchKept(next);

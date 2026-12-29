@@ -232,3 +232,100 @@ test("a short stops while the app is away, and goes on after", async ({ visit })
   await page.waitForTimeout(300);
   expect(await stopped()).toBe(true);
 });
+
+/** Holds up what `url` matches until the function it gives back is called. */
+async function holdUp(page, url) {
+  let go;
+  const until = new Promise((r) => (go = r));
+  await page.route(url, async (route) => {
+    await until;
+    await route.continue().catch(() => {});
+  });
+  return go;
+}
+const VIDEOS = /\/media\/videos\//;
+const leftAt = (page, id, s) => page.addInitScript(([k, t]) => localStorage.setItem(k, t), [`human:resume:${id}`, String(s)]);
+const pickQuality = async (player, name) => {
+  await player.getByRole("button", { name: "Settings" }).click();
+  await player.getByRole("menuitem", { name: /^Quality/ }).click();
+  await player.getByRole("menuitemradio", { name }).click();
+};
+/** Someone who doesn't want videos to start by themselves. */
+const noAutoplay = (page) => page.addInitScript(() => localStorage.setItem("human:access", JSON.stringify({ autoplay: false })));
+
+test("a time tapped before the video has loaded counts more than where it was left", async ({ visit }) => {
+  const ada = await signUp("ada");
+  const post = await watchable(ada, { caption: "0:25 the bridge" });
+  const page = await visit(ada);
+  await leftAt(page, post.id, 10);
+  const letGo = await holdUp(page, VIDEOS);
+  await page.goto(`/p/${post.id}`);
+  await page.getByRole("button", { name: "Go to 0:25 in the video" }).click();
+  letGo();
+  await expect(playerOf(page)).toHaveClass(/vp-playing/);
+  await expect.poll(() => page.locator(".vp-video").evaluate((v) => v.readyState)).toBeGreaterThan(1);
+  expect(await at(page)).toBeGreaterThanOrEqual(24.9);
+});
+
+test("another quality picked while the video loads still starts where it was left", async ({ visit }) => {
+  const ada = await signUp("ada");
+  const post = await watchable(ada);
+  const page = await visit(ada);
+  await leftAt(page, post.id, 12);
+  const letGo = await holdUp(page, VIDEOS);
+  await page.goto(`/p/${post.id}`);
+  const player = playerOf(page);
+  await pickQuality(player, /^540p/);
+  letGo();
+  await expect(player).toHaveClass(/vp-playing/);
+  expect(await at(page)).toBeGreaterThanOrEqual(12);
+});
+
+test("changing the quality twice, or after the video broke off, keeps the place", async ({ visit }) => {
+  const ada = await signUp("ada");
+  const post = await watchable(ada);
+  const page = await visit(ada);
+  await page.goto(`/p/${post.id}`);
+  const player = playerOf(page);
+  await expect(player).toHaveClass(/vp-playing/);
+  await jump(page, 15);
+  const letGo = await holdUp(page, VIDEOS);
+  await pickQuality(player, /^540p/);
+  await pickQuality(player, /^Auto/);
+  letGo();
+  await expect(player).toHaveClass(/vp-playing/);
+  await expect.poll(() => at(page)).toBeGreaterThanOrEqual(15);
+
+  await page.unroute(VIDEOS);
+  await page.route(VIDEOS, (r) => r.abort());
+  await page.locator(".vp-video").evaluate((v) => v.load());
+  await expect(player.getByRole("alert")).toContainText("couldn't be played");
+  await page.unroute(VIDEOS);
+  await pickQuality(player, /^540p/);
+  await expect(player.getByRole("alert")).toHaveCount(0);
+  await expect.poll(() => at(page)).toBeGreaterThanOrEqual(15);
+});
+
+test("with videos that wait for you, none starts because the connection is back", async ({ visit }) => {
+  const ada = await signUp("ada");
+  const [post, [short]] = await Promise.all([watchable(ada), shorts(ada, 1)]);
+  const page = await visit(ada);
+  await noAutoplay(page);
+  for (const [id, video] of [[post.id, ".vp-video"], [short.id, ".short.is-active video"]]) {
+    await page.route(VIDEOS, (r) => r.abort());
+    await page.goto(`/p/${id}`);
+    await expect(page.getByRole("alert").filter({ hasText: "couldn't be played" })).toBeVisible();
+    await page.unroute(VIDEOS);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect.poll(() => page.locator(video).evaluate((v) => v.readyState)).toBeGreaterThan(0);
+    await page.waitForTimeout(400);
+    expect(await page.locator(video).evaluate((v) => v.paused && v.currentTime === 0)).toBe(true);
+  }
+  // Pressing Try again is asking for it.
+  await page.route(VIDEOS, (r) => r.abort());
+  await page.goto(`/p/${short.id}`);
+  await expect(activeShort(page).getByRole("alert")).toBeVisible();
+  await page.unroute(VIDEOS);
+  await activeShort(page).getByRole("button", { name: "Try again" }).click();
+  await expect.poll(() => activeShort(page).locator("video").evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+});

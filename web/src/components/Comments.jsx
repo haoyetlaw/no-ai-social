@@ -20,6 +20,7 @@ import HumanBadge from "./HumanBadge";
 import RichText from "./RichText";
 import { cooldownLabel } from "./Credits";
 import { forgetLists, insertAfter } from "../lib/cache";
+import { followEnded } from "./useFollow";
 import { draftOf, keepDraft } from "../lib/drafts";
 import { useWritingLog } from "./HumanSignals";
 import { needAccount, signedIn } from "../lib/join";
@@ -211,6 +212,7 @@ export function Comment({ c, post, onReply, onChange, onDeleted, onReplies, onBl
       return toast(e.message);
     }
     forgetLists();
+    followEnded(name);
     onDeleted(c);
     onBlocked?.(c.author.id);
     toast(tr("Blocked {name}", { name }));

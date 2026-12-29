@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { forgetLists } from "../lib/cache";
+import { followEnded } from "./useFollow";
 import { toast } from "../lib/toast";
 import { tr } from "../lib/tr";
 import Avatar from "./Avatar";
@@ -23,6 +24,7 @@ export function BlockModal({ user, onClose, onBlocked }) {
       return toast(e.message);
     }
     forgetLists();
+    followEnded(user.username);
     toast(tr("Blocked {name}", { name: user.username }));
     onClose();
     onBlocked?.();

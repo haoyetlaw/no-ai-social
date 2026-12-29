@@ -102,10 +102,15 @@ function Short({ post, active, ahead, poster, close, muted, setMuted, idx, onAct
   // Its address may have run out, so it's asked for again.
   const { setP } = a;
   const latest = useRef(p);
+  const stopped = useRef(paused);
   useEffect(() => {
     latest.current = p;
+    stopped.current = paused;
   });
-  const retry = useCallback(async () => {
+  // When that's by itself (nobody `asked`), it only plays if it would have.
+  const askedFor = useRef(false);
+  const retry = useCallback(async (asked) => {
+    askedFor.current = asked === true;
     setFailed(false);
     setWaiting(true);
     const now = await api(`/posts/${latest.current.id}`).catch(() => null);
@@ -119,7 +124,7 @@ function Short({ post, active, ahead, poster, close, muted, setMuted, idx, onAct
   useEffect(() => {
     if (!tries) return;
     video.current.load();
-    if (section.current.classList.contains("is-active")) start();
+    if (section.current.classList.contains("is-active") && (askedFor.current || !stopped.current)) start();
   }, [tries, start]);
   useEffect(() => {
     if (!failed || !active) return;
@@ -259,7 +264,7 @@ function Short({ post, active, ahead, poster, close, muted, setMuted, idx, onAct
         {failed && active && (
           <div className="short-failed" role="alert">
             <span>{tr("This video couldn't be played.")}</span>
-            <button className="vp-pill" onClick={retry}><Icon name="replay" size={16} /> {tr("Try again")}</button>
+            <button className="vp-pill" onClick={() => retry(true)}><Icon name="replay" size={16} /> {tr("Try again")}</button>
           </div>
         )}
         {waiting && active && !paused && !failed && <div className="short-wait" role="img" aria-label={tr("Loading")}><span className="spinner" /></div>}

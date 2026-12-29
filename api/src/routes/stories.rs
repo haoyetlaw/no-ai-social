@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     auth::{AuthUser, MaybeUser},
-    content::Variant,
+    content::{self, Variant},
     error::{AppError, AppResult},
     media_links,
     models::{UserSummary, SUMMARY_COLUMNS},
@@ -242,28 +242,13 @@ async fn tray(
     Ok(Json(tray))
 }
 
-async fn find_visible_user(s: &AppState, viewer: Option<Uuid>, username: &str) -> AppResult<Uuid> {
-    let row: Option<(Uuid, bool)> = sqlx::query_as(
-        "SELECT id, can_see($2, id) FROM users WHERE username = $1 AND status = 'active'",
-    )
-    .bind(username.trim())
-    .bind(viewer)
-    .fetch_optional(&s.db)
-    .await?;
-    match row {
-        None => Err(AppError::NotFound("That account doesn't exist".into())),
-        Some((_, false)) => Err(AppError::Forbidden("This account is private".into())),
-        Some((id, true)) => Ok(id),
-    }
-}
-
 async fn user_stories(
     State(s): State<AppState>,
     MaybeUser(v): MaybeUser,
     Path(username): Path<String>,
 ) -> AppResult<Json<Vec<StoryView>>> {
     let viewer = v.map(|v| v.id);
-    let uid = find_visible_user(&s, viewer, &username).await?;
+    let uid = content::find_visible_user(&s, viewer, &username).await?;
     let list = sqlx::query_as::<_, StoryView>(sqlx::AssertSqlSafe(format!(
         "{STORY_SELECT} WHERE s.author_id = $2 AND s.status = 'active' AND s.expires_at > now() AND {} ORDER BY s.created_at",
         meant_for("s", "$1")
@@ -471,7 +456,7 @@ async fn user_highlights(
     Path(username): Path<String>,
 ) -> AppResult<Json<Vec<HighlightSummary>>> {
     let viewer = v.map(|v| v.id);
-    let uid = find_visible_user(&s, viewer, &username).await?;
+    let uid = content::find_visible_user(&s, viewer, &username).await?;
     let meant = meant_for("st", "$2");
     // A cover taken from a story goes when the story does, and isn't shown to people the story
     // was kept from. Others don't see a highlight that has nothing in it for them.

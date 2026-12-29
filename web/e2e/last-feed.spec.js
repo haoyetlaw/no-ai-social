@@ -31,6 +31,20 @@ test("the app opens with the last feed while it asks for the new one", async ({ 
   await expect(page.getByText(first)).toHaveCount(1);
 });
 
+test("a post in the last feed is brought up to date once the server answers", async ({ visit }) => {
+  const [ida, leo] = await Promise.all([signUp("ida"), signUp("leo")]);
+  await ida.follow(leo);
+  const run = unique("s");
+  const post = await leo.words(`Swim at sevn ${run}`);
+  const page = await visit(ida);
+  await page.goto("/");
+  await expect(page.getByText(`Swim at sevn ${run}`)).toBeVisible();
+  await leo.call("PATCH", `/posts/${post.id}`, { caption: `Swim at seven ${run}` });
+  await page.reload();
+  await expect(page.getByText(`Swim at seven ${run}`)).toBeVisible();
+  await expect(page.getByText(`Swim at sevn ${run}`)).toHaveCount(0);
+});
+
 test("new posts don't move what someone is already reading", async ({ visit, browserName }) => {
   const [ida, leo] = await Promise.all([signUp("ida"), signUp("leo")]);
   await ida.follow(leo);

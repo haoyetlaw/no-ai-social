@@ -6,6 +6,7 @@ import Icon from "./Icon";
 
 const GAP = 6;
 const EDGE = 8;
+const MOVED = 4;
 
 /**
  * A "…" button that opens a small list of actions. items: [{label, onClick, danger, icon}]
@@ -26,19 +27,28 @@ export default function Menu({ items, label = tr("More options"), trigger, trigg
   const [pos, setPos] = useState(null);
   const ref = useRef(null);
   const list = useRef(null);
+  const openedAt = useRef(null); // where the button was, on the screen
 
   useEffect(() => {
     if (!open) return;
     const inside = (e) => ref.current?.contains(e.target) || list.current?.contains(e.target);
     const close = (e) => !inside(e) && setOpen(false);
-    const scrolled = (e) => !list.current?.contains(e.target) && setOpen(false);
+    // Only when the button has moved away from the list. The browser also tells about a scroll that was over
+    // before the tap, and about lists elsewhere on the page.
+    const scrolled = (e) => {
+      if (list.current?.contains(e.target)) return;
+      const now = ref.current?.getBoundingClientRect();
+      const then = openedAt.current;
+      if (!now || !then || Math.hypot(now.left - then.left, now.top - then.top) > MOVED) setOpen(false);
+    };
+    const resized = () => setOpen(false);
     document.addEventListener("pointerdown", close);
     window.addEventListener("scroll", scrolled, true);
-    window.addEventListener("resize", scrolled);
+    window.addEventListener("resize", resized);
     return () => {
       document.removeEventListener("pointerdown", close);
       window.removeEventListener("scroll", scrolled, true);
-      window.removeEventListener("resize", scrolled);
+      window.removeEventListener("resize", resized);
     };
   }, [open]);
 
@@ -70,6 +80,7 @@ export default function Menu({ items, label = tr("More options"), trigger, trigg
     const b = ref.current?.getBoundingClientRect();
     const l = list.current;
     if (!b || !l) return;
+    openedAt.current = b;
     const w = l.offsetWidth;
     const h = l.offsetHeight;
     const vw = window.innerWidth;

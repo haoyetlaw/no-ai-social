@@ -317,6 +317,8 @@ function useSaver() {
 // Choices are saved one after another, in the order they were made.
 let line = Promise.resolve();
 let waiting = 0;
+/** The account as the server last had it, while choices are being saved. */
+let truth = null;
 
 /**
  * For choices that save themselves: `save(patch, { shown, done })`. The choice shows right away
@@ -324,8 +326,10 @@ let waiting = 0;
  */
 function useAutoSave() {
   const { user, setUser } = useAuth();
+  const latest = useRef(user);
+  latest.current = user;
   return async (patch, { shown = patch, done = tr("Saved|done") } = {}) => {
-    const before = Object.fromEntries(Object.keys(shown).map((k) => [k, user[k]]));
+    if (!waiting) truth = latest.current;
     setUser((u) => u && { ...u, ...shown });
     waiting++;
     const turn = line.then(() => api("/me", { method: "PATCH", body: patch }));
@@ -333,6 +337,7 @@ function useAutoSave() {
     try {
       const me = await turn;
       waiting--;
+      truth = me;
       // An answer from before the latest choice would turn that one back for a moment.
       if (!waiting) {
         setUser((u) => u && me);
@@ -341,7 +346,7 @@ function useAutoSave() {
       return true;
     } catch (e) {
       waiting--;
-      setUser((u) => u && { ...u, ...Object.fromEntries(Object.entries(before).filter(([k]) => u[k] === shown[k])) });
+      setUser((u) => u && { ...u, ...Object.fromEntries(Object.keys(shown).filter((k) => u[k] === shown[k]).map((k) => [k, truth[k]])) });
       toast(tr("Not saved. {why}", { why: e.message }));
       return false;
     }
@@ -433,7 +438,10 @@ function Choice({ id, title, hint, value, options, onChange }) {
 /** Changes to the profile that someone left the page without saving. */
 let unsaved = null;
 let hideReminder = null;
-onForget(() => (unsaved = null));
+onForget(() => {
+  unsaved = null;
+  hideReminder?.();
+});
 
 function ProfileSection() {
   const { user, setUser } = useAuth();
@@ -447,12 +455,12 @@ function ProfileSection() {
 
   const leaving = useRef(null);
   leaving.current = changed ? changes : null;
+  const saving = useRef(null); // { sent, done }: what's on its way, and a promise of whether it arrived
   useEffect(() => {
     unsaved = null;
     hideReminder?.();
-    return () => {
-      if (!leaving.current || !hasSession()) return;
-      unsaved = leaving.current;
+    const remind = () => {
+      if (!hasSession()) return;
       hideReminder = toast(tr("Your profile changes aren't saved yet"), {
         action: tr("Save"),
         onAction: async () => {
@@ -460,11 +468,25 @@ function ProfileSection() {
             const me = await api("/me", { method: "PATCH", body: unsaved });
             unsaved = null;
             setUser((u) => u && me);
+            forgetLists();
             toast(tr("Saved|done"));
           } catch (e) {
             toast(tr("Not saved. {why}", { why: e.message }));
           }
         },
+      });
+    };
+    return () => {
+      const left = leaving.current;
+      if (!left || !hasSession()) return;
+      unsaved = left;
+      if (!saving.current) return remind();
+      const { sent, done } = saving.current;
+      done.then((ok) => {
+        if (unsaved !== left) return; // back in the form, which has them now
+        const still = Object.entries(left).filter(([k, v]) => !ok || v !== sent[k]);
+        unsaved = still.length ? Object.fromEntries(still) : null;
+        if (unsaved) remind();
       });
     };
   }, [setUser]);
@@ -476,7 +498,11 @@ function ProfileSection() {
   }, [changed]);
   const save = async (e) => {
     e.preventDefault();
-    if (!(await run(() => api("/me", { method: "PATCH", body: changes })))) return;
+    const done = run(() => api("/me", { method: "PATCH", body: changes }));
+    saving.current = { sent: changes, done };
+    const ok = await done;
+    saving.current = null;
+    if (!ok) return;
     forgetLists(); // your own posts in them have the old name
     // What was typed while it saved is still to be saved.
     setEdits((now) => Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== changes[k])));
@@ -698,10 +724,22 @@ function PasswordForm({ done }) {
 function PrivacySection({ go }) {
   const { user } = useAuth();
   const save = useAutoSave();
+  const checking = useRef(false);
   const setPrivate = async (on) => {
-    const waiting = on ? [] : await api("/me/follow-requests").catch(() => []);
-    if (waiting.length && !(await ask(tr("Go public?"), { body: trn(waiting.length, "Everyone can see your posts, and the {n} person waiting to follow you is let in.", "Everyone can see your posts, and the {n} people waiting to follow you are let in."), confirm: tr("Go public") }))) return;
-    save({ is_private: on });
+    if (checking.current) return;
+    checking.current = true;
+    try {
+      if (on || (await mayGoPublic())) save({ is_private: on });
+    } catch (e) {
+      toast(tr("Not saved. {why}", { why: e.message }));
+    } finally {
+      checking.current = false;
+    }
+  };
+  /** Asks first when that lets people in. */
+  const mayGoPublic = async () => {
+    const waiting = await api("/me/follow-requests");
+    return !waiting.length || (await ask(tr("Go public?"), { body: trn(waiting.length, "Everyone can see your posts, and the {n} person waiting to follow you is let in.", "Everyone can see your posts, and the {n} people waiting to follow you are let in."), confirm: tr("Go public") }));
   };
   const [closeFriends, setCloseFriends] = useState(false);
   const anyone = user.under_18 ? [] : [["everyone", tr("Everyone")]];

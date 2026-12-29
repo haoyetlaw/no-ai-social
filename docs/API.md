@@ -63,7 +63,7 @@ without sending), `POST /admin/users/{id}/verify-email`, `POST /admin/users/{id}
 | POST | `/me/birthday` | `{birth_date, country, guardian_ok?}`, once, when `/me` says `needs_birthday`. Being too young locks the account (403); under 13 it is deleted after 30 days. Under 18, here and at sign-up, the account becomes private and only people they follow can write, call, tag or mention them; `PATCH /me` then refuses `everyone` for `dm_policy` and `call_policy` (403) until `/me` says `under_18: false` |
 | POST / DELETE | `/me/avatar` | Multipart `file` |
 | GET | `/me/follow-requests` | POST `/me/follow-requests/{username}/accept` or `/decline`. Turning `is_private` off accepts everyone waiting and tells them |
-| GET | `/users/{username}` | Profile with counts and follow state |
+| GET | `/users/{username}` | Profile with counts and follow state. This and everything under it answers 404 to someone they blocked |
 | POST / DELETE | `/users/{username}/follow` | Follow (pending if private) / unfollow |
 | POST / DELETE | `/users/{username}/post-alerts` | Be told each time someone you follow posts (`post` notifications), or stop. `GET /users/{username}` returns `notify_posts` |
 | DELETE | `/users/{username}/follower` | Remove someone who follows you. They're no close friend of yours any more either |

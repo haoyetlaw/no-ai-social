@@ -111,6 +111,7 @@ export default function VideoPlayer({ media: given, postId, title, by, next, go,
   const lastTap = useRef({ t: 0, side: 0, times: 0 });
   const spot = useRef(null); // { t, d }: how far this video is, once it's known
   const pendingSeek = useRef(null);
+  const wanted = useRef(null); // whether it should be playing, once it has been played or paused
   const previewBusy = useRef(false);
   const previewWant = useRef(null);
   const [previews, setPreviews] = useState(false); // someone went over the bar, so its little pictures load
@@ -249,6 +250,16 @@ export default function VideoPlayer({ media: given, postId, title, by, next, go,
     showFlash(null, `${r}×`);
   }, []);
 
+  /** Before another <video> takes over: it goes on from here, and plays if this one was to. `asked`: play it anyway. */
+  const carryOver = (asked) => {
+    const el = v();
+    // One that hasn't loaded, or no longer can, says it's at the start.
+    const t = el?.readyState ? el.currentTime : (pendingSeek.current?.t ?? spot.current?.t);
+    // Nothing has happened yet, so the next one starts as this one would have.
+    if (t === undefined && !asked) return;
+    pendingSeek.current = { t: t ?? resumeAt(postId), play: asked || (pendingSeek.current?.play ?? wanted.current ?? (autoPlay && access().autoplay)) };
+  };
+
   const changeQuality = (q) => {
     setQuality(q);
     savePrefs({ quality: q });
@@ -256,8 +267,7 @@ export default function VideoPlayer({ media: given, postId, title, by, next, go,
     setMenu(null);
     if (byKeyboard()) gear.current?.focus({ preventScroll: true });
     if (target.url === src.url) return;
-    const el = v();
-    pendingSeek.current = { t: el?.currentTime || 0, play: el ? !el.paused : false };
+    carryOver();
     setSrc(target);
   };
 
@@ -327,9 +337,12 @@ export default function VideoPlayer({ media: given, postId, title, by, next, go,
       pendingSeek.current = null;
       el.currentTime = t;
       if (play) el.play().catch(() => {});
+      else setWaiting(false);
       return;
     }
-    const saved = resumeAt(postId);
+    // Somewhere else was picked before it had loaded: that's where it starts.
+    const saved = spot.current ? 0 : resumeAt(postId);
+    if (spot.current) el.currentTime = spot.current.t;
     if (saved > 5 && el.duration && saved < el.duration - 10) {
       el.currentTime = saved;
       setTime(saved);
@@ -344,7 +357,7 @@ export default function VideoPlayer({ media: given, postId, title, by, next, go,
         setMuted(true);
         el.play().catch(() => {});
       });
-    }
+    } else if (el.paused) setWaiting(false);
   };
 
   const remember = (force) => {
@@ -388,10 +401,11 @@ export default function VideoPlayer({ media: given, postId, title, by, next, go,
   };
 
   // Its address may have run out, so it's asked for again. Then it goes on from where it was.
-  const retry = async () => {
+  // When that's by itself, because the connection is back, it only plays if it would have.
+  const retry = async (asked) => {
     setError("");
     setWaiting(true);
-    pendingSeek.current ||= { t: spot.current?.t ?? resumeAt(postId), play: true };
+    carryOver(asked);
     const now = await api(`/posts/${postId}`).catch(() => null);
     if (now?.media[0]) {
       const list = sourcesOf(now.media[0]);
@@ -667,8 +681,8 @@ export default function VideoPlayer({ media: given, postId, title, by, next, go,
         onDurationChange={(e) => setDur(e.currentTarget.duration)}
         onTimeUpdate={onTime}
         onProgress={onProgress}
-        onPlay={() => { setPlaying(true); setEnded(false); tellPosition(v()); poke(); }}
-        onPause={(e) => { if (!isIt(e)) return; setPlaying(false); remember(true); }}
+        onPlay={(e) => { if (!isIt(e)) return; wanted.current = true; setPlaying(true); setEnded(false); tellPosition(v()); poke(); }}
+        onPause={(e) => { if (!isIt(e)) return; wanted.current = false; setPlaying(false); remember(true); }}
         onWaiting={() => setWaiting(true)}
         onPlaying={() => setWaiting(false)}
         onCanPlay={() => setWaiting(false)}
@@ -718,7 +732,7 @@ export default function VideoPlayer({ media: given, postId, title, by, next, go,
       {error && (
         <div className="vp-error" role="alert">
           <span>{error}</span>
-          <button className="vp-pill" onClick={retry}><Icon name="replay" size={16} /> {tr("Try again")}</button>
+          <button className="vp-pill" onClick={() => retry(true)}><Icon name="replay" size={16} /> {tr("Try again")}</button>
         </div>
       )}
 
