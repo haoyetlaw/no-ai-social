@@ -104,35 +104,35 @@ test("a video on a phone: taps, scrolling past it, skipping and the whole screen
   await expect(player).not.toHaveClass(/vp-active/); // the controls went away by themselves
   const at = () => page.locator(".vp-video").evaluate((v) => v.currentTime);
   const box = await player.boundingBox();
-  const finger = (type, x, y) => page.locator(".vp-surface").evaluate((el, [t, cx, cy]) => {
-    const touch = new Touch({ identifier: 1, target: el, clientX: cx, clientY: cy });
-    el.dispatchEvent(new TouchEvent(t, { bubbles: true, cancelable: true, touches: t === "touchend" ? [] : [touch], changedTouches: [touch] }));
-  }, [type, x, y]);
+  // Safari doesn't let a page make a Touch, so these are plain events with the parts of one that count.
+  const touches = (list) => page.locator(".vp-surface").evaluate((el, all) => {
+    for (const [type, clientX, clientY] of all) {
+      const e = new Event(type, { bubbles: true, cancelable: true });
+      const spot = { identifier: 1, target: el, clientX, clientY };
+      el.dispatchEvent(Object.assign(e, { touches: type === "touchend" ? [] : [spot], changedTouches: [spot] }));
+    }
+  }, list);
+  const right = box.x + box.width * 0.9;
 
   // Two swipes up the page that start on the video aren't taps, and don't skip.
   const before = await at();
-  for (let i = 0; i < 2; i++) {
-    await finger("touchstart", box.x + box.width * 0.9, box.y + 150);
-    await finger("touchend", box.x + box.width * 0.9, box.y + 40);
-  }
+  for (let i = 0; i < 2; i++) await touches([["touchstart", right, box.y + 150], ["touchend", right, box.y + 40]]);
   await expect(player).not.toHaveClass(/vp-active/);
   expect((await at()) - before).toBeLessThan(5);
 
   // Three taps on the right go 20 seconds on.
   const from = await at();
-  await page.locator(".vp-surface").evaluate((el, [x, y]) => {
-    for (let i = 0; i < 3; i++) {
-      const touch = new Touch({ identifier: 1, target: el, clientX: x, clientY: y });
-      el.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches: [touch], changedTouches: [touch] }));
-      el.dispatchEvent(new TouchEvent("touchend", { bubbles: true, cancelable: true, touches: [], changedTouches: [touch] }));
-    }
-  }, [box.x + box.width * 0.9, box.y + box.height / 2]);
+  const tap = [["touchstart", right, box.y + box.height / 2], ["touchend", right, box.y + box.height / 2]];
+  await touches([...tap, ...tap, ...tap]);
   await expect(player.locator(".vp-flash-text")).toHaveText("20 seconds");
   expect(await at()).toBeGreaterThanOrEqual(from + 19);
 
-  // The big button in the middle.
-  if (!(await player.locator(".vp-middle .main").isVisible())) await player.tap({ position: { x: box.width / 2, y: 30 } });
-  await player.locator(".vp-middle .main").tap();
+  // The big button in the middle. The controls may go away just before it's reached; a tap brings them back.
+  const middle = player.locator(".vp-middle .main");
+  await expect(async () => {
+    if (!(await middle.isVisible())) await player.tap({ position: { x: box.width / 2, y: 30 } });
+    await middle.tap({ timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
   await expect(player).not.toHaveClass(/vp-playing/);
 
   await player.getByRole("button", { name: /^Fullscreen/ }).tap();
