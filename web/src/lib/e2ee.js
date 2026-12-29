@@ -403,10 +403,10 @@ export function rememberSent(m, { body = "", url, media, post, story, forwarded 
   opened.set(m.id, { body, url, media, post, story, forwarded, kind: m.kind, version: version(m) });
 }
 
-/** What a message opened earlier said, if it did. */
-export function openedEarlier(id) {
+/** What a message opened earlier said, if it did and hasn't been changed since (`edited`: when it last was). */
+export function openedEarlier(id, edited) {
   const r = opened.get(id);
-  return r && !r.failed ? r : null;
+  return r && !r.failed && r.version === (edited || null) ? r : null;
 }
 
 /* ---------- Reactions ---------- */

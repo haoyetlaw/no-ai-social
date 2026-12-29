@@ -203,13 +203,13 @@ async function loadShared(me, list) {
  */
 async function loadQuoted(me, list) {
   const about = list.filter((m) => m?.reply_to?.encrypted && !m.reply_to.deleted);
-  const missing = [...new Set(about.map((m) => m.reply_to.id))].filter((id) => !openedEarlier(id));
+  const missing = [...new Set(about.filter((m) => !openedEarlier(m.reply_to.id, m.reply_to.edited_at)).map((m) => m.reply_to.id))];
   for (let i = 0; i < missing.length; i += LOOKUP) {
     const found = await api("/messages/quoted", { method: "POST", body: { ids: missing.slice(i, i + LOOKUP) } }).catch(() => null);
     if (found) await openMessages(me, found.items);
   }
   for (const m of about) {
-    const said = openedEarlier(m.reply_to.id);
+    const said = openedEarlier(m.reply_to.id, m.reply_to.edited_at);
     if (said) m.reply_to = { ...m.reply_to, body: said.body, attachment_url: said.url, e2ee: "ok" };
   }
 }

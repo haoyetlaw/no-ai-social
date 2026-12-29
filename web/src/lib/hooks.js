@@ -167,3 +167,23 @@ export function useScrollMemory(keep, ready, restore = true) {
     return () => window.removeEventListener("scroll", save);
   }, [keep]);
 }
+
+/** When the first of these chats that are muted for a while isn't any more, or null. */
+export const nextSound = (chats) => chats.reduce((first, c) => (c.muted && c.muted_until && (!first || c.muted_until < first) ? c.muted_until : first), null);
+
+const LONGEST_WAIT = 2 ** 31 - 1; // what a browser's timer can count to
+
+/** Calls `fn` a moment after a time (an ISO string), while the page is open. Null for never. */
+export function useWhen(at, fn) {
+  const latest = useRef(fn);
+  useEffect(() => {
+    latest.current = fn;
+  });
+  useEffect(() => {
+    if (!at) return;
+    const wait = new Date(at) - Date.now() + 1000;
+    if (wait > LONGEST_WAIT) return;
+    const t = setTimeout(() => latest.current(), Math.max(1000, wait));
+    return () => clearTimeout(t);
+  }, [at]);
+}

@@ -4,7 +4,7 @@ import { api, conversations, newKey } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { copyText } from "../lib/clipboard";
 import { duration, timeAgo } from "../lib/format";
-import { useDebounced } from "../lib/hooks";
+import { nextSound, useDebounced, useWhen } from "../lib/hooks";
 import { useLongPress } from "../lib/useLongPress";
 import { useSwipe } from "../lib/useSwipe";
 import { firstFrame, touchOnly } from "../lib/device";
@@ -236,6 +236,7 @@ export default function Messages() {
     window.addEventListener("online", load);
     return () => window.removeEventListener("online", load);
   }, [listError, load]);
+  useWhen(nextSound(convs || []), load);
   useEffect(() => onRestored(() => { setRestored((n) => n + 1); load(); }), [load]);
   useEffect(() => {
     const timers = {};
@@ -264,7 +265,7 @@ export default function Messages() {
       setConvs((all) => all.map((x) => (x.id === c.id ? updated : x)));
       load();
       if (body.unread !== undefined) return;
-      if (updated.muted_until) return toast(tr("Muted until {time}", { time: until(updated.muted_until) }));
+      if (body.muted && updated.muted_until) return toast(tr("Muted until {time}", { time: until(updated.muted_until) }));
       toast(body.pinned === true ? tr("Pinned to the top") : body.pinned === false ? tr("Unpinned") : body.muted ? tr("Muted. It won't count toward your badge") : tr("Unmuted"));
     } catch (e) {
       toast(e.message);
@@ -838,6 +839,17 @@ function leadingTo(items, reported) {
     .map((m) => ({ id: m.id, message_key: m.messageKey }));
 }
 
+/** A one-to-one call this person answered or declined: nothing new to them, unlike a missed one. */
+function wasThere(m) {
+  if (m.kind !== "call") return false;
+  try {
+    const c = JSON.parse(m.body);
+    return !c.group && c.status !== "missed";
+  } catch {
+    return false;
+  }
+}
+
 /** What stays of a message after it's unsent. */
 const emptied = (m) => ({ ...m, deleted: true, body: "", attachment_url: null, media: undefined, messageKey: undefined });
 
@@ -894,6 +906,7 @@ function Thread({ conv, onChanged, onPrefs, onMute, onDelete, onLeft }) {
   const [editing, setEditing] = useState(null); // the message being changed in the box below
   const setAside = useRef(""); // what was in the box before that
   const [forwarding, setForwarding] = useState(null);
+  const does = useRef({}); // what this chat can do and is doing now, for what's called later
   const [news, setNews] = useState(null); // { from, to }: what was sent since the last visit
   const [pending, setPending] = useState([]); // photos and videos waiting to be sent
   const [recording, setRecording] = useState(false);
@@ -964,21 +977,36 @@ function Thread({ conv, onChanged, onPrefs, onMute, onDelete, onLeft }) {
       toast(e.message);
     }
   };
+  // Opening a message takes a moment. When it's unsent meanwhile, it must not show up after all.
+  const gone = useRef(new Set());
   /** A message that was unsent and brought back, or changed, takes its place again. */
   const putBack = useCallback(
     (m) =>
       openInFull(me, [m])
         .catch(() => {})
-        .then(() =>
+        .then(() => {
+          if (gone.current.has(m.id)) return;
           setItems((old) =>
             old.map((x) => {
               if (x.id === m.id) return x.edited_at && !(new Date(m.edited_at) >= new Date(x.edited_at)) && !x.unsure ? x : m;
-              return x.reply_to?.id === m.id ? { ...x, reply_to: { ...x.reply_to, body: m.body } } : x;
+              return x.reply_to?.id === m.id ? { ...x, reply_to: { ...x.reply_to, body: m.body, e2ee: m.e2ee, deleted: false } } : x;
             })
-          )
-        ),
+          );
+          setReplyTo((r) => (r?.id === m.id ? m : r));
+        }),
     [me]
   );
+  /** Takes a message that was unsent off the screen, and out of the replies to it. */
+  const takeAway = useCallback((id) => {
+    gone.current.add(id);
+    setItems((old) => old.map((x) => (x.id === id ? emptied(x) : x.reply_to?.id === id ? { ...x, reply_to: { ...x.reply_to, deleted: true } } : x)));
+    setReplyTo((r) => (r?.id === id ? null : r));
+    if (does.current.editing?.id === id) does.current.stopEdit();
+  }, []);
+  const bringBack = useCallback((m) => {
+    gone.current.delete(m.id);
+    return putBack(m);
+  }, [putBack]);
   // Opening sealed reactions takes a moment: a list that's older than one on its way is dropped.
   const reactionTurns = useRef(new Map());
   const reactionTurn = useCallback((id) => {
@@ -1120,6 +1148,7 @@ function Thread({ conv, onChanged, onPrefs, onMute, onDelete, onLeft }) {
     () =>
       live.on((ev) => {
         if (ev.type === "reconnected") {
+          gone.current.clear(); // some may be back since
           // Messages sent while the connection was down never reached this tab.
           if (newerRef.current) countMissed().catch(() => {});
           else latest();
@@ -1136,9 +1165,9 @@ function Thread({ conv, onChanged, onPrefs, onMute, onDelete, onLeft }) {
             // With an older part on screen it would leave a hole; it loads when you scroll down.
             .then(() => {
               const m = ev.message;
-              if (m.sender?.id !== me.id) announce(m.kind === "system" ? m.body : m.kind !== "call" && `${m.sender?.username}: ${describe(m)}`);
+              if (m.sender?.id !== me.id && !gone.current.has(m.id)) announce(m.kind === "system" ? m.body : m.kind !== "call" && `${m.sender?.username}: ${describe(m)}`);
             })
-            .then(() => newerRef.current || setItems((old) => (old.some((m) => m.id === ev.message.id) ? old : [...old, ev.message])));
+            .then(() => newerRef.current || setItems((old) => (old.some((m) => m.id === ev.message.id) ? old : [...old, gone.current.has(ev.message.id) ? emptied(ev.message) : ev.message])));
           setTyping((now) => (now?.username === ev.message.sender?.username ? null : now));
           if (!stick.current && !counted && ev.message.sender?.id !== me.id) setFresh((n) => n + 1);
           if (ev.message.sender?.id !== me.id) markRead();
@@ -1147,12 +1176,17 @@ function Thread({ conv, onChanged, onPrefs, onMute, onDelete, onLeft }) {
           const turn = reactionTurn(ev.message_id);
           openReactions(me, conv.id, ev.message_id, ev.reactions).then((list) => showReactions(ev.message_id, turn, list));
         }
-        if (ev.type === "unsend") setItems((old) => old.map((m) => (m.id === ev.message_id ? emptied(m) : m)));
-        if (ev.type === "restore" || ev.type === "edit") putBack(ev.message);
+        if (ev.type === "unsend") takeAway(ev.message_id);
+        if (ev.type === "restore") bringBack(ev.message);
+        if (ev.type === "edit") putBack(ev.message);
         if (ev.type === "cleared") {
           setItems([]);
           setNext(null);
           setNewer(null);
+          setNews(null);
+          setFresh(0);
+          setReplyTo(null);
+          if (does.current.editing) does.current.stopEdit();
         }
         if (ev.type === "typing" && ev.user_id !== me.id) {
           setTyping(conv.members.find((m) => m.id === ev.user_id) || { username: ev.username || tr("Someone") });
@@ -1160,7 +1194,7 @@ function Thread({ conv, onChanged, onPrefs, onMute, onDelete, onLeft }) {
           setTyping.t = setTimeout(() => setTyping(null), 4000);
         }
       }),
-    [conv.id, conv.members, me, latest, countMissed, markRead, putBack, reactionTurn, showReactions]
+    [conv.id, conv.members, me, latest, countMissed, markRead, putBack, takeAway, bringBack, reactionTurn, showReactions]
   );
 
   useLayoutEffect(() => {
@@ -1172,7 +1206,7 @@ function Thread({ conv, onChanged, onPrefs, onMute, onDelete, onLeft }) {
   const newFrom = useMemo(() => {
     if (!news) return null;
     const [from, to] = [new Date(news.from), new Date(news.to)];
-    const at = items.findIndex((m) => m.sender && m.sender.id !== me.id && new Date(m.created_at) > from && new Date(m.created_at) <= to);
+    const at = items.findIndex((m) => m.sender && m.sender.id !== me.id && !wasThere(m) && new Date(m.created_at) > from && new Date(m.created_at) <= to);
     return at > 0 || (at === 0 && next === null) ? items[at].id : null;
   }, [news, items, next, me.id]);
   useLayoutEffect(() => {
@@ -1221,7 +1255,7 @@ function Thread({ conv, onChanged, onPrefs, onMute, onDelete, onLeft }) {
   const arrived = useCallback(
     async (m) => {
       await openInFull(me, [m]).catch(() => {});
-      if (!newerRef.current) setItems((old) => (old.some((x) => x.id === m.id) ? old : [...old, m]));
+      if (!newerRef.current) setItems((old) => (old.some((x) => x.id === m.id) ? old : [...old, gone.current.has(m.id) ? emptied(m) : m]));
     },
     [me]
   );
@@ -1234,6 +1268,7 @@ function Thread({ conv, onChanged, onPrefs, onMute, onDelete, onLeft }) {
   const send = async (msg, show) => {
     setError("");
     setNews(null);
+    if (isUnread(conv)) markRead()?.then(onChanged); // such as marked as unread on another device
     if (newerRef.current) toBottom();
     else stick.current = true;
     const reply = replyTo;
@@ -1313,6 +1348,12 @@ function Thread({ conv, onChanged, onPrefs, onMute, onDelete, onLeft }) {
     } catch (e) {
       show((y) => (y.unsure ? m : y));
       setError(e.message);
+      // Only the connection was in the way: the new words stay in the box, for another try.
+      const now = does.current;
+      if (!retryable(e) || now.editing || now.replyTo || gone.current.has(m.id)) return;
+      setAside.current = now.text;
+      setEditing(m);
+      setText(body);
     }
   };
   const submit = () => {
@@ -1396,18 +1437,17 @@ function Thread({ conv, onChanged, onPrefs, onMute, onDelete, onLeft }) {
     } catch (e) {
       return toast(e.message);
     }
-    setItems((old) => old.map((x) => (x.id === m.id ? emptied(x) : x)));
+    takeAway(m.id);
     const undo = () =>
       api(`/messages/${m.id}/restore`, { method: "POST" })
-        .then(putBack)
+        .then(bringBack)
         .catch((e) => toast(e.message));
     toast(tr("Message unsent"), { action: tr("Undo"), onAction: undo });
   };
 
   // What the messages can do, always the same functions, so typing doesn't draw them all again.
-  const does = useRef(null);
   useLayoutEffect(() => {
-    does.current = { call, unsend, goTo, react, startEdit, stopEdit, editing };
+    does.current = { call, unsend, goTo, react, startEdit, stopEdit, editing, replyTo, text };
   });
   const on = useMemo(
     () => ({
