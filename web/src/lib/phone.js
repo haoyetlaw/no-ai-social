@@ -55,6 +55,11 @@ export function callSound({ video, onChange }) {
   };
 }
 
+/* ---------- videos ---------- */
+
+/** While a video fills the screen: hides the phone's bars, and turns a wide one on its side. */
+export const fillScreen = (on, wide) => onPhone && quietly(Phone.fillScreen({ on, wide }));
+
 /* ---------- uploads ---------- */
 
 const uploads = new Map(); // id -> share of the file that's sent, 0 to 1

@@ -1,4 +1,5 @@
-import { expect, signUp, test, unique } from "./support.js";
+import { readFileSync } from "node:fs";
+import { expect, LONG_CLIP, signUp, test, unique } from "./support.js";
 
 // Long names and unbroken words are what usually push a page sideways on a phone.
 const LONG = "Averyveryverylongwordwithoutanyspacesinitwhichhastobreaksomewhereonaphonescreen";
@@ -82,4 +83,61 @@ test("swipe a message to reply to it", async ({ visit, browserName }) => {
   await expect(page.locator(".msg-sheet")).toHaveCount(0);
   await swipe(90);
   await expect(page.locator(".reply-banner")).toContainText("Tea or coffee?");
+});
+
+test("a video on a phone: taps, scrolling past it, skipping and the whole screen", async ({ visit }) => {
+  const ada = await signUp("ada");
+  const form = new FormData();
+  form.append("file", new Blob([readFileSync(LONG_CLIP)], { type: "video/mp4" }), "clip.mp4");
+  let media = await ada.call("POST", "/media", form);
+  await expect.poll(async () => (media = await ada.call("GET", `/media/${media.id}`)).status ?? "ready", { timeout: 60_000 }).not.toBe("processing");
+  const post = await ada.call("POST", "/posts", { kind: "video", title: "A long walk", caption: "", media_ids: [media.id] });
+  const page = await visit(ada);
+  // A browser without a full screen for pages, like the one inside the Android app.
+  await page.addInitScript(() => {
+    for (const k of ["requestFullscreen", "webkitRequestFullscreen"]) delete Element.prototype[k];
+    delete HTMLVideoElement.prototype.webkitEnterFullscreen;
+  });
+  await page.goto(`/p/${post.id}`);
+  const player = page.getByTestId("video-player");
+  await expect(player).toHaveClass(/vp-playing/);
+  await expect(player).not.toHaveClass(/vp-active/); // the controls went away by themselves
+  const at = () => page.locator(".vp-video").evaluate((v) => v.currentTime);
+  const box = await player.boundingBox();
+  const finger = (type, x, y) => page.locator(".vp-surface").evaluate((el, [t, cx, cy]) => {
+    const touch = new Touch({ identifier: 1, target: el, clientX: cx, clientY: cy });
+    el.dispatchEvent(new TouchEvent(t, { bubbles: true, cancelable: true, touches: t === "touchend" ? [] : [touch], changedTouches: [touch] }));
+  }, [type, x, y]);
+
+  // Two swipes up the page that start on the video aren't taps, and don't skip.
+  const before = await at();
+  for (let i = 0; i < 2; i++) {
+    await finger("touchstart", box.x + box.width * 0.9, box.y + 150);
+    await finger("touchend", box.x + box.width * 0.9, box.y + 40);
+  }
+  await expect(player).not.toHaveClass(/vp-active/);
+  expect((await at()) - before).toBeLessThan(5);
+
+  // Three taps on the right go 20 seconds on.
+  const from = await at();
+  await page.locator(".vp-surface").evaluate((el, [x, y]) => {
+    for (let i = 0; i < 3; i++) {
+      const touch = new Touch({ identifier: 1, target: el, clientX: x, clientY: y });
+      el.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches: [touch], changedTouches: [touch] }));
+      el.dispatchEvent(new TouchEvent("touchend", { bubbles: true, cancelable: true, touches: [], changedTouches: [touch] }));
+    }
+  }, [box.x + box.width * 0.9, box.y + box.height / 2]);
+  await expect(player.locator(".vp-flash-text")).toHaveText("20 seconds");
+  expect(await at()).toBeGreaterThanOrEqual(from + 19);
+
+  // The big button in the middle.
+  if (!(await player.locator(".vp-middle .main").isVisible())) await player.tap({ position: { x: box.width / 2, y: 30 } });
+  await player.locator(".vp-middle .main").tap();
+  await expect(player).not.toHaveClass(/vp-playing/);
+
+  await player.getByRole("button", { name: /^Fullscreen/ }).tap();
+  const screen = page.viewportSize();
+  await expect.poll(async () => { const b = await player.boundingBox(); return [b.x, b.y, b.width, b.height]; }).toEqual([0, 0, screen.width, screen.height]);
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await player.boundingBox()).height).toBeLessThan(screen.height / 2);
 });

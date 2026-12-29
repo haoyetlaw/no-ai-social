@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useNavigationType } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { usePaged, useOnScreen } from "../lib/hooks";
@@ -26,6 +26,8 @@ import { SubtitlesButton, SubtitleText } from "../components/Subtitles";
 import { useSubtitles } from "../lib/subtitles";
 import { usePlayed } from "../lib/views";
 import { useRightSize, useUsesLess } from "../lib/data";
+import { keptRaw } from "../lib/cache";
+import { FAST, useHoldFast } from "../lib/useHoldFast";
 
 /*
  * Shorts: one vertical video per screen, swipe or scroll to move on.
@@ -65,6 +67,10 @@ function Short({ post, active, ahead, poster, close, muted, setMuted, idx, onAct
   loaded.current = active || ahead || (loaded.current && close);
   const src = useRightSize(m, loaded.current);
   const [waiting, setWaiting] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0);
+  const away = useRef(false); // stopped only because the app left the screen
+  const { fast, hold, wasHeld } = useHoldFast(video);
   const played = usePlayed(p.id);
   const line = useSubtitles(video, { postId: p.id, media: m, ready: active });
 
@@ -80,19 +86,76 @@ function Short({ post, active, ahead, poster, close, muted, setMuted, idx, onAct
     return () => io.disconnect();
   }, [idx, onActive]);
 
+  const start = useCallback(() => {
+    const v = video.current;
+    setPaused(false);
+    v.play().catch((e) => {
+      // Swiping on before it could start also ends up here. That's no reason to turn the sound off.
+      if (e.name !== "NotAllowedError") return;
+      // No sound allowed until the person taps: retry muted.
+      setMuted(true);
+      v.muted = true;
+      v.play().catch((again) => again.name === "NotAllowedError" && setPaused(true));
+    });
+  }, [setMuted]);
+
+  // Its address may have run out, so it's asked for again.
+  const { setP } = a;
+  const latest = useRef(p);
+  useEffect(() => {
+    latest.current = p;
+  });
+  const retry = useCallback(async () => {
+    setFailed(false);
+    setWaiting(true);
+    const now = await api(`/posts/${latest.current.id}`).catch(() => null);
+    if (now) setP({ ...latest.current, media: now.media });
+    setTries((n) => n + 1);
+  }, [setP]);
+  const again = useRef(retry);
+  useEffect(() => {
+    again.current = retry;
+  });
+  useEffect(() => {
+    if (!tries) return;
+    video.current.load();
+    if (section.current.classList.contains("is-active")) start();
+  }, [tries, start]);
+  useEffect(() => {
+    if (!failed || !active) return;
+    const back = () => again.current();
+    window.addEventListener("online", back);
+    return () => window.removeEventListener("online", back);
+  }, [failed, active]);
+
+  // It doesn't play on where nobody can see it, and carries on when they're back.
+  useEffect(() => {
+    if (!active) return;
+    const look = () => {
+      const v = video.current;
+      if (document.hidden) {
+        away.current = !v.paused;
+        v.pause();
+      } else if (away.current) {
+        away.current = false;
+        start();
+      }
+    };
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      away.current = false;
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, [active, start]);
+
   // Play the active one from the top; pause and rewind the rest.
   useEffect(() => {
     const v = video.current;
     if (!v) return;
     if (active) {
+      if (v.error) again.current(); // it failed while it was only being fetched ahead
       if (!playsItself()) return setPaused(true);
-      setPaused(false);
-      v.play().catch(() => {
-        // No sound allowed until the person taps: retry muted.
-        setMuted(true);
-        v.muted = true;
-        v.play().catch(() => setPaused(true));
-      });
+      start();
     } else {
       v.pause();
       if (v.currentTime > 0) v.currentTime = 0;
@@ -100,7 +163,7 @@ function Short({ post, active, ahead, poster, close, muted, setMuted, idx, onAct
       setComments(false);
       setMore(false);
     }
-  }, [active, setMuted]);
+  }, [active, start]);
 
   const togglePause = useCallback(() => {
     const v = video.current;
@@ -118,6 +181,7 @@ function Short({ post, active, ahead, poster, close, muted, setMuted, idx, onAct
   }, [active, togglePause, a.like]);
 
   const onTap = (e) => {
+    if (wasHeld()) return;
     const now = Date.now();
     const r = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - r.left;
@@ -144,7 +208,14 @@ function Short({ post, active, ahead, poster, close, muted, setMuted, idx, onAct
     bar.current.setPointerCapture?.(e.pointerId);
     setScrub(scrubAt(e.clientX));
   };
-  const onBarMove = (e) => scrub != null && setScrub(scrubAt(e.clientX));
+  const onBarMove = (e) => {
+    if (scrub == null) return;
+    const f = scrubAt(e.clientX);
+    setScrub(f);
+    // The picture follows the finger, as fast as the video can.
+    const v = video.current;
+    if (v?.duration && !v.seeking) v.currentTime = f * v.duration;
+  };
   const onBarUp = (e) => {
     if (scrub == null) return;
     const v = video.current;
@@ -172,18 +243,27 @@ function Short({ post, active, ahead, poster, close, muted, setMuted, idx, onAct
           preload={active ? "auto" : src ? "metadata" : "none"}
           aria-label={m.alt || tr("Short")}
           onWaiting={() => setWaiting(true)}
-          onPlaying={() => { setWaiting(false); if (active) onPlays(idx); }}
+          onPlaying={() => { setWaiting(false); setFailed(false); if (active) onPlays(idx); }}
+          onPlay={(e) => active && setPaused(e.currentTarget.paused)}
+          onPause={(e) => active && setPaused(e.currentTarget.paused)}
           onCanPlay={() => { setWaiting(false); if (active) onPlays(idx); }}
-          onError={() => active && onPlays(idx)}
+          onError={() => { setFailed(true); if (active) onPlays(idx); }}
           onTimeUpdate={(e) => {
             const v = e.currentTarget;
             if (v.duration) setProgress(v.currentTime / v.duration);
             played(v);
           }}
         />
-        <div className="short-tap" onClick={onTap} />
-        {waiting && active && !paused && <div className="short-wait" role="img" aria-label={tr("Loading")}><span className="spinner" /></div>}
-        {paused && active && <div className="short-paused" aria-hidden="true"><Icon name="play" size={56} /></div>}
+        <div className="short-tap" onClick={onTap} {...hold} />
+        {fast && <div className="fast-mark" aria-hidden="true">{FAST}×</div>}
+        {failed && active && (
+          <div className="short-failed" role="alert">
+            <span>{tr("This video couldn't be played.")}</span>
+            <button className="vp-pill" onClick={retry}><Icon name="replay" size={16} /> {tr("Try again")}</button>
+          </div>
+        )}
+        {waiting && active && !paused && !failed && <div className="short-wait" role="img" aria-label={tr("Loading")}><span className="spinner" /></div>}
+        {paused && active && !failed && <div className="short-paused" aria-hidden="true"><Icon name="play" size={56} /></div>}
         {hearts.map((h) => (
           <span key={h.id} className="short-heart" style={{ left: h.x, top: h.y, "--r": `${h.r}deg` }} aria-hidden="true"><Icon name="heartFill" size={96} /></span>
         ))}
@@ -225,6 +305,7 @@ function Short({ post, active, ahead, poster, close, muted, setMuted, idx, onAct
           onPointerDown={onBarDown}
           onPointerMove={onBarMove}
           onPointerUp={onBarUp}
+          onPointerCancel={() => setScrub(null)}
           role="slider"
           tabIndex={active ? 0 : -1}
           onKeyDown={(e) => {
@@ -332,14 +413,22 @@ function AdShort({ ad, idx, onActive }) {
   return <section ref={ref} className="short" data-idx={idx} aria-label={tr("Ad from {advertiser}", { advertiser: ad.advertiser })}><div className="short-stage ad-stage"><AdCard ad={ad} variant="reel" /></div></section>;
 }
 
+/** The rest of the list couldn't be loaded. */
+function MoreFailed({ message, onRetry, idx, onActive }) {
+  const ref = useActiveWhenShown(idx, onActive);
+  return <section ref={ref} className="short" data-idx={idx} aria-label={message}><LoadError message={message} onRetry={onRetry} /></section>;
+}
+
 /** The vertical feed. `first` puts one short at the top (when opened from a link), and `link` opens a comment on it. */
 export function ShortsFeed({ first, link }) {
+  // Coming back from a profile or a post finds the same shorts, at the one that was on. A fresh visit starts anew.
+  const [back] = useState(useNavigationType() === "POP");
+  const keep = `shorts:${first?.id || ""}`;
   const feed = usePaged(async (offset) => {
     const r = await api(`/reels?offset=${offset || 0}`);
     return { items: r.items, next: r.next_offset };
-  }, []);
+  }, [], { keep, restore: back });
   const box = useRef(null);
-  const [active, setActive] = useState(0);
   // The next ones wait until this one plays, or on a slow connection they'd all crawl along together.
   const [plays, setPlays] = useState(-1);
   const less = useUsesLess();
@@ -362,10 +451,28 @@ export function ShortsFeed({ first, link }) {
     return out;
   }, [feed.items, first]);
 
+  const [active, setActive] = useState(() => (back ? Math.max(0, rows.findIndex((r) => r.key === keptRaw(keep)?.on)) : 0));
+  const opened = useRef(active);
+  useLayoutEffect(() => {
+    if (opened.current) box.current.querySelector(`[data-idx="${opened.current}"]`)?.scrollIntoView({ behavior: "instant", block: "start" });
+  }, []);
+  const on = rows[active]?.key;
+  useEffect(() => {
+    const k = keptRaw(keep);
+    if (k && on) k.on = on;
+  }, [keep, on, feed.items]);
+
+  const stuck = feed.error && rows.length > 0;
+  const last = rows.length - (stuck ? 0 : 1);
+  // Where the last press is taking us. The next one counts on from there, even while it's still gliding.
+  const aim = useRef({ to: 0, at: 0 });
   const go = useCallback((delta) => {
-    const el = box.current?.querySelector(`[data-idx="${active + delta}"]`);
-    announce(el?.getAttribute("aria-label"));
-    el?.scrollIntoView({ behavior: glide(), block: "start" });
+    const from = Date.now() - aim.current.at < 700 ? aim.current.to : active;
+    const el = box.current?.querySelector(`[data-idx="${from + delta}"]`);
+    if (!el) return;
+    aim.current = { to: from + delta, at: Date.now() };
+    announce(el.getAttribute("aria-label"));
+    el.scrollIntoView({ behavior: glide(), block: "start" });
   }, [active]);
 
   // Arrow keys move between shorts; space pauses; M toggles sound; L likes; C is for subtitles. Letters can be turned
@@ -400,7 +507,7 @@ export function ShortsFeed({ first, link }) {
       {rows.length > 1 && (
         <div className="shorts-nav">
           <button onClick={() => go(-1)} disabled={active === 0} aria-label={tr("Previous short")}><Icon name="back" size={22} stroke={2.2} className="rot90" /></button>
-          <button onClick={() => go(1)} disabled={active >= rows.length - 1} aria-label={tr("Next short")}><Icon name="forward" size={22} stroke={2.2} className="rot90" /></button>
+          <button onClick={() => go(1)} disabled={active >= last} aria-label={tr("Next short")}><Icon name="forward" size={22} stroke={2.2} className="rot90" /></button>
         </div>
       )}
       {rows.map((r, idx) => {
@@ -423,6 +530,7 @@ export function ShortsFeed({ first, link }) {
           />
         );
       })}
+      {stuck && <MoreFailed message={feed.error} onRetry={feed.retry} idx={rows.length} onActive={setActive} />}
       {feed.error && rows.length === 0 && <section className="short"><LoadError message={feed.error} onRetry={feed.retry} /></section>}
       {!feed.loading && !feed.error && rows.length === 0 && (
         <section className="short"><div className="short-empty"><Icon name="reels" size={40} /><h2>{tr("No shorts yet")}</h2><p>{tr("Be the first: tap Create and choose Short.")}</p></div></section>

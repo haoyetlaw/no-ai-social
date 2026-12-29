@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { access, byKeyboard } from "../lib/a11y";
+import { Link, useNavigate } from "react-router-dom";
+import { access, byKeyboard, glide } from "../lib/a11y";
+import { api } from "../lib/api";
 import { duration as fmt } from "../lib/format";
-import { isApple } from "../lib/device";
+import { isApple, isHandheld, isWeb } from "../lib/device";
+import { useEscape } from "../lib/layers";
+import { tellPosition, useNowPlaying } from "../lib/nowPlaying";
+import { fillScreen } from "../lib/phone";
+import { FAST, useHoldFast } from "../lib/useHoldFast";
 import { useSubtitles, useSubtitlesOn } from "../lib/subtitles";
 import { usePlayed } from "../lib/views";
 import { usesLess } from "../lib/data";
@@ -14,7 +19,7 @@ import { SubtitlesButton, SubtitleText } from "./Subtitles";
  * Human's own player for long videos.
  * Controls: play, seek bar with buffered range and a frame preview on hover, volume, time,
  * speed, quality, theater, picture-in-picture and fullscreen. Remembers where you stopped,
- * your volume and your speed. Keyboard shortcuts follow the usual conventions (press ? to see them).
+ * your volume and your speed. Holding it down plays it twice as fast. Keyboard shortcuts follow the usual conventions (press ? to see them).
  */
 
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -40,10 +45,11 @@ const SHORTCUTS = [
 ];
 
 function readPrefs() {
+  const start = { volume: 1, muted: false, rate: 1, quality: "auto", next: true };
   try {
-    return { volume: 1, muted: false, rate: 1, quality: "auto", ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") };
+    return { ...start, ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") };
   } catch {
-    return { volume: 1, muted: false, rate: 1, quality: "auto" };
+    return start;
   }
 }
 function savePrefs(patch) {
@@ -81,9 +87,17 @@ function pickAuto(sources, el) {
   return usesLess() ? sources[sources.length - 1] : fits;
 }
 
-const typing = (t) => t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+// The volume slider is an input too, but nobody types in it.
+const slider = (t) => t?.tagName === "INPUT" && t.type === "range";
+const SLIDES = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"];
+const typing = (t) => t && !slider(t) && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
 
-export default function VideoPlayer({ media, postId, title, next, onTheater, theater = false, autoPlay = true }) {
+/** The same file. Its address changes now and then, because it's only good for some hours. */
+const sameFile = (a, b) => a.split("?")[0] === b.split("?")[0];
+
+/** `go`: a ref that gets a function to jump to a time, in seconds. */
+export default function VideoPlayer({ media: given, postId, title, by, next, go, onTheater, theater = false, autoPlay = true }) {
+  const navigate = useNavigate();
   const wrap = useRef(null);
   const video = useRef(null);
   const bar = useRef(null);
@@ -93,12 +107,17 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
   const flashTimer = useRef(0);
   const lastSave = useRef(0);
   const clickTimer = useRef(0);
-  const lastTap = useRef({ t: 0, x: 0 });
+  const touch = useRef({ x: 0, y: 0 });
+  const lastTap = useRef({ t: 0, side: 0, times: 0 });
+  const spot = useRef(null); // { t, d }: how far this video is, once it's known
   const pendingSeek = useRef(null);
   const previewBusy = useRef(false);
   const previewWant = useRef(null);
   const [previews, setPreviews] = useState(false); // someone went over the bar, so its little pictures load
 
+  // After its address ran out, there's a newer one than the page came with.
+  const [renewed, setRenewed] = useState(null);
+  const media = renewed?.of === given ? renewed.media : given;
   const sources = useMemo(() => sourcesOf(media), [media]);
   const [prefs] = useState(readPrefs);
   const [quality, setQuality] = useState(prefs.quality);
@@ -115,6 +134,10 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
   const [keyed, setKeyed] = useState(false); // the keyboard is on one of the controls, so they stay
   const [menu, setMenu] = useState(null); // null | "main" | "speed" | "quality"
   const [full, setFull] = useState(false);
+  const [filled, setFilled] = useState(false); // over the whole page, where the browser has no full screen
+  const [autoNext, setAutoNext] = useState(prefs.next);
+  const [loop, setLoop] = useState(false);
+  const [tries, setTries] = useState(0);
   const [pip, setPip] = useState(false);
   const [hover, setHover] = useState(null); // { x, t }
   const [dragging, setDragging] = useState(false);
@@ -125,7 +148,9 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
   const [countdown, setCountdown] = useState(null);
   const [error, setError] = useState("");
 
-  const line = useSubtitles(video, { postId, media, src: src.url });
+  const element = `${src.url} ${tries}`; // changes when another <video> takes over
+  const line = useSubtitles(video, { postId, media, src: element });
+  const { fast, hold, wasHeld } = useHoldFast(video, rate);
   const [, flipSubtitles] = useSubtitlesOn();
   const played = usePlayed(postId);
 
@@ -136,7 +161,11 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
   const v = () => video.current;
 
   // Pick the starting quality once we know the player's size.
+  const picked = useRef(false);
   useEffect(() => {
+    // Saving a new title answers with new addresses for the same files. What's playing goes on.
+    if (picked.current && sources.some((s) => sameFile(s.url, src.url))) return;
+    picked.current = true;
     if (quality === "auto") setSrc(pickAuto(sources, wrap.current));
     else setSrc(sources.find((s) => s.height === quality) || sources[0]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -149,7 +178,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
     hideTimer.current = setTimeout(() => setActive(false), HIDE_AFTER);
   }, []);
   useEffect(() => () => { clearTimeout(hideTimer.current); clearTimeout(flashTimer.current); clearTimeout(clickTimer.current); }, []);
-  const showControls = !playing || active || menu || dragging || hover || ended || help;
+  const showControls = !fast && (!playing || active || menu || dragging || hover || ended || help);
 
   const showFlash = (icon, text, side) => {
     setFlash({ icon, text, side, k: Date.now() });
@@ -178,6 +207,10 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
     const d = el.duration || dur;
     el.currentTime = Math.max(0, Math.min(d ? d - 0.05 : t, t));
     setTime(el.currentTime);
+    spot.current = { t: el.currentTime, d };
+    // Another quality is still on its way: it goes on from here, not from where it was asked for.
+    if (pendingSeek.current) pendingSeek.current.t = el.currentTime;
+    tellPosition(el);
     if (t < d - 0.5) { setEnded(false); setCountdown(null); }
   }, [dur]);
 
@@ -231,7 +264,10 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
   const toggleFull = useCallback(() => {
     const w = wrap.current;
     const el = v();
-    if (document.fullscreenElement || document.webkitFullscreenElement) {
+    const fill = () => setFilled((on) => !on);
+    // The web view of the Android app says it can, and then leaves again at once.
+    if (!isWeb || w?.classList.contains("vp-fill")) fill();
+    else if (document.fullscreenElement || document.webkitFullscreenElement) {
       (document.exitFullscreen || document.webkitExitFullscreen)?.call(document);
     } else if (w?.requestFullscreen) {
       w.requestFullscreen().catch(() => {});
@@ -239,8 +275,26 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
       w.webkitRequestFullscreen();
     } else if (el?.webkitEnterFullscreen) {
       el.webkitEnterFullscreen();
-    }
+    } else fill();
   }, []);
+  useEscape(() => setFilled(false), filled);
+  const wide = !(media.height > media.width);
+  useEffect(() => {
+    if (!filled) return;
+    document.body.classList.add("vp-filled");
+    fillScreen(true, wide);
+    return () => {
+      document.body.classList.remove("vp-filled");
+      fillScreen(false, wide);
+    };
+  }, [filled, wide]);
+  // A wide video turns with the full screen, also on a phone that's set to stay upright.
+  useEffect(() => {
+    const turn = window.screen.orientation;
+    if (!full || !wide || !isHandheld || !turn?.lock) return;
+    turn.lock("landscape").catch(() => {});
+    return () => turn.unlock();
+  }, [full, wide]);
 
   const togglePip = useCallback(async () => {
     const el = v();
@@ -267,6 +321,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
     el.muted = muted;
     el.playbackRate = rate;
     setError("");
+    tellPosition(el);
     if (pendingSeek.current) {
       const { t, play } = pendingSeek.current;
       pendingSeek.current = null;
@@ -282,7 +337,8 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
       setTimeout(() => setResumed(0), 7000);
     }
     if (autoPlay && access().autoplay) {
-      el.play().catch(() => {
+      el.play().catch((e) => {
+        if (e.name !== "NotAllowedError") return; // it was paused or left before it could start
         // The browser wants a tap before sound plays; start muted instead.
         el.muted = true;
         setMuted(true);
@@ -291,13 +347,13 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
     }
   };
 
-  const remember = (t, force) => {
-    if (!postId) return;
+  const remember = (force) => {
+    if (!postId || !spot.current) return;
+    const { t, d } = spot.current;
     const now = Date.now();
     if (!force && now - lastSave.current < 3000) return;
     lastSave.current = now;
     try {
-      const d = v()?.duration || dur;
       if (d && (t > d - 10 || t < 5)) localStorage.removeItem(resumeKey(postId));
       else localStorage.setItem(resumeKey(postId), String(Math.floor(t)));
     } catch {
@@ -305,10 +361,14 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
     }
   };
 
-  const onTime = () => {
+  // A <video> that another quality replaced still has a last word, which no longer counts.
+  const isIt = (e) => e.currentTarget === v();
+  const onTime = (e) => {
+    if (!isIt(e)) return;
     const el = v();
     if (!dragging) setTime(el.currentTime);
-    remember(el.currentTime);
+    if (el.readyState) spot.current = { t: el.currentTime, d: el.duration || dur };
+    remember();
     played(el);
   };
   const onProgress = () => {
@@ -323,14 +383,62 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
     if (!v()?.ended) return;
     setEnded(true);
     setPlaying(false);
-    remember(v()?.duration || 0, true);
-    if (next) setCountdown(8);
+    remember(true);
+    if (next && autoNext && access().autoplay) setCountdown(8);
   };
+
+  // Its address may have run out, so it's asked for again. Then it goes on from where it was.
+  const retry = async () => {
+    setError("");
+    setWaiting(true);
+    pendingSeek.current ||= { t: spot.current?.t ?? resumeAt(postId), play: true };
+    const now = await api(`/posts/${postId}`).catch(() => null);
+    if (now?.media[0]) {
+      const list = sourcesOf(now.media[0]);
+      setRenewed({ of: given, media: now.media[0] });
+      setSrc(list.find((s) => s.height === src.height) || list[0]);
+    }
+    setTries((n) => n + 1);
+  };
+  const again = useRef(retry);
+  useEffect(() => {
+    again.current = retry;
+  });
+  useEffect(() => {
+    if (!error) return;
+    const back = () => again.current();
+    window.addEventListener("online", back);
+    return () => window.removeEventListener("online", back);
+  }, [error]);
+
+  useEffect(() => {
+    if (!go) return;
+    go.current = (t) => {
+      seekTo(t);
+      v()?.play().catch(() => {});
+      wrap.current?.scrollIntoView({ behavior: glide(), block: "nearest" });
+    };
+    return () => { go.current = null; };
+  }, [go, seekTo]);
+
+  useNowPlaying({
+    on: !!title,
+    title,
+    artist: by,
+    picture: media.thumb_url,
+    actions: {
+      play: () => { setEnded(false); setCountdown(null); v()?.play().catch(() => {}); },
+      pause: () => v()?.pause(),
+      seekbackward: (e) => seekTo(v().currentTime - (e.seekOffset || 10)),
+      seekforward: (e) => seekTo(v().currentTime + (e.seekOffset || 10)),
+      seekto: (e) => seekTo(e.seekTime),
+      nexttrack: next ? () => navigate(`/p/${next.id}`) : null,
+    },
+  });
 
   // Save the spot when leaving the page.
   useEffect(() => {
-    const el = video.current;
-    const save = () => el && remember(el.currentTime, true);
+    const save = () => remember(true);
     window.addEventListener("pagehide", save);
     return () => { save(); window.removeEventListener("pagehide", save); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -364,8 +472,9 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
       document.removeEventListener("webkitfullscreenchange", onFs);
       el?.removeEventListener("enterpictureinpicture", onPipIn);
       el?.removeEventListener("leavepictureinpicture", onPipOut);
+      setPip(false);
     };
-  }, []);
+  }, [element]);
 
   // ---------- keyboard ----------
   useEffect(() => {
@@ -375,6 +484,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
       const el = v();
       if (!el) return;
       const k = e.key;
+      if (slider(e.target) && SLIDES.includes(k)) return;
       const d = el.duration || dur;
       const inside = wrap.current?.contains(e.target);
       // Letters, digits and signs can be turned off in Settings.
@@ -418,7 +528,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
 
   // The keyboard goes along into the settings menu, from one list to the next, and into the help.
   useEffect(() => {
-    if (menu && byKeyboard()) (menuBox.current?.querySelector('[aria-checked="true"]') || menuBox.current?.querySelector("button"))?.focus({ preventScroll: true });
+    if (menu && byKeyboard()) (menuBox.current?.querySelector('[role="menuitemradio"][aria-checked="true"]') || menuBox.current?.querySelector("button"))?.focus({ preventScroll: true });
   }, [menu]);
   useEffect(() => {
     if (help && byKeyboard()) helpBox.current?.querySelector("button")?.focus({ preventScroll: true });
@@ -496,26 +606,39 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
   // ---------- clicks on the picture ----------
   const onSurfaceClick = (e) => {
     if (e.pointerType === "touch" || e.nativeEvent?.pointerType === "touch") return;
+    if (wasHeld()) return;
     if (menu) { setMenu(null); return; }
     clearTimeout(clickTimer.current);
     if (e.detail === 2) { toggleFull(); return; }
     clickTimer.current = setTimeout(toggle, 200);
   };
+  const onSurfaceTouchStart = (e) => {
+    touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, many: e.touches.length > 1 };
+  };
   const onSurfaceTouch = (e) => {
-    // Tap shows or hides controls; double-tap on a side skips 10 seconds.
-    const touch = e.changedTouches[0];
+    // Tap shows or hides controls; double-tap on a side skips 10 seconds, and every tap after that 10 more.
+    const { clientX, clientY } = e.changedTouches[0];
+    const from = touch.current;
+    // Scrolling the page or zooming in isn't a tap.
+    if (from.many || Math.hypot(clientX - from.x, clientY - from.y) > 10) return;
+    e.preventDefault();
+    if (wasHeld()) return;
+    if (menu) return setMenu(null);
     const r = wrap.current.getBoundingClientRect();
-    const x = (touch.clientX - r.left) / r.width;
+    const x = (clientX - r.left) / r.width;
+    const side = x < 0.35 ? -1 : x > 0.65 ? 1 : 0;
     const now = Date.now();
-    if (now - lastTap.current.t < 300 && (x < 0.35 || x > 0.65)) {
-      skip(x < 0.5 ? -10 : 10);
-      lastTap.current = { t: 0, x };
+    const last = lastTap.current;
+    if (side && side === last.side && now - last.t < (last.times ? 650 : 300)) {
+      const times = last.times + 1;
+      lastTap.current = { t: now, side, times };
+      seekTo(v().currentTime + side * 10);
+      showFlash(side > 0 ? "fwd" : "rew", tr("{s} seconds", { s: times * 10 }), side > 0 ? "right" : "left");
     } else {
-      lastTap.current = { t: now, x };
+      lastTap.current = { t: now, side, times: 0 };
       if (showControls && playing) setActive(false);
       else poke();
     }
-    e.preventDefault();
   };
 
   const pct = (n) => (dur ? `${Math.min(100, (n / dur) * 100)}%` : "0%");
@@ -526,15 +649,16 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
   return (
     <div
       ref={wrap}
-      className={`vp${showControls ? " vp-active" : ""}${keyed ? " vp-keyed" : ""}${full ? " vp-full" : ""}${playing ? " vp-playing" : ""}${theater ? " vp-theater" : ""}`}
+      className={`vp${showControls ? " vp-active" : ""}${keyed ? " vp-keyed" : ""}${full || filled ? " vp-full" : ""}${filled ? " vp-fill" : ""}${playing ? " vp-playing" : ""}${theater ? " vp-theater" : ""}`}
       onMouseMove={poke}
       onMouseLeave={() => playing && setActive(false)}
       data-testid="video-player"
     >
       <video
         ref={video}
-        key={src.url}
+        key={element}
         className="vp-video"
+        loop={loop}
         src={src.url}
         poster={media.thumb_url || undefined}
         playsInline
@@ -543,23 +667,33 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
         onDurationChange={(e) => setDur(e.currentTarget.duration)}
         onTimeUpdate={onTime}
         onProgress={onProgress}
-        onPlay={() => { setPlaying(true); setEnded(false); poke(); }}
-        onPause={() => { setPlaying(false); remember(v()?.currentTime || 0, true); }}
+        onPlay={() => { setPlaying(true); setEnded(false); tellPosition(v()); poke(); }}
+        onPause={(e) => { if (!isIt(e)) return; setPlaying(false); remember(true); }}
         onWaiting={() => setWaiting(true)}
         onPlaying={() => setWaiting(false)}
         onCanPlay={() => setWaiting(false)}
         onEnded={onEnded}
         onVolumeChange={(e) => { setMuted(e.currentTarget.muted); }}
-        onError={() => setError(tr("This video couldn't be played."))}
+        onRateChange={() => tellPosition(v())}
+        onError={() => { setWaiting(false); setPlaying(false); setError(tr("This video couldn't be played.")); }}
         aria-label={title || tr("Video")}
       />
       <video ref={preview} className="vp-preview-src" src={previews ? previewSrc : undefined} muted preload="metadata" onLoadedData={() => previewWant.current != null && drawPreview(previewWant.current)} onSeeked={onPreviewSeeked} aria-hidden="true" tabIndex={-1} />
 
-      <div className="vp-surface" onClick={onSurfaceClick} onTouchEnd={onSurfaceTouch} />
+      <div className="vp-surface" onClick={onSurfaceClick} onTouchStart={onSurfaceTouchStart} onTouchEnd={onSurfaceTouch} {...hold} />
+      {fast && <div className="fast-mark" aria-hidden="true">{FAST}×</div>}
 
       {!ended && <SubtitleText text={line} />}
 
       {waiting && playing && <div className="vp-spinner" aria-label={tr("Loading")} />}
+      {!ended && !error && !(waiting && playing) && showControls && (
+        // For fingers: big enough, and in the middle. Others have the row below, and the keyboard.
+        <div className="vp-middle" aria-hidden="true">
+          <button tabIndex={-1} onClick={() => { skip(-10); poke(); }}><span className="vp-ten">−10</span></button>
+          <button tabIndex={-1} className="main" onClick={toggle}><Icon name={playing ? "pause" : "play"} size={32} /></button>
+          <button tabIndex={-1} onClick={() => { skip(10); poke(); }}><span className="vp-ten">+10</span></button>
+        </div>
+      )}
       {!playing && !ended && !waiting && time < 0.1 && (
         <button className="vp-bigplay" onClick={toggle} aria-label={tr("Play")}><Icon name="play" size={34} /></button>
       )}
@@ -581,7 +715,12 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
         </div>
       )}
 
-      {error && <div className="vp-error" role="alert">{error}</div>}
+      {error && (
+        <div className="vp-error" role="alert">
+          <span>{error}</span>
+          <button className="vp-pill" onClick={retry}><Icon name="replay" size={16} /> {tr("Try again")}</button>
+        </div>
+      )}
 
       {ended && (
         <div className="vp-end">
@@ -615,7 +754,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
         </div>
       )}
 
-      {title && full && <div className="vp-top-title">{title}</div>}
+      {title && (full || filled) && <div className="vp-top-title">{title}</div>}
       <div
         className="vp-chrome"
         onClick={(e) => e.stopPropagation()}
@@ -629,6 +768,7 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
           onPointerMove={onBarMove}
           onPointerDown={onBarDown}
           onPointerUp={onBarUp}
+          onPointerCancel={() => { setDragging(false); setHover(null); setTime(v()?.currentTime || 0); }}
           onPointerLeave={() => !dragging && setHover(null)}
           onKeyDown={onBarKey}
           role="slider"
@@ -688,7 +828,9 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
                   <>
                     <button role="menuitem" onClick={() => setMenu("speed")}><span>{tr("Playback speed")}</span><span className="muted-in">{rate === 1 ? tr("Normal") : `${rate}×`} ›</span></button>
                     <button role="menuitem" onClick={() => setMenu("quality")}><span>{tr("Quality")}</span><span className="muted-in">{quality === "auto" ? tr("Auto ({src})", { src: qualityLabel(src) }) : qualityLabel(src)} ›</span></button>
-                    <button role="menuitem" onClick={() => { setMenu(null); setHelp(true); }}><span>{tr("Keyboard shortcuts")}</span><span className="muted-in">?</span></button>
+                    <button role="menuitemcheckbox" aria-checked={loop} onClick={() => setLoop(!loop)}><span>{tr("Play again and again")}</span><span className="muted-in">{loop ? tr("On") : tr("Off")}</span></button>
+                    {next && <button role="menuitemcheckbox" aria-checked={autoNext} onClick={() => { setAutoNext(!autoNext); setCountdown(null); savePrefs({ next: !autoNext }); }}><span>{tr("Go on to the next video")}</span><span className="muted-in">{autoNext ? tr("On") : tr("Off")}</span></button>}
+                    <button role="menuitem" className="vp-menu-keys" onClick={() => { setMenu(null); setHelp(true); }}><span>{tr("Keyboard shortcuts")}</span><span className="muted-in">?</span></button>
                   </>
                 )}
                 {menu === "speed" && (
@@ -721,10 +863,10 @@ export default function VideoPlayer({ media, postId, title, next, onTheater, the
           {document.pictureInPictureEnabled && (
             <button className={`vp-btn vp-hide-sm${pip ? " on" : ""}`} onClick={togglePip} aria-label={tr("Picture in picture (i)")} title={tr("Picture in picture (i)")}><PipGlyph /></button>
           )}
-          {onTheater && !full && (
+          {onTheater && !full && !filled && (
             <button className="vp-btn vp-hide-sm" onClick={() => onTheater(!theater)} aria-label={theater ? tr("Default view (t)") : tr("Theater mode (t)")} title={theater ? tr("Default view (t)") : tr("Theater mode (t)")}><TheaterGlyph wide={theater} /></button>
           )}
-          <button className="vp-btn" onClick={toggleFull} aria-label={full ? tr("Exit fullscreen (f)") : tr("Fullscreen (f)")} title={full ? tr("Exit fullscreen (f)") : tr("Fullscreen (f)")}><FullGlyph exit={full} /></button>
+          <button className="vp-btn" onClick={toggleFull} aria-label={full || filled ? tr("Exit fullscreen (f)") : tr("Fullscreen (f)")} title={full || filled ? tr("Exit fullscreen (f)") : tr("Fullscreen (f)")}><FullGlyph exit={full || filled} /></button>
         </div>
       </div>
     </div>
