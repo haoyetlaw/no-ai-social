@@ -10,9 +10,15 @@ export const CLIP = file("../../scripts/fixtures/clip.mp4");
 export const PASSWORD = "password123";
 export const unique = (name) => `${name}_${Math.random().toString(36).slice(2, 9)}`;
 
+// Everyone in the tests is at an address of their own, as people are, so a busy run doesn't use up
+// one visitor's share of nginx's limits, or of the new accounts one address can make in an hour.
+// It's believed only where TRUSTED_PROXIES allows it.
+const address = () => ({ "X-Forwarded-For": `198.18.${Math.floor(Math.random() * 256)}.${1 + Math.floor(Math.random() * 254)}` });
+
 /** Calls the API directly, to set a test up without clicking through it. */
 export async function call(method, path, body, token) {
-  const headers = {};
+  // Without a token it's someone signing up or in; the limits for the rest are per account.
+  const headers = token ? {} : address();
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body && !(body instanceof FormData)) headers["Content-Type"] = "application/json";
   const res = await fetch(`${API}/api${path}`, { method, headers, body: body instanceof FormData ? body : body && JSON.stringify(body) });
@@ -77,10 +83,6 @@ function watch(page, problems) {
   page.on("response", (r) => r.status() >= 500 && problems.push(`${r.request().method()} ${r.url()} answered ${r.status()}`));
 }
 
-// Everyone in the tests is at an address of their own, as people are, so a busy run doesn't use up
-// one visitor's share of nginx's limits. It believes this only where TRUSTED_PROXIES allows it.
-const address = () => `198.18.${Math.floor(Math.random() * 256)}.${1 + Math.floor(Math.random() * 254)}`;
-
 /**
  * `visit(person)` opens a separate browser signed in as them (or as a visitor when left out).
  * Every page fails the test if it throws, logs an error, breaks the content security policy or
@@ -100,7 +102,7 @@ export const test = base.extend({
   visit: async ({ browser, problems, contextOptions }, use, info) => {
     const open = [];
     await use(async (person) => {
-      const context = await browser.newContext({ ...info.project.use, ...contextOptions, extraHTTPHeaders: { "X-Forwarded-For": address() } });
+      const context = await browser.newContext({ ...info.project.use, ...contextOptions, extraHTTPHeaders: address() });
       open.push(context);
       // Only on the first load, so logging out in a test stays logged out.
       if (person) await context.addInitScript((t) => {
