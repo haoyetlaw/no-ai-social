@@ -12,7 +12,7 @@ argon2 = "0.6"
 axum = { version = "0.8", features = ["multipart", "macros", "ws"] }
 futures = "0.3"
 chrono = { version = "0.4", features = ["serde"] }
-jsonwebtoken = "9"
+jsonwebtoken = "12"
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls-tls", "ring", "rustls-native-certs"] }
 rand = "0.8"
 redis = { version = "0.27", features = ["tokio-comp", "connection-manager"] }
