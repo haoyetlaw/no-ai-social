@@ -158,7 +158,7 @@ test("lists in Settings say when they couldn't load, and try again", async ({ vi
   await expect(again).toBeVisible();
   await page.unroute(lists);
   await again.click();
-  await expect(page.getByText("This device")).toBeVisible();
+  await expect(page.getByText("This device", { exact: true })).toBeVisible();
 });
 
 test("someone unmuted in Settings is back in the feed", async ({ visit }) => {
