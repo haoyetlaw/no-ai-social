@@ -328,9 +328,14 @@ function useAutoSave() {
   const { user, setUser } = useAuth();
   const latest = useRef(user);
   latest.current = user;
+  // The next choice can come before the page has drawn this one, and goes by what's set here.
+  const put = (change) => {
+    latest.current = change(latest.current);
+    setUser(change);
+  };
   return async (patch, { shown = patch, done = tr("Saved|done") } = {}) => {
     if (!waiting) truth = latest.current;
-    setUser((u) => u && { ...u, ...shown });
+    put((u) => u && { ...u, ...shown });
     waiting++;
     const turn = line.then(() => api("/me", { method: "PATCH", body: patch }));
     line = turn.catch(() => {});
@@ -340,13 +345,13 @@ function useAutoSave() {
       truth = me;
       // An answer from before the latest choice would turn that one back for a moment.
       if (!waiting) {
-        setUser((u) => u && me);
+        put((u) => u && me);
         toast(done);
       }
       return true;
     } catch (e) {
       waiting--;
-      setUser((u) => u && { ...u, ...Object.fromEntries(Object.keys(shown).filter((k) => u[k] === shown[k]).map((k) => [k, truth[k]])) });
+      put((u) => u && { ...u, ...Object.fromEntries(Object.keys(shown).filter((k) => u[k] === shown[k]).map((k) => [k, truth[k]])) });
       toast(tr("Not saved. {why}", { why: e.message }));
       return false;
     }

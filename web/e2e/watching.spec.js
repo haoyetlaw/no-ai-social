@@ -79,6 +79,24 @@ test("pressing down twice quickly goes two shorts on", async ({ visit }) => {
   await expect(activeShort(page)).toHaveAttribute("data-idx", "2");
 });
 
+test("a press of the down key isn't lost when the browser drops the glide", async ({ visit }) => {
+  const ada = await signUp("ada");
+  await shorts(ada, 3);
+  const page = await visit(ada);
+  await page.goto("/reels");
+  await expect(page.locator('.short[data-idx="1"]')).toBeAttached();
+  await expect(activeShort(page).locator(".short-wait")).toHaveCount(0);
+  // What Firefox now and then does by itself while a page is still filling in: it drops the glide and goes back.
+  await page.evaluate(() => {
+    const box = document.querySelector(".shorts");
+    box.addEventListener("scroll", () => box.scrollTo({ top: 0, behavior: "instant" }), { once: true });
+  });
+  await page.keyboard.press("ArrowDown");
+  await expect(activeShort(page)).toHaveAttribute("data-idx", "1");
+  await page.waitForTimeout(800);
+  await expect(activeShort(page)).toHaveAttribute("data-idx", "1");
+});
+
 test("coming back to Shorts from a profile lands on the same short", async ({ visit }) => {
   const ada = await signUp("ada");
   await shorts(ada, 3);
@@ -281,7 +299,7 @@ test("another quality picked while the video loads still starts where it was lef
   expect(await at(page)).toBeGreaterThanOrEqual(12);
 });
 
-test("changing the quality twice, or after the video broke off, keeps the place", async ({ visit }) => {
+test("changing the quality twice keeps the place", async ({ visit }) => {
   const ada = await signUp("ada");
   const post = await watchable(ada);
   const page = await visit(ada);
@@ -295,13 +313,21 @@ test("changing the quality twice, or after the video broke off, keeps the place"
   letGo();
   await expect(player).toHaveClass(/vp-playing/);
   await expect.poll(() => at(page)).toBeGreaterThanOrEqual(15);
+});
 
-  await page.unroute(VIDEOS);
+for (const [which, name] of [["another", /^540p/], ["the same", /^Auto/]]) test(`picking ${which} quality after the video broke off goes on from there`, async ({ visit }) => {
+  const ada = await signUp("ada");
+  const post = await watchable(ada);
+  const page = await visit(ada);
+  await page.goto(`/p/${post.id}`);
+  const player = playerOf(page);
+  await expect(player).toHaveClass(/vp-playing/);
+  await jump(page, 15);
   await page.route(VIDEOS, (r) => r.abort());
   await page.locator(".vp-video").evaluate((v) => v.load());
   await expect(player.getByRole("alert")).toContainText("couldn't be played");
   await page.unroute(VIDEOS);
-  await pickQuality(player, /^540p/);
+  await pickQuality(player, name);
   await expect(player.getByRole("alert")).toHaveCount(0);
   await expect.poll(() => at(page)).toBeGreaterThanOrEqual(15);
 });
@@ -309,9 +335,9 @@ test("changing the quality twice, or after the video broke off, keeps the place"
 test("with videos that wait for you, none starts because the connection is back", async ({ visit }) => {
   const ada = await signUp("ada");
   const [post, [short]] = await Promise.all([watchable(ada), shorts(ada, 1)]);
-  const page = await visit(ada);
-  await noAutoplay(page);
   for (const [id, video] of [[post.id, ".vp-video"], [short.id, ".short.is-active video"]]) {
+    const page = await visit(ada);
+    await noAutoplay(page);
     await page.route(VIDEOS, (r) => r.abort());
     await page.goto(`/p/${id}`);
     await expect(page.getByRole("alert").filter({ hasText: "couldn't be played" })).toBeVisible();
@@ -321,7 +347,9 @@ test("with videos that wait for you, none starts because the connection is back"
     await page.waitForTimeout(400);
     expect(await page.locator(video).evaluate((v) => v.paused && v.currentTime === 0)).toBe(true);
   }
-  // Pressing Try again is asking for it.
+  // Pressing Try again is asking for it. In a new browser: Firefox plays what it has loaded before without asking.
+  const page = await visit(ada);
+  await noAutoplay(page);
   await page.route(VIDEOS, (r) => r.abort());
   await page.goto(`/p/${short.id}`);
   await expect(activeShort(page).getByRole("alert")).toBeVisible();

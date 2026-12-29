@@ -205,7 +205,7 @@ test("report a post, and an admin removes it", async ({ visit }) => {
   await expect(page.getByRole("heading", { name: "This post isn't here" })).toBeVisible();
 });
 
-test("a menu opened right after scrolling stays open, and closes once the page moves", async ({ visit }) => {
+test("a menu stays with its button when the page moves, and closes once that's off the screen", async ({ visit }) => {
   const author = await signUp("author");
   for (let i = 0; i < 3; i++) await author.photo(`Picture ${i}`);
   const page = await visit(author);
@@ -216,8 +216,23 @@ test("a menu opened right after scrolling stays open, and closes once the page m
     window.scrollTo({ top: 40, behavior: "instant" });
     document.querySelector(".post-card .post-menu button").click();
   });
-  await page.waitForTimeout(300);
-  await expect(page.getByRole("menu")).toBeVisible();
-  await page.evaluate(() => window.scrollTo({ top: 140, behavior: "instant" }));
-  await expect(page.getByRole("menu")).toHaveCount(0);
+  const menu = page.getByRole("menu");
+  const gap = () => page.evaluate(() => {
+    const button = document.querySelector(".post-card .post-menu button").parentElement.getBoundingClientRect();
+    const list = document.querySelector(".menu-list")?.getBoundingClientRect();
+    return list && Math.round(Math.max(list.top - button.bottom, button.top - list.bottom));
+  });
+  await expect(menu).toHaveCSS("opacity", "1");
+  await expect.poll(gap).toBe(6);
+  // Something loads above the feed, and the browser scrolls to make up for some of it.
+  await page.evaluate(() => {
+    const late = document.createElement("div");
+    late.style.height = "60px";
+    document.querySelector(".post-card").before(late);
+    window.scrollBy({ top: 30, behavior: "instant" });
+  });
+  await expect.poll(gap).toBe(6);
+  await expect(menu).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
+  await expect(menu).toHaveCount(0);
 });

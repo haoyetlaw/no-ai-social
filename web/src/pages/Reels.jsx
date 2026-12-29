@@ -475,10 +475,32 @@ export function ShortsFeed({ first, link }) {
     const from = Date.now() - aim.current.at < 700 ? aim.current.to : active;
     const el = box.current?.querySelector(`[data-idx="${from + delta}"]`);
     if (!el) return;
-    aim.current = { to: from + delta, at: Date.now() };
+    aim.current = { to: from + delta, at: Date.now(), again: 2 };
     announce(el.getAttribute("aria-label"));
     el.scrollIntoView({ behavior: glide(), block: "start" });
   }, [active]);
+
+  // While the page is still filling in, Firefox now and then drops a glide and goes back to where it began. Finish it
+  // then, unless they've scrolled themselves since.
+  useEffect(() => {
+    const el = box.current;
+    const theirs = () => { aim.current.again = 0; };
+    const stopped = () => {
+      const { to, again } = aim.current;
+      const goal = again > 0 && el.querySelector(`[data-idx="${to}"]`);
+      if (!goal) return;
+      if (Math.abs(goal.getBoundingClientRect().top - el.getBoundingClientRect().top) < 2) return theirs();
+      aim.current.again -= 1;
+      goal.scrollIntoView({ behavior: glide(), block: "start" });
+    };
+    const by = ["wheel", "touchstart", "pointerdown"];
+    el.addEventListener("scrollend", stopped);
+    for (const b of by) el.addEventListener(b, theirs, { passive: true });
+    return () => {
+      el.removeEventListener("scrollend", stopped);
+      for (const b of by) el.removeEventListener(b, theirs);
+    };
+  }, []);
 
   // Arrow keys move between shorts; space pauses; M toggles sound; L likes; C is for subtitles. Letters can be turned
   // off in Settings, for people whose voice control or shaky hands press them by accident.

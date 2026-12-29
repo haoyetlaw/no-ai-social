@@ -266,7 +266,8 @@ export default function VideoPlayer({ media: given, postId, title, by, next, go,
     const target = q === "auto" ? pickAuto(sources, wrap.current) : sources.find((s) => s.height === q) || sources[0];
     setMenu(null);
     if (byKeyboard()) gear.current?.focus({ preventScroll: true });
-    if (target.url === src.url) return;
+    // The one it had: nothing to do, unless that broke off.
+    if (target.url === src.url) return error ? retry() : undefined;
     carryOver();
     setSrc(target);
   };

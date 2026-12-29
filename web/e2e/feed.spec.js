@@ -184,6 +184,7 @@ test("search forgives typos and says what it looked for", async ({ visit }) => {
   await expect(page.locator(".search-note")).toHaveCount(0);
   // The order can be changed, and stays while reading on from a post.
   await box.fill(`${letters}lagoon`);
+  await expect(page).toHaveURL((url) => url.searchParams.get("q") === `${letters}lagoon`); // a new search starts at Top
   await page.getByRole("tab", { name: "Words" }).click();
   await page.getByRole("button", { name: "Newest" }).click();
   await expect(page.locator(".words-card").first()).toContainText("again");
