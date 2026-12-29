@@ -39,7 +39,7 @@ export async function startNative({ navigate, onSignIn, onSignInError }) {
   // Back goes back a page; on the first page it leaves the app like other Android apps.
   // An open dialog, viewer or camera closes first: they all close on Escape.
   App.addListener("backButton", ({ canGoBack }) => {
-    const all = document.querySelectorAll('[role="dialog"], [role="alertdialog"], .modal-backdrop, .camera, .story-viewer');
+    const all = document.querySelectorAll('[role="dialog"], [role="alertdialog"], .modal-backdrop, .camera, .story-viewer, .vp-fill');
     const open = all[all.length - 1]; // the one on top
     if (open) {
       const target = open.contains(document.activeElement) ? document.activeElement : open;

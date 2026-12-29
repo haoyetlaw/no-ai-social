@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { count, timeAgo, whenText } from "../lib/format";
@@ -27,6 +27,8 @@ import { VideoCard } from "./Explore";
 import { ScheduleModal } from "../components/Schedule";
 import { SeriesLine, SeriesParts, useSeries } from "../components/Series";
 import { useSeen } from "../lib/views";
+import { VideoTimes } from "../lib/times";
+import { onForget } from "../lib/cache";
 import { AdultsOnlyMark } from "../components/Safety";
 import { Poll, PromptLine, QuoteEmbed, QuotesLink, TypedStamp } from "../components/HumanSignals";
 import { PostSkeleton } from "../components/Skeleton";
@@ -138,11 +140,17 @@ function Detail({ post, link }) {
   );
 }
 
-/** "Up next": other long videos, beside the player. */
+// The videos opened since the app was, latest last. Without this, two popular ones would keep leading to each other.
+let watched = [];
+onForget(() => (watched = []));
+
+/** "Up next": other long videos, beside the player. Those already opened come last, the longest ago first. */
 function useUpNext(exclude) {
   const [list, setList] = useState(null);
   useEffect(() => {
-    api("/explore?type=videos").then((r) => setList(r.items.filter((p) => p.id !== exclude).slice(0, 10))).catch(() => setList([]));
+    watched = [...watched.filter((id) => id !== exclude), exclude];
+    const when = (p) => watched.indexOf(p.id);
+    api("/explore?type=videos").then((r) => setList(r.items.filter((p) => p.id !== exclude).sort((x, y) => when(x) - when(y)).slice(0, 10))).catch(() => setList([]));
   }, [exclude]);
   return list;
 }
@@ -192,48 +200,52 @@ function Watch({ post, link }) {
     setTheater(on);
     try { localStorage.setItem("human:theater", on ? "1" : "0"); } catch { /* private mode */ }
   };
+  const go = useRef(null);
+  const times = useMemo(() => ({ length: (p.media[0]?.duration_ms || 0) / 1000, go: (t) => go.current?.(t) }), [p.media]);
   const longDesc = p.caption.length > 220 || p.caption.split("\n").length > 3;
   return (
-    <div className={theater ? "watch theater" : "watch"}>
-      <div className="watch-player">
-        <PostMedia post={p} playerProps={{ theater, onTheater: setT, next: series === undefined ? undefined : series?.next || list?.[0] }} />
-      </div>
-      <div className="watch-main">
-        <h1 className="watch-title">{p.title}</h1>
-        <SeriesLine s={series} />
-        <div className="watch-bar">
-          <Channel p={p} />
-          <div className="watch-actions">
-            {!p.draft && <ActionBar a={a} pills onComment={() => document.querySelector(".watch-comments .composer textarea")?.focus()} />}
-            <PostMenu p={p} onDeleted={leave} onChanged={a.setP} />
-          </div>
+    <VideoTimes value={times}>
+      <div className={theater ? "watch theater" : "watch"}>
+        <div className="watch-player">
+          <PostMedia post={p} playerProps={{ go, theater, onTheater: setT, next: series === undefined ? undefined : series?.next || list?.[0] }} />
         </div>
-        {p.draft && <DraftBar p={p} onPublished={a.setP} />}
-        <CreditRequest p={p} onChanged={a.setP} />
-        <AiNotice p={p} onChanged={a.setP} />
-        <div className={more || !longDesc ? "watch-desc open" : "watch-desc"} onClick={() => setMore(true)}>
-          <div className="watch-stats">
-            {!p.likes_hidden && <span>{trn(p.like_count, "{n} like", "{n} likes")}</span>}
-            <span title={new Date(p.created_at).toLocaleString(locale)}>{new Date(p.created_at).toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" })}</span>
-            <AdultsOnlyMark p={p} />
+        <div className="watch-main">
+          <h1 className="watch-title">{p.title}</h1>
+          <SeriesLine s={series} />
+          <div className="watch-bar">
+            <Channel p={p} />
+            <div className="watch-actions">
+              {!p.draft && <ActionBar a={a} pills onComment={() => document.querySelector(".watch-comments .composer textarea")?.focus()} />}
+              <PostMenu p={p} onDeleted={leave} onChanged={a.setP} />
+            </div>
           </div>
-          {p.caption && <div className="watch-caption"><RichText text={p.caption} /></div>}
-          <CreditsLine p={p} />
-          <AiEditedNote p={p} />
-          <ProcessStrip p={p} />
-          {longDesc && (more
-            ? <button className="btn link small" onClick={(e) => { e.stopPropagation(); setMore(false); }}>{tr("Show less")}</button>
-            : <button className="btn link small">{tr("…more")}</button>)}
+          {p.draft && <DraftBar p={p} onPublished={a.setP} />}
+          <CreditRequest p={p} onChanged={a.setP} />
+          <AiNotice p={p} onChanged={a.setP} />
+          <div className={more || !longDesc ? "watch-desc open" : "watch-desc"} onClick={() => setMore(true)}>
+            <div className="watch-stats">
+              {!p.likes_hidden && <span>{trn(p.like_count, "{n} like", "{n} likes")}</span>}
+              <span title={new Date(p.created_at).toLocaleString(locale)}>{new Date(p.created_at).toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" })}</span>
+              <AdultsOnlyMark p={p} />
+            </div>
+            {p.caption && <div className="watch-caption"><RichText text={p.caption} /></div>}
+            <CreditsLine p={p} />
+            <AiEditedNote p={p} />
+            <ProcessStrip p={p} />
+            {longDesc && (more
+              ? <button className="btn link small" onClick={(e) => { e.stopPropagation(); setMore(false); }}>{tr("Show less")}</button>
+              : <button className="btn link small">{tr("…more")}</button>)}
+          </div>
+          {!p.draft && (
+            <div className="watch-comments">
+              <h2>{trn(p.comment_count, "{n} comment", "{n} comments")}</h2>
+              <Comments post={p} link={link} onCountChange={(d) => a.setP({ ...p, comment_count: p.comment_count + d })} />
+            </div>
+          )}
         </div>
-        {!p.draft && (
-          <div className="watch-comments">
-            <h2>{trn(p.comment_count, "{n} comment", "{n} comments")}</h2>
-            <Comments post={p} link={link} onCountChange={(d) => a.setP({ ...p, comment_count: p.comment_count + d })} />
-          </div>
-        )}
+        <UpNext list={list} series={series} />
       </div>
-      <UpNext list={list} series={series} />
-    </div>
+    </VideoTimes>
   );
 }
 
