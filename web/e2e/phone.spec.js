@@ -50,7 +50,33 @@ test("the message box is on screen in a chat", async ({ visit }) => {
   const page = await visit(ada);
   await page.goto(`/messages/${chat.id}`);
   await expect(page.locator(".composer-input")).toBeInViewport({ ratio: 1 });
+  // Enter starts a new line, as on every phone. The button sends.
   await page.locator(".composer-input").fill("On my way");
   await page.locator(".composer-input").press("Enter");
-  await expect(page.locator(".bubble", { hasText: "On my way" })).toBeVisible();
+  await page.locator(".composer-input").pressSequentially("Ten minutes");
+  await page.getByRole("button", { name: "Send", exact: true }).tap();
+  await expect(page.locator(".bubble .pre")).toHaveText("On my way\nTen minutes");
+});
+
+test("swipe a message to reply to it", async ({ visit, browserName }) => {
+  test.skip(browserName !== "chromium", "only Chrome can be given a real swipe");
+  const [ada, bob] = await Promise.all([signUp("ada"), signUp("bob")]);
+  const chat = await ada.call("POST", "/conversations", { usernames: [bob.username] });
+  await bob.call("POST", `/conversations/${chat.id}/messages`, { kind: "text", body: "Tea or coffee?" });
+  const page = await visit(ada);
+  await page.goto(`/messages/${chat.id}`);
+  const box = await page.locator(".bubble", { hasText: "Tea or coffee?" }).boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  const swipe = async (far) => {
+    const at = (x) => [{ x: box.x + 20 + x, y: box.y + box.height / 2 }];
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+    for (let x = 6; x <= far; x += 6) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(x) });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  await swipe(36);
+  await page.waitForTimeout(600);
+  await expect(page.locator(".reply-banner")).toHaveCount(0);
+  await expect(page.locator(".msg-sheet")).toHaveCount(0);
+  await swipe(90);
+  await expect(page.locator(".reply-banner")).toContainText("Tea or coffee?");
 });

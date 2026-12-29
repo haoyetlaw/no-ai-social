@@ -528,7 +528,7 @@ async fn ring(
         "INSERT INTO group_call_people (call_id, user_id, state) \
          SELECT $1, cm.user_id, 'ringing' FROM conversation_members cm \
          JOIN users u ON u.id = cm.user_id AND {CAN_TALK} \
-         WHERE cm.conversation_id = $2 AND cm.user_id <> $3 AND NOT cm.muted \
+         WHERE cm.conversation_id = $2 AND cm.user_id <> $3 AND NOT is_muted(cm) \
            AND NOT is_blocked($3, cm.user_id) AND {} \
            AND NOT EXISTS (SELECT 1 FROM calls c WHERE c.status IN ('ringing', 'active') \
                            AND cm.user_id IN (c.caller_id, c.callee_id)) \

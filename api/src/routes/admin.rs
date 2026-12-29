@@ -107,14 +107,15 @@ async fn evidence_for(s: &AppState, b: &NewReport) -> AppResult<Evidence> {
         Option<String>,
         Option<String>,
         Option<String>,
+        bool,
     );
     let m: Option<Stored> = sqlx::query_as(
-        "SELECT encrypted, conversation_id, kind, attachment_url, sealed_nonce, sealed_body FROM messages WHERE id = $1",
+        "SELECT encrypted, conversation_id, kind, attachment_url, sealed_nonce, sealed_body, edited_at IS NOT NULL FROM messages WHERE id = $1",
     )
     .bind(b.target_id)
     .fetch_optional(&s.db)
     .await?;
-    let Some((true, chat, kind, url, nonce, sealed)) = m else {
+    let Some((true, chat, kind, url, nonce, sealed, edited)) = m else {
         return Ok(Evidence::default());
     };
     let text: String = b.shared_text.trim().chars().take(4000).collect();
@@ -137,7 +138,8 @@ async fn evidence_for(s: &AppState, b: &NewReport) -> AppResult<Evidence> {
             },
             None => Evidence {
                 content: told,
-                proof: Some("mismatch"),
+                // The sender may have changed it while this report was being written.
+                proof: Some(if edited { "unproven" } else { "mismatch" }),
                 sealed_url: None,
             },
         },

@@ -294,11 +294,12 @@ const PAD = 160; // lengths are rounded up to this, so the server can't tell "ye
 
 /**
  * Encrypts one message: { kind, reply_to, body, url, media, post, story }. `media` describes an
- * encrypted file, key included. `post` and `story` are ids: what was shared or answered. Resolves to what the API stores, or null when it can't be sealed.
+ * encrypted file, key included. `post` and `story` are ids: what was shared or answered. `forwarded` is
+ * true for one from another chat, and `edits` is the id of the message this replaces. Resolves to what the API stores, or null when it can't be sealed.
  */
-export async function sealMessage(user, convId, { kind, reply_to, body = "", url, media, post, story }, opts) {
+export async function sealMessage(user, convId, { kind, reply_to, body = "", url, media, post, story, forwarded, edits }, opts) {
   const s = await sodium();
-  const inner = JSON.stringify({ c: convId, kind, r: reply_to || null, body, url, media, post, story });
+  const inner = JSON.stringify({ c: convId, kind, r: reply_to || null, body, url, media, post, story, fwd: forwarded || undefined, e: edits });
   const key = s.randombytes_buf(s.crypto_secretbox_KEYBYTES);
   const nonce = s.randombytes_buf(s.crypto_secretbox_NONCEBYTES);
   const box = s.crypto_secretbox_easy(s.pad(s.from_string(inner), PAD), nonce, key);
@@ -326,8 +327,10 @@ async function openMessage(user, m) {
     throw fail("broken");
   }
   if (p.c !== m.conversation_id || p.kind !== m.kind) throw fail("unknown_key");
+  // Changed by its sender, and they changed this one: the server can't put other words of theirs here.
+  if ((p.e || null) !== (m.edited_at ? m.id : null)) throw fail("unknown_key");
   // The key stays with the message: whoever reports it can prove what it said.
-  return { body: String(p.body ?? ""), url: safeUrl(p.kind, p.url), media: p.media, post: idOnly(p.post), story: idOnly(p.story), replyTo: p.r, key: env.k };
+  return { body: String(p.body ?? ""), url: safeUrl(p.kind, p.url), media: p.media, post: idOnly(p.post), story: idOnly(p.story), forwarded: p.fwd === true, replyTo: p.r, key: env.k };
 }
 
 /** The id of a post or story someone put in a message, or undefined if it's anything else. */
@@ -343,7 +346,8 @@ export function safeUrl(kind, url) {
   return kind === "gif" && /^https:\/\/(i|media\d*)\.giphy\.com\//.test(url) ? url : undefined;
 }
 
-const opened = new Map(); // message id -> what was inside, or { failed }; reactions have longer ids
+const opened = new Map(); // message id -> what was inside (and which version), or { failed }; reactions have longer ids
+const version = (m) => m.edited_at || null;
 
 /** Opens everything again next time: other keys arrived, or someone else signed in. */
 export const forgetOpened = () => opened.clear();
@@ -365,20 +369,21 @@ export async function openMessages(user, list, { keep = true } = {}) {
     list.map(async (m) => {
       if (!m || !m.encrypted || m.deleted || m.e2ee) return;
       let r = opened.get(m.id);
-      if (!r) {
+      if (!r || r.version !== version(m)) {
         try {
           r = await openMessage(user, m);
         } catch (e) {
           r = { failed: e.reason || "offline" };
         }
         // Trouble reaching the server passes; don't remember it as a broken message.
-        if (keep && r.failed !== "offline") opened.set(m.id, r);
+        if (keep && r.failed !== "offline") opened.set(m.id, { ...r, kind: m.kind, version: version(m) });
       }
       m.body = r.body ?? "";
       if (r.url) m.attachment_url = r.url;
       m.media = r.media;
       m.sharedPost = r.post;
       m.sharedStory = r.story;
+      m.forwarded = !!r.forwarded;
       m.messageKey = r.key;
       if (r.media?.ms) m.duration_ms = r.media.ms;
       // The server can't change which message a reply answers.
@@ -394,8 +399,14 @@ export async function openMessages(user, list, { keep = true } = {}) {
 }
 
 /** Remembers what we sent, so our own message shows at once. */
-export function rememberSent(id, { body = "", url, media, post, story }) {
-  opened.set(id, { body, url, media, post, story });
+export function rememberSent(m, { body = "", url, media, post, story, forwarded }) {
+  opened.set(m.id, { body, url, media, post, story, forwarded, kind: m.kind, version: version(m) });
+}
+
+/** What a message opened earlier said, if it did. */
+export function openedEarlier(id) {
+  const r = opened.get(id);
+  return r && !r.failed ? r : null;
 }
 
 /* ---------- Reactions ---------- */

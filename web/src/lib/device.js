@@ -15,6 +15,8 @@ export const isHandheld = isApple || /Android/.test(ua);
 const isSafariEngine = /AppleWebKit\//.test(ua) && !/Chrome\//.test(ua);
 
 /** Opened from the Home Screen (or as a desktop web app) instead of in a browser tab. */
+/** Only a finger to point with, so the keyboard is on the screen too. */
+export const touchOnly = () => matchMedia("(hover: none) and (pointer: coarse)").matches;
 export const isInstalled = isWeb && (navigator.standalone === true || matchMedia("(display-mode: standalone)").matches);
 
 /** The small browser inside Instagram, TikTok and so on, which can't add to the Home Screen. */

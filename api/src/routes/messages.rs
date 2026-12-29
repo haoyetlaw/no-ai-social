@@ -36,6 +36,14 @@ const MAX_PINNED: i64 = 5;
 /// How long a message can be brought back after unsending it. Short, because its sealed copies
 /// stay on the server until then.
 const UNDO_UNSEND_SECONDS: i32 = 30;
+/// How long after sending it a message can be changed. The app stops offering it then too.
+const EDIT_MINUTES: i32 = 15;
+/// Chats in one page of the list.
+const CHATS: i64 = 100;
+/// The longest a chat can be muted for before it's simply "until I turn it back on".
+const MAX_MUTE_MINUTES: i32 = 366 * 24 * 60;
+/// Messages being replied to that the app looks up at once.
+const MAX_QUOTED: usize = 200;
 /// Chats one post can be sent to at once.
 const MAX_SHARE: usize = 50;
 /// Shared posts and stories the app looks up at once.
@@ -46,7 +54,10 @@ const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/conversations", get(list).post(start))
-        .route("/conversations/{id}", get(get_one).patch(rename))
+        .route(
+            "/conversations/{id}",
+            get(get_one).patch(rename).delete(clear),
+        )
         .route("/conversations/{id}/members", post(add_members))
         .route(
             "/conversations/{id}/members/{username}",
@@ -62,7 +73,13 @@ pub fn router() -> Router<AppState> {
         .route("/conversations/{id}/typing", post(typing))
         .route("/conversations/{id}/prefs", put(set_prefs))
         .route("/conversations/{id}/media", get(shared_media))
-        .route("/messages/{id}", delete(unsend))
+        .route(
+            "/messages/{id}",
+            delete(unsend)
+                .put(edit)
+                .layer(DefaultBodyLimit::max(MAX_MESSAGE_BYTES)),
+        )
+        .route("/messages/quoted", post(quoted))
         .route("/messages/{id}/restore", post(undo_unsend))
         .route(
             "/messages/{id}/reaction",
@@ -103,6 +120,10 @@ pub struct MessageView {
     /// empty and the reaction has `encrypted`, `sender_key` and the viewer's `envelopes`.
     reactions: Vec<Value>,
     created_at: DateTime<Utc>,
+    /// When the sender last changed it.
+    edited_at: Option<DateTime<Utc>>,
+    /// Passed on from another chat. Sealed messages say so inside, where only the app can read it.
+    forwarded: bool,
     deleted: bool,
     /// End-to-end encrypted: `body` is empty. The message is in `sealed`, and its key is in
     /// `envelopes`, sealed for each of the viewer's devices. (Older messages have no
@@ -131,6 +152,9 @@ struct ConversationView {
     /// The viewer's own settings for this chat.
     pinned: bool,
     muted: bool,
+    /// When the sound comes back, if it was muted for a while.
+    muted_until: Option<DateTime<Utc>>,
+    marked_unread: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -146,6 +170,8 @@ struct MessageRow {
     story_id: Option<Uuid>,
     reply_to: Option<Uuid>,
     created_at: DateTime<Utc>,
+    edited_at: Option<DateTime<Utc>>,
+    forwarded: bool,
     deleted_at: Option<DateTime<Utc>>,
     encrypted: bool,
     sender_device: Option<Uuid>,
@@ -153,7 +179,7 @@ struct MessageRow {
     sealed_body: Option<String>,
 }
 
-const MSG_COLS: &str = "id, conversation_id, sender_id, kind, body, attachment_url, duration_ms, post_id, story_id, reply_to, created_at, deleted_at, encrypted, sender_device, sealed_nonce, sealed_body";
+const MSG_COLS: &str = "id, conversation_id, sender_id, kind, body, attachment_url, duration_ms, post_id, story_id, reply_to, created_at, edited_at, forwarded, deleted_at, encrypted, sender_device, sealed_nonce, sealed_body";
 
 /// Reactions by the person looking at them and the message they're on.
 type ReactionsFor = HashMap<(Uuid, Uuid), Vec<Value>>;
@@ -377,6 +403,8 @@ async fn to_views(
                     reactions.remove(&(viewer, r.id)).unwrap_or_default()
                 },
                 created_at: r.created_at,
+                edited_at: r.edited_at.filter(|_| !deleted),
+                forwarded: r.forwarded && !deleted,
                 deleted,
                 encrypted: r.encrypted,
                 sealed: r
@@ -407,6 +435,19 @@ async fn members_of(s: &AppState, conv: Uuid, user: Uuid) -> AppResult<Vec<Uuid>
         return Err(AppError::NotFound("That chat doesn't exist".into()));
     }
     Ok(ids)
+}
+
+/// What this person deleted of the chat: they only see messages sent after this.
+async fn cleared_at(s: &AppState, conv: Uuid, user: Uuid) -> AppResult<DateTime<Utc>> {
+    let at: Option<DateTime<Utc>> = sqlx::query_scalar(
+        "SELECT cleared_at FROM conversation_members WHERE conversation_id = $1 AND user_id = $2",
+    )
+    .bind(conv)
+    .bind(user)
+    .fetch_optional(&s.db)
+    .await?
+    .flatten();
+    Ok(at.unwrap_or(DateTime::UNIX_EPOCH))
 }
 
 async fn is_group(s: &AppState, conv: Uuid) -> AppResult<bool> {
@@ -458,9 +499,20 @@ async fn view_conversations(
     .bind(viewer)
     .fetch_all(&s.db)
     .await?;
-    let rows: Vec<(Uuid, Uuid, String, DateTime<Utc>, bool, bool)> = sqlx::query_as(
-        "SELECT conversation_id, user_id, role, last_read_at, pinned_at IS NOT NULL, muted \
-         FROM conversation_members WHERE conversation_id = ANY($1) ORDER BY joined_at, user_id",
+    /// chat, person, role, last read, pinned, muted, until when, marked as unread.
+    type MemberRow = (
+        Uuid,
+        Uuid,
+        String,
+        DateTime<Utc>,
+        bool,
+        bool,
+        Option<DateTime<Utc>>,
+        bool,
+    );
+    let rows: Vec<MemberRow> = sqlx::query_as(
+        "SELECT conversation_id, user_id, role, last_read_at, pinned_at IS NOT NULL, is_muted(cm), muted_until, marked_unread \
+         FROM conversation_members cm WHERE conversation_id = ANY($1) ORDER BY joined_at, user_id",
     )
     .bind(ids)
     .fetch_all(&s.db)
@@ -475,9 +527,12 @@ async fn view_conversations(
         .collect();
     let last = sqlx::query_as::<_, MessageRow>(sqlx::AssertSqlSafe(format!(
         "SELECT m.* FROM unnest($1::uuid[]) AS c(id) CROSS JOIN LATERAL \
-           (SELECT {MSG_COLS} FROM messages WHERE conversation_id = c.id ORDER BY created_at DESC, id DESC LIMIT 1) m"
+           (SELECT {MSG_COLS} FROM messages WHERE conversation_id = c.id AND created_at > coalesce( \
+             (SELECT cleared_at FROM conversation_members WHERE conversation_id = c.id AND user_id = $2), '-infinity') \
+            ORDER BY created_at DESC, id DESC LIMIT 1) m"
     )))
     .bind(ids)
+    .bind(viewer)
     .fetch_all(&s.db)
     .await?;
     let mut last: HashMap<Uuid, MessageView> = to_views(s, viewer, last)
@@ -498,16 +553,19 @@ async fn view_conversations(
                 last_message_at,
                 pinned: false,
                 muted: false,
+                muted_until: None,
+                marked_unread: false,
             };
             (id, view)
         })
         .collect();
-    for (conv, uid, role, last_read_at, pinned, muted) in rows {
+    for (conv, uid, role, last_read_at, pinned, muted, muted_until, marked_unread) in rows {
         let Some(v) = views.get_mut(&conv) else {
             continue;
         };
         if uid == viewer {
-            (v.pinned, v.muted) = (pinned, muted);
+            (v.pinned, v.muted, v.marked_unread) = (pinned, muted, marked_unread);
+            v.muted_until = muted_until.filter(|_| muted);
         }
         if let Some(user) = users.get(&uid).cloned() {
             v.members.push(Member {
@@ -520,12 +578,28 @@ async fn view_conversations(
     Ok(ids.iter().filter_map(|id| views.remove(id)).collect())
 }
 
-async fn list(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Vec<ConversationView>>> {
+#[derive(Deserialize)]
+struct ChatsPage {
+    /// The `last_message_at` of the last chat you have, for the ones that have been quiet longer.
+    before: Option<DateTime<Utc>>,
+}
+
+/// Your chats: pinned ones first, then by their last message. Deleted ones stay out until
+/// someone writes again.
+async fn list(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Query(q): Query<ChatsPage>,
+) -> AppResult<Json<Vec<ConversationView>>> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT c.id FROM conversations c JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = $1 \
-         ORDER BY cm.pinned_at DESC NULLS LAST, c.last_message_at DESC LIMIT 100",
+         WHERE (cm.cleared_at IS NULL OR c.last_message_at > cm.cleared_at) \
+           AND ($2::timestamptz IS NULL OR (c.last_message_at < $2 AND cm.pinned_at IS NULL)) \
+         ORDER BY cm.pinned_at DESC NULLS LAST, c.last_message_at DESC LIMIT $3",
     )
     .bind(user.id)
+    .bind(q.before)
+    .bind(CHATS)
     .fetch_all(&s.db)
     .await?;
     Ok(Json(view_conversations(&s, user.id, &ids).await?))
@@ -822,26 +896,36 @@ async fn history(
     Query(q): Query<HistoryPage>,
 ) -> AppResult<Json<Value>> {
     members_of(&s, id, user.id).await?;
+    let since = cleared_at(&s, id, user.id).await?;
     let mut newer = vec![];
     let mut older = vec![];
     if q.after.is_some() || q.around.is_some() {
         let from = match q.around {
             Some(m) => sqlx::query_as(
-                "SELECT created_at, id FROM messages WHERE id = $1 AND conversation_id = $2",
+                "SELECT created_at, id FROM messages WHERE id = $1 AND conversation_id = $2 AND created_at > $3",
             )
             .bind(m)
             .bind(id)
+            .bind(since)
             .fetch_optional(&s.db)
             .await?
             .ok_or_else(|| AppError::NotFound("That message is gone".into()))?,
             None => decode_cursor(q.after.as_deref())?,
         };
-        newer = newer_than(&s, id, from).await?;
+        newer = newer_than(&s, id, from, since).await?;
         if q.around.is_some() {
-            older = older_than(&s, id, from, true, PAGE).await?;
+            older = older_than(&s, id, from, true, since, PAGE).await?;
         }
     } else {
-        older = older_than(&s, id, decode_cursor(q.before.as_deref())?, false, PAGE).await?;
+        older = older_than(
+            &s,
+            id,
+            decode_cursor(q.before.as_deref())?,
+            false,
+            since,
+            PAGE,
+        )
+        .await?;
     }
     let cursor = |r: Option<&MessageRow>| r.map(|r| encode_cursor(r.created_at, r.id));
     let next = (older.len() as i64 == PAGE)
@@ -867,7 +951,8 @@ pub async fn page(
     size: i64,
 ) -> AppResult<Value> {
     members_of(s, id, viewer).await?;
-    let rows = older_than(s, id, decode_cursor(before)?, false, size).await?;
+    let since = cleared_at(s, id, viewer).await?;
+    let rows = older_than(s, id, decode_cursor(before)?, false, since, size).await?;
     let next = (rows.len() as i64 == size)
         .then(|| rows.last().map(|r| encode_cursor(r.created_at, r.id)))
         .flatten();
@@ -881,16 +966,18 @@ async fn older_than(
     conv: Uuid,
     (at, id): (DateTime<Utc>, Uuid),
     including: bool,
+    since: DateTime<Utc>,
     size: i64,
 ) -> AppResult<Vec<MessageRow>> {
     let op = if including { "<=" } else { "<" };
     Ok(sqlx::query_as::<_, MessageRow>(sqlx::AssertSqlSafe(format!(
-        "SELECT {MSG_COLS} FROM messages WHERE conversation_id = $1 AND (created_at, id) {op} ($2, $3) \
-         ORDER BY created_at DESC, id DESC LIMIT $4"
+        "SELECT {MSG_COLS} FROM messages WHERE conversation_id = $1 AND (created_at, id) {op} ($2, $3) AND created_at > $4 \
+         ORDER BY created_at DESC, id DESC LIMIT $5"
     )))
     .bind(conv)
     .bind(at)
     .bind(id)
+    .bind(since)
     .bind(size)
     .fetch_all(&s.db)
     .await?)
@@ -901,14 +988,16 @@ async fn newer_than(
     s: &AppState,
     conv: Uuid,
     (at, id): (DateTime<Utc>, Uuid),
+    since: DateTime<Utc>,
 ) -> AppResult<Vec<MessageRow>> {
     Ok(sqlx::query_as::<_, MessageRow>(sqlx::AssertSqlSafe(format!(
-        "SELECT {MSG_COLS} FROM messages WHERE conversation_id = $1 AND (created_at, id) > ($2, $3) \
-         ORDER BY created_at, id LIMIT $4"
+        "SELECT {MSG_COLS} FROM messages WHERE conversation_id = $1 AND (created_at, id) > ($2, $3) AND created_at > $4 \
+         ORDER BY created_at, id LIMIT $5"
     )))
     .bind(conv)
     .bind(at)
     .bind(id)
+    .bind(since)
     .bind(PAGE)
     .fetch_all(&s.db)
     .await?)
@@ -918,9 +1007,13 @@ async fn newer_than(
 struct Prefs {
     pinned: Option<bool>,
     muted: Option<bool>,
+    /// With `muted`: only for this long.
+    mute_minutes: Option<i32>,
+    /// True marks a chat you've read as unread. Opening it takes that away.
+    unread: Option<bool>,
 }
 
-/// Pins a chat to the top of your list, or mutes it. Only changes your own view.
+/// Pins a chat to the top of your list, mutes it or marks it as unread. Only changes your own view.
 async fn set_prefs(
     State(s): State<AppState>,
     user: AuthUser,
@@ -954,13 +1047,31 @@ async fn set_prefs(
         .await?;
     }
     if let Some(mute) = b.muted {
-        sqlx::query("UPDATE conversation_members SET muted = $3 WHERE conversation_id = $1 AND user_id = $2")
+        sqlx::query("UPDATE conversation_members SET muted = $3, muted_until = now() + make_interval(mins => $4) WHERE conversation_id = $1 AND user_id = $2")
             .bind(id)
             .bind(user.id)
             .bind(mute)
+            .bind(b.mute_minutes.filter(|_| mute).map(|m| m.clamp(1, MAX_MUTE_MINUTES)))
             .execute(&s.db)
             .await?;
     }
+    if let Some(unread) = b.unread {
+        sqlx::query(
+            "UPDATE conversation_members SET marked_unread = $3 WHERE conversation_id = $1 AND user_id = $2",
+        )
+        .bind(id)
+        .bind(user.id)
+        .bind(unread)
+        .execute(&s.db)
+        .await?;
+    }
+    // Your other tabs and devices show it too.
+    hub::publish(
+        &s,
+        &[user.id],
+        &json!({ "type": "prefs", "conversation_id": id }),
+    )
+    .await;
     Ok(Json(view_conversation(&s, user.id, id).await?))
 }
 
@@ -972,12 +1083,14 @@ async fn shared_media(
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
     members_of(&s, id, user.id).await?;
+    let since = cleared_at(&s, id, user.id).await?;
     let rows = sqlx::query_as::<_, MessageRow>(sqlx::AssertSqlSafe(format!(
         "SELECT {MSG_COLS} FROM messages \
          WHERE conversation_id = $1 AND kind IN ('image','video','gif') AND deleted_at IS NULL \
-         AND (attachment_url IS NOT NULL OR encrypted) ORDER BY created_at DESC LIMIT 60"
+         AND (attachment_url IS NOT NULL OR encrypted) AND created_at > $2 ORDER BY created_at DESC LIMIT 60"
     )))
     .bind(id)
+    .bind(since)
     .fetch_all(&s.db)
     .await?;
     let items: Vec<Value> = to_views(&s, user.id, rows)
@@ -1015,6 +1128,9 @@ pub struct NewMessage {
     #[serde(default)]
     pub envelopes: Option<Vec<e2ee::Envelope>>,
     pub sender_device: Option<Uuid>,
+    /// Passed on from another chat. A sealed message has this inside instead.
+    #[serde(default)]
+    pub forwarded: bool,
     /// The encrypted photo, video or voice message (from POST /media/sealed).
     pub file_id: Option<Uuid>,
     /// The app's own key for this message (`X-Request-Key`), so it's only ever stored once.
@@ -1034,6 +1150,7 @@ fn check_sealed_shape(m: &NewMessage, is_group: bool) -> Result<(), &'static str
         || m.gif_url.is_some()
         || m.media_id.is_some()
         || m.post_id.is_some()
+        || m.forwarded
     {
         return Err("An encrypted message can't also carry readable content");
     }
@@ -1205,8 +1322,8 @@ pub async fn deliver(
         }
     }
     let row = sqlx::query_as::<_, MessageRow>(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO messages (id, conversation_id, sender_id, kind, body, attachment_url, media_id, duration_ms, post_id, story_id, reply_to, encrypted, sender_device, sealed_nonce, sealed_body, request_key) \
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) \
+        "INSERT INTO messages (id, conversation_id, sender_id, kind, body, attachment_url, media_id, duration_ms, post_id, story_id, reply_to, encrypted, sender_device, sealed_nonce, sealed_body, request_key, forwarded) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) \
          ON CONFLICT (sender_id, request_key) WHERE request_key IS NOT NULL DO NOTHING RETURNING {MSG_COLS}"
     )))
     .bind(id)
@@ -1225,6 +1342,7 @@ pub async fn deliver(
     .bind(m.sealed.as_ref().map(|b| &b.nonce))
     .bind(m.sealed.as_ref().map(|b| &b.ciphertext))
     .bind(m.request_key)
+    .bind(m.forwarded)
     .fetch_optional(&mut *tx)
     .await?;
     let Some(row) = row else {
@@ -1246,19 +1364,7 @@ pub async fn deliver(
             .await?;
     }
     if let Some((_, list)) = &sealed {
-        let devices: Vec<Uuid> = list.iter().map(|e| e.device_id).collect();
-        let nonces: Vec<&str> = list.iter().map(|e| e.nonce.as_str()).collect();
-        let cts: Vec<&str> = list.iter().map(|e| e.ciphertext.as_str()).collect();
-        sqlx::query(
-            "INSERT INTO message_envelopes (message_id, device_id, nonce, ciphertext) \
-             SELECT $1, * FROM UNNEST($2::uuid[], $3::text[], $4::text[])",
-        )
-        .bind(id)
-        .bind(&devices)
-        .bind(&nonces)
-        .bind(&cts)
-        .execute(&mut *tx)
-        .await?;
+        store_envelopes(&mut tx, id, list).await?;
         sqlx::query(
             "UPDATE conversations SET e2ee_since = now() WHERE id = $1 AND e2ee_since IS NULL",
         )
@@ -1270,7 +1376,7 @@ pub async fn deliver(
         .bind(conv)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("UPDATE conversation_members SET last_read_at = now() WHERE conversation_id = $1 AND user_id = $2")
+    sqlx::query("UPDATE conversation_members SET last_read_at = now(), marked_unread = false WHERE conversation_id = $1 AND user_id = $2")
         .bind(conv)
         .bind(sender)
         .execute(&mut *tx)
@@ -1282,7 +1388,30 @@ pub async fn deliver(
     Ok(view)
 }
 
-/// Pushes a message to every member, as a new one ("message") or one that's back ("restore").
+/// Stores a message's key, sealed for each device.
+async fn store_envelopes(
+    db: &mut sqlx::PgConnection,
+    message: Uuid,
+    list: &[e2ee::Envelope],
+) -> AppResult<()> {
+    let devices: Vec<Uuid> = list.iter().map(|e| e.device_id).collect();
+    let nonces: Vec<&str> = list.iter().map(|e| e.nonce.as_str()).collect();
+    let cts: Vec<&str> = list.iter().map(|e| e.ciphertext.as_str()).collect();
+    sqlx::query(
+        "INSERT INTO message_envelopes (message_id, device_id, nonce, ciphertext) \
+         SELECT $1, * FROM UNNEST($2::uuid[], $3::text[], $4::text[])",
+    )
+    .bind(message)
+    .bind(&devices)
+    .bind(&nonces)
+    .bind(&cts)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Pushes a message to every member, as a new one ("message") one that's back ("restore")
+/// or one with other words ("edit").
 /// Sealed messages and reactions carry only the envelopes that member's own devices can open.
 async fn publish_message(
     s: &AppState,
@@ -1340,7 +1469,7 @@ pub async fn call_log(s: &AppState, conv: Uuid, caller: Uuid, body: &Value) -> A
         .bind(conv)
         .execute(&s.db)
         .await?;
-    sqlx::query("UPDATE conversation_members SET last_read_at = now() WHERE conversation_id = $1 AND user_id = $2")
+    sqlx::query("UPDATE conversation_members SET last_read_at = now(), marked_unread = false WHERE conversation_id = $1 AND user_id = $2")
         .bind(conv)
         .bind(caller)
         .execute(&s.db)
@@ -1398,6 +1527,8 @@ async fn send(
     Ok(Json(deliver(&s, user.id, id, b).await?))
 }
 
+/// Marks everything in the chat as read. Answers with the stretch that was new to you (`from` to
+/// `to`), so the app can show where it starts.
 async fn mark_read(
     State(s): State<AppState>,
     user: AuthUser,
@@ -1408,18 +1539,196 @@ async fn mark_read(
         // Only your own devices, which count what you've read.
         members = vec![user.id];
     }
-    sqlx::query("UPDATE conversation_members SET last_read_at = now() WHERE conversation_id = $1 AND user_id = $2")
-        .bind(id)
-        .bind(user.id)
-        .execute(&s.db)
-        .await?;
+    let (from, to): (DateTime<Utc>, DateTime<Utc>) = sqlx::query_as(
+        "UPDATE conversation_members cm SET last_read_at = now(), marked_unread = false \
+         FROM (SELECT last_read_at FROM conversation_members WHERE conversation_id = $1 AND user_id = $2 FOR UPDATE) old \
+         WHERE cm.conversation_id = $1 AND cm.user_id = $2 RETURNING old.last_read_at, cm.last_read_at",
+    )
+    .bind(id)
+    .bind(user.id)
+    .fetch_one(&s.db)
+    .await?;
     hub::publish(
         &s,
         &members,
-        &json!({ "type": "read", "conversation_id": id, "user_id": user.id, "at": Utc::now() }),
+        &json!({ "type": "read", "conversation_id": id, "user_id": user.id, "at": to }),
     )
     .await;
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(json!({ "ok": true, "from": from, "to": to })))
+}
+
+/// Deletes the chat for you: what was sent so far is gone from your list, search and downloads,
+/// and the chat comes back empty when someone writes. Others keep their copy.
+async fn clear(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    members_of(&s, id, user.id).await?;
+    sqlx::query(
+        "UPDATE conversation_members SET cleared_at = now(), last_read_at = now(), marked_unread = false, pinned_at = NULL \
+         WHERE conversation_id = $1 AND user_id = $2",
+    )
+    .bind(id)
+    .bind(user.id)
+    .execute(&s.db)
+    .await?;
+    hub::publish(
+        &s,
+        &[user.id],
+        &json!({ "type": "cleared", "conversation_id": id }),
+    )
+    .await;
+    Ok(Json(json!({ "deleted": true })))
+}
+
+#[derive(Deserialize)]
+struct Edit {
+    #[serde(default)]
+    body: String,
+    sealed: Option<e2ee::SealedBody>,
+    envelopes: Option<Vec<e2ee::Envelope>>,
+    sender_device: Option<Uuid>,
+}
+
+/// Changes the words of a message you just sent, or the caption of a photo or video. In an
+/// encrypted chat the whole message comes sealed again, for whoever is in the chat now.
+async fn edit(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Edit>,
+) -> AppResult<Json<MessageView>> {
+    ratelimit::check(&s, &format!("msg:{}", user.id), 600, 600).await?;
+    let found: Option<(Uuid, String, bool, bool)> = sqlx::query_as(
+        "SELECT conversation_id, kind, encrypted, created_at > now() - make_interval(mins => $3) FROM messages \
+         WHERE id = $1 AND sender_id = $2 AND deleted_at IS NULL",
+    )
+    .bind(id)
+    .bind(user.id)
+    .bind(EDIT_MINUTES)
+    .fetch_optional(&s.db)
+    .await?;
+    let (conv, kind, was_sealed, in_time) =
+        found.ok_or_else(|| AppError::NotFound("That message isn't yours or is gone".into()))?;
+    if !matches!(kind.as_str(), "text" | "image" | "video") {
+        return Err(AppError::BadRequest(
+            "Only words can be changed. Unsend it instead".into(),
+        ));
+    }
+    if !in_time {
+        return Err(AppError::BadRequest(
+            "It's too late to change that message".into(),
+        ));
+    }
+    let members = members_of(&s, conv, user.id).await?;
+    if is_blocked_chat(&s, conv, user.id).await? {
+        return Err(AppError::Forbidden("You can't message this account".into()));
+    }
+    let is_group = is_group(&s, conv).await?;
+    let body = b.body.trim().to_string();
+    let device = match (&b.envelopes, &b.sealed) {
+        (Some(list), Some(sealed)) => {
+            if !body.is_empty() {
+                return Err(AppError::BadRequest(
+                    "An encrypted message can't also carry readable content".into(),
+                ));
+            }
+            // Its file is readable, and a sealed message can't have one of those.
+            if kind != "text" && !was_sealed {
+                return Err(AppError::BadRequest(
+                    "This was sent before the chat was encrypted, so it can't be changed".into(),
+                ));
+            }
+            sealed.check()?;
+            Some(
+                e2ee::check_envelopes(&s, user.id, conv, &members, is_group, b.sender_device, list)
+                    .await?,
+            )
+        }
+        (None, None) => {
+            e2ee::refuse_readable(&s, conv, &members, is_group).await?;
+            if was_sealed {
+                return Err(AppError::BadRequest(
+                    "This message is encrypted, and the chat isn't any more, so it can't be changed"
+                        .into(),
+                ));
+            }
+            if (body.is_empty() && kind == "text") || body.chars().count() > MAX_TEXT {
+                return Err(AppError::BadRequest(format!(
+                    "Messages are 1 to {MAX_TEXT} characters"
+                )));
+            }
+            None
+        }
+        _ => {
+            return Err(AppError::BadRequest(
+                "An encrypted message needs its sealed keys".into(),
+            ))
+        }
+    };
+    let mut tx = s.db.begin().await?;
+    // Someone who reported it reported these words, not the ones that replace them.
+    sqlx::query(
+        "UPDATE reports r SET evidence = jsonb_build_object('kind', m.kind, 'body', m.body), proof = 'verified' FROM messages m \
+         WHERE m.id = $1 AND NOT m.encrypted AND r.target_type = 'message' AND r.target_id = m.id AND r.status = 'open' AND r.proof IS NULL",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    let row = sqlx::query_as::<_, MessageRow>(sqlx::AssertSqlSafe(format!(
+        "UPDATE messages SET body = $2, encrypted = $3, sender_device = $4, sealed_nonce = $5, sealed_body = $6, edited_at = now() \
+         WHERE id = $1 AND deleted_at IS NULL RETURNING {MSG_COLS}"
+    )))
+    .bind(id)
+    .bind(&body)
+    .bind(device.is_some())
+    .bind(device)
+    .bind(b.sealed.as_ref().map(|x| &x.nonce))
+    .bind(b.sealed.as_ref().map(|x| &x.ciphertext))
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound("That message isn't yours or is gone".into()))?;
+    if let Some(list) = &b.envelopes {
+        sqlx::query("DELETE FROM message_envelopes WHERE message_id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        store_envelopes(&mut tx, id, list).await?;
+    }
+    tx.commit().await?;
+    let view = to_views(&s, user.id, vec![row]).await?.remove(0);
+    publish_message(&s, "edit", &members, conv, &view).await?;
+    Ok(Json(view))
+}
+
+#[derive(Deserialize)]
+struct Quoted {
+    ids: Vec<Uuid>,
+}
+
+/// Messages that others reply to. In an encrypted chat only the app can read them, so it asks for
+/// the ones that aren't on screen, to show what a reply is about.
+async fn quoted(
+    State(s): State<AppState>,
+    user: AuthUser,
+    Json(b): Json<Quoted>,
+) -> AppResult<Json<Value>> {
+    ratelimit::check(&s, &format!("quoted:{}", user.id), 3000, 3600).await?;
+    if b.ids.len() > MAX_QUOTED {
+        return Err(AppError::BadRequest(format!(
+            "Ask for up to {MAX_QUOTED} at once"
+        )));
+    }
+    let rows = sqlx::query_as::<_, MessageRow>(sqlx::AssertSqlSafe(format!(
+        "SELECT {MSG_COLS} FROM messages m WHERE id = ANY($1) AND deleted_at IS NULL AND EXISTS \
+           (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = m.conversation_id AND cm.user_id = $2)"
+    )))
+    .bind(&b.ids)
+    .bind(user.id)
+    .fetch_all(&s.db)
+    .await?;
+    Ok(Json(json!({ "items": to_views(&s, user.id, rows).await? })))
 }
 
 async fn typing(

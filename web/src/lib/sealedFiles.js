@@ -289,14 +289,15 @@ async function prepareVideo(file) {
  * Prepares, encrypts and uploads a file for an encrypted chat. Resolves with
  * { file_id, url, media, file }: `media` goes inside the sealed message, `file` is the
  * readable version, so the sender doesn't download it again.
- * Voice messages pass their own { ms, peaks } in `voice`.
+ * Voice messages pass their own { ms, peaks } in `voice`. A file that was prepared before, for another
+ * chat, passes what is known about it in `ready`, with its `kind`.
  */
-export async function uploadSealed(source, { signal, onUpdate, voice } = {}) {
+export async function uploadSealed(source, { signal, onUpdate, voice, ready, kind: known } = {}) {
   onUpdate?.({ phase: "preparing", progress: 0 });
-  const kind = voice ? "audio" : kindOf(source);
+  const kind = voice || known === "voice" ? "audio" : known || kindOf(source);
   const big = () => new Error(kind === "video" ? tr("Videos in encrypted chats can be up to 100 MB") : tr("Files in encrypted chats can be up to 100 MB"));
   if (kind !== "image" && source.size > MAX_SEALED_FILE) throw big();
-  const { file, ...about } = kind === "image" ? await preparePhoto(source) : kind === "video" ? await prepareVideo(source) : { file: source, type: source.type.split(";")[0], ...voice };
+  const { file, ...about } = ready ? { file: source, ...ready } : kind === "image" ? await preparePhoto(source) : kind === "video" ? await prepareVideo(source) : { file: source, type: source.type.split(";")[0], ...voice };
   if (file.size > MAX_SEALED_FILE) throw big();
   const { blob, key } = await encryptFile(file);
   if (signal?.aborted) throw new DOMException("Upload cancelled", "AbortError");

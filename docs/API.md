@@ -142,14 +142,15 @@ your posts with one of them (as a word of its own, in any case, also with invisi
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET / POST | `/conversations` | POST `{usernames, title?}`; one name opens the one-to-one chat |
-| GET / PATCH | `/conversations/{id}` | PATCH renames a group |
+| GET / POST | `/conversations` | Up to 100 chats, pinned ones first; `?before=` the last one's `last_message_at` for older ones. POST `{usernames, title?}`; one name opens the one-to-one chat |
+| GET / PATCH / DELETE | `/conversations/{id}` | PATCH renames a group. DELETE deletes the chat for you only: earlier messages are gone from your history, search and download, and it's back in the list when someone writes. Your other tabs get a `cleared` event |
 | POST | `/conversations/{id}/members` | `{usernames}` |
 | DELETE | `/conversations/{id}/members/{username}` | Remove someone (group admins), or yourself to leave |
-| GET / POST | `/conversations/{id}/messages` | POST `{kind: text/image/video/gif/sticker/voice/post, body?, media_id?, gif_url?, post_id?}` (a sticker is either an emoji in `body` or an image `sticker_id`; image, video and voice may carry a caption in `body`); GET pages with `?before=`, or `?after=` for newer ones. `?around={message id}` opens the chat at that message. Those two also return `newer_cursor` |
-| POST | `/conversations/{id}/read`, `/typing` | Typing events carry `username` |
-| PUT | `/conversations/{id}/prefs` | `{pinned?, muted?}`; only changes your own list. Up to 5 pinned chats; muted chats don't count toward the badge. Conversations carry `pinned`, `muted`, and each member's `last_read_at` (for Seen) |
+| GET / POST | `/conversations/{id}/messages` | POST `{kind: text/image/video/gif/sticker/voice/post, body?, media_id?, gif_url?, post_id?}` (a sticker is either an emoji in `body` or an image `sticker_id`; image, video and voice may carry a caption in `body`; `forwarded: true` marks one from another chat); GET pages with `?before=`, or `?after=` for newer ones. `?around={message id}` opens the chat at that message. Those two also return `newer_cursor` |
+| POST | `/conversations/{id}/read`, `/typing` | Reading answers with `from` and `to`: what was sent between them was new to you. Typing events carry `username` |
+| PUT | `/conversations/{id}/prefs` | `{pinned?, muted?, mute_minutes?, unread?}`; only changes your own list. `mute_minutes` mutes for that long, `unread` marks a chat as unread until you open it. Up to 5 pinned chats; muted chats don't count toward the badge. Conversations carry `pinned`, `muted`, `muted_until`, `marked_unread`, and each member's `last_read_at` (for Seen) |
 | GET | `/conversations/{id}/media` | Photos, videos and GIFs sent in the chat, newest first (up to 60) |
+| PUT | `/messages/{id}` | `{body}` changes the words or caption of a message you sent in the last 15 minutes. Encrypted: `{sender_device, sealed, envelopes}`, the whole message sealed again, with its own id as `e` inside. Messages carry `edited_at`, and everyone in the chat gets an `edit` event |
 | DELETE | `/messages/{id}` | Unsend your own message |
 | POST | `/messages/{id}/restore` | Undo unsending, within 30 seconds. Not for messages a moderator removed |
 | POST | `/ws/ticket` | One-time ticket, valid 60 seconds |
@@ -177,6 +178,7 @@ Messages are encrypted in the browser with libsodium, in one-to-one chats and gr
 | POST | `/media/sealed` | Multipart `file`, already encrypted, up to 101 MB. Returns `{id, url}`. Use it in a message within a day |
 | POST | `/conversations/{id}/messages` | Sealed: `{kind, body: "", sender_device, sealed: {nonce, ciphertext}, envelopes: [{device_id, nonce, ciphertext}], file_id?}`. `kind` is text, sticker, gif, post, image, video or voice; the last three need `file_id`. One envelope per current device of everyone in the chat. 409 `keys_changed` means that set changed; fetch keys and seal again. A readable message gets the same answer in a chat that is encrypted. With an `X-Request-Key` (a UUID), the same key again is the same message, however much later |
 | POST | `/messages/shared` | `{posts?: [id], stories?: [id]}`, up to 200 together: the posts and stories named inside sealed messages. Returns `{posts, stories}` with what you may see. A story you can't see any more comes as `{id, expired: true, unavailable: true}`; a post is left out |
+| POST | `/messages/quoted` | `{ids}`, up to 200: messages that others reply to, to show what they said. Only from your chats |
 | PUT | `/messages/{id}/reaction` | Sealed: `{sender_device, envelopes}` instead of `{emoji}`, for the same devices as a message. 409 `keys_changed` as above, also for an `{emoji}` in an encrypted chat |
 | POST | `/stories/{id}/reply` | `{message: <sealed text or sticker>}` instead of `{body}` or `{reaction}`. For older apps: it tells the server which story it answers. Now the app sends a normal sealed message with `story` inside |
 

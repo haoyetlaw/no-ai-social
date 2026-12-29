@@ -515,3 +515,26 @@ button.pending-error { border: none; cursor: pointer; width: 100%; height: 100%;
 @keyframes call-in { from { opacity: 0; transform: translateY(8px) scale(.98); } }
 @keyframes call-pulse { from { transform: scale(1); opacity: .6; } to { transform: scale(1.35); opacity: 0; } }
 @keyframes msg-flash { 25% { filter: brightness(1.12) drop-shadow(0 0 10px var(--accent)); } }
+
+/* Everyday chatting: where the news starts, changed and forwarded messages, swiping to reply */
+.new-line { display: flex; align-items: center; gap: 10px; margin: 14px 0 6px; color: var(--ink); font-size: 12px; font-weight: 600; }
+.new-line::before, .new-line::after { content: ""; flex: 1; height: 1px; background: currentColor; opacity: .25; }
+.msg-edited { display: block; margin-top: 1px; font-size: 11px; line-height: 1.3; text-align: end; opacity: .7; }
+.bubble:has(.msg-caption) .msg-edited { padding: 0 10px 4px; }
+.msg-forwarded { display: inline-flex; align-items: center; gap: 4px; padding: 0 12px; }
+.msg.mine .msg-forwarded { align-self: flex-end; }
+.more-chats { display: block; margin: 10px auto; }
+.mute-choices { display: grid; gap: 2px; margin-top: 8px; }
+.mute-choices .menu-item { min-height: 44px; }
+.forward-preview { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--fill); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.thread-composer .mention-list { max-width: none; }
+@media (hover: none) {
+  .msg { touch-action: pan-y; }
+}
+.msg.swiping { position: relative; user-select: none; }
+.msg.swiping > * { transform: translateX(var(--swipe, 0)); }
+.msg.swiping::before {
+  content: "↩"; position: absolute; left: 4px; bottom: 4px; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%;
+  background: var(--fill); color: var(--ink); opacity: .5; font-size: 16px;
+}
+.msg.swiping.far::before { background: var(--ink); color: var(--paper); opacity: 1; }

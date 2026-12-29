@@ -12,9 +12,9 @@ const MOST = 5;
 
 /**
  * A text box that grows with the words and suggests people after an @. `near`: people to suggest
- * first, such as whoever is in the conversation. `onChange` gets the words. The rest goes to the box.
+ * first, such as whoever is in the conversation, or with `only`, nobody else. `onChange` gets the words. The rest goes to the box.
  */
-export default function MentionBox({ value, onChange, onKeyDown, near = [], ref, ...rest }) {
+export default function MentionBox({ value, onChange, onKeyDown, near = [], only = false, ref, ...rest }) {
   const own = useRef(null);
   const box = ref || own;
   const id = useId();
@@ -25,11 +25,11 @@ export default function MentionBox({ value, onChange, onKeyDown, near = [], ref,
   const term = useDebounced(typing || "", 200);
 
   useEffect(() => {
-    if (!term) return;
+    if (!term || only) return;
     let live = true;
     api(`/search/users?q=${encodeURIComponent(term)}`).then((people) => live && setFound({ term, people: people.filter((p) => !p.similar) })).catch(() => {});
     return () => (live = false);
-  }, [term]);
+  }, [term, only]);
 
   const people = useMemo(() => {
     if (!typing) return [];

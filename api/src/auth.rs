@@ -260,8 +260,8 @@ fn open_to_suspended(method: &Method, path: &str) -> bool {
             // Their keys, so they can still read their chats on this and other devices.
             | ["e2ee", ..]
             | ["conversations", _, "read" | "prefs"]
-            // Looking up a post or story that was shared in one.
-            | ["messages", "shared"]
+            // Looking up what was shared in one, or replied to.
+            | ["messages", "shared" | "quoted"]
             | ["users", _, "block" | "mute"]
             | ["stories", _, "view"]
             | ["views"]

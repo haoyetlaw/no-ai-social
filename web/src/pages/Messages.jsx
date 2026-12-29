@@ -6,12 +6,16 @@ import { copyText } from "../lib/clipboard";
 import { duration, timeAgo } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
 import { useLongPress } from "../lib/useLongPress";
-import { firstFrame } from "../lib/device";
+import { useSwipe } from "../lib/useSwipe";
+import { firstFrame, touchOnly } from "../lib/device";
 import { announce, byKeyboard, glide } from "../lib/a11y";
 import { live } from "../lib/live";
 import Avatar from "../components/Avatar";
 import Menu from "../components/Menu";
+import MentionBox from "../components/MentionBox";
 import MessageSheet from "../components/MessageSheet";
+import MuteModal from "../components/MuteModal";
+import ForwardModal from "../components/ForwardModal";
 import Modal from "../components/Modal";
 import { VoiceRecorder } from "../components/Pickers";
 import { EmojiPanel, Lightbox, MediaPanel, VoicePlayer } from "../components/Chat";
@@ -26,9 +30,10 @@ import RichText from "../components/RichText";
 import { composing, isEnter } from "../lib/keys";
 import { ask } from "../components/Dialogs";
 import { changedKeys, chatKeys, forgetAllKeys, forgetChatKeys, myDevice, openMessages, openReactions, safetyNumber, setVerified, verifiedNumber, withoutKeys } from "../lib/e2ee";
-import { openInFull, reactTo, sendMessage, shouldEncrypt } from "../lib/chat";
+import { canEdit, editMessage, openInFull, reactTo, sendMessage, shouldEncrypt } from "../lib/chat";
+import { canForward } from "../lib/forward";
 import { onForget } from "../lib/cache";
-import { draftOf, keepDraft } from "../lib/drafts";
+import { draftOf, keepDraft, useDraft } from "../lib/drafts";
 import { findUnsent, onSent, post, settled, throwAway, tryAgain, useOutbox } from "../lib/outbox";
 import LoadError from "../components/LoadError";
 import { ChatSkeleton } from "../components/Skeleton";
@@ -97,8 +102,32 @@ const FILTERS = [
   ["groups", tr("Groups")],
 ];
 
-function ConvRow({ c, me, on, typing, onPrefs }) {
-  const unread = c.unread_count > 0;
+const isUnread = (c) => c.unread_count > 0 || c.marked_unread;
+
+/** Asks, and then deletes a chat for this person only. Resolves to whether it did. */
+async function deleteChat(c, me) {
+  const ok = await ask(tr("Delete this chat?"), {
+    body: c.is_group
+      ? tr("Its messages disappear for you, on all your devices. Everyone else keeps them. You stay in the group, and the chat comes back when someone writes.")
+      : tr("Its messages disappear for you, on all your devices. {name} keeps them. The chat comes back when one of you writes.", { name: chatTitle(c, me) }),
+    confirm: tr("Delete"),
+    danger: true,
+  });
+  if (!ok) return false;
+  try {
+    await api(`/conversations/${c.id}`, { method: "DELETE" });
+  } catch (e) {
+    toast(e.message);
+    return false;
+  }
+  keepDraft(`chat:${c.id}`, me.id, null);
+  toast(tr("Chat deleted"));
+  return true;
+}
+
+function ConvRow({ c, me, on, typing, onPrefs, onMute, onRead, onDelete }) {
+  const unread = isUnread(c);
+  const draft = useDraft(`chat:${c.id}`, me.id);
   const onCall = useGroupCall((s) => !!s.chats[c.id] && !s.chats[c.id].ended_at);
   const other = !c.is_group && others(c, me)[0];
   const unsent = useOutbox(c.id).some((x) => x.state === "failed");
@@ -116,6 +145,8 @@ function ConvRow({ c, me, on, typing, onPrefs }) {
               <span className="conv-typing"><TypingDots /> {c.is_group ? tr("{typing} is typing", { typing }) : tr("typing")}</span>
             ) : unsent ? (
               <span className="conv-preview ellipsis error">{tr("Message not sent")}</span>
+            ) : draft && !on && !unread ? (
+              <span className="conv-preview ellipsis"><b>{tr("Draft:")}</b> {draft}</span>
             ) : (
               <span className="conv-preview ellipsis">{preview(c.last_message, me) || tr("Say hello")}</span>
             )}
@@ -123,7 +154,7 @@ function ConvRow({ c, me, on, typing, onPrefs }) {
               {onCall && <Icon name="phone" size={14} filled label={tr("Call going on")} />}
               {c.muted && <Icon name="bellOff" size={14} label={tr("Muted")} />}
               {c.pinned && <Icon name="pinFill" size={13} label={tr("Pinned")} />}
-              {unread && <span className={c.muted ? "unread-pill quiet" : "unread-pill"}>{c.unread_count > 9 ? "9+" : c.unread_count}<span className="sr-only"> {tr("unread")}</span></span>}
+              {unread && <span className={c.muted ? "unread-pill quiet" : "unread-pill"}>{c.unread_count > 9 ? "9+" : c.unread_count || ""}<span className="sr-only"> {tr("unread")}</span></span>}
             </span>
           </div>
         </div>
@@ -133,7 +164,9 @@ function ConvRow({ c, me, on, typing, onPrefs }) {
           label={tr("Options for {name}", { name: chatTitle(c, me) })}
           items={[
             { label: c.pinned ? tr("Unpin chat") : tr("Pin to top"), onClick: () => onPrefs(c, { pinned: !c.pinned }) },
-            { label: c.muted ? tr("Unmute") : tr("Mute"), onClick: () => onPrefs(c, { muted: !c.muted }) },
+            { label: c.muted ? tr("Unmute") : tr("Mute"), onClick: () => (c.muted ? onPrefs(c, { muted: false }) : onMute(c)) },
+            { label: unread ? tr("Mark as read") : tr("Mark as unread"), onClick: () => onRead(c, unread) },
+            { label: tr("Delete chat"), danger: true, onClick: () => onDelete(c) },
           ]}
         />
       </div>
@@ -144,6 +177,12 @@ function ConvRow({ c, me, on, typing, onPrefs }) {
 export function TypingDots() {
   return <span className="typing-dots" aria-hidden="true"><i /><i /><i /></span>;
 }
+
+/** How many chats the server gives at once. */
+const PAGE_OF_CHATS = 100;
+
+/** "3:40 PM", or with the day when it isn't today. */
+const until = (iso) => new Date(iso).toLocaleString(locale, sameDay(iso, Date.now()) ? { hour: "numeric", minute: "2-digit" } : { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 /** The chats as they were a moment ago, to show while the list loads again. */
 let lastSeen = null; // { owner, convs }
@@ -163,11 +202,23 @@ export default function Messages() {
   const [q, setQ] = useState("");
   const [typingIn, setTypingIn] = useState({});
   const [restored, setRestored] = useState(0); // goes up when older messages can be read
+  const [muting, setMuting] = useState(null); // the chat someone is choosing how long to mute
+  const pages = useRef(1); // how much of the list is loaded
+  const [moreChats, setMoreChats] = useState(false);
+  const [apart, setApart] = useState(null); // the open chat when the list doesn't have it, or { id, missing }
 
   const load = useCallback(
     () =>
       conversations()
-        .then(async (cs) => {
+        .then(async (first) => {
+          const cs = [...first];
+          let full = first.length >= PAGE_OF_CHATS;
+          for (let n = 1; full && n < pages.current; n++) {
+            const next = await api(`/conversations?before=${encodeURIComponent(cs.at(-1).last_message_at)}`);
+            cs.push(...next);
+            full = next.length >= PAGE_OF_CHATS;
+          }
+          setMoreChats(full);
           await openMessages(me, cs.map((c) => c.last_message).filter(Boolean)).catch(() => {});
           setConvs(cs);
           setListError("");
@@ -191,8 +242,9 @@ export default function Messages() {
     let soon = null;
     const off = live.on((ev) => {
       // A busy group sends many events at once: refresh the list once for all of them.
-      if (["message", "read", "unsend", "restore", "reconnected"].includes(ev.type)) soon ||= setTimeout(() => { soon = null; load(); }, 250);
-      if (ev.type === "message") setTypingIn((t) => ({ ...t, [ev.conversation_id]: null }));
+      if (["message", "read", "unsend", "restore", "edit", "prefs", "cleared", "reconnected"].includes(ev.type)) soon ||= setTimeout(() => { soon = null; load(); }, 250);
+      // Someone else in the group may still be writing.
+      if (ev.type === "message") setTypingIn((t) => (t[ev.conversation_id] === ev.message.sender?.username ? { ...t, [ev.conversation_id]: null } : t));
       if (ev.type === "typing" && ev.user_id !== me.id) {
         setTypingIn((t) => ({ ...t, [ev.conversation_id]: ev.username || tr("Someone") }));
         clearTimeout(timers[ev.conversation_id]);
@@ -211,25 +263,50 @@ export default function Messages() {
       const updated = await api(`/conversations/${c.id}/prefs`, { method: "PUT", body });
       setConvs((all) => all.map((x) => (x.id === c.id ? updated : x)));
       load();
+      if (body.unread !== undefined) return;
+      if (updated.muted_until) return toast(tr("Muted until {time}", { time: until(updated.muted_until) }));
       toast(body.pinned === true ? tr("Pinned to the top") : body.pinned === false ? tr("Unpinned") : body.muted ? tr("Muted. It won't count toward your badge") : tr("Unmuted"));
     } catch (e) {
       toast(e.message);
     }
   };
 
-  const current = convs?.find((c) => c.id === id);
+  const setRead = async (c, read) => {
+    if (read) return api(`/conversations/${c.id}/read`, { method: "POST" }).then(load).catch((e) => toast(e.message));
+    if (c.id === id) navigate("/messages"); // an open chat is read
+    setPrefs(c, { unread: true });
+  };
+  const remove = async (c) => {
+    if (!(await deleteChat(c, me))) return;
+    setConvs((all) => all.filter((x) => x.id !== c.id));
+    if (c.id === id) navigate("/messages");
+  };
+
+  // A chat can be missing from the list: deleted earlier and opened again, or quiet for so long that it's further down.
+  const listed = convs?.find((c) => c.id === id);
+  useEffect(() => {
+    if (!id || !convs || convs.some((c) => c.id === id)) return;
+    let gone = false;
+    api(`/conversations/${id}`)
+      .then((c) => gone || setApart(c))
+      .catch((e) => gone || setApart((old) => (e.status === 404 || old?.id !== id ? { id, missing: e.status === 404 || e.message } : old)));
+    return () => {
+      gone = true;
+    };
+  }, [id, convs]);
+  const current = listed || (apart && apart.id === id && !apart.missing ? apart : undefined);
   const needle = q.trim().toLowerCase().replace(/^@/, "");
   const shown = (convs || []).filter((c) => {
-    if (filter === "unread" && !c.unread_count) return false;
+    if (filter === "unread" && !isUnread(c)) return false;
     if (filter === "groups" && !c.is_group) return false;
     if (!needle) return true;
     return chatTitle(c, me).toLowerCase().includes(needle) || c.members.some((m) => (m.display_name || "").toLowerCase().includes(needle));
   });
   const inMessages = needle.length > 1 && filter === "all" && convs?.length > 0;
-  const unreadChats = (convs || []).filter((c) => c.unread_count > 0).length;
+  const unreadChats = (convs || []).filter(isUnread).length;
   const pinned = shown.filter((c) => c.pinned);
   const rest = shown.filter((c) => !c.pinned);
-  const row = (c) => <ConvRow key={c.id} c={c} me={me} on={c.id === id} typing={typingIn[c.id]} onPrefs={setPrefs} />;
+  const row = (c) => <ConvRow key={c.id} c={c} me={me} on={c.id === id} typing={typingIn[c.id]} onPrefs={setPrefs} onMute={setMuting} onRead={setRead} onDelete={remove} />;
 
   return (
     <div className={id ? "messages has-thread" : "messages"}>
@@ -274,6 +351,7 @@ export default function Messages() {
           {pinned.map(row)}
           {pinned.length > 0 && rest.length > 0 && !inMessages && <div className="conv-section">{tr("All chats")}</div>}
           {rest.map(row)}
+          {moreChats && !inMessages && <button type="button" className="btn small more-chats" onClick={() => { pages.current++; load(); }}>{tr("Show older chats")}</button>}
           {inMessages && (
             <>
               <div className="conv-section">{tr("Messages")}</div>
@@ -283,9 +361,9 @@ export default function Messages() {
         </div>
       </aside>
       <section className="thread">
-        {id && current && <Thread key={`${id} ${restored}`} conv={current} typingName={typingIn[id]} onChanged={load} onPrefs={setPrefs} onLeft={() => { load(); navigate("/messages"); }} />}
+        {id && current && <Thread key={`${id} ${restored}`} conv={current} typingName={typingIn[id]} onChanged={load} onPrefs={setPrefs} onMute={setMuting} onDelete={remove} onLeft={() => { load(); navigate("/messages"); }} />}
         {id && !convs && (listError ? <LoadError message={listError} onRetry={() => { setListError(""); load(); }} /> : <ChatSkeleton />)}
-        {id && convs && !current && <div className="center muted pad">{tr("This chat doesn't exist or you left it.")}</div>}
+        {id && convs && !current && (apart?.id !== id ? <ChatSkeleton /> : apart.missing !== true ? <LoadError message={apart.missing} onRetry={load} /> : <div className="center muted pad">{tr("This chat doesn't exist or you left it.")}</div>)}
         {!id && (
           <div className="thread-empty">
             <div className="empty-art" aria-hidden="true">
@@ -298,6 +376,7 @@ export default function Messages() {
           </div>
         )}
       </section>
+      {muting && <MuteModal title={chatTitle(muting, me)} onMute={(change) => setPrefs(muting, change)} onClose={() => setMuting(null)} />}
       {newChat && <NewChat group={newChat === "group"} onClose={() => setNewChat(false)} onCreated={(c) => { setNewChat(false); load(); navigate(`/messages/${c.id}`); }} />}
     </div>
   );
@@ -547,7 +626,7 @@ function CallLog({ m, me, onCall }) {
   );
 }
 
-function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport, onReply, onReact, me, replySource, e2eeChat, onCall, onJump }) {
+function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport, onReply, onReact, onEdit, onForward, me, replySource, e2eeChat, onCall, onJump }) {
   const [picking, setPicking] = useState(false);
   const [allEmoji, setAllEmoji] = useState(false);
   const [viewing, setViewing] = useState(null);
@@ -559,6 +638,7 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
     setSheet(true);
   };
   const hold = useLongPress(openSheet, canAct);
+  const swipe = useSwipe(() => onReply(m), canAct);
   // The reactions open above the message, so the keyboard goes up to them and comes back.
   const bar = useRef(null);
   const reactButton = useRef(null);
@@ -625,7 +705,9 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
   // One list of actions for the "…" menu (mouse) and the sheet (touch).
   const actions = [
     { label: tr("Reply"), icon: "reply", onClick: () => onReply(m) },
-    m.kind === "text" && m.body && !unread && { label: tr("Copy text"), icon: "copy", onClick: async () => toast((await copyText(m.body)) ? tr("Copied") : tr("Couldn't copy that")) },
+    canForward(m) && { label: tr("Forward"), icon: "send", onClick: () => onForward(m) },
+    mine && canEdit(m) && { label: tr("Edit"), icon: "pen", onClick: () => onEdit(m) },
+    ["text", "image", "video"].includes(m.kind) && m.body && !unread && { label: tr("Copy text"), icon: "copy", onClick: async () => toast((await copyText(m.body)) ? tr("Copied") : tr("Couldn't copy that")) },
     mine && { label: tr("Unsend"), icon: "trash", danger: true, onClick: () => onUnsend(m) },
     !mine && { label: tr("Report"), icon: "flag", danger: true, onClick: () => onReport(m) },
   ];
@@ -636,11 +718,12 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
     onReact(m, myReaction === emoji ? null : emoji);
   };
   return (
-    <div id={`msg-${m.id}`} ref={wrap} className={`msg pos-${pos}${mine ? " mine" : ""}${m.reactions?.length ? " has-reactions" : ""}`}>
+    <div id={`msg-${m.id}`} ref={wrap} {...swipe} className={`msg pos-${pos}${mine ? " mine" : ""}${m.reactions?.length ? " has-reactions" : ""}`}>
       {!mine && (showAvatar ? <Link to={`/${m.sender?.username}`} className="plain msg-avatar" tabIndex={-1} aria-hidden="true"><Avatar user={m.sender} size={28} /></Link> : <span className="msg-avatar-gap" />)}
       <div className="msg-col">
         {/* Others see who wrote it by the side it's on. */}
         {showName && !mine ? <div className="tiny muted">{m.sender?.username}</div> : <span className="sr-only">{mine ? tr("You") : m.sender?.username}, {new Date(m.created_at).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}:</span>}
+        {m.forwarded && !m.deleted && <span className="tiny muted msg-forwarded"><Icon name="send" size={12} /> {tr("Forwarded")}</span>}
         {m.reply_to && <ReplyQuote r={m.reply_to} mine={mine} meName={me.username} source={replySource} onJump={onJump} />}
         {m.story && !m.deleted && <StoryRef story={m.story} mine={mine} reaction={m.kind === "sticker"} />}
         <div className="bubble-wrap">
@@ -660,6 +743,7 @@ function Bubble({ m, mine, showName, pos = "single", footer, onUnsend, onReport,
           >
             {body}
             {caption && <div className="msg-caption pre">{caption}</div>}
+            {m.edited_at && !m.deleted && <span className="msg-edited" title={new Date(m.edited_at).toLocaleString(locale)}>{tr("Edited")}</span>}
             {e2eeChat && !m.deleted && !m.encrypted && (
               <span className="not-e2ee" title={tr("Not end-to-end encrypted. This was sent before encryption was on, or from an older app.")} aria-label={tr("Not end-to-end encrypted")}><Icon name="unlocked" size={11} /></span>
             )}
@@ -760,11 +844,12 @@ const emptied = (m) => ({ ...m, deleted: true, body: "", attachment_url: null, m
 const laterThan = (a, b) => !b || new Date(a.created_at) - new Date(b.created_at) > 0 || (a.created_at === b.created_at && a.id > b.id);
 
 /** The messages of a chat. Drawn again only when one of these changes, not for every letter typed below. */
-const MessageList = memo(function MessageList({ items, waiting, chatId, isGroup, me, endToEnd, receiptFor, receipt, canCall, on }) {
+const MessageList = memo(function MessageList({ items, waiting, chatId, isGroup, me, endToEnd, receiptFor, receipt, canCall, newFrom, on }) {
   const byId = new Map(items.map((m) => [m.id, m]));
   return layout([...items, ...waiting]).map(({ m, pos, breakBefore }) => (
     <Fragment key={m.id}>
       {breakBefore && <div className="time-break"><span>{stamp(m.created_at)}</span></div>}
+      {m.id === newFrom && <div className="new-line" role="separator"><span>{tr("New messages")}</span></div>}
       <Bubble
         m={m}
         pos={pos}
@@ -779,13 +864,15 @@ const MessageList = memo(function MessageList({ items, waiting, chatId, isGroup,
         onReply={on.reply}
         onJump={on.jump}
         onReact={on.react}
+        onEdit={on.edit}
+        onForward={on.forward}
         me={me}
       />
     </Fragment>
   ));
 });
 
-function Thread({ conv, onChanged, onPrefs, onLeft }) {
+function Thread({ conv, onChanged, onPrefs, onMute, onDelete, onLeft }) {
   const { user: me } = useAuth();
   const [items, setItems] = useState([]); // oldest first
   const [next, setNext] = useState(undefined);
@@ -804,6 +891,10 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   const [reporting, setReporting] = useState(null);
   const [error, setError] = useState("");
   const [replyTo, setReplyTo] = useState(null);
+  const [editing, setEditing] = useState(null); // the message being changed in the box below
+  const setAside = useRef(""); // what was in the box before that
+  const [forwarding, setForwarding] = useState(null);
+  const [news, setNews] = useState(null); // { from, to }: what was sent since the last visit
   const [pending, setPending] = useState([]); // photos and videos waiting to be sent
   const [recording, setRecording] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -873,12 +964,19 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       toast(e.message);
     }
   };
-  /** A message that was unsent and brought back takes its place again. */
+  /** A message that was unsent and brought back, or changed, takes its place again. */
   const putBack = useCallback(
     (m) =>
       openInFull(me, [m])
         .catch(() => {})
-        .then(() => setItems((old) => old.map((x) => (x.id === m.id ? m : x)))),
+        .then(() =>
+          setItems((old) =>
+            old.map((x) => {
+              if (x.id === m.id) return x.edited_at && !(new Date(m.edited_at) >= new Date(x.edited_at)) && !x.unsure ? x : m;
+              return x.reply_to?.id === m.id ? { ...x, reply_to: { ...x.reply_to, body: m.body } } : x;
+            })
+          )
+        ),
     [me]
   );
   // Opening sealed reactions takes a moment: a list that's older than one on its way is dropped.
@@ -1001,8 +1099,13 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
       stick.current = true;
       latest();
     }
-    markRead()?.then(onChanged);
-    const back = () => document.visibilityState === "visible" && unseen.current && markRead()?.then(onChanged);
+    const read = () =>
+      markRead()?.then((r) => {
+        if (r?.from) setNews(r);
+        onChanged();
+      });
+    read();
+    const back = () => document.visibilityState === "visible" && unseen.current && read();
     document.addEventListener("visibilitychange", back);
     return () => document.removeEventListener("visibilitychange", back);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1036,7 +1139,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
               if (m.sender?.id !== me.id) announce(m.kind === "system" ? m.body : m.kind !== "call" && `${m.sender?.username}: ${describe(m)}`);
             })
             .then(() => newerRef.current || setItems((old) => (old.some((m) => m.id === ev.message.id) ? old : [...old, ev.message])));
-          setTyping(null);
+          setTyping((now) => (now?.username === ev.message.sender?.username ? null : now));
           if (!stick.current && !counted && ev.message.sender?.id !== me.id) setFresh((n) => n + 1);
           if (ev.message.sender?.id !== me.id) markRead();
         }
@@ -1045,7 +1148,12 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
           openReactions(me, conv.id, ev.message_id, ev.reactions).then((list) => showReactions(ev.message_id, turn, list));
         }
         if (ev.type === "unsend") setItems((old) => old.map((m) => (m.id === ev.message_id ? emptied(m) : m)));
-        if (ev.type === "restore") putBack(ev.message);
+        if (ev.type === "restore" || ev.type === "edit") putBack(ev.message);
+        if (ev.type === "cleared") {
+          setItems([]);
+          setNext(null);
+          setNewer(null);
+        }
         if (ev.type === "typing" && ev.user_id !== me.id) {
           setTyping(conv.members.find((m) => m.id === ev.user_id) || { username: ev.username || tr("Someone") });
           clearTimeout(setTyping.t);
@@ -1059,6 +1167,24 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [items, outbox, typing, keys, next]);
+
+  // Where to start reading. Only once everything before it is known, or older news would be missed.
+  const newFrom = useMemo(() => {
+    if (!news) return null;
+    const [from, to] = [new Date(news.from), new Date(news.to)];
+    const at = items.findIndex((m) => m.sender && m.sender.id !== me.id && new Date(m.created_at) > from && new Date(m.created_at) <= to);
+    return at > 0 || (at === 0 && next === null) ? items[at].id : null;
+  }, [news, items, next, me.id]);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const line = newFrom && !target && el?.querySelector(".new-line");
+    if (!line) return;
+    const above = line.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    if (above >= 0) return; // it's on screen with the newest message
+    stick.current = false;
+    el.scrollTop += above - 48;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newFrom]);
 
   // The newest message stays in view when the chat gets shorter (a phone's keyboard, a banner
   // above it) or its introduction at the top gets longer.
@@ -1107,6 +1233,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
    */
   const send = async (msg, show) => {
     setError("");
+    setNews(null);
     if (newerRef.current) toBottom();
     else stick.current = true;
     const reply = replyTo;
@@ -1158,9 +1285,39 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
     });
   };
   const done = (p) => p.media || p.sealed;
-  const ready = pending.length ? pending.every((p) => done(p) || p.error) && pending.some(done) : !!text.trim();
+  const ready = editing ? !!text.trim() || editing.kind !== "text" : pending.length ? pending.every((p) => done(p) || p.error) && pending.some(done) : !!text.trim();
+  const startEdit = (m) => {
+    if (!editing) setAside.current = text;
+    setReplyTo(null);
+    setPicker(null);
+    setEditing(m);
+    setText(m.body);
+    input.current?.focus();
+  };
+  const stopEdit = () => {
+    setEditing(null);
+    setText(setAside.current);
+  };
+  /** Shows the new words at once, and the old ones again if the server doesn't take them. */
+  const saveEdit = async () => {
+    const m = editing;
+    const body = text.trim();
+    stopEdit();
+    if (body === m.body) return;
+    setError("");
+    const show = (x) => setItems((old) => old.map((y) => (y.id === m.id ? x(y) : y)));
+    show((y) => ({ ...y, body, edited_at: y.edited_at || new Date().toISOString(), unsure: true }));
+    try {
+      await putBack(await editMessage(me, m, body));
+      onChanged();
+    } catch (e) {
+      show((y) => (y.unsure ? m : y));
+      setError(e.message);
+    }
+  };
   const submit = () => {
     if (!ready) return;
+    if (editing) return void saveEdit();
     const draft = text;
     const files = pending.filter(done);
     setText("");
@@ -1212,11 +1369,12 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
     };
   }, [draftName, me.id]);
   useEffect(() => {
-    if (drafted.current || text) keepDraft(draftName, me.id, text.trim() ? text : null);
-  }, [draftName, me.id, text]);
+    if (!editing && (drafted.current || text)) keepDraft(draftName, me.id, text.trim() ? text : null);
+  }, [draftName, me.id, text, editing]);
 
   const onType = (v) => {
     setText(v);
+    if (editing || !v) return;
     if (Date.now() - lastTyping.current > 3000) {
       lastTyping.current = Date.now();
       api(`/conversations/${conv.id}/typing`, { method: "POST" }).catch(() => {});
@@ -1249,14 +1407,17 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   // What the messages can do, always the same functions, so typing doesn't draw them all again.
   const does = useRef(null);
   useLayoutEffect(() => {
-    does.current = { call, unsend, goTo, react };
+    does.current = { call, unsend, goTo, react, startEdit, stopEdit, editing };
   });
   const on = useMemo(
     () => ({
       call: (kind) => does.current.call(kind),
       unsend: (m) => does.current.unsend(m),
       report: setReporting,
+      forward: setForwarding,
+      edit: (m) => does.current.startEdit(m),
       reply: (m) => {
+        if (does.current.editing) does.current.stopEdit();
         setReplyTo(m);
         input.current?.focus();
       },
@@ -1272,8 +1433,18 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
   useEffect(() => {
     if (!hasMessages || localStorage.getItem(HOLD_KNOWN) || !window.matchMedia("(hover: none)").matches) return;
     localStorage.setItem(HOLD_KNOWN, "1");
-    toast(tr("Hold a message to reply or react"));
+    toast(tr("Swipe a message to reply, or hold it for more"));
   }, [hasMessages]);
+
+  /** Puts an emoji where the cursor is. */
+  const addEmoji = (emoji) => {
+    const el = input.current;
+    const [from, to] = [el.selectionStart, el.selectionEnd];
+    setText((t) => t.slice(0, from) + emoji + t.slice(to));
+    el.focus();
+    requestAnimationFrame(() => el.setSelectionRange(from + emoji.length, from + emoji.length));
+  };
+  const near = useMemo(() => (conv.is_group ? conv.members.filter((m) => m.id !== me.id) : []), [conv.is_group, conv.members, me.id]);
 
   const other = others(conv, me)[0];
   const waiting = useMemo(() => outbox.map((x) => ({ id: x.key, sender: me, created_at: x.at, reactions: [], encrypted: !!keys?.end_to_end, e2ee: "ok", ...x.show, pending: x })), [outbox, me, keys]);
@@ -1343,6 +1514,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
           receiptFor={receipt ? lastMine.id : null}
           receipt={receipt}
           canCall={!conv.is_group && canCall}
+          newFrom={newFrom}
           on={on}
         />
         {typing && (
@@ -1357,7 +1529,7 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
           <Icon name="down" size={16} />{fresh > 0 && <span>{tr("{fresh} new", { fresh })}</span>}
         </button>
       )}
-      {picker === "emoji" && <EmojiPanel onPick={(e) => { setText((t) => t + e); input.current?.focus(); }} onClose={() => setPicker(null)} />}
+      {picker === "emoji" && <EmojiPanel onPick={addEmoji} onClose={() => setPicker(null)} />}
       {picker === "media" && (
         <MediaPanel
           onGif={(u) => { setPicker(null); send({ kind: "gif", gif_url: u }, { attachment_url: u }); }}
@@ -1387,7 +1559,17 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
           <button type="button" className="icon-btn" aria-label={tr("Cancel reply")} onClick={() => setReplyTo(null)}><Icon name="close" size={16} /></button>
         </div>
       )}
-      {pending.length > 0 && (
+      {editing && (
+        <div className="reply-banner">
+          <Icon name="pen" size={16} />
+          <div className="grow ellipsis">
+            <div className="tiny strong">{editing.kind === "text" ? tr("Editing your message") : tr("Editing your caption")}</div>
+            <div className="tiny muted ellipsis">{editing.body || describe(editing)}</div>
+          </div>
+          <button type="button" className="icon-btn" aria-label={tr("Cancel editing")} onClick={stopEdit}><Icon name="close" size={16} /></button>
+        </div>
+      )}
+      {pending.length > 0 && !editing && (
         <div className="pending-tray" role="group" aria-label={tr("Ready to send")}>
           {pending.map((p) => (
             <div key={p.key} className={p.error ? "pending-item failed" : "pending-item"}>
@@ -1409,34 +1591,46 @@ function Thread({ conv, onChanged, onPrefs, onLeft }) {
         {!recording && (
           <>
             <button type="button" className={picker === "emoji" ? "icon-btn on" : "icon-btn"} onClick={() => setPicker(picker === "emoji" ? null : "emoji")} aria-expanded={picker === "emoji"} aria-label={tr("Emoji")} title={tr("Emoji")}><Icon name="smile" /></button>
-            <button type="button" className={picker === "media" ? "icon-btn on" : "icon-btn"} onClick={() => setPicker(picker === "media" ? null : "media")} aria-expanded={picker === "media"} aria-label={tr("Stickers and GIFs")} title={tr("Stickers and GIFs")}><Icon name="sticker" /></button>
-            <button type="button" className="icon-btn" onClick={() => fileRef.current.click()} aria-label={tr("Photos and videos")} title={tr("Photos and videos")}><Icon name="image" /></button>
+            {!editing && <button type="button" className={picker === "media" ? "icon-btn on" : "icon-btn"} onClick={() => setPicker(picker === "media" ? null : "media")} aria-expanded={picker === "media"} aria-label={tr("Stickers and GIFs")} title={tr("Stickers and GIFs")}><Icon name="sticker" /></button>}
+            {!editing && <button type="button" className="icon-btn" onClick={() => fileRef.current.click()} aria-label={tr("Photos and videos")} title={tr("Photos and videos")}><Icon name="image" /></button>}
             <input ref={fileRef} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
-            <textarea
+            <MentionBox
               ref={input}
-              rows={1}
+              near={near}
+              only
               className="composer-input"
-              aria-label={replyTo ? tr("Reply to {name}", { name: replyTo.sender?.id === me.id ? tr("yourself") : replyTo.sender?.username }) : tr("Message to {conv}", { conv: chatTitle(conv, me) })}
-              placeholder={pending.length ? tr("Add a caption…") : replyTo ? tr("Reply…") : tr("Message…")}
+              aria-label={editing ? tr("Edit message") : replyTo ? tr("Reply to {name}", { name: replyTo.sender?.id === me.id ? tr("yourself") : replyTo.sender?.username }) : tr("Message to {conv}", { conv: chatTitle(conv, me) })}
+              placeholder={pending.length || (editing && editing.kind !== "text") ? tr("Add a caption…") : replyTo ? tr("Reply…") : tr("Message…")}
               value={text}
-              onChange={(e) => onType(e.target.value)}
+              onChange={onType}
               onKeyDown={(e) => {
-                if (e.key === "Escape" && !composing(e)) setReplyTo(null);
-                if (isEnter(e) && !e.shiftKey) { e.preventDefault(); submit(); }
+                if (e.key === "Escape" && !composing(e)) {
+                  if (editing) stopEdit();
+                  setReplyTo(null);
+                }
+                // On a phone there's a button to send with, and no other way to start a new line.
+                if (isEnter(e) && !e.shiftKey && !touchOnly()) { e.preventDefault(); submit(); }
+                if (e.key === "ArrowUp" && !text && !editing && !pending.length && !composing(e)) {
+                  const last = items.findLast((m) => m.sender?.id === me.id && !m.deleted && m.kind !== "call");
+                  if (last && canEdit(last)) { e.preventDefault(); startEdit(last); }
+                }
               }}
-              onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); addFiles(files); } }}
+              onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.length && !editing) { e.preventDefault(); addFiles(files); } }}
               maxLength={4000}
             />
           </>
         )}
-        {text.trim() || pending.length ? (
+        {editing ? (
+          <button className="send-round" disabled={!ready} aria-label={tr("Save")}><Icon name="check" size={18} /></button>
+        ) : text.trim() || pending.length ? (
           <button className="send-round" disabled={!ready} aria-label={tr("Send")}><Icon name="send" size={18} /></button>
         ) : (
           <VoiceRecorder onActive={setRecording} send={sendVoice} />
         )}
       </form>
-      {info && <ChatInfo conv={conv} keys={keys} onClose={() => setInfo(false)} onChanged={onChanged} onPrefs={onPrefs} onLeft={onLeft} onSearch={() => { setInfo(false); setFindIn(true); }} />}
+      {info && <ChatInfo conv={conv} keys={keys} onClose={() => setInfo(false)} onChanged={onChanged} onPrefs={onPrefs} onMute={onMute} onDelete={onDelete} onLeft={onLeft} onSearch={() => { setInfo(false); setFindIn(true); }} />}
       {findIn && <ChatSearch me={me} conv={conv} title={chatTitle(conv, me)} onClose={() => setFindIn(false)} />}
+      {forwarding && <ForwardModal message={forwarding} preview={forwarding.body || describe(forwarding)} onClose={() => setForwarding(null)} />}
       {reporting && <ReportModal who={reporting.sender} targetType="message" targetId={reporting.id} sharedText={reporting.encrypted && reporting.e2ee === "ok" ? reporting.body : undefined} sharedFile={reporting.media ? () => openFile(reporting) : undefined} messageKey={reporting.messageKey} before={leadingTo(items, reporting)} onClose={() => setReporting(null)} />}
     </>
   );
@@ -1448,7 +1642,7 @@ function StillVisible({ group }) {
     <details className="still-visible small">
       <summary>{tr("What our server can still see")}</summary>
       <ul className="muted">
-        <li>{tr("Who is in the chat, and when each message is sent and read.")}</li>
+        <li>{tr("Who is in the chat, and when each message is sent, changed and read.")}</li>
         {group && <li>{tr("The group's name.")}</li>}
         <li>{tr("Whether a message is text, a photo, a voice message or a shared post, and how big it is. Not what's in it.")}</li>
         <li>{tr("Which message someone replies or reacts to. Not what they say, or the emoji.")}</li>
@@ -1511,7 +1705,7 @@ function Encryption({ conv, keys, me }) {
   );
 }
 
-function ChatInfo({ conv, keys, onClose, onChanged, onPrefs, onLeft, onSearch }) {
+function ChatInfo({ conv, keys, onClose, onChanged, onPrefs, onMute, onDelete, onLeft, onSearch }) {
   const { user: me } = useAuth();
   const [title, setTitle] = useState(conv.title);
   const [add, setAdd] = useState("");
@@ -1550,7 +1744,7 @@ function ChatInfo({ conv, keys, onClose, onChanged, onPrefs, onLeft, onSearch })
           {other && <Link to={`/${other.username}`} className="info-action plain" onClick={onClose}><Icon name="tag" /><span>{tr("Profile")}</span></Link>}
           <button type="button" className="info-action" onClick={onSearch}><Icon name="search" /><span>{tr("Search")}</span></button>
           <button type="button" className={conv.pinned ? "info-action on" : "info-action"} onClick={() => onPrefs(conv, { pinned: !conv.pinned })}><Icon name={conv.pinned ? "pinOff" : "pin"} /><span>{conv.pinned ? tr("Unpin") : tr("Pin")}</span></button>
-          <button type="button" className={conv.muted ? "info-action on" : "info-action"} onClick={() => onPrefs(conv, { muted: !conv.muted })}><Icon name={conv.muted ? "bell" : "bellOff"} /><span>{conv.muted ? tr("Unmute") : tr("Mute")}</span></button>
+          <button type="button" className={conv.muted ? "info-action on" : "info-action"} title={conv.muted_until ? tr("Muted until {time}", { time: until(conv.muted_until) }) : undefined} onClick={() => (conv.muted ? onPrefs(conv, { muted: false }) : onMute(conv))}><Icon name={conv.muted ? "bell" : "bellOff"} /><span>{conv.muted ? tr("Unmute") : tr("Mute")}</span></button>
         </div>
         {conv.is_group && (
           <div className="row gap">
@@ -1597,6 +1791,7 @@ function ChatInfo({ conv, keys, onClose, onChanged, onPrefs, onLeft, onSearch })
             <button className="btn" disabled={!add.trim()} onClick={() => run(async () => { await api(`/conversations/${conv.id}/members`, { method: "POST", body: { usernames: [add] } }); setAdd(""); })}>{tr("Add")}</button>
           </div>
         )}
+        <button className="btn danger" onClick={() => { onClose(); onDelete(conv); }}>{tr("Delete chat")}</button>
         {conv.is_group && (
           <button className="btn danger" onClick={async () => (await ask(tr("Leave this group?"), { confirm: tr("Leave"), danger: true })) && api(`/conversations/${conv.id}/members/${me.username}`, { method: "DELETE" }).then(() => { onClose(); onLeft(); })}>
             {tr("Leave group")}

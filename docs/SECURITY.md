@@ -293,7 +293,8 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
 
 - Metadata: who talks to whom and when, group names and members, what kind each message is (a shared
   post shows as "post"), file sizes, which message a reply or reaction belongs to and who reacted (not
-  the emoji), read receipts, typing, and call times and lengths. The server needs these to deliver
+  the emoji), which messages were changed or deleted, and when, read receipts, typing, and call times
+  and lengths. The server needs these to deliver
   messages. Group names stay readable because notifications and calls show them.
 - Messages sent before everyone had a key. Shared posts, story links and reactions sent before
   28 December 2026, or from an app that hasn't reloaded since, stay readable too. Readable messages
@@ -315,6 +316,16 @@ A reaction is sealed for each current device in the chat (`crypto_box`, like a m
 chat and the message, so the server can't move it to another one. All emoji come out the same length. The
 server can still hide a reaction or bring back an earlier one by the same person on the same message.
 People who join a group later don't see reactions from before.
+
+**Changed, forwarded and deleted messages**
+
+- A changed message is sealed again from scratch, for whoever is in the chat now, and names the message it
+  replaces. So the server can't put other words of the same person in its place. It could still hold a
+  change back. The earlier words aren't kept, except in a report that was made before the change.
+- A forwarded message is sealed anew for the other chat, files included, under new keys. That it was
+  forwarded is inside, where only the people in the chat can read it. The server could still guess it from the time
+  and the size of the file.
+- Deleting a chat hides it for the person who deletes it. The others keep their copies.
 
 **Limits, said plainly**
 
