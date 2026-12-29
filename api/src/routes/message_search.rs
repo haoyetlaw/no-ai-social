@@ -47,6 +47,7 @@ struct Row {
     kind: String,
     body: String,
     created_at: DateTime<Utc>,
+    edited_at: Option<DateTime<Utc>>,
     encrypted: bool,
     sealed_nonce: Option<String>,
     sealed_body: Option<String>,
@@ -81,11 +82,12 @@ async fn searchable(
     // The newest page of each chat first, so a long history in one chat is never read whole.
     let mut rows = sqlx::query_as::<_, Row>(
         "SELECT m.id, m.conversation_id, m.sender_id, u.username::text AS username, m.kind, m.body, \
-           m.created_at, m.encrypted, m.sealed_nonce, m.sealed_body, d.public_key AS sender_key \
+           m.created_at, m.edited_at, m.encrypted, m.sealed_nonce, m.sealed_body, d.public_key AS sender_key \
          FROM ( \
            SELECT x.* FROM conversation_members cm CROSS JOIN LATERAL ( \
-             SELECT id, conversation_id, sender_id, kind, body, created_at, encrypted, sealed_nonce, sealed_body, sender_device \
+             SELECT id, conversation_id, sender_id, kind, body, created_at, edited_at, encrypted, sealed_nonce, sealed_body, sender_device \
              FROM messages WHERE conversation_id = cm.conversation_id AND (created_at, id) < ($3, $4) \
+               AND created_at > coalesce(cm.cleared_at, '-infinity') \
                AND deleted_at IS NULL AND kind IN ('text', 'image', 'video') AND (encrypted OR body <> '') \
              ORDER BY created_at DESC, id DESC LIMIT $5) x \
            WHERE cm.user_id = $1 AND ($2::uuid IS NULL OR cm.conversation_id = $2) \
@@ -117,6 +119,7 @@ async fn searchable(
                 "sender": r.sender_id.map(|id| json!({ "id": id, "username": r.username })),
                 "kind": r.kind,
                 "created_at": r.created_at,
+                "edited_at": r.edited_at,
                 "encrypted": r.encrypted,
                 "body": if r.encrypted { "" } else { &r.body },
             });

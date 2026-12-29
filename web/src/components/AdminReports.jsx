@@ -235,7 +235,7 @@ function Owner({ r, canBan }) {
 }
 
 const PROOF = {
-  verified: ["ok", "check", "Verified", "This is exactly what was sent. The server checked it against the encrypted message."],
+  verified: ["ok", "check", "Verified", "This is exactly what was sent. The server checked it against its own copy."],
   unproven: ["warn", "alert", "Not proven", "The reporter's app couldn't prove this, so it could have been changed. Weigh it with the account's other activity."],
   mismatch: ["bad", "alert", "Doesn't match", "What the reporter sent doesn't open this message. Don't rely on it."],
 };

@@ -2,7 +2,7 @@
 import { api, newKey } from "./api";
 import { onForget } from "./cache";
 import { ask } from "../components/Dialogs";
-import { allowPlain, chatKeys, checkDevice, forgetChatKeys, noteEncrypted, openMessages, openReactions, rememberSent, sealMessage, sealReaction, wasEncrypted } from "./e2ee";
+import { allowPlain, chatKeys, checkDevice, forgetChatKeys, noteEncrypted, openedEarlier, openMessages, openReactions, rememberSent, sealMessage, sealReaction, wasEncrypted } from "./e2ee";
 import { retryable } from "./sending";
 import { tr } from "./tr";
 
@@ -36,8 +36,8 @@ export async function shouldEncrypt(me, convId, { unattended, ...opts } = {}) {
 
 /** The parts of a message that must never leave this browser unencrypted in an encrypted chat. */
 function split(msg) {
-  const { kind, reply_to, body = "", gif_url, sticker, file, post_id, story } = msg;
-  return { kind, reply_to, body: body.trim(), url: gif_url || sticker?.url, media: file?.media, file_id: file?.file_id, post: post_id, story };
+  const { kind, reply_to, body = "", gif_url, sticker, file, post_id, story, forwarded } = msg;
+  return { kind, reply_to, body: body.trim(), url: gif_url || sticker?.url, media: file?.media, file_id: file?.file_id, post: post_id, story, forwarded };
 }
 
 const notReady = () => new Error(tr("Encryption isn't ready on this device. Reload and try again"));
@@ -57,7 +57,7 @@ onForget(() => unheard.clear());
 /**
  * Sends a message. msg: { kind, body?, reply_to?, gif_url?, sticker? (a sticker object),
  * file? (from uploadSealed), media_id? (a normal upload), post_id? (a shared post),
- * story? (id of the story it answers) }.
+ * story? (id of the story it answers), forwarded? (true for one from another chat) }.
  * plain: sends it another way when the chat isn't encrypted, such as as a story reply.
  * key (in msg): the same one when it's sent again, so it can't arrive twice. Without one, the same
  * words after a failed try count as that.
@@ -103,8 +103,33 @@ async function deliver(me, convId, once, msg, { plain: otherWay, unattended } = 
     const body = { kind: parts.kind, reply_to: parts.reply_to, file_id: parts.file_id, body: "", ...sealed };
     try {
       const m = await api(path, { method: "POST", once, body });
-      rememberSent(m.id, parts);
+      rememberSent(m, parts);
       return m;
+    } catch (e) {
+      if (!staleKeys(e, attempt)) throw e;
+      forgetChatKeys(convId);
+    }
+  }
+}
+
+/** How long a message can still be changed. The server has the same rule. */
+export const EDIT_MS = 15 * 60_000;
+const EDITS = ["text", "image", "video"];
+export const canEdit = (m) =>
+  EDITS.includes(m.kind) && !m.deleted && Date.now() - new Date(m.created_at) < EDIT_MS && (!m.encrypted || m.e2ee === "ok");
+
+/** Changes the words of a message you sent, or a caption. Returns the message as it is now, not opened yet. */
+export async function editMessage(me, m, body) {
+  const path = `/messages/${m.id}`;
+  const convId = m.conversation_id;
+  // Everything else in it stays, sealed again with the new words.
+  const parts = { kind: m.kind, reply_to: m.reply_to?.id, body: body.trim(), media: m.media, story: m.sharedStory, forwarded: m.forwarded, edits: m.id };
+  for (let attempt = 1; ; attempt++) {
+    const on = await shouldEncrypt(me, convId, { fresh: attempt > 1 });
+    const sent = on ? await sealMessage(me, convId, parts) : { body: parts.body };
+    if (!sent) throw notReady();
+    try {
+      return await api(path, { method: "PUT", body: sent });
     } catch (e) {
       if (!staleKeys(e, attempt)) throw e;
       forgetChatKeys(convId);
@@ -172,11 +197,29 @@ async function loadShared(me, list) {
   }
 }
 
+/**
+ * Fills in what the encrypted messages being replied to say. They can be far up the chat, and the
+ * server can't put their words next to the reply as it does for readable ones.
+ */
+async function loadQuoted(me, list) {
+  const about = list.filter((m) => m?.reply_to?.encrypted && !m.reply_to.deleted);
+  const missing = [...new Set(about.map((m) => m.reply_to.id))].filter((id) => !openedEarlier(id));
+  for (let i = 0; i < missing.length; i += LOOKUP) {
+    const found = await api("/messages/quoted", { method: "POST", body: { ids: missing.slice(i, i + LOOKUP) } }).catch(() => null);
+    if (found) await openMessages(me, found.items);
+  }
+  for (const m of about) {
+    const said = openedEarlier(m.reply_to.id);
+    if (said) m.reply_to = { ...m.reply_to, body: said.body, attachment_url: said.url, e2ee: "ok" };
+  }
+}
+
 /** Opens messages for showing them in full: their content, reactions, and what they share. */
 export async function openInFull(me, list) {
   await openMessages(me, list);
   await Promise.all([
     loadShared(me, list),
+    loadQuoted(me, list),
     ...list.map(async (m) => {
       if (m?.reactions?.length) m.reactions = await openReactions(me, m.conversation_id, m.id, m.reactions);
     }),

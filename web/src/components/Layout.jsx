@@ -144,7 +144,7 @@ function MemberLayout({ user }) {
   }, []);
 
   const loadUnread = useCallback(
-    () => conversations().then((cs) => setUnread(cs.filter((c) => c.unread_count > 0 && !c.muted).length)).catch(() => {}),
+    () => conversations().then((cs) => setUnread(cs.filter((c) => (c.unread_count > 0 || c.marked_unread) && !c.muted).length)).catch(() => {}),
     []
   );
   const loadAlerts = useCallback(() => api("/notifications/unread").then((r) => setAlerts(r.count)).catch(() => {}), []);
@@ -194,7 +194,7 @@ function MemberLayout({ user }) {
     let soon = null;
     const off = live.on((ev) => {
       // A busy chat sends many events at once: count again once for all of them.
-      if (["message", "read", "reconnected"].includes(ev.type)) soon ||= setTimeout(() => { soon = null; loadUnread(); }, 250);
+      if (["message", "read", "prefs", "cleared", "reconnected"].includes(ev.type)) soon ||= setTimeout(() => { soon = null; loadUnread(); }, 250);
       if (ev.type === "reconnected") loadAlerts();
       // A moderator's decision shows across the top.
       if (["decision", "reconnected"].includes(ev.type)) loadDecisions();

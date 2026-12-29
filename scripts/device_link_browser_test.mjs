@@ -77,7 +77,7 @@ async function browserOf(who, options = {}) {
 }
 const type = async (page, text) => {
   await page.fill(".composer-input", text);
-  await page.press(".composer-input", "Enter");
+  await page.click(".send-round"); // on a phone, Enter starts a new line
 };
 const sees = (page, text) => page.locator(".bubble", { hasText: text }).first().waitFor();
 const button = (page, name) => page.getByRole("button", { name, exact: true });

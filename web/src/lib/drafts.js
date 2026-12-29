@@ -3,6 +3,7 @@
  * device for a few days, so leaving the page, a dropped connection or the phone closing the app
  * doesn't lose them. Logging out deletes them.
  */
+import { useEffect, useState } from "react";
 import { onForget } from "./cache";
 import { openStore } from "./idb";
 import { isHere } from "./lastFeed";
@@ -11,6 +12,7 @@ const store = openStore("human-drafts");
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 onForget(() => store.clear().catch(() => {}));
 
+const watching = new Map(); // name → who shows it
 const waiting = new Map(); // name → [timer, owner, value]
 
 function write(name) {
@@ -35,6 +37,7 @@ export function keepDraft(name, owner, value, { now = !value } = {}) {
   clearTimeout(waiting.get(name)?.[0]);
   waiting.set(name, [now ? 0 : setTimeout(write, 500, name), owner, value]);
   if (now) write(name);
+  watching.get(name)?.forEach((fn) => fn(value));
 }
 
 export async function draftOf(name, owner) {
@@ -57,3 +60,23 @@ setTimeout(() => tidy().catch(() => {}), 10_000);
 
 /** The names that start with `start`, for things there can be several of. */
 export const draftsNamed = (start) => store.keys().then((all) => all.filter((k) => String(k).startsWith(start))).catch(() => []);
+
+/** What's kept under a name, for showing that it's there. */
+export function useDraft(name, owner) {
+  const [value, setValue] = useState(null);
+  useEffect(() => {
+    let told = false;
+    const on = (v) => {
+      told = true;
+      setValue(v);
+    };
+    watching.set(name, (watching.get(name) || new Set()).add(on));
+    draftOf(name, owner).then((v) => told || setValue(v));
+    return () => {
+      told = true;
+      watching.get(name)?.delete(on);
+      if (!watching.get(name)?.size) watching.delete(name);
+    };
+  }, [name, owner]);
+  return value;
+}

@@ -45,14 +45,14 @@ onForget(() => {
 const fold = (text) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 
 function add(into, m) {
-  if (!m.body || m.deleted || !KINDS.includes(m.kind)) return;
+  if (!m.body || m.deleted || !KINDS.includes(m.kind)) return into.delete(m.id);
   into.set(m.id, { id: m.id, conv: m.conversation_id, at: m.created_at, sender: m.sender, kind: m.kind, text: m.body, folded: fold(m.body) });
 }
 
 /** Keeps what was already gone through current while the app is open. */
 function listen(me) {
   stopListening ||= live.on(async (ev) => {
-    if (ev.type === "message" || ev.type === "restore") {
+    if (["message", "restore", "edit"].includes(ev.type)) {
       const into = docs;
       const m = { ...ev.message }; // the chat on screen opens the original
       await openMessages(me, [m]).catch(() => {});
@@ -63,6 +63,7 @@ function listen(me) {
       docs.delete(ev.message_id);
       tell();
     }
+    if (ev.type === "cleared") clear(); // deleted here or on another device
     if (ev.type === "reconnected") clear(); // may have missed new or unsent messages
   });
 }

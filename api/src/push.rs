@@ -297,7 +297,7 @@ pub fn message(s: &AppState, conversation: Uuid, sender: Uuid) {
     tokio::spawn(async move {
         let to: Vec<Uuid> = sqlx::query_scalar(
             "SELECT cm.user_id FROM conversation_members cm JOIN users u ON u.id = cm.user_id \
-             WHERE cm.conversation_id = $1 AND cm.user_id <> $2 AND NOT cm.muted AND NOT is_quiet(u)",
+             WHERE cm.conversation_id = $1 AND cm.user_id <> $2 AND NOT is_muted(cm) AND NOT is_quiet(u)",
         )
         .bind(conversation)
         .bind(sender)
