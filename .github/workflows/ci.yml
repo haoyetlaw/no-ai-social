@@ -151,7 +151,7 @@ jobs:
       # GitHub's machines sometimes run a proxy of their own on 127.0.0.2:443.
       CADDY_OPTIONS: default_bind 127.0.0.1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # As root, like on a server: the backups can only be read by root.
       - run: sudo env CADDY_OPTIONS="$CADDY_OPTIONS" DOMAIN=localhost ADMIN_EMAILS=admin@test.com TURN_EXTERNAL_IP=127.0.0.1 OPERATOR_NAME="Test & Co" CONTACT_EMAIL=hello@example.com scripts/setup-server.sh --yes
       - run: sudo env CADDY_OPTIONS="$CADDY_OPTIONS" python3 scripts/production_test.py --delete-everything
@@ -248,7 +248,7 @@ jobs:
       SDK_IMAGE: system-images;${{ matrix.image }};google_apis;x86_64
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: Human-android-1.0.${{ github.run_number }}
           path: apk
