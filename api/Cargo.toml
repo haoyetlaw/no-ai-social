@@ -15,7 +15,7 @@ chrono = { version = "0.4", features = ["serde"] }
 jsonwebtoken = "9"
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls-tls", "ring", "rustls-native-certs"] }
 rand = "0.8"
-redis = { version = "0.27", features = ["tokio-comp", "connection-manager"] }
+redis = { version = "1.8", features = ["tokio-comp", "connection-manager"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls", "stream"] }
 ring = "0.17"
 serde = { version = "1", features = ["derive"] }
