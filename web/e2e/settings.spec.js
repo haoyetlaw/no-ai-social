@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { devices } from "@playwright/test";
-import { admin, card, expect, nav, signUp, test, unique } from "./support.js";
+import { CLIP, admin, card, expect, nav, signUp, test, unique } from "./support.js";
 
 const PHONE = { viewport: { width: 390, height: 780 } };
 
@@ -260,6 +261,178 @@ test("copy the link to a profile", async ({ visit }) => {
     await page.getByRole("menuitem", { name: "Copy profile link" }).click();
     await expect(page.locator(".toast")).toHaveText("Link copied");
   }
+});
+
+/** Makes saving account settings fail until `page.unroute` is called. */
+const cantSave = (page) => page.route("**/api/me", (route) => (route.request().method() === "PATCH" ? route.abort() : route.continue()));
+
+test("two quick choices that both fail go back to what's really set", async ({ visit }) => {
+  const me = await signUp("me");
+  const page = await visit(me);
+  await page.goto("/settings?s=privacy");
+  await cantSave(page);
+  const sw = page.locator("#set-private input");
+  await expect(sw).not.toBeChecked();
+  await page.evaluate(() => {
+    const input = document.querySelector("#set-private input");
+    input.click();
+    setTimeout(() => input.click(), 0);
+  });
+  await expect(page.locator(".toast")).toContainText("Not saved");
+  await page.waitForTimeout(300);
+  await expect(sw).not.toBeChecked(); // the account is public
+  const mentions = page.locator("#set-mentions");
+  await mentions.getByRole("radio", { name: "Everyone" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect(mentions.getByRole("radio", { name: "Everyone" })).toBeChecked();
+});
+
+test("an account doesn't go public without saying who gets in, or ask twice", async ({ visit }) => {
+  const [hana, ivo] = await Promise.all([signUp("hana"), signUp("ivo")]);
+  await hana.call("PATCH", "/me", { is_private: true });
+  await ivo.follow(hana);
+  const page = await visit(hana);
+  await page.goto("/settings?s=privacy");
+  await expect(page.locator("#set-requests").getByRole("button", { name: "Confirm" })).toBeVisible();
+  const sw = page.locator("#set-private .switch");
+  const requests = "**/api/me/follow-requests";
+  await page.route(requests, (route) => route.abort());
+  await sw.click();
+  await expect(page.locator(".toast")).toContainText("Not saved");
+  expect((await hana.call("GET", "/me")).is_private).toBe(true);
+  await page.unroute(requests);
+
+  const letGo = await hold(page, requests);
+  await sw.click();
+  await sw.click();
+  letGo();
+  const box = page.getByRole("alertdialog");
+  await box.getByRole("button", { name: "Cancel" }).click();
+  await page.waitForTimeout(300);
+  await expect(box).toHaveCount(0);
+  await expect(page.locator("#set-private input")).toBeChecked();
+});
+
+test("everyone who follows while an account goes public gets in", async () => {
+  const star = await signUp("star");
+  const fans = await Promise.all(Array.from({ length: 10 }, () => signUp("fan")));
+  for (let i = 0; i < 6; i++) {
+    await star.call("PATCH", "/me", { is_private: true });
+    const asked = fans.map(async (fan, k) => {
+      await new Promise((r) => setTimeout(r, k * 2));
+      await fan.follow(star);
+    });
+    await new Promise((r) => setTimeout(r, 8));
+    await star.call("PATCH", "/me", { is_private: false });
+    await Promise.all(asked);
+    const status = await Promise.all(fans.map(async (fan) => (await fan.call("GET", `/users/${star.username}`)).follow_status));
+    expect(status).toEqual(fans.map(() => "accepted"));
+    await Promise.all(fans.map((fan) => fan.call("DELETE", `/users/${star.username}/follow`)));
+  }
+});
+
+test("going public doesn't bring notifications of a kind that's turned off", async () => {
+  const [hana, ivo] = await Promise.all([signUp("hana"), signUp("ivo")]);
+  await hana.call("PATCH", "/me", { is_private: true, notify_off: ["follow"] });
+  await ivo.follow(hana);
+  await hana.call("PATCH", "/me", { is_private: false });
+  expect((await hana.call("GET", "/notifications")).items).toEqual([]);
+});
+
+test("asking to follow again after leaving or being removed is news again", async () => {
+  const [hana, ivo] = await Promise.all([signUp("hana"), signUp("ivo")]);
+  await hana.call("PATCH", "/me", { is_private: true });
+  const kinds = async (who) => (await who.call("GET", "/notifications")).items.map((n) => n.kind);
+  const round = async () => {
+    await ivo.follow(hana);
+    expect(await kinds(ivo)).toEqual([]); // nothing left of last time
+    expect(await kinds(hana)).toEqual(["follow_request"]);
+    await hana.call("POST", `/me/follow-requests/${ivo.username}/accept`);
+    expect(await kinds(ivo)).toEqual(["follow_accept"]);
+    expect(await kinds(hana)).toEqual(["follow"]);
+  };
+  await round();
+  await hana.call("DELETE", `/users/${ivo.username}/follower`);
+  await round();
+  await ivo.call("DELETE", `/users/${hana.username}/follow`);
+  await round();
+});
+
+test("to someone you blocked, no part of your profile says you exist", async () => {
+  const [me, pest] = await Promise.all([signUp("me"), signUp("pest")]);
+  await me.call("POST", `/users/${pest.username}/block`);
+  for (const part of ["", "/followers", "/following", "/posts", "/pinned", "/series", "/stories", "/highlights", "/met"]) {
+    await expect(pest.call("GET", `/users/${me.username}${part}`), part).rejects.toThrow("answered 404");
+  }
+});
+
+test("someone blocked while reporting them isn't shown as followed after unblocking", async ({ visit }) => {
+  const [ada, me] = await Promise.all([signUp("ada"), signUp("me")]);
+  const form = new FormData();
+  form.append("file", new Blob([readFileSync(CLIP)], { type: "video/mp4" }), "clip.mp4");
+  let media = await ada.call("POST", "/media", form);
+  await expect.poll(async () => (media = await ada.call("GET", `/media/${media.id}`)).status ?? "ready", { timeout: 30_000 }).not.toBe("processing");
+  const post = await ada.call("POST", "/posts", { kind: "video", title: "A walk", caption: "", media_ids: [media.id] });
+  await me.follow(ada);
+  const page = await visit(me);
+  await page.goto(`/p/${post.id}`);
+  const button = page.locator(".watch-follow");
+  await expect(button).toHaveText("Following");
+  await page.locator(".watch-actions .post-menu").getByRole("button").click();
+  await page.getByRole("menuitem", { name: /^Report/ }).click();
+  await page.getByRole("radio", { name: "Spam" }).click();
+  await page.getByRole("button", { name: "Submit report" }).click();
+  await page.getByRole("button", { name: `Block ${ada.username}` }).click();
+  await page.getByRole("button", { name: "Block", exact: true }).click();
+  await nav(page, "Settings");
+  await page.getByRole("button", { name: /^Blocked and muted/ }).click();
+  await page.locator("#set-blocked").getByRole("button", { name: "Unblock" }).click();
+  await expect(page.getByText("You haven't blocked anyone.")).toBeVisible();
+  await page.goBack();
+  await page.goBack();
+  await expect(button).toHaveText("Follow");
+});
+
+test("leaving while the profile saves doesn't say it isn't saved, unless that fails", async ({ visit }) => {
+  const me = await signUp("me");
+  const page = await visit(me);
+  await page.goto("/settings?s=profile");
+  let letGo = await hold(page, "**/api/me", "PATCH");
+  await page.getByLabel(/^Bio/).fill("All of a thought");
+  await page.getByRole("button", { name: "Save profile" }).click();
+  await page.getByRole("button", { name: /^Accessibility/ }).click();
+  await page.waitForTimeout(300);
+  expect(await page.locator(".toast.has-action").count()).toBe(0); // it would go away by itself
+  letGo();
+  await expect.poll(async () => (await me.call("GET", "/me")).bio).toBe("All of a thought");
+  await page.unroute("**/api/me");
+
+  await page.getByRole("button", { name: /^Edit profile/ }).click();
+  await cantSave(page);
+  await page.getByLabel(/^Bio/).fill("Another one");
+  await page.getByRole("button", { name: "Save profile" }).click();
+  await page.getByRole("button", { name: /^Accessibility/ }).click();
+  await expect(page.locator(".toast")).toContainText("Your profile changes aren't saved yet");
+  await page.getByRole("button", { name: /^Edit profile/ }).click();
+  await expect(page.getByLabel(/^Bio/)).toHaveValue("Another one");
+});
+
+test("a name saved from the reminder is in the feed too", async ({ visit }) => {
+  const me = await signUp("me");
+  const words = `My own ${unique("x")}`;
+  await me.words(words);
+  const page = await visit(me);
+  await page.goto("/");
+  await expect(card(page, words)).toBeVisible();
+  await nav(page, "Settings");
+  await page.getByRole("button", { name: /^Edit profile/ }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Someone New");
+  await page.getByRole("button", { name: /^Accessibility/ }).click();
+  await page.locator(".toast").getByRole("button", { name: "Save" }).click();
+  await expect(page.locator(".toast")).toHaveText("Saved");
+  for (let i = 0; i < 3 && new URL(page.url()).pathname !== "/"; i++) await page.goBack();
+  await expect(card(page, words)).toContainText("Someone New");
 });
 
 test.describe("on a phone", () => {

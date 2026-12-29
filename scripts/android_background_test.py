@@ -331,6 +331,15 @@ def call_while_closed():
     check("answering opens the app and connects", until(lambda: status(call_id) == "active", 60), status(call_id))
     api("POST", f"/calls/{call_id}/end", token=friend)
 
+    # What Android does by itself when the app dies just as a call starts: the call's service again, without the page.
+    for pid in sh(f"pidof {APP}").split():
+        sh(f"kill -9 {pid}")
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(3)
+    print("     ", sh(f"am startservice -n '{APP}/.KeepAliveService$Call' --es title '@{FRIEND}'"))
+    time.sleep(3)
+    check("no call is shown without the app", "KeepAliveService$Call" not in sh(f"dumpsys activity services {APP}"))
+
 
 # ---------------------------------------------------------------- answering a message from its notification
 @section

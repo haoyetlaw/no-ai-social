@@ -365,18 +365,7 @@ async fn by_author(
     Path(username): Path<String>,
 ) -> AppResult<Json<Vec<SeriesView>>> {
     let viewer = v.map(|v| v.id);
-    let row: Option<(Uuid, bool)> = sqlx::query_as(
-        "SELECT id, can_see($2, id) FROM users WHERE username = $1 AND status = 'active'",
-    )
-    .bind(username.trim())
-    .bind(viewer)
-    .fetch_optional(&s.db)
-    .await?;
-    let (author, visible) =
-        row.ok_or_else(|| AppError::NotFound("That account doesn't exist".into()))?;
-    if !visible {
-        return Err(AppError::Forbidden("This account is private".into()));
-    }
+    let author = content::find_visible_user(&s, viewer, &username).await?;
     let list: Vec<SeriesView> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {} FROM series x WHERE x.author_id = $1 AND x.status = 'active' ORDER BY x.updated_at DESC, x.id LIMIT $3",
         columns("$2")

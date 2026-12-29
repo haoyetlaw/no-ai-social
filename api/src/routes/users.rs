@@ -287,6 +287,9 @@ async fn update_me(
     let hidden = b.hidden_words.as_deref().map(hidden_words).transpose()?;
     let quiet = b.quiet_hours.as_ref().filter(|q| q.on);
     let mut tx = s.db.begin().await?;
+    if b.is_private == Some(false) {
+        lock_followers(&mut tx, user.id, "pg_advisory_xact_lock").await?;
+    }
     sqlx::query(
         "UPDATE users SET username = COALESCE($2, username), display_name = COALESCE($3, display_name), \
          bio = COALESCE($4, bio), is_private = COALESCE($5, is_private), website = COALESCE($6, website), \
@@ -345,10 +348,12 @@ async fn update_me(
         .bind(user.id)
         .fetch_all(&mut *tx)
         .await?;
-        // Their requests turn into news of a follower, as when you accept one.
+        // Their requests turn into news of a follower, as when you accept one, if you want that news.
         sqlx::query(
             "UPDATE notifications n SET kind = 'follow' WHERE user_id = $1 AND kind = 'follow_request' \
-               AND actor_id = ANY($2) AND NOT EXISTS (SELECT 1 FROM notifications o \
+               AND actor_id = ANY($2) \
+               AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND 'follow' = ANY(u.notify_off)) \
+               AND NOT EXISTS (SELECT 1 FROM notifications o \
                  WHERE o.user_id = $1 AND o.actor_id = n.actor_id AND o.kind = 'follow')",
         )
         .bind(user.id)
@@ -451,6 +456,23 @@ async fn find_anyone(s: &AppState, username: &str) -> AppResult<Uuid> {
         .ok_or_else(gone)
 }
 
+/// Following someone holds this shared, and going public holds it alone (`function` says which).
+/// Otherwise a request made at that very moment comes too late to be let in, and is left waiting
+/// for an answer that a public account never gives.
+async fn lock_followers(
+    tx: &mut sqlx::PgTransaction<'_>,
+    followee: Uuid,
+    function: &'static str,
+) -> AppResult<()> {
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT {function}(hashtextextended('followers:' || $1::text, 0))"
+    )))
+    .bind(followee)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 async fn follow_status(s: &AppState, follower: Uuid, followee: Uuid) -> AppResult<String> {
     let st: Option<String> = sqlx::query_scalar(
         "SELECT status FROM follows WHERE follower_id = $1 AND followee_id = $2",
@@ -481,8 +503,12 @@ fn gone() -> AppError {
 
 async fn can_view(s: &AppState, viewer: Option<Uuid>, target: &Target) -> AppResult<bool> {
     if let Some(v) = viewer {
-        if v != target.id && block_state(s, v, target.id).await? != (false, false) {
-            return Ok(false);
+        if v != target.id {
+            match block_state(s, v, target.id).await? {
+                (_, true) => return Err(gone()),
+                (true, _) => return Ok(false),
+                _ => {}
+            }
         }
     }
     if !target.is_private || viewer == Some(target.id) {
@@ -728,21 +754,19 @@ async fn follow(
         }
         _ => {}
     }
-    let status = if target.is_private {
-        "pending"
-    } else {
-        "accepted"
-    };
+    let mut tx = s.db.begin().await?;
+    lock_followers(&mut tx, target.id, "pg_advisory_xact_lock_shared").await?;
     // Re-following keeps an existing accepted follow as it is.
     let saved: String = sqlx::query_scalar(
-        "INSERT INTO follows (follower_id, followee_id, status) VALUES ($1, $2, $3) \
+        "INSERT INTO follows (follower_id, followee_id, status) \
+         SELECT $1, id, CASE WHEN is_private THEN 'pending' ELSE 'accepted' END FROM users WHERE id = $2 \
          ON CONFLICT (follower_id, followee_id) DO UPDATE SET status = follows.status RETURNING status",
     )
     .bind(user.id)
     .bind(target.id)
-    .bind(status)
-    .fetch_one(&s.db)
+    .fetch_one(&mut *tx)
     .await?;
+    tx.commit().await?;
     let kind = if saved == "pending" {
         "follow_request"
     } else {
@@ -750,6 +774,15 @@ async fn follow(
     };
     notify(&s, target.id, user.id, kind, Notice::default()).await;
     Ok(Json(json!({ "follow_status": saved })))
+}
+
+/// Takes back what both were told about a follow that's over. Left behind, it would also keep them
+/// from being told the next time.
+async fn retract_follow(s: &AppState, follower: Uuid, followee: Uuid) {
+    for kind in ["follow", "follow_request"] {
+        retract(s, followee, follower, kind, Notice::default()).await;
+    }
+    retract(s, follower, followee, "follow_accept", Notice::default()).await;
 }
 
 async fn unfollow(
@@ -763,9 +796,7 @@ async fn unfollow(
         .bind(target.id)
         .execute(&s.db)
         .await?;
-    for kind in ["follow", "follow_request"] {
-        retract(&s, target.id, user.id, kind, Notice::default()).await;
-    }
+    retract_follow(&s, user.id, target.id).await;
     Ok(Json(json!({ "follow_status": "none" })))
 }
 
@@ -830,6 +861,7 @@ async fn remove_follower(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    retract_follow(&s, target.id, user.id).await;
     Ok(Json(json!({ "removed": true })))
 }
 

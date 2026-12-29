@@ -9,6 +9,12 @@ import { ask } from "./Dialogs";
 /** Follow buttons about the same person can be on the page more than once. They hear of each other's news here. */
 const listeners = new Set();
 
+/** You blocked someone, which ended any follow between you. */
+export function followEnded(username) {
+  followCache.delete(username);
+  listeners.forEach((hear) => hear(username, "none"));
+}
+
 /** Runs `fn(status)` whenever this person is followed or unfollowed from anywhere in the app. */
 function useFollowNews(username, fn) {
   const cb = useRef(fn);

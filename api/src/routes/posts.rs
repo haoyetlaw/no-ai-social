@@ -792,18 +792,7 @@ async fn pinned_posts(
         _ => return Err(AppError::BadRequest("Unknown tab".into())),
     };
     let viewer = v.map(|v| v.id);
-    let row: Option<(Uuid, bool)> = sqlx::query_as(
-        "SELECT id, can_see($2, id) FROM users WHERE username = $1 AND status = 'active'",
-    )
-    .bind(username.trim())
-    .bind(viewer)
-    .fetch_optional(&s.db)
-    .await?;
-    let (uid, visible) =
-        row.ok_or_else(|| AppError::NotFound("That account doesn't exist".into()))?;
-    if !visible {
-        return Err(AppError::Forbidden("This account is private".into()));
-    }
+    let uid = content::find_visible_user(&s, viewer, &username).await?;
     let ids: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT id FROM posts WHERE author_id = $1 AND status = 'active' AND pinned_at IS NOT NULL AND {group} \
          ORDER BY pinned_at DESC LIMIT $2"
@@ -1603,18 +1592,7 @@ async fn user_posts(
     Query(q): Query<CursorQuery>,
 ) -> AppResult<Json<FeedPage>> {
     let viewer = v.map(|v| v.id);
-    let row: Option<(Uuid, bool)> = sqlx::query_as(
-        "SELECT id, can_see($2, id) FROM users WHERE username = $1 AND status = 'active'",
-    )
-    .bind(username.trim())
-    .bind(viewer)
-    .fetch_optional(&s.db)
-    .await?;
-    let (uid, visible) =
-        row.ok_or_else(|| AppError::NotFound("That account doesn't exist".into()))?;
-    if !visible {
-        return Err(AppError::Forbidden("This account is private".into()));
-    }
+    let uid = content::find_visible_user(&s, viewer, &username).await?;
     let tail = "ORDER BY 2 DESC, 1 DESC LIMIT $4";
     let sql = match q.tab.as_deref().unwrap_or("posts") {
         "posts" => format!("SELECT id, created_at FROM posts WHERE author_id = $1 AND status = 'active' AND kind <> 'reel' AND pinned_at IS NULL AND (created_at, id) < ($2, $3) {tail}"),

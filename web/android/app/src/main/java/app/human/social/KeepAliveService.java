@@ -50,8 +50,10 @@ public abstract class KeepAliveService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent == null) {
-            stopSelf();
+        // When the app dies just as this starts, Android starts it again by itself. There's no page then, so no call either,
+        // and nothing would ever take the notification away.
+        if (intent == null || !HumanPhonePlugin.isRunning()) {
+            stopSelf(startId);
             return START_NOT_STICKY;
         }
         try {

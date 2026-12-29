@@ -204,3 +204,35 @@ test("report a post, and an admin removes it", async ({ visit }) => {
   await page.goto(`/p/${post.id}`);
   await expect(page.getByRole("heading", { name: "This post isn't here" })).toBeVisible();
 });
+
+test("a menu stays with its button when the page moves, and closes once that's off the screen", async ({ visit }) => {
+  const author = await signUp("author");
+  for (let i = 0; i < 3; i++) await author.photo(`Picture ${i}`);
+  const page = await visit(author);
+  await page.goto("/");
+  await expect(page.locator(".post-card").nth(1)).toBeVisible();
+  // The browser tells the page about a scroll a moment after it's over, so after this tap.
+  await page.evaluate(() => {
+    window.scrollTo({ top: 40, behavior: "instant" });
+    document.querySelector(".post-card .post-menu button").click();
+  });
+  const menu = page.getByRole("menu");
+  const gap = () => page.evaluate(() => {
+    const button = document.querySelector(".post-card .post-menu button").parentElement.getBoundingClientRect();
+    const list = document.querySelector(".menu-list")?.getBoundingClientRect();
+    return list && Math.round(Math.max(list.top - button.bottom, button.top - list.bottom));
+  });
+  await expect(menu).toHaveCSS("opacity", "1");
+  await expect.poll(gap).toBe(6);
+  // Something loads above the feed, and the browser scrolls to make up for some of it.
+  await page.evaluate(() => {
+    const late = document.createElement("div");
+    late.style.height = "60px";
+    document.querySelector(".post-card").before(late);
+    window.scrollBy({ top: 30, behavior: "instant" });
+  });
+  await expect.poll(gap).toBe(6);
+  await expect(menu).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
+  await expect(menu).toHaveCount(0);
+});
