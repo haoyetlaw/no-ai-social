@@ -8,6 +8,16 @@ const GAP = 6;
 const EDGE = 8;
 const MOVED = 4;
 
+const far = (a, b) => Math.hypot(a.left - b.left, a.top - b.top) > MOVED;
+const placeOf = (el) => el.getBoundingClientRect();
+const scrollOf = (el) => ({ left: el.scrollLeft, top: el.scrollTop });
+/** How far everything around `el` is scrolled. */
+function scrollsAround(el) {
+  const all = new Map([[document.scrollingElement, scrollOf(document.scrollingElement)]]);
+  for (let up = el.parentElement; up; up = up.parentElement) all.set(up, scrollOf(up));
+  return all;
+}
+
 /**
  * A "…" button that opens a small list of actions. items: [{label, onClick, danger, icon}]
  *
@@ -27,19 +37,19 @@ export default function Menu({ items, label = tr("More options"), trigger, trigg
   const [pos, setPos] = useState(null);
   const ref = useRef(null);
   const list = useRef(null);
-  const openedAt = useRef(null); // where the button was, on the screen
+  const opened = useRef(null); // { place, scrolls }: where the button was then
 
   useEffect(() => {
     if (!open) return;
     const inside = (e) => ref.current?.contains(e.target) || list.current?.contains(e.target);
     const close = (e) => !inside(e) && setOpen(false);
-    // Only when the button has moved away from the list. The browser also tells about a scroll that was over
-    // before the tap, and about lists elsewhere on the page.
+    // Only when scrolling has taken the button away from the list. The browser also tells about a scroll that was
+    // over before the tap, about lists elsewhere on the page, and when it makes up for something that loaded above.
     const scrolled = (e) => {
-      if (list.current?.contains(e.target)) return;
-      const now = ref.current?.getBoundingClientRect();
-      const then = openedAt.current;
-      if (!now || !then || Math.hypot(now.left - then.left, now.top - then.top) > MOVED) setOpen(false);
+      const box = e.target === document ? document.scrollingElement : e.target;
+      const then = opened.current;
+      const from = then?.scrolls.get(box);
+      if (from && far(scrollOf(box), from) && far(placeOf(ref.current), then.place)) setOpen(false);
     };
     const resized = () => setOpen(false);
     document.addEventListener("pointerdown", close);
@@ -80,7 +90,7 @@ export default function Menu({ items, label = tr("More options"), trigger, trigg
     const b = ref.current?.getBoundingClientRect();
     const l = list.current;
     if (!b || !l) return;
-    openedAt.current = b;
+    opened.current = { place: b, scrolls: scrollsAround(ref.current) };
     const w = l.offsetWidth;
     const h = l.offsetHeight;
     const vw = window.innerWidth;
