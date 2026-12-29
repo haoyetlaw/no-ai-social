@@ -1946,6 +1946,7 @@
 "This message couldn't be decrypted.": "Pesan ini tidak bisa didekripsi.",
 "This message couldn't be verified, so it isn't shown.": "Pesan ini tidak bisa diverifikasi, jadi tidak ditampilkan.",
 "This message is encrypted, and the chat isn't any more, so it can't be changed": "Pesan ini terenkripsi, tetapi chat ini tidak lagi, jadi tidak bisa diubah",
+"This message is end-to-end encrypted, but the chat you're forwarding it to isn't yet. Our server can read what you send there.": "Pesan ini terenkripsi end-to-end, tetapi chat tujuan penerusannya belum. Server kami bisa membaca yang Anda kirim di sana.",
 "This message was sent before this browser had a key for the chat, so it can't be read here.": "Pesan ini dikirim sebelum browser ini memiliki kunci untuk chat ini, jadi tidak bisa dibaca di sini.",
 "This month": "Bulan ini",
 "This opens your browser to sign in, then brings you back here.": "Ini membuka browser untuk masuk, lalu membawa Anda kembali ke sini.",

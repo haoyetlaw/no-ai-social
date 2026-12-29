@@ -500,7 +500,7 @@ async fn view_conversations(
     }
     let chats: Vec<(Uuid, bool, String, DateTime<Utc>, i64)> = sqlx::query_as(
         "SELECT c.id, c.is_group, c.title, c.last_message_at, \
-           (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id AND m.created_at > cm.last_read_at \
+           (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id AND m.created_at > greatest(cm.last_read_at, cm.cleared_at) \
               AND m.sender_id IS DISTINCT FROM $2 AND m.deleted_at IS NULL \
               AND CASE WHEN m.kind <> 'call' THEN true \
                   WHEN m.body::jsonb->>'group' = 'true' THEN NOT EXISTS (SELECT 1 FROM group_call_people p \
@@ -526,10 +526,12 @@ async fn view_conversations(
         bool,
     );
     let rows: Vec<MemberRow> = sqlx::query_as(
-        "SELECT conversation_id, user_id, role, last_read_at, pinned_at IS NOT NULL, is_muted(cm), muted_until, marked_unread \
+        "SELECT conversation_id, user_id, role, CASE WHEN user_id = $2 THEN last_read_at ELSE COALESCE(shown_read_at, last_read_at) END, \
+           pinned_at IS NOT NULL, is_muted(cm), muted_until, marked_unread \
          FROM conversation_members cm WHERE conversation_id = ANY($1) ORDER BY joined_at, user_id",
     )
     .bind(ids)
+    .bind(viewer)
     .fetch_all(&s.db)
     .await?;
     let mut people: Vec<Uuid> = rows.iter().map(|r| r.1).collect();
@@ -1424,6 +1426,7 @@ async fn store_envelopes(
 /// Pushes a message to every member, as a new one ("message") one that's back ("restore")
 /// or one with other words ("edit").
 /// Sealed messages and reactions carry only the envelopes that member's own devices can open.
+/// Whoever deleted the chat since a message was sent doesn't get it again when it changes.
 async fn publish_message(
     s: &AppState,
     event: &str,
@@ -1431,6 +1434,21 @@ async fn publish_message(
     conv: Uuid,
     view: &MessageView,
 ) -> AppResult<()> {
+    let still_there: Vec<Uuid>;
+    let members = if event == "message" {
+        members
+    } else {
+        still_there = sqlx::query_scalar(
+            "SELECT user_id FROM conversation_members WHERE conversation_id = $1 AND user_id = ANY($2) \
+             AND (cleared_at IS NULL OR cleared_at < $3)",
+        )
+        .bind(conv)
+        .bind(members)
+        .bind(view.created_at)
+        .fetch_all(&s.db)
+        .await?;
+        &still_there
+    };
     if !view.encrypted && view.reactions.is_empty() {
         hub::publish(
             s,
@@ -1542,17 +1560,20 @@ async fn mark_read(
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
     let mut members = members_of(&s, id, user.id).await?;
-    if is_blocked_chat(&s, id, user.id).await? {
+    let blocked = is_blocked_chat(&s, id, user.id).await?;
+    if blocked {
         // Only your own devices, which count what you've read.
         members = vec![user.id];
     }
     let (from, to): (DateTime<Utc>, DateTime<Utc>) = sqlx::query_as(
-        "UPDATE conversation_members cm SET last_read_at = now(), marked_unread = false \
+        "UPDATE conversation_members cm SET last_read_at = now(), marked_unread = false, \
+           shown_read_at = CASE WHEN $3 THEN COALESCE(cm.shown_read_at, cm.last_read_at) END \
          FROM (SELECT last_read_at FROM conversation_members WHERE conversation_id = $1 AND user_id = $2 FOR UPDATE) old \
-         WHERE cm.conversation_id = $1 AND cm.user_id = $2 RETURNING old.last_read_at, cm.last_read_at",
+         WHERE cm.conversation_id = $1 AND cm.user_id = $2 RETURNING greatest(old.last_read_at, cm.cleared_at), cm.last_read_at",
     )
     .bind(id)
     .bind(user.id)
+    .bind(blocked)
     .fetch_one(&s.db)
     .await?;
     hub::publish(
@@ -1565,7 +1586,8 @@ async fn mark_read(
 }
 
 /// Deletes the chat for you: what was sent so far is gone from your list, search and downloads,
-/// and the chat comes back empty when someone writes. Others keep their copy.
+/// and the chat comes back empty when someone writes. Others keep their copy, and can't tell:
+/// `last_read_at` stays, or what you never opened would show as seen.
 async fn clear(
     State(s): State<AppState>,
     user: AuthUser,
@@ -1573,7 +1595,7 @@ async fn clear(
 ) -> AppResult<Json<Value>> {
     members_of(&s, id, user.id).await?;
     sqlx::query(
-        "UPDATE conversation_members SET cleared_at = now(), last_read_at = now(), marked_unread = false, pinned_at = NULL \
+        "UPDATE conversation_members SET cleared_at = now(), marked_unread = false, pinned_at = NULL \
          WHERE conversation_id = $1 AND user_id = $2",
     )
     .bind(id)
@@ -1675,10 +1697,11 @@ async fn edit(
         }
     };
     let mut tx = s.db.begin().await?;
-    // Someone who reported it reported these words, not the ones that replace them.
+    // Someone who reported it reported these words, not the ones that replace them. Also when it's
+    // settled: the report can be opened again.
     sqlx::query(
         "UPDATE reports r SET evidence = jsonb_build_object('kind', m.kind, 'body', m.body), proof = 'verified' FROM messages m \
-         WHERE m.id = $1 AND NOT m.encrypted AND r.target_type = 'message' AND r.target_id = m.id AND r.status = 'open' AND r.proof IS NULL",
+         WHERE m.id = $1 AND NOT m.encrypted AND r.target_type = 'message' AND r.target_id = m.id AND r.proof IS NULL",
     )
     .bind(id)
     .execute(&mut *tx)
@@ -1715,7 +1738,8 @@ struct Quoted {
 }
 
 /// Messages that others reply to. In an encrypted chat only the app can read them, so it asks for
-/// the ones that aren't on screen, to show what a reply is about.
+/// the ones that aren't on screen, to show what a reply is about. Of what was sent before they
+/// deleted the chat, that's only what someone has answered since.
 async fn quoted(
     State(s): State<AppState>,
     user: AuthUser,
@@ -1729,7 +1753,9 @@ async fn quoted(
     }
     let rows = sqlx::query_as::<_, MessageRow>(sqlx::AssertSqlSafe(format!(
         "SELECT {MSG_COLS} FROM messages m WHERE id = ANY($1) AND deleted_at IS NULL AND EXISTS \
-           (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = m.conversation_id AND cm.user_id = $2)"
+           (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = m.conversation_id AND cm.user_id = $2 \
+              AND (cm.cleared_at IS NULL OR m.created_at > cm.cleared_at OR EXISTS (SELECT 1 FROM messages r \
+                WHERE r.conversation_id = m.conversation_id AND r.created_at > cm.cleared_at AND r.reply_to = m.id AND r.deleted_at IS NULL)))"
     )))
     .bind(&b.ids)
     .bind(user.id)

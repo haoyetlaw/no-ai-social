@@ -1043,6 +1043,76 @@ r = card(p["id"], token=ADMIN)
 check("deleting an account clears its words from reports", s == 200 and r["earlier"] == [] and r["preview"] is None and r["target_state"] is None, r)
 
 # ---------------------------------------------------------------- live connections
+# ---------------------------------------------------------------- deleting chats, blocks and changed messages
+finn, FINN = signup("sfinn")
+gail, GAIL = signup("sgail")
+hugo, HUGO = signup("shugo")
+
+
+def write(chat, body, token=FINN, **more):
+    s, r = call("POST", f"/conversations/{chat}/messages", {"kind": "text", "body": body, **more}, token)
+    assert s == 200, r
+    return r
+
+
+def seen_at(chat, name, token):
+    """When someone last read a chat, as the owner of `token` is told."""
+    return next(m["last_read_at"] for m in call("GET", f"/conversations/{chat}", token=token)[1]["members"] if m["username"] == name)
+
+
+def looked_up(message, token):
+    return [m["id"] for m in call("POST", "/messages/quoted", {"ids": [message]}, token)[1]["items"]]
+
+
+pair = call("POST", "/conversations", {"usernames": [gail]}, FINN)[1]["id"]
+unread = write(pair, f"Did you get this? {RUN}")
+before = seen_at(pair, gail, FINN)
+call("DELETE", f"/conversations/{pair}", token=GAIL)
+check("deleting a chat unread doesn't look like reading it", seen_at(pair, gail, FINN) == before)
+check("and leaves nothing unread", call("GET", f"/conversations/{pair}", token=GAIL)[1]["unread_count"] == 0)
+check("what was deleted with a chat can't be looked up", looked_up(unread["id"], GAIL) == [] and looked_up(unread["id"], FINN) == [unread["id"]])
+write(pair, "This one, I mean", reply_to=unread["id"])
+check("except what someone has answered since", looked_up(unread["id"], GAIL) == [unread["id"]])
+s, r = call("POST", f"/conversations/{pair}/read", token=GAIL)
+check("reading shows again after that", s == 200 and seen_at(pair, gail, FINN) == r["to"], r)
+late = write(pair, "And this?")
+before = seen_at(pair, gail, FINN)
+call("POST", f"/users/{finn}/block", token=GAIL)
+call("POST", f"/conversations/{pair}/read", token=GAIL)
+check("reading a chat with someone you blocked doesn't show", seen_at(pair, gail, FINN) == before)
+check("but you see it as read", call("GET", f"/conversations/{pair}", token=GAIL)[1]["unread_count"] == 0)
+s, r = call("PUT", f"/messages/{late['id']}", {"body": "You can't hide"}, FINN)
+check("a blocked person can't change what they sent", s == 403, r)
+call("DELETE", f"/users/{finn}/block", token=GAIL)
+check("nor does unblocking tell them", seen_at(pair, gail, FINN) == before)
+
+trio = call("POST", "/conversations", {"usernames": [gail, hugo], "title": "Trio"}, FINN)[1]["id"]
+threat = write(trio, f"I know where you live {RUN}")
+report("message", threat["id"], GAIL)
+call("PUT", f"/messages/{threat['id']}", {"body": "I know a nice place"}, FINN)
+report("message", threat["id"], HUGO)
+call("PUT", f"/messages/{threat['id']}", {"body": "I love that place"}, FINN)
+r = card(threat["id"])
+check("changing a message again after another report doesn't hide the first words", r["evidence"]["body"] == "I know a nice place" and r["earlier"] == [threat["body"]], r)
+s, r = settle(threat["id"], "remove")
+appealed = appeal_last(FINN)
+r = next(x for x in call("GET", "/admin/appeals", token=M2)[1] if x["id"] == appealed)
+check("an appeal shows what was reported", threat["body"] in r["excerpt"] and "love" not in r["excerpt"], r)
+again = write(trio, f"Watch your back {RUN}")
+report("message", again["id"], GAIL)
+settle(again["id"], "dismiss")
+call("PUT", f"/messages/{again['id']}", {"body": "Take care"}, FINN)
+settle(again["id"], "reopen", status="dismissed")
+r = card(again["id"])
+check("a report that's opened again still has the words from then", (r["evidence"] or {}).get("body") == again["body"], r)
+
+own = write(trio, "From Hugo", HUGO)
+call("DELETE", f"/conversations/{trio}/members/{hugo}", token=HUGO)
+s, r = call("PUT", f"/messages/{own['id']}", {"body": "Still here"}, HUGO)
+check("someone who left can't change what they wrote", s == 404, r)
+check("nor look anything up", looked_up(threat["id"], HUGO) == [] and looked_up(again["id"], HUGO) == [])
+
+
 async def live_checks():
     try:
         import websockets
@@ -1084,6 +1154,29 @@ async def live_checks():
     call("POST", f"/conversations/{dm_e['id']}/messages", {"kind": "image", "media_id": upload(E)[1]["id"]}, E)
     ev = json.loads(await asyncio.wait_for(ws.recv(), 5))
     check("live events sign their files too", ev["type"] == "message" and not unsigned(ev), ev)
+
+    # Whoever deleted a chat doesn't get its messages back by them being changed or restored.
+    ws, other = await connect(GAIL), await connect(HUGO)
+    three = call("POST", "/conversations", {"usernames": [gail, hugo], "title": "Three"}, FINN)[1]["id"]
+    m = write(three, "Frist")
+    call("DELETE", f"/conversations/{three}", token=GAIL)
+    call("PUT", f"/messages/{m['id']}", {"body": "First"}, FINN)
+    call("DELETE", f"/messages/{m['id']}", token=FINN)
+    call("POST", f"/messages/{m['id']}/restore", token=FINN)
+
+    async def words(socket):
+        out = []
+        try:
+            while True:
+                ev = json.loads(await asyncio.wait_for(socket.recv(), 1.5))
+                if "message" in ev and ev["conversation_id"] == three and ev["message"]["kind"] == "text":
+                    out.append([ev["type"], ev["message"]["body"]])
+        except asyncio.TimeoutError:
+            return out
+
+    got, others = await asyncio.gather(words(ws), words(other))
+    check("a deleted chat's messages don't come back when they change", got == [["message", "Frist"]], got)
+    check("others in the chat get the change", others == [["message", "Frist"], ["edit", "First"], ["restore", "First"]], others)
 
 
 asyncio.run(live_checks())

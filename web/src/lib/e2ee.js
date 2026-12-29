@@ -463,6 +463,7 @@ export function wasEncrypted(meId, convId, keys) {
 }
 /** They said yes to sending without encryption. Holds until the chat is encrypted again. */
 export const allowPlain = (meId, convId) => localStorage.setItem(onKey(meId, convId), "0");
+export const plainAllowed = (meId, convId) => localStorage.getItem(onKey(meId, convId)) === "0";
 
 /** People in the chat who have no key, so they can't read new encrypted messages. */
 export const withoutKeys = (keys) => (keys?.members || []).filter((m) => !m.former && !m.devices.length).map((m) => m.user_id);
