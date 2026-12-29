@@ -1946,6 +1946,7 @@
 "This message couldn't be decrypted.": "这条消息无法解密。",
 "This message couldn't be verified, so it isn't shown.": "这条消息无法验证，因此不予显示。",
 "This message is encrypted, and the chat isn't any more, so it can't be changed": "这条消息已加密，但聊天已不再加密，因此无法修改",
+"This message is end-to-end encrypted, but the chat you're forwarding it to isn't yet. Our server can read what you send there.": "此消息是端到端加密的，但你要转发到的聊天尚未加密。我们的服务器能读取你在那里发送的内容。",
 "This message was sent before this browser had a key for the chat, so it can't be read here.": "这条消息发送时，此浏览器还没有该聊天的密钥，因此无法在这里阅读。",
 "This month": "本月",
 "This opens your browser to sign in, then brings you back here.": "这会打开浏览器进行登录，然后带你返回这里。",

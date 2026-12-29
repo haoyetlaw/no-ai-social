@@ -410,7 +410,7 @@ struct AppealRow {
     target_id: Option<Uuid>,
     reason: String,
     message: String,
-    /// What they posted. For an encrypted message, what a report showed of it.
+    /// What they posted. For a message that's encrypted or was changed, what the reports showed of it.
     excerpt: String,
     preview_url: Option<String>,
     /// All its photos, videos and sounds, as in a report.
@@ -444,8 +444,8 @@ async fn appeals(
     };
     let rows = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT d.id, d.kind, d.target_type, d.target_id, d.reason, d.message, d.restorable, d.until, d.created_at, \
-           COALESCE(NULLIF(d.excerpt, ''), (SELECT r.evidence->>'body' FROM reports r WHERE d.target_type = 'message' \
-             AND r.target_type = 'message' AND r.target_id = d.target_id AND r.proof = 'verified' LIMIT 1), '') AS excerpt, \
+           COALESCE((SELECT string_agg(DISTINCT r.evidence->>'body', E'\\n\\n') FROM reports r WHERE d.target_type = 'message' \
+             AND r.target_type = 'message' AND r.target_id = d.target_id AND r.proof = 'verified' AND r.evidence->>'body' <> ''), d.excerpt) AS excerpt, \
            CASE d.target_type \
              WHEN 'post' THEN (SELECT COALESCE(x.thumb_url, x.url) FROM post_media pm JOIN media x ON x.id = pm.media_id WHERE pm.post_id = d.target_id ORDER BY pm.position LIMIT 1) \
              WHEN 'story' THEN (SELECT COALESCE(x.thumb_url, x.url) FROM stories st JOIN media x ON x.id = st.media_id WHERE st.id = d.target_id) \

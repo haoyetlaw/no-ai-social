@@ -125,6 +125,30 @@ test("forward words and a photo to another chat, sealed for it", async ({ visit 
   expect(items.map((m) => [m.kind, m.encrypted, m.body, m.forwarded])).toEqual([["image", true, "", false], ["text", true, "", false]]);
 });
 
+test("forwarding from an encrypted chat to one that isn't asks first", async ({ visit }) => {
+  const { ada, chat, a, b } = await encryptedChat(visit);
+  const cat = await signUp("cat"); // never opened the app, so there's no key to seal it for
+  const other = await ada.call("POST", "/conversations", { usernames: [cat.username] });
+  await b.goto(`/messages/${chat.id}`);
+  await send(b, "The code is 4411");
+  await a.goto(`/messages/${chat.id}`);
+  await expect(bubble(a, "The code is 4411")).toBeVisible();
+  await act(a, "The code is 4411", "Forward");
+  const box = a.getByRole("dialog", { name: "Forward to" });
+  await box.locator(".share-person", { hasText: "Cat" }).click();
+  const forward = box.getByRole("button", { name: "Forward", exact: true });
+  await forward.click();
+  const question = a.getByRole("alertdialog", { name: "Send without encryption?" });
+  await expect(question).toContainText("isn't yet");
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(box.getByRole("alert")).toContainText("Not sent");
+  expect(await messagesOf(cat, other)).toEqual([]);
+  await forward.click();
+  await question.getByRole("button", { name: "Send anyway" }).click();
+  await expect(box).toHaveCount(0);
+  expect((await messagesOf(cat, other)).map((m) => [m.body, m.encrypted, m.forwarded])).toEqual([["The code is 4411", false, true]]);
+});
+
 test("a reply says what it's about, however far back that is", async ({ visit }) => {
   const { bob, chat, a, b } = await encryptedChat(visit);
   await a.goto(`/messages/${chat.id}`);
