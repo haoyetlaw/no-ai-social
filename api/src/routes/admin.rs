@@ -214,13 +214,15 @@ async fn report(
         "story" => "stories",
         "user" => "users",
         "message" => "messages",
+        "series" => "series",
         _ => return Err(AppError::BadRequest("Unknown report type".into())),
     };
     // Only people in a chat can report its messages: a report shows the message to the team.
-    let mine = if table == "messages" {
-        "conversation_id IN (SELECT conversation_id FROM conversation_members WHERE user_id = $2)"
-    } else {
-        "$2::uuid IS NOT NULL"
+    // Nor is a post its author never published anyone's business, scheduled ones included.
+    let mine = match table {
+        "messages" => "conversation_id IN (SELECT conversation_id FROM conversation_members WHERE user_id = $2)",
+        "posts" => "$2::uuid IS NOT NULL AND status <> 'draft' AND removed_from IS DISTINCT FROM 'draft'",
+        _ => "$2::uuid IS NOT NULL",
     };
     let exists: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS (SELECT 1 FROM {table} WHERE id = $1 AND {mine})"
@@ -241,8 +243,8 @@ async fn report(
     let owner = owner_of(&s, &b.target_type, b.target_id).await?;
     // Reporting the same thing again adds what was missing the first time.
     sqlx::query(
-        "INSERT INTO reports (id, reporter_id, target_type, target_id, reason, details, media_id, evidence, proof, sealed_url, owner_id, context) \
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) \
+        "INSERT INTO reports (id, reporter_id, target_type, target_id, reason, details, media_id, evidence, proof, sealed_url, owner_id, context, said) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, left(reported_words($3, $4), 5000)) \
          ON CONFLICT (reporter_id, target_type, target_id) WHERE status = 'open' DO UPDATE SET \
            details = CASE WHEN reports.details = '' THEN EXCLUDED.details ELSE reports.details END, \
            media_id = COALESCE(reports.media_id, EXCLUDED.media_id), \
@@ -585,7 +587,7 @@ pub async fn unban(s: &AppState, admin: Uuid, id: Uuid, note: &str) -> AppResult
     .await?
     .rows_affected();
     if n > 0 {
-        decisions::ban_lifted(s, id).await?;
+        decisions::ban_lifted(s, id, admin).await?;
         human::refresh_vouchees(s, id).await?;
         audit(s, admin, "unban_user", "user", id, note).await?;
     }
@@ -596,7 +598,7 @@ pub async fn unban(s: &AppState, admin: Uuid, id: Uuid, note: &str) -> AppResult
 async fn rule_on_account(s: &AppState, actor: &AuthUser, id: Uuid, r: &Ruling) -> AppResult<()> {
     if r.action == "lift" {
         target_account(s, actor.id, id).await?;
-        if !decisions::lift_suspension(s, id).await? {
+        if !decisions::lift_suspension(s, id, actor.id).await? {
             return Err(AppError::BadRequest("They aren't suspended".into()));
         }
         return audit(s, actor.id, "lift_suspension", "user", id, &r.note).await;
@@ -800,6 +802,17 @@ struct ReportRow {
     target_at: Option<DateTime<Utc>>,
     /// "live", "removed", or "banned" for accounts. None when it's gone for good.
     target_state: Option<String>,
+    /// Who could see it, when that isn't everyone who can see the account: "close_friends" for a
+    /// story, "hidden" for a comment only its writer still sees, "adults_only" for a post.
+    audience: Option<String>,
+    /// What it said when it was reported, or at first, if that has changed since.
+    earlier: Vec<String>,
+    /// All its photos, videos and sounds, in order: [{type, url, thumb_url}].
+    files: Option<Value>,
+    /// Whether the moderator can open its page: not when it's removed, nor on a private account.
+    can_open: bool,
+    /// Whether "undo" works on it.
+    can_undo: bool,
     /// The post a comment is on.
     post_id: Option<Uuid>,
     /// What an encrypted message says, and how far that can be trusted (see migration 0100).
@@ -824,7 +837,7 @@ struct ReportRow {
 #[derive(Deserialize)]
 struct ReportQuery {
     status: Option<String>,
-    /// post, comment, story, message or user.
+    /// post, comment, story, series, message or user.
     #[serde(default, rename = "type")]
     kind: String,
     #[serde(default)]
@@ -862,23 +875,31 @@ async fn reports(
                     WHERE y.target_type = g.target_type AND y.target_id = g.target_id AND y.status = r.status \
                       AND y.resolved_at IS NOT DISTINCT FROM g.resolved_at ORDER BY y.created_at DESC LIMIT 20) a) AS reports, \
            CASE r.target_type \
-             WHEN 'post' THEN left(concat_ws(E'\\n', NULLIF(p.title, ''), NULLIF(p.caption, '')), 2000) \
-             WHEN 'comment' THEN left(c.body || CASE WHEN c.first_body <> c.body THEN E'\\n[Before it was edited:] ' || c.first_body ELSE '' END, 4500) \
-             WHEN 'story' THEN left(st.caption, 2000) \
-             WHEN 'user' THEN o.username::text || ' · ' || left(o.bio, 500) \
-             WHEN 'message' THEN CASE WHEN m.encrypted THEN '[End-to-end encrypted: only what the reporter shared is shown]' ELSE left(m.body, 2000) END END AS preview, \
+             WHEN 'message' THEN CASE WHEN m.encrypted THEN '[End-to-end encrypted: only what the reporter shared is shown]' ELSE left(m.body, 2000) END ELSE left(now.words, 5000) END AS preview, \
            CASE r.target_type \
              WHEN 'post' THEN (SELECT COALESCE(x.thumb_url, x.url) FROM post_media pm JOIN media x ON x.id = pm.media_id WHERE pm.post_id = p.id ORDER BY pm.position LIMIT 1) \
              WHEN 'story' THEN (SELECT COALESCE(thumb_url, url) FROM media WHERE id = st.media_id) \
-             WHEN 'comment' THEN c.attachment_url \
+             WHEN 'series' THEN (SELECT COALESCE(x.thumb_url, x.url) FROM series_posts sp JOIN posts v ON v.id = sp.post_id AND v.status = 'active' \
+               JOIN post_media pm ON pm.post_id = v.id AND pm.position = 0 JOIN media x ON x.id = pm.media_id WHERE sp.series_id = se.id ORDER BY sp.position LIMIT 1) \
+             WHEN 'comment' THEN CASE WHEN c.attachment_type <> 'audio' THEN c.attachment_url END \
              WHEN 'message' THEN CASE WHEN NOT m.encrypted AND m.kind <> 'voice' THEN COALESCE((SELECT COALESCE(thumb_url, url) FROM media WHERE id = m.media_id), m.attachment_url) END \
              WHEN 'user' THEN o.avatar_url END AS preview_url, \
-           COALESCE(p.created_at, c.created_at, st.created_at, m.created_at, CASE WHEN r.target_type = 'user' THEN o.created_at END) AS target_at, \
+           COALESCE(p.created_at, c.created_at, st.created_at, m.created_at, se.created_at, CASE WHEN r.target_type = 'user' THEN o.created_at END) AS target_at, \
            CASE WHEN r.target_type = 'user' THEN CASE WHEN o.status = 'banned' THEN 'banned' WHEN o.id IS NOT NULL THEN 'live' END \
              WHEN m.id IS NOT NULL THEN CASE WHEN m.deleted_at IS NULL THEN 'live' ELSE 'removed' END \
              WHEN st.id IS NOT NULL THEN CASE WHEN st.status = 'active' AND (st.expires_at > now() OR EXISTS (SELECT 1 FROM highlight_items h WHERE h.story_id = st.id)) THEN 'live' ELSE 'removed' END \
-             WHEN COALESCE(p.status, c.status) = 'active' THEN 'live' \
-             WHEN COALESCE(p.id, c.id) IS NOT NULL THEN 'removed' END AS target_state, \
+             WHEN COALESCE(p.status, c.status, se.status) = 'active' THEN 'live' \
+             WHEN COALESCE(p.id, c.id, se.id) IS NOT NULL THEN 'removed' END AS target_state, \
+           CASE WHEN st.close_friends THEN 'close_friends' WHEN c.hidden <> '' THEN 'hidden' WHEN p.adults_only THEN 'adults_only' END AS audience, \
+           ARRAY(SELECT w FROM (SELECT DISTINCT y.said AS w FROM reports y WHERE y.target_type = g.target_type AND y.target_id = g.target_id AND y.status = r.status \
+                   AND y.resolved_at IS NOT DISTINCT FROM g.resolved_at UNION SELECT c.first_body) x \
+                 WHERE w <> '' AND now.words IS NOT NULL AND left(w, 5000) <> left(now.words, 5000) ORDER BY w LIMIT 5) AS earlier, \
+           reported_files(r.target_type, r.target_id) AS files, \
+           CASE r.target_type WHEN 'post' THEN p.status = 'active' AND can_see($6, p.author_id) \
+             WHEN 'comment' THEN EXISTS (SELECT 1 FROM posts w WHERE w.id = c.post_id AND w.status = 'active' AND can_see($6, w.author_id)) \
+             WHEN 'series' THEN se.status = 'active' AND can_see($6, se.author_id) ELSE true END IS TRUE AS can_open, \
+           (r.status = 'actioned' AND EXISTS (SELECT 1 FROM decisions d WHERE d.target_type = r.target_type AND d.target_id = r.target_id \
+             AND {UNDOABLE} AND {})) AS can_undo, \
            c.post_id, e.evidence, e.proof, \
            (SELECT y.context FROM reports y WHERE y.target_type = g.target_type AND y.target_id = g.target_id AND y.status = r.status \
               AND y.resolved_at IS NOT DISTINCT FROM g.resolved_at AND y.context IS NOT NULL ORDER BY y.created_at DESC LIMIT 1) AS context, \
@@ -902,13 +923,18 @@ async fn reports(
          LEFT JOIN comments c ON r.target_type = 'comment' AND c.id = r.target_id \
          LEFT JOIN stories st ON r.target_type = 'story' AND st.id = r.target_id \
          LEFT JOIN messages m ON r.target_type = 'message' AND m.id = r.target_id \
-         ORDER BY g.place"
+         LEFT JOIN series se ON r.target_type = 'series' AND se.id = r.target_id \
+         LEFT JOIN LATERAL (SELECT reported_words(r.target_type, r.target_id) AS words) now ON true \
+         ORDER BY g.place",
+        decisions::made_with("d", "r.resolved_at"),
+        UNDOABLE = decisions::UNDOABLE
     )))
     .bind(q.status.filter(|s| !s.is_empty()))
     .bind(&q.kind)
     .bind(&q.reason)
     .bind(q.offset.max(0))
     .bind(left_out(&actor))
+    .bind(actor.id)
     .fetch_all(&s.db)
     .await?;
     Ok(Json(rows))
@@ -920,6 +946,7 @@ async fn owner_of(s: &AppState, target_type: &str, id: Uuid) -> AppResult<Option
         "comment" => "SELECT author_id FROM comments WHERE id = $1",
         "story" => "SELECT author_id FROM stories WHERE id = $1",
         "message" => "SELECT sender_id FROM messages WHERE id = $1",
+        "series" => "SELECT author_id FROM series WHERE id = $1",
         _ => "SELECT id FROM users WHERE id = $1",
     };
     Ok(sqlx::query_scalar::<_, Option<Uuid>>(sql)
@@ -936,7 +963,8 @@ async fn take_down(s: &AppState, target_type: &str, id: Uuid) -> AppResult<()> {
             // they can't undo that any more.
             sqlx::query(
                 "UPDATE posts SET status = 'removed', removed_from = NULL, \
-                   removed_by = CASE WHEN status = 'removed' THEN removed_by END WHERE id = $1 AND status <> 'draft'",
+                   removed_by = CASE WHEN status = 'removed' THEN removed_by END \
+                 WHERE id = $1 AND status <> 'draft' AND removed_from IS DISTINCT FROM 'draft'",
             )
             .bind(id)
             .execute(&s.db)
@@ -960,6 +988,12 @@ async fn take_down(s: &AppState, target_type: &str, id: Uuid) -> AppResult<()> {
             .bind(id)
             .execute(&s.db)
             .await?;
+        }
+        "series" => {
+            sqlx::query("UPDATE series SET status = 'removed' WHERE id = $1")
+                .bind(id)
+                .execute(&s.db)
+                .await?;
         }
         "message" => messages::take_down(s, id).await?,
         _ => {}
@@ -992,6 +1026,7 @@ async fn bulk_reports(
         "suspend",
         "ban",
         "reopen",
+        "undo",
     ])?;
     let mut out = Outcome::default();
     for id in &b.ids {
@@ -1003,7 +1038,8 @@ async fn bulk_reports(
 
 /// Acts on what a report is about, and settles every open report about the same thing.
 /// "adults_only" keeps a post from under-18s and visitors. "remove" takes the content down. "warn", "suspend" and "ban" do that too, and act on its
-/// owner. "reopen" puts settled reports back in the queue, without undoing what was done.
+/// owner. "reopen" puts settled reports back in the queue, without undoing what was done. "undo" does both, after
+/// "remove" or "adults_only".
 async fn settle(s: &AppState, actor: &AuthUser, id: Uuid, r: &Ruling) -> AppResult<&'static str> {
     type Found = (String, Uuid, String, Option<DateTime<Utc>>, Option<Uuid>);
     let (target_type, target_id, now, resolved_at, owner): Found = sqlx::query_as(
@@ -1015,12 +1051,24 @@ async fn settle(s: &AppState, actor: &AuthUser, id: Uuid, r: &Ruling) -> AppResu
     .ok_or_else(|| AppError::NotFound("That report is gone".into()))?;
     not_about_self(actor, owner)?;
     let action = r.action.as_str();
-    if action == "reopen" {
+    if action == "reopen" || action == "undo" {
+        if action == "undo" {
+            let undone = match resolved_at.filter(|_| now == "actioned") {
+                Some(at) => decisions::take_back(s, actor.id, &target_type, target_id, at).await?,
+                None => false,
+            };
+            if !undone {
+                return Err(AppError::Conflict(
+                    "This can't be undone here. Removed messages are gone for good, and warnings and suspensions stand on their own"
+                        .into(),
+                ));
+            }
+        }
         reopen(s, &target_type, target_id, resolved_at).await?;
         audit(
             s,
             actor.id,
-            "report_reopen",
+            &format!("report_{action}"),
             &target_type,
             target_id,
             &r.note,
@@ -1123,7 +1171,7 @@ async fn settle(s: &AppState, actor: &AuthUser, id: Uuid, r: &Ruling) -> AppResu
         }
         _ => {
             return Err(AppError::BadRequest(
-                "Action is dismiss, adults_only, remove, warn, suspend, ban or reopen".into(),
+                "Action is dismiss, adults_only, remove, warn, suspend, ban, reopen or undo".into(),
             ))
         }
     };
@@ -1147,6 +1195,7 @@ async fn is_live(s: &AppState, target_type: &str, id: Uuid) -> AppResult<bool> {
         "comment" => "SELECT EXISTS (SELECT 1 FROM comments WHERE id = $1 AND status = 'active')",
         "story" => "SELECT EXISTS (SELECT 1 FROM stories WHERE id = $1 AND status = 'active')",
         "message" => "SELECT EXISTS (SELECT 1 FROM messages WHERE id = $1 AND deleted_at IS NULL)",
+        "series" => "SELECT EXISTS (SELECT 1 FROM series WHERE id = $1 AND status = 'active')",
         _ => return Ok(false),
     };
     Ok(sqlx::query_scalar(sql).bind(id).fetch_one(&s.db).await?)

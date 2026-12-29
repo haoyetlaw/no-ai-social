@@ -16,7 +16,7 @@ use crate::{
     auth::{AdminUser, ModUser},
     error::{AppError, AppResult},
     routes::{
-        admin::{audit, not_about_self, sign_out},
+        admin::{audit, left_out, not_about_self, sign_out},
         decisions, site,
     },
     state::AppState,
@@ -153,6 +153,7 @@ async fn overview(State(s): State<AppState>, _a: AdminUser) -> AppResult<Json<Va
 #[derive(Serialize, sqlx::FromRow)]
 struct AdminPost {
     id: Uuid,
+    author_id: Uuid,
     kind: String,
     title: String,
     caption: String,
@@ -165,7 +166,13 @@ struct AdminPost {
     open_reports: i64,
 }
 
-const POST_COLUMNS: &str = "p.id, p.kind, p.title, left(p.caption, 240) AS caption, p.status, p.created_at, p.like_count, p.comment_count, \
+/// SQL condition: a post `p` by `u` the team may read here. Nobody sees a draft, not even a deleted
+/// one. What an account kept private, or its author deleted, only shows once someone reported it.
+const FOR_THE_TEAM: &str = "p.status <> 'draft' AND p.removed_from IS DISTINCT FROM 'draft' AND ( \
+     (p.status = 'active' AND NOT u.is_private) OR (p.status = 'removed' AND p.removed_by IS DISTINCT FROM p.author_id) \
+     OR EXISTS (SELECT 1 FROM reports r WHERE r.target_type = 'post' AND r.target_id = p.id))";
+
+const POST_COLUMNS: &str = "p.id, p.author_id, p.kind, p.title, left(p.caption, 240) AS caption, p.status, p.created_at, p.like_count, p.comment_count, \
      u.username::text AS author, \
      (SELECT COALESCE(m.thumb_url, m.url) FROM post_media pm JOIN media m ON m.id = pm.media_id WHERE pm.post_id = p.id ORDER BY pm.position LIMIT 1) AS thumb, \
      (SELECT count(*) FROM reports r WHERE r.target_type = 'post' AND r.target_id = p.id AND r.status = 'open') AS open_reports";
@@ -222,7 +229,7 @@ async fn user_detail(
     .await?;
     let posts = sqlx::query_as::<_, AdminPost>(sqlx::AssertSqlSafe(format!(
         "SELECT {POST_COLUMNS} FROM posts p JOIN users u ON u.id = p.author_id \
-         WHERE p.author_id = $1 AND p.status <> 'draft' ORDER BY p.created_at DESC LIMIT 12"
+         WHERE p.author_id = $1 AND {FOR_THE_TEAM} ORDER BY p.created_at DESC LIMIT 12"
     )))
     .bind(id)
     .fetch_all(&s.db)
@@ -341,15 +348,15 @@ struct PostQuery {
 /// Every post on the site, searchable by words, author, kind and status.
 async fn posts(
     State(s): State<AppState>,
-    _a: ModUser,
+    ModUser(actor): ModUser,
     Query(q): Query<PostQuery>,
 ) -> AppResult<Json<Vec<AdminPost>>> {
-    let rows = sqlx::query_as::<_, AdminPost>(sqlx::AssertSqlSafe(format!(
+    let mut rows = sqlx::query_as::<_, AdminPost>(sqlx::AssertSqlSafe(format!(
         "SELECT {POST_COLUMNS} FROM posts p JOIN users u ON u.id = p.author_id \
-         WHERE p.status <> 'draft' \
+         WHERE {FOR_THE_TEAM} \
            AND ($1 = '%%' OR p.caption ILIKE $1 OR p.title ILIKE $1 OR u.username::text ILIKE $1) \
            AND ($2 = '' OR p.kind = $2) AND ($3 = '' OR p.status = $3) \
-           AND (NOT $4 OR EXISTS (SELECT 1 FROM reports r WHERE r.target_type = 'post' AND r.target_id = p.id AND r.status = 'open')) \
+           AND (NOT $4 OR p.author_id IS DISTINCT FROM $6 AND EXISTS (SELECT 1 FROM reports r WHERE r.target_type = 'post' AND r.target_id = p.id AND r.status = 'open')) \
          ORDER BY p.created_at DESC LIMIT 40 OFFSET $5"
     )))
     .bind(like(&q.q))
@@ -357,8 +364,15 @@ async fn posts(
     .bind(&q.status)
     .bind(q.reported)
     .bind(q.offset.max(0))
+    .bind(left_out(&actor))
     .fetch_all(&s.db)
     .await?;
+    // Moderators aren't told that something of theirs was reported.
+    if let Some(own) = left_out(&actor) {
+        for p in rows.iter_mut().filter(|p| p.author_id == own) {
+            p.open_reports = 0;
+        }
+    }
     Ok(Json(rows))
 }
 
@@ -393,7 +407,7 @@ async fn restore_post(
     if n == 0 {
         return Err(gone());
     }
-    decisions::put_back(&s, "post", id).await?;
+    decisions::put_back(&s, "post", id, admin.id).await?;
     audit(&s, admin.id, "restore_post", "post", id, "").await?;
     Ok(Json(json!({ "ok": true })))
 }

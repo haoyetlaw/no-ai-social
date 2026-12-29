@@ -15,6 +15,8 @@ import LoadError from "../components/LoadError";
 import Menu from "../components/Menu";
 import { EditSeries } from "../components/Series";
 import { VideoRow } from "./Explore";
+import ReportModal from "../components/ReportModal";
+import { signedIn } from "../lib/join";
 import NotFound from "./NotFound";
 
 /** A series with all its videos. Its author can rename it, change the order and take videos out. */
@@ -25,6 +27,7 @@ export default function SeriesPage() {
   const [got, setGot] = useState(null);
   const [error, setError] = useState(null);
   const [editing, setEditing] = useState(false);
+  const [reporting, setReporting] = useState(false);
   const load = useCallback(() => {
     let live = true;
     setGot(null);
@@ -74,7 +77,11 @@ export default function SeriesPage() {
       <header>
         <div className="row gap">
           <h1 className="large-title grow">{series.title}</h1>
-          {mine && <Menu items={[{ label: tr("Edit series"), onClick: () => setEditing(true) }, { label: tr("Delete series"), danger: true, onClick: remove }]} />}
+          <Menu
+            items={mine
+              ? [{ label: tr("Edit series"), onClick: () => setEditing(true) }, { label: tr("Delete series"), danger: true, onClick: remove }]
+              : [{ label: tr("Report"), danger: true, onClick: () => signedIn(tr("report series")) && setReporting(true) }]}
+          />
         </div>
         <div className="row gap series-by">
           <Link to={`/${author.username}`} className="row gap plain"><Avatar user={author} size={28} /><span className="strong">{nameOf(author)}<HumanBadge user={author} size={13} /></span></Link>
@@ -105,6 +112,7 @@ export default function SeriesPage() {
       ) : (
         <div className="empty"><div className="strong">{tr("No videos in it yet")}</div><div className="muted">{tr("Pick this series when you upload a video, or from the menu of one you already posted.")}</div></div>
       )}
+      {reporting && <ReportModal who={author} targetType="series" targetId={series.id} onClose={() => setReporting(false)} />}
       {editing && <EditSeries series={series} onClose={() => setEditing(false)} onSaved={setGot} />}
     </div>
   );

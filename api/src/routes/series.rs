@@ -62,7 +62,7 @@ fn columns(viewer: &str) -> String {
 
 async fn view(s: &AppState, viewer: Option<Uuid>, id: Uuid) -> AppResult<SeriesView> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {} FROM series x JOIN users u ON u.id = x.author_id WHERE x.id = $1 AND {}",
+        "SELECT {} FROM series x JOIN users u ON u.id = x.author_id WHERE x.id = $1 AND x.status = 'active' AND {}",
         columns("$2"),
         content::visible_author("$2")
     )))
@@ -90,7 +90,7 @@ pub async fn search(
         .join(" AND ");
     let sql = format!(
         "SELECT x.author_id, {} FROM series x {} \
-         WHERE {has_all} \
+         WHERE {has_all} AND x.status = 'active' \
            AND EXISTS (SELECT 1 FROM series_posts sp JOIN posts p ON p.id = sp.post_id WHERE sp.series_id = x.id AND p.status = 'active' AND {}) \
          ORDER BY (x.title ILIKE $2) DESC, (x.title ILIKE $3) DESC, (SELECT bool_and(x.title ILIKE w) FROM unnest($4::text[]) w) DESC, \
            author.follower_count DESC, x.updated_at DESC, x.id LIMIT $5 OFFSET $6",
@@ -157,7 +157,7 @@ fn check_description(d: &str) -> AppResult<String> {
 /// Locks someone's own series, so changes to its order wait for each other.
 async fn own(db: &mut PgConnection, author: Uuid, id: Uuid) -> AppResult<()> {
     sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM series WHERE id = $1 AND author_id = $2 FOR UPDATE",
+        "SELECT id FROM series WHERE id = $1 AND author_id = $2 AND status = 'active' FOR UPDATE",
     )
     .bind(id)
     .bind(author)
@@ -345,12 +345,13 @@ async fn remove(
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
-    let n = sqlx::query("DELETE FROM series WHERE id = $1 AND author_id = $2")
-        .bind(id)
-        .bind(user.id)
-        .execute(&s.db)
-        .await?
-        .rows_affected();
+    let n =
+        sqlx::query("DELETE FROM series WHERE id = $1 AND author_id = $2 AND status = 'active'")
+            .bind(id)
+            .bind(user.id)
+            .execute(&s.db)
+            .await?
+            .rows_affected();
     if n == 0 {
         return Err(gone());
     }
@@ -377,7 +378,7 @@ async fn by_author(
         return Err(AppError::Forbidden("This account is private".into()));
     }
     let list: Vec<SeriesView> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {} FROM series x WHERE x.author_id = $1 ORDER BY x.updated_at DESC, x.id LIMIT $3",
+        "SELECT {} FROM series x WHERE x.author_id = $1 AND x.status = 'active' ORDER BY x.updated_at DESC, x.id LIMIT $3",
         columns("$2")
     )))
     .bind(author)
@@ -400,7 +401,7 @@ async fn of_post(
 ) -> AppResult<Json<Option<Value>>> {
     let viewer = v.map(|v| v.id);
     let series: Option<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT sp.series_id FROM series_posts sp JOIN posts p ON p.id = sp.post_id JOIN users u ON u.id = p.author_id \
+        "SELECT sp.series_id FROM series_posts sp JOIN series x ON x.id = sp.series_id AND x.status = 'active' JOIN posts p ON p.id = sp.post_id JOIN users u ON u.id = p.author_id \
          WHERE sp.post_id = $1 AND (p.status = 'active' OR (p.status = 'draft' AND p.author_id = $2)) AND {} AND {}",
         content::visible_author("$2"),
         content::old_enough("$2")

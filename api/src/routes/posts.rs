@@ -1030,7 +1030,7 @@ async fn undo_delete(
     if n == 0 {
         return Err(AppError::NotFound("It's too late to undo that".into()));
     }
-    decisions::put_back(&s, "post", id).await?;
+    decisions::put_back(&s, "post", id, user.id).await?;
     Ok(Json(content::one_or_draft(&s, Some(user.id), id).await?))
 }
 

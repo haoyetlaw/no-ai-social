@@ -73,6 +73,11 @@ async fn delete_some(s: &AppState, ids: &[Uuid]) -> AppResult<u64> {
     .bind(ids)
     .execute(&mut *tx)
     .await?;
+    // A report outlives what it was about, but not the words from it.
+    sqlx::query("UPDATE reports SET said = NULL WHERE owner_id = ANY($1) AND said IS NOT NULL")
+        .bind(ids)
+        .execute(&mut *tx)
+        .await?;
     let deleted = sqlx::query("DELETE FROM users WHERE id = ANY($1)")
         .bind(ids)
         .execute(&mut *tx)

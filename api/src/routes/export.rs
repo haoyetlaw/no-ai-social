@@ -63,7 +63,7 @@ async fn export(State(s): State<AppState>, user: AuthUser) -> AppResult<Json<Val
         "SELECT jsonb_build_object('id', x.id, 'title', x.title, 'description', x.description, 'created_at', x.created_at, \
            'posts', ARRAY(SELECT sp.post_id FROM series_posts sp JOIN posts p ON p.id = sp.post_id \
                           WHERE sp.series_id = x.id AND p.status IN ('active', 'draft') ORDER BY sp.position)) \
-         FROM series x WHERE x.author_id = $1 ORDER BY x.created_at",
+         FROM series x WHERE x.author_id = $1 AND x.status = 'active' ORDER BY x.created_at",
     )
     .bind(user.id)
     .fetch_all(&s.db)

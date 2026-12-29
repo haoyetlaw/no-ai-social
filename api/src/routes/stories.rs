@@ -385,7 +385,7 @@ async fn undo_remove(
     if back == 0 {
         return Err(AppError::NotFound("It's too late to undo that".into()));
     }
-    decisions::put_back(&s, "story", id).await?;
+    decisions::put_back(&s, "story", id, user.id).await?;
     Ok(Json(json!({ "restored": true })))
 }
 

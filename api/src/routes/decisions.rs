@@ -80,7 +80,8 @@ pub async fn record(s: &AppState, d: New<'_>) -> AppResult<()> {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, COALESCE(left(CASE $4 \
              WHEN 'post' THEN (SELECT concat_ws(E'\\n', NULLIF(title, ''), NULLIF(caption, '')) FROM posts WHERE id = $5) \
              WHEN 'comment' THEN (SELECT body FROM comments WHERE id = $5) \
-             WHEN 'story' THEN (SELECT caption FROM stories WHERE id = $5) \
+             WHEN 'story' THEN (SELECT COALESCE(NULLIF(caption, ''), alt) FROM stories WHERE id = $5) \
+             WHEN 'series' THEN (SELECT title FROM series WHERE id = $5) \
              WHEN 'message' THEN (SELECT body FROM messages WHERE id = $5 AND NOT encrypted) END, 300), ''))",
     )
     .bind(Uuid::now_v7())
@@ -108,6 +109,65 @@ async fn tell(s: &AppState, user: Uuid) {
     hub::publish(s, &[user], &json!({ "type": "decision" })).await;
 }
 
+/// For a decision reversed outside its appeal, by `$2`: someone waiting for an answer has it now,
+/// so the appeal leaves the queue.
+const ANSWERED: &str = "outcome = CASE WHEN appealed_at IS NOT NULL THEN COALESCE(outcome, 'reversed') END, \
+     answered_by = CASE WHEN appealed_at IS NOT NULL AND outcome IS NULL THEN $2 ELSE answered_by END, \
+     answered_at = CASE WHEN appealed_at IS NOT NULL AND outcome IS NULL THEN now() ELSE answered_at END";
+
+/// SQL condition: a decision `take_back` can reverse, content included. Messages are erased when
+/// they're removed, so those can't.
+pub const UNDOABLE: &str =
+    "reversed_at IS NULL AND (kind = 'adults_only' OR (kind = 'removal' AND restorable))";
+
+/// SQL condition: decision `d` was made when the reports settled at `resolved_at` were.
+pub fn made_with(d: &str, resolved_at: &str) -> String {
+    format!("{d}.created_at BETWEEN {resolved_at} - interval '10 seconds' AND {resolved_at}")
+}
+
+/// Undoes "remove" or "adults only" on a report, for when it was a slip or someone changed their
+/// mind: the content is as it was, and its author is told. Returns false when there is nothing it can undo.
+pub async fn take_back(
+    s: &AppState,
+    by: Uuid,
+    target_type: &str,
+    id: Uuid,
+    resolved_at: DateTime<Utc>,
+) -> AppResult<bool> {
+    let found: Option<(Uuid, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "UPDATE decisions SET reversed_at = now(), seen_at = NULL, restorable = false, {ANSWERED} \
+         WHERE target_type = $1 AND target_id = $3 AND {UNDOABLE} AND {} RETURNING user_id, kind",
+        made_with("decisions", "$4")
+    )))
+    .bind(target_type)
+    .bind(by)
+    .bind(id)
+    .bind(resolved_at)
+    .fetch_optional(&s.db)
+    .await?;
+    let Some((user, kind)) = found else {
+        return Ok(false);
+    };
+    if kind == "adults_only" {
+        for_everyone(s, id).await?;
+    } else {
+        show_again(s, target_type, id).await?;
+    }
+    tell(s, user).await;
+    Ok(true)
+}
+
+/// Ends a moderator's "adults only" on a post. What its author chose stays.
+async fn for_everyone(s: &AppState, post: Uuid) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE posts SET adults_only = adults_only_by_author, adults_only_by_team = false WHERE id = $1",
+    )
+    .bind(post)
+    .execute(&s.db)
+    .await?;
+    Ok(())
+}
+
 async fn refresh_suspension(s: &AppState, user: Uuid) -> AppResult<()> {
     sqlx::query(
         "UPDATE users SET suspended_until = (SELECT max(until) FROM decisions \
@@ -120,12 +180,13 @@ async fn refresh_suspension(s: &AppState, user: Uuid) -> AppResult<()> {
 }
 
 /// Ends every suspension someone has. Returns whether there was one.
-pub async fn lift_suspension(s: &AppState, user: Uuid) -> AppResult<bool> {
-    let n = sqlx::query(
-        "UPDATE decisions SET reversed_at = now(), seen_at = NULL \
-         WHERE user_id = $1 AND kind = 'suspension' AND reversed_at IS NULL AND until > now()",
-    )
+pub async fn lift_suspension(s: &AppState, user: Uuid, by: Uuid) -> AppResult<bool> {
+    let n = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE decisions SET reversed_at = now(), seen_at = NULL, {ANSWERED} \
+         WHERE user_id = $1 AND kind = 'suspension' AND reversed_at IS NULL AND until > now()"
+    )))
     .bind(user)
+    .bind(by)
     .execute(&s.db)
     .await?
     .rows_affected();
@@ -135,12 +196,13 @@ pub async fn lift_suspension(s: &AppState, user: Uuid) -> AppResult<bool> {
 }
 
 /// For when a ban is lifted outside an appeal.
-pub async fn ban_lifted(s: &AppState, user: Uuid) -> AppResult<()> {
-    sqlx::query(
-        "UPDATE decisions SET reversed_at = now(), seen_at = NULL \
-         WHERE user_id = $1 AND kind = 'ban' AND reversed_at IS NULL",
-    )
+pub async fn ban_lifted(s: &AppState, user: Uuid, by: Uuid) -> AppResult<()> {
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE decisions SET reversed_at = now(), seen_at = NULL, {ANSWERED} \
+         WHERE user_id = $1 AND kind = 'ban' AND reversed_at IS NULL"
+    )))
     .bind(user)
+    .bind(by)
     .execute(&s.db)
     .await?;
     Ok(())
@@ -148,11 +210,18 @@ pub async fn ban_lifted(s: &AppState, user: Uuid) -> AppResult<()> {
 
 /// For when a post or comment is put back outside an appeal. A warning, suspension or ban
 /// that came with it stands until someone lifts that too.
-pub async fn put_back(s: &AppState, target_type: &str, id: Uuid) -> AppResult<()> {
+pub async fn put_back(s: &AppState, target_type: &str, id: Uuid, by: Uuid) -> AppResult<()> {
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE decisions SET reversed_at = now(), {ANSWERED} \
+         WHERE target_type = $1 AND target_id = $3 AND restorable AND kind = 'removal'"
+    )))
+    .bind(target_type)
+    .bind(by)
+    .bind(id)
+    .execute(&s.db)
+    .await?;
     sqlx::query(
-        "UPDATE decisions SET restorable = false, \
-           reversed_at = CASE WHEN kind = 'removal' THEN now() ELSE reversed_at END \
-         WHERE target_type = $1 AND target_id = $2 AND restorable",
+        "UPDATE decisions SET restorable = false WHERE target_type = $1 AND target_id = $2 AND restorable",
     )
     .bind(target_type)
     .bind(id)
@@ -344,6 +413,8 @@ struct AppealRow {
     /// What they posted. For an encrypted message, what a report showed of it.
     excerpt: String,
     preview_url: Option<String>,
+    /// All its photos, videos and sounds, as in a report.
+    files: Option<Value>,
     restorable: bool,
     until: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
@@ -378,7 +449,8 @@ async fn appeals(
            CASE d.target_type \
              WHEN 'post' THEN (SELECT COALESCE(x.thumb_url, x.url) FROM post_media pm JOIN media x ON x.id = pm.media_id WHERE pm.post_id = d.target_id ORDER BY pm.position LIMIT 1) \
              WHEN 'story' THEN (SELECT COALESCE(x.thumb_url, x.url) FROM stories st JOIN media x ON x.id = st.media_id WHERE st.id = d.target_id) \
-             WHEN 'comment' THEN (SELECT attachment_url FROM comments WHERE id = d.target_id) END AS preview_url, \
+             WHEN 'comment' THEN (SELECT attachment_url FROM comments WHERE id = d.target_id AND attachment_type <> 'audio') END AS preview_url, \
+           CASE WHEN d.target_type <> 'message' THEN reported_files(d.target_type, d.target_id) END AS files, \
            u.username::text AS username, u.avatar_url, by.username::text AS decided_by, d.appeal, d.appealed_at, d.outcome, d.answer, \
            an.username::text AS answered_by, d.answered_at, \
            (SELECT count(*) FROM decisions o WHERE o.user_id = d.user_id AND o.id <> d.id AND o.reversed_at IS NULL) AS others \
@@ -440,15 +512,15 @@ async fn answer(
     tx.commit().await?;
     if b.outcome == "reversed" {
         if let (true, Some(t), Some(target)) = (restorable, target_type.as_deref(), target_id) {
-            restore(&s, t, target).await?;
+            show_again(&s, t, target).await?;
+            put_back(&s, t, target, actor.id).await?;
         }
         match kind.as_str() {
             "suspension" => refresh_suspension(&s, user).await?,
             "adults_only" => {
-                sqlx::query("UPDATE posts SET adults_only = adults_only_by_author, adults_only_by_team = false WHERE id = $1")
-                    .bind(target_id)
-                    .execute(&s.db)
-                    .await?;
+                if let Some(post) = target_id {
+                    for_everyone(&s, post).await?;
+                }
             }
             "ban" => admin::unban(&s, actor.id, user, "Appeal").await?,
             _ => {}
@@ -466,7 +538,7 @@ async fn answer(
 }
 
 /// Puts content back that a decision took down.
-async fn restore(s: &AppState, target_type: &str, id: Uuid) -> AppResult<()> {
+async fn show_again(s: &AppState, target_type: &str, id: Uuid) -> AppResult<()> {
     match target_type {
         "post" => {
             sqlx::query("UPDATE posts SET status = 'active', removed_from = NULL, removed_by = NULL, removed_at = NULL WHERE id = $1 AND status = 'removed'")
@@ -485,9 +557,15 @@ async fn restore(s: &AppState, target_type: &str, id: Uuid) -> AppResult<()> {
             .await?;
         }
         "comment" => comments::restore(s, id).await?,
+        "series" => {
+            sqlx::query("UPDATE series SET status = 'active' WHERE id = $1")
+                .bind(id)
+                .execute(&s.db)
+                .await?;
+        }
         _ => {}
     }
-    put_back(s, target_type, id).await
+    Ok(())
 }
 
 // ---------- email ----------
