@@ -8,7 +8,7 @@ import { tr } from "../lib/tr";
 import Icon from "../components/Icon";
 import { RowsSkeleton } from "../components/Skeleton";
 
-const THING = { post: tr("post"), comment: tr("comment|noun"), story: tr("story"), message: tr("message") };
+const THING = { post: tr("post"), comment: tr("comment|noun"), story: tr("story"), series: tr("series"), message: tr("message") };
 
 function headline(d) {
   const thing = THING[d.target_type];

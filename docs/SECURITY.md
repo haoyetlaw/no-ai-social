@@ -16,6 +16,25 @@ worker and the Docker setup.
 | Rate limits | Redis limits on sign-up, login, codes, posts, comments, likes, messages, uploads, reports and more, plus nginx limits per address. |
 | Secrets | Nothing secret is in the code. The API and worker refuse to start outside test mode with sample or weak secrets, and in test mode on a public https address. Internal ports listen on 127.0.0.1 only. |
 
+## Fixed on 29 December 2026
+
+Reports, appeals and what the team sees, for everything added since moderators got their tools.
+`scripts/security_test.py` and `web/e2e/reports.spec.js` cover these.
+
+1. **Changing a post after it was reported hid what it said.** Moderators only saw the new words. The same went for
+   profiles, and for comments that were edited twice. A report now keeps the words as they were. They're
+   cleared when the account is deleted.
+2. **The team could read what wasn't theirs to read**: deleted drafts and scheduled posts, posts their author had deleted,
+   and every post of private accounts, in the Content list and on a person's page. Drafts never show now,
+   and the others only once someone reported them. Drafts can't be reported either.
+3. **Moderators saw in the Content list that a post of their own was reported.**
+4. **Reports didn't show enough to decide.** For a private account or a close friends story the team can't open the page, and
+   the card had only the first photo, or a still of a video. It now has every photo, video and voice comment, the
+   answers of a poll, and descriptions, which hold the words of a story made of words.
+5. **Series couldn't be reported or taken down.** Their names and descriptions are public and can be searched.
+6. **"Remove" and "Adults only" couldn't be undone** from a report, except by an appeal. Now they can.
+7. **Appeals stayed in the queue** after the post was put back, or the suspension or ban lifted, another way.
+
 ## Fixed on 28 December 2026, third round
 
 Private chats: what could make one readable, or lose, double or lock up a message. `web/e2e/private-chats.spec.js`,
@@ -236,7 +255,7 @@ calls. `scripts/security_test.py` covers most of these and runs in CI.
 - Serving files from a CDN (`PUBLIC_MEDIA_URL`) skips the expiring links. Use the CDN's own signed
   addresses, or leave `PUBLIC_MEDIA_URL` alone while there are private accounts.
 - Posts people delete, unencrypted messages they unsend and content the team removes are hidden, not
-  erased, so reports can still be reviewed. The text shared in message reports is kept too. Decide how long to keep them and purge them after that.
+  erased, so reports can still be reviewed. The text shared in message reports is kept too, and what reported posts, comments and profiles said at the time. Decide how long to keep them and purge them after that.
 - Every admin should turn on the second sign-in step (Settings > Sign-in details), and verify their
   email so sign-in alerts can reach them.
 - Real SMS for phone sign-in still needs a provider.

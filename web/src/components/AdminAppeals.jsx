@@ -5,6 +5,7 @@ import { useAuth } from "../lib/auth";
 import { timeAgo } from "../lib/format";
 import { day, KIND_LABEL, REASON_LABEL } from "../lib/moderation";
 import { toast } from "../lib/toast";
+import { Files } from "./AdminReports";
 import Avatar from "./Avatar";
 
 const PAGE = 30;
@@ -61,10 +62,10 @@ function Appeal({ a, onDone }) {
     }
   };
   const mayDecide = a.kind !== "ban" || me.role === "admin";
-  const undoes = [a.restorable && `put the ${a.target_type} back`, a.kind === "suspension" && "end the suspension", a.kind === "ban" && "lift the ban", a.kind === "warning" && "clear the warning"].filter(Boolean);
+  const undoes = [a.restorable && `put the ${a.target_type} back`, a.kind === "suspension" && "end the suspension", a.kind === "ban" && "lift the ban", a.kind === "warning" && "clear the warning", a.kind === "adults_only" && "show the post to everyone again"].filter(Boolean);
   return (
     <article className="card report" aria-label={`Appeal by ${a.username}`}>
-      {a.preview_url && <img src={a.preview_url} alt="" className="report-img" />}
+      {a.preview_url && !(a.files?.length > 1) && a.files?.[0]?.type !== "video" && <img src={a.preview_url} alt="" className="report-img" />}
       <div className="grow stack-tight">
         <div className="row gap wrap report-head">
           <span className="pill warn">{KIND_LABEL[a.kind]}</span>
@@ -78,6 +79,7 @@ function Appeal({ a, onDone }) {
           <span className="muted">Decided by @{a.decided_by || "deleted"} on {day(a.created_at)}{a.until && `, until ${day(a.until)}`}</span>
         </div>
         {a.excerpt && <div className="report-preview" tabIndex={0}>{a.excerpt}</div>}
+        <Files list={a.files} />
         {a.message && <div className="small muted">They were told: “{a.message}”</div>}
         <div className="small appeal-words"><b>They say:</b> {a.appeal}</div>
         {a.outcome ? (
