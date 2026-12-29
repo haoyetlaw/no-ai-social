@@ -118,7 +118,7 @@ export default function PostMedia({ post, onDoubleTap, playerProps, full }) {
     last.current = now;
   };
   if (post.kind === "video") {
-    return <VideoPlayer media={post.media[0]} postId={post.id} title={post.title} {...playerProps} />;
+    return <VideoPlayer media={post.media[0]} postId={post.id} title={post.title} by={post.author.display_name || post.author.username} {...playerProps} />;
   }
   if (post.kind === "text") {
     return (

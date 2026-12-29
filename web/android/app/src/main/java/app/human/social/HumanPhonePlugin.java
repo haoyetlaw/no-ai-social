@@ -1,9 +1,11 @@
 package app.human.social;
 
 import android.annotation.SuppressLint;
+import android.app.Activity;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.database.Cursor;
 import android.media.AudioManager;
 import android.net.Uri;
@@ -12,6 +14,9 @@ import android.os.PowerManager;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import androidx.core.content.IntentCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -169,6 +174,24 @@ public class HumanPhonePlugin extends Plugin {
         JSArray outputs = new JSArray();
         if (sound != null) for (CallSound.Out out : sound.outputs()) outputs.put(out.id());
         return new JSObject().put("now", sound == null ? "" : sound.now().id()).put("outputs", outputs);
+    }
+
+    /* ---------- videos ---------- */
+
+    /** A video fills the screen, or doesn't any more. A wide one turns the screen on its side, whichever way round. */
+    @PluginMethod
+    public void fillScreen(PluginCall call) {
+        boolean on = call.getBoolean("on", false);
+        boolean wide = call.getBoolean("wide", true);
+        getBridge().executeOnMainThread(() -> {
+            Activity activity = getActivity();
+            activity.setRequestedOrientation(on && wide ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(activity.getWindow(), activity.getWindow().getDecorView());
+            bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            if (on) bars.hide(WindowInsetsCompat.Type.systemBars());
+            else bars.show(WindowInsetsCompat.Type.systemBars());
+            call.resolve();
+        });
     }
 
     /* ---------- uploads ---------- */

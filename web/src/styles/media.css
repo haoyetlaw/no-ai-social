@@ -157,6 +157,9 @@
 .vp-playing:not(.vp-active) .vp-surface { cursor: none; }
 .vp-full { border-radius: 0 !important; }
 .vp-full .vp-video { object-fit: contain; }
+/* Full screen where the browser has none: over the whole page. */
+.vp-fill { position: fixed !important; inset: 0; z-index: 500; width: auto; height: auto !important; aspect-ratio: auto; }
+.vp-filled { overflow: hidden; }
 .vp-chrome {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; padding: 48px 12px 6px;
   background: linear-gradient(transparent, rgba(0, 0, 0, .35) 40%, rgba(0, 0, 0, .78)); opacity: 0; transition: opacity .25s;
@@ -276,7 +279,26 @@
   border-radius: 10px; background: rgba(18, 18, 18, .92); font: 500 13.5px/1.2 var(--font); animation: vp-pop .2s ease-out;
 }
 .vp-resume button { padding: 6px 12px; border: none; border-radius: 999px; background: #fff; color: #000; font: 600 13px/1 var(--font); cursor: pointer; }
-.vp-error { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; background: rgba(0, 0, 0, .75); font-size: 15px; }
+.vp-error { position: absolute; inset: 0; z-index: 4; display: grid; place-content: center; justify-items: center; gap: 14px; background: rgba(0, 0, 0, .75); font-size: 15px; }
+
+/* twice as fast, while it's held down */
+.fast-mark {
+  position: absolute; left: 50%; top: 18px; z-index: 6; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px;
+  background: rgba(0, 0, 0, .6); color: #fff; font: 700 15px/1 var(--font); pointer-events: none;
+}
+/* play and skip under a thumb, only where fingers are used */
+.vp-middle { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .vp-middle {
+    position: absolute; left: 50%; top: 50%; z-index: 3; display: flex; align-items: center; gap: 30px; transform: translate(-50%, -50%);
+  }
+  .vp-middle button {
+    display: grid; place-items: center; width: 46px; height: 46px; border: none; border-radius: 50%; background: rgba(0, 0, 0, .5); color: #fff;
+  }
+  .vp-middle .main { width: 64px; height: 64px; }
+  .vp-bigplay, .vp-menu-keys { display: none !important; }
+}
+.time-link { padding: 0; border: none; background: none; color: var(--link, inherit); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 
 /* end screen */
 .vp-end { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; padding: 12px 20px 66px; background: rgba(0, 0, 0, .66); animation: vc-fade .3s; }

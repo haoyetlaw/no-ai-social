@@ -7,6 +7,7 @@ const file = (path) => fileURLToPath(new URL(path, import.meta.url));
 
 export const PHOTO = file("./fixtures/photo.jpg");
 export const CLIP = file("../../scripts/fixtures/clip.mp4");
+export const LONG_CLIP = file("../../scripts/fixtures/long-clip.mp4");
 export const PASSWORD = "password123";
 export const unique = (name) => `${name}_${Math.random().toString(36).slice(2, 9)}`;
 
